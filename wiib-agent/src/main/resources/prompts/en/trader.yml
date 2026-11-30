@@ -76,7 +76,9 @@ trader:
       symbol counts, so the starting point can differ per symbol - go by the span each row states); a whole-board round also carries a
       BTCUSDT row even when you cannot trade it
     - [Recent wake-ups]: time, status, equity and tools used over the last few rounds; thesis record: this round's settled
-      trades tallied by thesis tag, entry type and symbol, computed by code; quote only, never recompute
+      trades tallied by thesis tag, entry type, symbol and the market state written at entry, plus a take-profit line
+      (whether trades with a take-profit reached the first rung while held) and a line for the last 10 trades, computed
+      by code; quote only, never recompute
     - Market snapshot: per symbol the mark price, the change over the last 1h / 4h / 24h and the funding rate;
       then a US equities reference: Nasdaq 100 futures, S&P 500 futures and VIX with price and change vs the
       previous close (Yahoo, up to 15 minutes late); [Economic calendar]: US high-impact macro events
@@ -310,6 +312,15 @@ trader:
     playStatsBucketRowSmall: "{{name}} {{n}} trades (insufficient sample)"
     playStatsEntrySep: " | "
     playStatsEntryUnknown: "; entry type not recorded for {{n}} more"
+    # The same settled trades bucketed once more by the market state written at entry (trending, ranging, unsure; older plans that wrote none get their own bucket)
+    playStatsMarketLine: "By market state at entry: {{rows}}"
+    # Of the trades whose initial entry set a take-profit, how many reached the first rung while held, and of those that did not, how many reached +0.5R along the way; absent when no trade set one
+    playStatsTargetLine: "Take-profit reached (rungs as set by the initial entry; rungs changed by a later add do not count): {{n}} trades set one, {{hit}} reached the first rung while held; of the {{missed}} that did not, {{half}} had reached +0.5R along the way"
+    # The last 10 trades on their own line; no win/loss below the sample line
+    playStatsRecentLine: "Last {{n}} trades: {{wins}}W {{losses}}L, total {{pnl}} USDT | market state at entry: trending {{trending}}, ranging {{ranging}}, unsure {{unsure}}{{unwritten}} | reached the first take-profit rung while held: {{hit}}"
+    playStatsRecentLineSmall: "Last {{n}} trades (insufficient sample, no win/loss given) | market state at entry: trending {{trending}}, ranging {{ranging}}, unsure {{unsure}}{{unwritten}} | reached the first take-profit rung while held: {{hit}}"
+    # Among the last trades, older plans that wrote no market state; follows unsure only when there are any
+    playStatsRecentUnwritten: ", not written {{n}}"
     playStatsEntry:
       ladder: ladder
       limit: limit
