@@ -176,9 +176,11 @@
   .p-tw .op-h{display:flex;align-items:center;gap:8px}
   .p-tw .op-h b{font-size:13px;font-weight:600;color:var(--color-foreground)}
   .p-tw .op-h .op-p{margin-left:auto;font-size:11.5px;color:var(--color-faint)}
-  .p-tw .op-e,.p-tw .op-f{margin-top:4px;padding-top:4px;border-top:1px dashed var(--color-line2)}
+  .p-tw .op-e,.p-tw .op-f,.p-tw .op-v{margin-top:4px;padding-top:4px;border-top:1px dashed var(--color-line2)}
   .p-tw .op-e{display:grid;grid-template-columns:max-content max-content 1fr;gap:0 16px}
   .p-tw .op-f{display:flex;flex-wrap:wrap;gap:0 16px}
+  /* 开仓时写的行情看法、目标依据，一项一行，字段名加深 */
+  .p-tw .op-v b{margin-right:8px;font-weight:500;color:var(--color-foreground)}
   .p-tw .op .ok{color:var(--color-foreground)}
   .p-tw .op .off{color:var(--color-faint)}
   .p-tw .dc .err,.p-tw .dc .why{margin-top:10px;font-size:13.5px}
@@ -209,6 +211,8 @@
   .p-tw .tc .pl{margin-top:12px;font-size:13.5px;line-height:1.65}
   .p-tw .tc .pl b{font-weight:600;margin-right:8px}
   .p-tw .tc .pl .mute b{font-weight:500;color:var(--color-foreground)}
+  /* 开仓时的行情判断标签，夹在字段名和看法之间（交易卡和仓位卡共用） */
+  .p-tw .tc .pl .tag,.p-tw .pc-why .tag{margin-right:8px}
   .p-tw .tc .lvs{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:8px;font-size:12.5px;color:var(--color-muted-foreground)}
   .p-tw .tc .lvs b{margin-left:5px;font-size:14px;font-weight:500;color:var(--color-foreground)}
   .p-tw .tc .lvs small{margin-left:1px;font-size:12px;font-weight:400;color:var(--color-muted-foreground)}

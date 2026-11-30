@@ -2,15 +2,15 @@ import i18n from '../../i18n';
 import type { AiTraderDecisionView, PlanRevision, TraderPlanEntry } from '../../types';
 
 /**
- * trader agent 每次唤醒拿到的全部工具（与后端 TraderWakeupRunner.wakeTools 同一份清单）：
- * 交易动作会动账本，行情数据只读。顺序即展示顺序——时间线的工具名与配置页的 skills 卡共用。
+ * trader agent 每次唤醒拿到的全部工具（与后端 WakeSession.wakeTools 同一份清单）：
+ * 交易动作会动账本，行情数据和历史单子只读。顺序即展示顺序——时间线的工具名与配置页的 skills 卡共用。
  */
 export const TRADE_TOOLS = [
   'open_position', 'close_position', 'reverse_position', 'set_stop_loss', 'set_take_profit', 'write_plan', 'cancel_order', 'set_watch', 'get_account',
 ] as const;
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
-  'derivatives_history', 'whale_positions', 'news_search', 'cross_asset_snapshot', 'web_search',
+  'derivatives_history', 'whale_positions', 'news_search', 'cross_asset_snapshot', 'web_search', 'trade_history',
 ] as const;
 
 /** 工具 id → 词表 key（存 key 不存文案：模块级常量只算一次，切语言不会失效） */
@@ -25,7 +25,7 @@ const TOOL_KEY: Record<string, string> = {
   cross_asset_snapshot: 'tool.crossAssetSnapshot', web_search: 'tool.webSearch',
   // 不是模型调的工具：预案命中后平台执行的那一下，时间线上按一条动作显示
   preset: 'tool.preset',
-  // 单笔复盘查历史用的三个
+  // 查历史用的三个：trade_history 唤醒和单笔复盘都挂，另两个只在单笔复盘
   round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory', news_archive: 'tool.newsArchive',
 };
 
@@ -169,7 +169,8 @@ export function tradeArgsSummary(a: ActionRow): string {
     case 'reverse_position':
       return [tr('args.position', { id: g('positionId') }), g('quantity') && tr('args.qty', { n: g('quantity') }),
         g('leverage') && `${g('leverage')}x`, g('stopLossPrice') && tr('args.sl', { p: px(g('stopLossPrice')) }),
-        tp && tr('args.tp', { p: tp }), g('playType')].filter(Boolean).join(' · ');
+        tp && tr('args.tp', { p: tp }), g('playType'), g('marketState') && marketStateText(g('marketState'))]
+        .filter(Boolean).join(' · ');
     case 'open_position':
       return [g('symbol'), sideText(g('side')), entriesText(openEntries(a)), g('leverage') && `${g('leverage')}x`,
         g('stopLossPrice') && tr('args.sl', { p: px(g('stopLossPrice')) }), tp && tr('args.tp', { p: tp }),
@@ -191,7 +192,8 @@ export function tradeArgsSummary(a: ActionRow): string {
       return [target, what].filter(Boolean).join(' · ');
     }
     case 'write_plan':
-      return [tr('args.position', { id: g('positionId') }), g('playType')].filter(Boolean).join(' · ');
+      return [tr('args.position', { id: g('positionId') }), g('playType'), g('marketState') && marketStateText(g('marketState'))]
+        .filter(Boolean).join(' · ');
     case 'cancel_order':
       return Array.isArray(a.args?.orderIds)
         ? a.args.orderIds.map(id => tr('args.order', { id: String(id) })).join(' / ')
@@ -208,6 +210,11 @@ export function tradeArgsSummary(a: ActionRow): string {
 /** 方向的叫法：做多、做空；认不出原样 */
 export function sideText(side: string): string {
   return side === 'LONG' ? i18n.t('ai:args.long') : side === 'SHORT' ? i18n.t('ai:args.short') : side;
+}
+
+/** 开仓时行情判断的叫法：单边、震荡、说不准；认不出原样 */
+export function marketStateText(state: string): string {
+  return i18n.t(`ai:plan.marketState.${state}`, { defaultValue: state });
 }
 
 function entriesText(entries: EntryResult[]): string {
@@ -231,7 +238,9 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
       // 根数是模型自己加的参数，后端这三个工具都固定取 192 根；给了才拼上
       const n = g('limit') || g('bars');
       return [[g('symbol'), g('interval')].filter(Boolean).join(' '),
-        n && i18n.t('ai:live.bars', { count: Number(n) })].filter(Boolean).join(' · ');
+        n && i18n.t('ai:live.bars', { count: Number(n) }),
+        // indicators 要了最近几根的序列
+        g('series') && i18n.t('ai:live.series', { count: Number(g('series')) })].filter(Boolean).join(' · ');
     }
     case 'derivatives_history':
       return [g('symbol'), g('period')].filter(Boolean).join(' ');
@@ -247,6 +256,9 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
       return g('query');
     case 'cross_asset_snapshot':
       return '';
+    case 'trade_history':
+      // 点了仓位编号看那一笔，没点是清单
+      return g('positionId') ? i18n.t('ai:args.position', { id: g('positionId') }) : i18n.t('ai:args.tradeList');
     default:
       return null;
   }

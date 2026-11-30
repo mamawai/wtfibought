@@ -2,11 +2,11 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Eye, EyeOff, Loader2, NotebookPen } from 'lucide-react';
 import { formatCoinPrice, getCoin } from '../../lib/coinConfig';
-import { cn, fmtDateTime, fmtDuration, fmtNum } from '../../lib/utils';
+import { cn, fmtDateTime, fmtDuration, fmtNum, fmtSigned } from '../../lib/utils';
 import type { TradeDecisionRef, TradeRecordView } from '../../types';
 import { PlanEntries } from './PlanEntries';
 import { PlanRevisions } from './PlanRevisions';
-import { planTargets } from './traderTools';
+import { marketStateText, planTargets } from './traderTools';
 
 /**
  * 了结方式标签的颜色：止盈绿、止损/强平红、主动平仓灰（模型的手）。
@@ -72,6 +72,15 @@ export function TradeCard({ r, onJump, onToggleStale, onDebrief }: {
               <div>{plan.playType && <b>{plan.playType}</b>}{plan.signalsUsed && t('plan.basis', { s: plan.signalsUsed })}</div>
             )}
             <div className="mute"><b>{t('plan.invalidation')}</b>{plan.invalidationCondition}</div>
+            {/* 开仓时写的行情判断、看法和目标依据；老计划没写就没有这两行 */}
+            {plan.marketView && (
+              <div className="mute">
+                <b>{t('plan.marketView')}</b>
+                {plan.marketState && <span className="tag sm">{marketStateText(plan.marketState)}</span>}
+                {plan.marketView}
+              </div>
+            )}
+            {plan.targetBasis && <div className="mute"><b>{t('plan.targetBasis')}</b>{plan.targetBasis}</div>}
           </div>
           <div className="lvs">
             {plan.entryPrice != null && <span>{t('plan.entry')}<b>{px(plan.entryPrice)}</b></span>}
@@ -81,6 +90,13 @@ export function TradeCard({ r, onJump, onToggleStale, onDebrief }: {
               <span>{t('plan.target')}{targets.map((g, i) => <b key={i}>{px(g.price)}<small>({g.percent}%)</small></b>)}</span>
             )}
           </div>
+          {/* 持仓期间的路径：最大浮盈几 R、到过几档止盈，和交易员用 trade_history 查到的是同一份 */}
+          {r.held && (r.held.maxFavorableR != null || r.held.targetsHit != null) && (
+            <div className="tm">
+              {r.held.maxFavorableR != null && <span>{t('trade.maxFavorable', { r: fmtSigned(r.held.maxFavorableR) })}</span>}
+              {r.held.targetsHit != null && <span>{t('trade.targetsHit', { hit: r.held.targetsHit, total: r.held.targets })}</span>}
+            </div>
+          )}
           <PlanEntries json={plan.entriesJson} />
           <PlanRevisions json={plan.revisionsJson} labelKey="plan.revisions" />
         </>

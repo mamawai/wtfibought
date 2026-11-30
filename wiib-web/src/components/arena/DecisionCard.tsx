@@ -8,8 +8,8 @@ import { Markdown } from '../Markdown';
 import { ReasoningFold } from './ReasoningFold';
 import { WakeTraceView } from './WakeTraceView';
 import {
-  actionNote, entryStatus, openEntries, parseActions, px, rungsText, sideText, TRADE_TOOL_SET, toolName, tradeArgsSummary,
-  type ActionRow,
+  actionNote, entryStatus, marketStateText, openEntries, parseActions, px, rungsText, sideText, TRADE_TOOL_SET, toolName,
+  tradeArgsSummary, type ActionRow,
 } from './traderTools';
 import { KIND_TONE, useKindLabel } from './useKindLabel';
 
@@ -207,7 +207,10 @@ const ENTRY_TONE: Record<string, string> = {
   filled: 'ok', unknown: 'wn', rejected: 'dn', cancelled: 'off', not_attempted: 'off',
 };
 
-/** 开仓的小面板：币、方向、杠杆和玩法一行；每一档一行，限价还是市价、数量、成交没有；止损止盈一行 */
+/**
+ * 开仓的小面板：币、方向、杠杆、玩法和行情判断一行；每一档一行，限价还是市价、数量、成交没有；止损止盈一行；
+ * 开仓时写的行情看法、目标依据各一行（老记录没有就不出）
+ */
 function OpenPanel({ a }: { a: ActionRow }) {
   const { t } = useTranslation('ai');
   const g = (k: string) => a.args?.[k] != null ? String(a.args[k]) : '';
@@ -221,6 +224,7 @@ function OpenPanel({ a }: { a: ActionRow }) {
         {side && <span className={cn('tag sm', side === 'LONG' ? 'g' : side === 'SHORT' && 'r')}>{sideText(side)}</span>}
         {g('leverage') && <span className="num">{g('leverage')}x</span>}
         {g('playType') && <span className="op-p">{g('playType')}</span>}
+        {g('marketState') && <span className="tag sm">{marketStateText(g('marketState'))}</span>}
       </div>
       {entries.length > 0 && (
         <div className="op-e num">
@@ -239,6 +243,12 @@ function OpenPanel({ a }: { a: ActionRow }) {
         <div className="op-f num">
           {g('stopLossPrice') && <span>{t('args.sl', { p: px(g('stopLossPrice')) })}</span>}
           {tp && <span>{t('args.tp', { p: tp })}</span>}
+        </div>
+      )}
+      {(g('marketView') || g('targetBasis')) && (
+        <div className="op-v">
+          {g('marketView') && <p><b>{t('plan.marketView')}</b>{g('marketView')}</p>}
+          {g('targetBasis') && <p><b>{t('plan.targetBasis')}</b>{g('targetBasis')}</p>}
         </div>
       )}
     </div>

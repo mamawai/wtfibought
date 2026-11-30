@@ -7,6 +7,7 @@ import type { AiTraderPlanView, FuturesOrder, FuturesPosition, TraderWatch } fro
 import { HelpTip } from '../HelpTip';
 import { PlanEntries } from './PlanEntries';
 import { PlanRevisions } from './PlanRevisions';
+import { marketStateText } from './traderTools';
 
 /** 盯盘价离现价不到这么多（%）就标「快到了」 */
 const NEAR_PCT = 0.35;
@@ -42,7 +43,7 @@ function useMoveText() {
   };
 }
 
-/** 计划并进仓位卡：为什么开、看错的标志、逐档安排、改过几次 */
+/** 计划并进仓位卡：为什么开、看错的标志、开仓时的行情判断与目标依据（老计划没写就没有）、逐档安排、改过几次 */
 function PlanLines({ plan }: { plan?: AiTraderPlanView }) {
   const { t } = useTranslation('ai');
   if (!plan) return null;
@@ -51,6 +52,13 @@ function PlanLines({ plan }: { plan?: AiTraderPlanView }) {
     <div className="pc-why">
       {why && <div><span>{t('wb.hold.why')}</span>{why}</div>}
       <div><span>{t('wb.hold.inval')}</span>{plan.invalidationCondition}</div>
+      {plan.marketView && (
+        <div>
+          <span>{t('wb.hold.view')}</span>
+          <p>{plan.marketState && <span className="tag sm">{marketStateText(plan.marketState)}</span>}{plan.marketView}</p>
+        </div>
+      )}
+      {plan.targetBasis && <div><span>{t('wb.hold.basis')}</span>{plan.targetBasis}</div>}
       <PlanEntries json={plan.entriesJson} />
       <PlanRevisions json={plan.revisionsJson} labelKey="wb.hold.revised" />
     </div>

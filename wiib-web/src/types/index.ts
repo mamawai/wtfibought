@@ -943,6 +943,9 @@ export interface TraderPlanEntry {
   reason?: string;
 }
 
+/** 开仓时它对行情的判断 */
+export type MarketState = 'TRENDING' | 'RANGING' | 'UNSURE';
+
 /** 交易计划：最近开仓或加仓的快照、逐档原始安排和修订历史。 */
 export interface AiTraderPlanView {
   id: number;
@@ -953,6 +956,12 @@ export interface AiTraderPlanView {
   playType: string | null;
   signalsUsed: string | null;
   invalidationCondition: string;
+  /** 开仓时它对行情的判断：单边 / 震荡 / 说不准；老计划没写为 null */
+  marketState: MarketState | null;
+  /** 开仓时它写的行情看法；老计划没写为 null */
+  marketView: string | null;
+  /** 开仓时它写的目标凭什么到得了；没设止盈、老计划为 null */
+  targetBasis: string | null;
   entryPrice: number | null;
   stopLossPrice: number | null;
   /** 最近开仓或加仓的止盈分档 [{price,percent}]；没设止盈为 null */
@@ -974,6 +983,17 @@ export interface TradeDecisionRef {
   reason: string | null;
 }
 
+/**
+ * 一笔持仓期间的路径事实，和交易员用 trade_history 查到的是同一份：最大浮盈几 R、几分钟到 +0.5R、
+ * 到过首批下单时设的几档止盈、首批共设了几档（加仓时改的不算）。没有计划止损或一直没浮盈的没有最大浮盈，首批没设止盈的没有到过几档，没到过 +0.5R 的没有用时
+ */
+export interface TradeHeldView {
+  maxFavorableR: number | null;
+  minutesToHalfR: number | null;
+  targetsHit: number | null;
+  targets: number;
+}
+
 /** 已了结交易（当前局）：sim 已平仓位 + 配对的计划 + 开/平仓决策——竞技场"论点→结局"卡的一行 */
 export interface TradeRecordView {
   positionId: number;
@@ -991,6 +1011,8 @@ export interface TradeRecordView {
    */
   closeMannerKey: string;
   plan: AiTraderPlanView | null;
+  /** 持仓期间的路径事实；没配上计划的为 null */
+  held: TradeHeldView | null;
   openDecision: TradeDecisionRef | null;
   /** 只有主动平仓才有：止损/止盈带走的依据就是计划里的原始止损/目标 */
   closeDecision: TradeDecisionRef | null;

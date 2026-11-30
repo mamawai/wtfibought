@@ -171,7 +171,8 @@
     "presetClose": "closed {{pct}}% at market",
     "position": "Position #{{id}}",
     "order": "Order #{{id}}",
-    "watches": "{{n}} watch conditions"
+    "watches": "{{n}} watch conditions",
+    "tradeList": "list"
   },
   "decision": {
     "error": "Failed",
@@ -193,11 +194,20 @@
     "onlySymbol": "{{symbol}} only",
     "stageN": "Part {{n}}",
     "bars_one": "{{count}} bar",
-    "bars_other": "{{count}} bars"
+    "bars_other": "{{count}} bars",
+    "series_one": "series of {{count}} bar",
+    "series_other": "series of {{count}} bars"
   },
   "plan": {
     "basis": "Basis: {{s}}",
     "invalidation": "Invalidation",
+    "marketState": {
+      "TRENDING": "Trending",
+      "RANGING": "Ranging",
+      "UNSURE": "Unsure"
+    },
+    "marketView": "Market view",
+    "targetBasis": "Target basis",
     "entry": "Entry",
     "origSl": "SL at entry",
     "target": "Target",
@@ -226,6 +236,8 @@
     "openedAt": "opened {{time}}",
     "closedAt": "closed {{time}}",
     "held": "held {{d}}",
+    "maxFavorable": "best open profit {{r}}R",
+    "targetsHit": "reached {{hit}}/{{total}} of the initial take-profit rungs",
     "noPlan": "No plan on record",
     "openDecision": "Entry decision",
     "closeDecision": "Exit decision",
@@ -645,6 +657,8 @@
       "afterFillSl": "Then stop {{sl}}, no target.",
       "why": "Why",
       "inval": "Wrong if",
+      "view": "Market",
+      "basis": "Target basis",
       "revised_one": "Revised once",
       "revised_other": "Revised {{count}} times"
     },
@@ -678,18 +692,18 @@
     "dataHint": "Read-only; candle interval 5m / 15m / 1h / 4h / 1d",
     "foot": "Account, trade plans and the ledger are handed to it on every wake, so it never spends steps fetching them; on the workbench timeline every wake lists what it read and what it did.",
     "desc": {
-      "open_position": "Market/limit long or short; a trade plan (thesis · evidence · invalidation) is filed on entry. <0>Stop-loss required</0>; take-profit is optional and may be split into up to 3 rungs, each closing part of the position. Leverage inside your range, new-position margin under your cap; limit price within 5% of mark. The receipt carries the round-trip fee, stop distance and risk as % of equity, plus reward-to-risk after fees when a take-profit is set.",
+      "open_position": "Market/limit long or short; a trade plan (thesis · evidence · invalidation · whether the market is trending, ranging or unclear · its view of the market, plus why the targets can be reached when a take-profit is set) is filed on entry. <0>Stop-loss required</0>; take-profit is optional and may be split into up to 3 rungs, each closing part of the position. Leverage inside your range, new-position margin under your cap; limit price within 5% of mark. The receipt carries the round-trip fee, stop distance and risk as % of equity, plus reward-to-risk after fees when a take-profit is set.",
       "close_position": "Close all or part of a position at market, with a one-line reason.",
-      "reverse_position": "Fully close at market, then open the opposite side with separately chosen size, leverage, stop and thesis.",
+      "reverse_position": "Fully close at market, then open the opposite side with separately chosen size, leverage, stop and thesis, and a fresh read of the market.",
       "set_stop_loss": "<0>Tighten only</0>: long stops move up, short stops move down. Reason required; goes into the public plan revision history.",
       "set_take_profit": "Replaces the whole set of take-profit orders: up to 3 rungs, each a price plus the percent of the position it closes; they may move nearer, farther, or be removed. <0>Every rung must stay on the profit side of the current price</0>; to leave right now it has to close.",
-      "write_plan": "Only for a position with no plan on record; plans are immutable — a new thesis means adding or re-opening.",
+      "write_plan": "Only for a position with no plan on record, market read included; plans are immutable — a new thesis means adding or re-opening.",
       "cancel_order": "Cancel one or more pending limit orders.",
       "set_watch": "Watch conditions on one coin: price touches a level, a candle of some period closes above or below it, or a set time arrives. It is woken the moment one is met; at most one upward, one downward and one timed per coin, each fires once. Any coin the platform tracks can be watched, not only the tradable ones. A condition may also carry a standing order: when it fires the platform itself moves a stop, closes part or all of a position, or cancels a pending order — <0>risk-reducing only, never an entry</0>.",
       "get_account": "Balance / positions / pending orders. Already injected every round; normally only called to re-check after its own orders.",
       "klines": "192 raw OHLCV bars, last one still forming. For bar-by-bar pattern checks or its own swing rules.",
       "kline_structure": "Swings, segments, volume-by-price and key levels of the same bars; facts only, no calls. The leg-by-leg detail between swings comes only when it asks for it.",
-      "indicators": "MA/EMA · RSI · MACD · BOLL · ATR · KDJ · ADX · OBV · volume ratio, as of the last closed bar.",
+      "indicators": "MA/EMA · RSI · MACD · BOLL · ATR · KDJ · ADX · OBV · volume ratio, as of the last closed bar; it can also return each value over up to the last 48 closed bars.",
       "market_snapshot": "The latest raw reading from each data source: price change, funding rate, open interest, account and top-trader long/short ratios, taker volume, liquidations over the last 5 / 30 minutes, top-5 book depth, recent trades, fear & greed. No scoring.",
       "funding_history": "Last 30 settlements plus next funding time and mark price.",
       "orderbook_depth": "Top 10 bid/ask levels — where the walls sit.",
@@ -698,7 +712,8 @@
       "whale_positions": "Hyperliquid on-chain whale positions, entries and liquidation levels, refreshed every 10 minutes; BTC / ETH / SOL / XRP / DOGE only.",
       "news_search": "Recent market news flashes, full text; it can also search the local archive by keyword and time window (up to 7 days back).",
       "cross_asset_snapshot": "Latest quotes and moves of US indices and index futures, the dollar index, the 10Y yield, VIX, gold and crude.",
-      "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request."
+      "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
+      "trade_history": "This round's closed trades: each with the market read written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet and debrief."
     }
   },
   "chat": {

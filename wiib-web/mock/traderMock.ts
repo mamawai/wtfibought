@@ -85,6 +85,8 @@ const PLANS = [
     id: 301, traderId: 1, roundNo: 3, symbol: 'BTCUSDT', side: 'LONG',
     playType: '趋势跟随', signalsUsed: 'EMA20上穿EMA60, MACD柱连续走扩, 前高转支撑',
     invalidationCondition: '4h 收盘跌破 62,300（EMA20 下沿）即认输，或 MACD 柱转负',
+    marketState: 'TRENDING', marketView: '4h 站稳 EMA20 之后每次回踩都收在 62,900 上方，量能跟着走扩，看作单边上行',
+    targetBasis: '66,500 是上一轮下跌的起点，过了 64,200 上方没有成交密集带',
     entryPrice: 62480.5, stopLossPrice: 62300, takeProfitPrice: 66500,
     openedWakeTime: now() - DAY - 4 * HOUR, revisionsJson: JSON.stringify([
       { time: now() - 8 * HOUR, type: 'stopLoss', change: '61200 → 62300', reason: '成本已被覆盖，止损上移到保本上方' },
@@ -95,6 +97,8 @@ const PLANS = [
     id: 302, traderId: 1, roundNo: 3, symbol: 'SOLUSDT', side: 'SHORT',
     playType: '区间高抛', signalsUsed: 'RSI 4h 顶背离, 触及区间上沿 202',
     invalidationCondition: '1h 收盘站上 205 视为区间破位，立刻止损',
+    marketState: 'RANGING', marketView: '182~202 之间来回了一周，上沿 202 三次放量都被打回来',
+    targetBasis: '182 是这个区间的下沿，前两次从上沿回落都走到了',
     entryPrice: 198.4, stopLossPrice: 208.5, takeProfitPrice: 182.0,
     openedWakeTime: now() - 8 * HOUR, revisionsJson: null, stale: false,
   },
@@ -207,8 +211,9 @@ const decisions = () => {
         + 'ETH 跌破 3,120 箱体下沿，原来做多的论点不成立，先平掉。',
       actionsJson: actions([
         { tool: 'klines', status: 'ok', args: { symbol: 'BTCUSDT', interval: '4h', limit: 200 } },
-        { tool: 'indicators', status: 'ok', args: { symbol: 'BTCUSDT', interval: '4h' } },
+        { tool: 'indicators', status: 'ok', args: { symbol: 'BTCUSDT', interval: '4h', series: 24, fields: ['adx', 'boll_bandwidth'] } },
         { tool: 'kline_structure', status: 'ok', args: { symbol: 'ETHUSDT', interval: '4h' } },
+        { tool: 'trade_history', status: 'ok', args: {} },
         {
           tool: 'open_position', status: 'ok',
           args: {
@@ -216,6 +221,8 @@ const decisions = () => {
             entries: [{ quantity: 0.04, limitPrice: 63150 }, { quantity: 0.04 }],
             takeProfits: [{ price: 66500, percent: 50 }, { price: 68800, percent: 50 }],
             playType: 'TREND_FOLLOW', signalsUsed: '4h 站稳 EMA20，62,900 前高转支撑', invalidationCondition: '4h 收盘跌回 62,900 下方',
+            marketState: 'TRENDING', marketView: '4h 站稳 EMA20 之后每次回踩都收在 62,900 上方，ADX 从 18 走到 27，看作单边上行',
+            targetBasis: '66,500 是上一轮下跌的起点，过了 64,200 上方没有成交密集带；最近 5 笔顺势多单有 3 笔到过第一档',
           },
           result: {
             status: 'ok', entries: [
@@ -234,7 +241,7 @@ const decisions = () => {
         },
         { tool: 'close_position', rejected: '持仓 88 不存在或已平仓', args: { positionId: 88, quantity: 0.5, reason: '清掉旧的 ETH 空单' } },
       ]),
-      toolCalls: 6, modelCalls: 3, promptTokens: 14820, completionTokens: 3600, totalTokens: 18420, cachedTokens: 11200,
+      toolCalls: 7, modelCalls: 3, promptTokens: 14820, completionTokens: 3600, totalTokens: 18420, cachedTokens: 11200,
       latencyMs: 42800, error: null, createdAt: '2026-09-05 12:04:11', hasTrace: true,
     },
     {
@@ -277,8 +284,8 @@ const decisions = () => {
       // 统一复盘：只做跨单子的事，归类行在各笔的单笔复盘里
       reasoning: `【本期复盘】
 战绩：本期了结 1 笔，0 胜 1 负，净 -167.40
-突破跟随（1 笔，0 胜，净 -167.40）
-分界线：样本不足。这一笔追在前高上方 1.1%，突破那根量比只有 1.2；名下赚钱的 #402、#417 量比都在 1.8 以上。
+没到过 +0.5R（1 笔，0 胜，净 -167.40）
+病因：开仓时行情判断写的是说不准，目标依据只有「日线新高上方没有阻力」。入场后最大浮盈只到 +0.28R，4 小时后就收回了入场价；这一笔追在前高上方 1.1%，突破那根量比只有 1.2。
 机会：本期最大波段是 BTC 从 61,200 到 63,900。趋势跟随的多单抓到了后半段，前半段没抓到是条件没出现：4h 还没站稳 EMA20。
 布防：SOL 205 的收盘条件命中后那轮没有照备注平仓，多等了一根，是漏了，不是情况变了。
 
@@ -330,9 +337,13 @@ const trades = () => {
         id: 290, traderId: 1, roundNo: 3, symbol: 'ETHUSDT', side: 'LONG',
         playType: '回踩支撑', signalsUsed: '4h EMA60 支撑, 成交量缩量回踩',
         invalidationCondition: '跌破 2340 结构低点',
+        marketState: 'TRENDING', marketView: '4h 均线多头排列，回踩缩量，看作上行途中的回踩',
+        targetBasis: '2510 是前高，上一次回踩 EMA60 之后也走到了前高',
         entryPrice: 2380.5, stopLossPrice: 2340, takeProfitPrice: 2510,
         openedWakeTime: t - 2 * DAY, revisionsJson: null, stale: false,
       },
+      // 持仓期间的路径事实：R = 40.5，最高到过 2512.8
+      held: { maxFavorableR: 3.27, minutesToHalfR: 95, targetsHit: 1, targets: 1 },
       openDecision: { id: 8880, wakeTime: t - 2 * DAY, kind: 'TRADE', reasoning: 'ETH 缩量回踩 4h EMA60，进场做多，止损放结构低点下方。', reason: null },
       closeDecision: { id: 8920, wakeTime: t - DAY - 6 * HOUR, kind: 'TRADE', reasoning: null, reason: '触及计划目标位 2510，按计划止盈' },
       debrief: null,
@@ -345,9 +356,13 @@ const trades = () => {
         id: 275, traderId: 1, roundNo: 3, symbol: 'SOLUSDT', side: 'LONG',
         playType: '突破跟随', signalsUsed: '日线新高, 放量突破 210',
         invalidationCondition: '4h 收盘回落到 205 下方',
+        marketState: 'UNSURE', marketView: '日线刚创新高，但 4h 还在 195~212 的宽幅区间里，说不准是突破还是区间上沿',
+        targetBasis: '232 是日线量度目标，日线新高上方没有阻力',
         entryPrice: 212.4, stopLossPrice: 203.5, takeProfitPrice: 232,
         openedWakeTime: t - 3 * DAY, revisionsJson: null, stale: false,
       },
+      // R = 8.9，最高只到 214.9，没到过 +0.5R
+      held: { maxFavorableR: 0.28, minutesToHalfR: null, targetsHit: 0, targets: 1 },
       openDecision: { id: 8790, wakeTime: t - 3 * DAY, kind: 'TRADE', reasoning: 'SOL 放量突破 210 前高，跟随进场。', reason: null },
       closeDecision: null,
       debrief: { id: DEBRIEF_ID, wakeTime: t - DAY - 8 * HOUR + 10 * MIN, kind: 'DEBRIEF', reasoning: null, reason: null },
@@ -357,6 +372,7 @@ const trades = () => {
       entryPrice: 61200, closedPrice: 60480, closedPnl: 143.2,
       openedAt: t - 4 * DAY, closedAt: t - 3 * DAY - 4 * HOUR, closeMannerKey: 'manual',
       plan: null,
+      held: null,
       openDecision: { id: 8700, wakeTime: t - 4 * DAY, kind: 'ALERT', reasoning: '哨兵报 BTC 急跌，顺势做空一小档。', reason: null },
       closeDecision: { id: 8740, wakeTime: t - 3 * DAY - 4 * HOUR, kind: 'TRADE', reasoning: null, reason: '下跌动能衰竭，主动了结，不等目标位' },
       debrief: null,
@@ -380,7 +396,7 @@ const SYSTEM_PROMPT = `你是 Kairos，一个自主交易 agent。
 
 ## 工具
 交易类：open_position / close_position / set_stop_loss / set_take_profit / write_plan / cancel_order / get_account
-数据类：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / news_search
+数据类：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / news_search / trade_history
 
 不确定就查，不要猜价格。`;
 
@@ -433,6 +449,9 @@ BOLL        上 64,210 / 中 62,980 / 下 61,750
 ATR(14)     890.2
 成交量       较 20 根均量 +34%`;
 
+const TRADE_HISTORY_PREVIEW = `[{"positionId":480,"symbol":"ETHUSDT","side":"LONG","playType":"PULLBACK","marketState":"TRENDING","net":428.6,"maxFavorableR":3.27,"targetsHit":1,"targets":1,"minutesToHalfR":95},
+ {"positionId":465,"symbol":"SOLUSDT","side":"LONG","playType":"BREAKOUT","marketState":"UNSURE","net":-167.4,"maxFavorableR":0.28,"targetsHit":0,"targets":1,"minutesToHalfR":null}]`;
+
 const STRUCTURE_PREVIEW = `ETHUSDT 4h 结构
 区间：2,340 - 2,610（已震荡 9 根）
 当前价 2,462，位于区间中轨偏上（45%）
@@ -461,14 +480,16 @@ const buildRun = (): Frame[] => {
       delay: 300, event: 'model_end', data: {
         call: 1, text: CALL_TEXTS[0], toolCalls: [
           { id: 'tc_1a', name: 'klines', args: { symbol: 'BTCUSDT', interval: '4h', limit: 200 } },
-          { id: 'tc_1b', name: 'indicators', args: { symbol: 'BTCUSDT', interval: '4h' } },
+          { id: 'tc_1b', name: 'indicators', args: { symbol: 'BTCUSDT', interval: '4h', series: 24, fields: ['adx', 'boll_bandwidth'] } },
           { id: 'tc_1c', name: 'kline_structure', args: { symbol: 'ETHUSDT', interval: '4h' } },
+          { id: 'tc_1d', name: 'trade_history', args: {} },
         ],
       },
     },
     { delay: 900, event: 'tool_result', data: { call: 1, id: 'tc_1a', name: 'klines', status: 'ok', preview: KLINES_PREVIEW } },
     { delay: 700, event: 'tool_result', data: { call: 1, id: 'tc_1b', name: 'indicators', status: 'ok', preview: INDICATORS_PREVIEW } },
     { delay: 1100, event: 'tool_result', data: { call: 1, id: 'tc_1c', name: 'kline_structure', status: 'ok', preview: STRUCTURE_PREVIEW } },
+    { delay: 500, event: 'tool_result', data: { call: 1, id: 'tc_1d', name: 'trade_history', status: 'ok', preview: TRADE_HISTORY_PREVIEW } },
 
     // ---- 第 2 次调用：下手 ----
     { delay: 500, event: 'model_start', data: { call: 2 } },
@@ -476,7 +497,7 @@ const buildRun = (): Frame[] => {
     {
       delay: 300, event: 'model_end', data: {
         call: 2, text: CALL_TEXTS[1], toolCalls: [
-          { id: 'tc_2a', name: 'open_position', args: { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.08, leverage: 5, stopLossPrice: 62300, takeProfitPrice: 66500, playType: '趋势跟随' } },
+          { id: 'tc_2a', name: 'open_position', args: { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.08, leverage: 5, stopLossPrice: 62300, takeProfitPrice: 66500, playType: '趋势跟随', marketState: 'TRENDING', marketView: '4h 站稳 EMA20 之后每次回踩都收在 62,900 上方，看作单边上行', targetBasis: '66,500 是上一轮下跌的起点，过了 64,200 上方没有成交密集带' } },
           { id: 'tc_2b', name: 'set_stop_loss', args: { positionId: 501, stopLossPrice: 62300, reason: '成本已覆盖，移到保本上方' } },
           { id: 'tc_2c', name: 'close_position', args: { positionId: 88, reason: '清掉旧的 ETH 空单' } },
         ],
@@ -526,19 +547,21 @@ const decisionTrace = () => {
         n: 1, text: CALL_TEXTS[0], startedAt: startedAt + 900, endedAt: startedAt + 6200,
         toolCalls: [
           { id: 'tc_1a', name: 'klines', args: { symbol: 'BTCUSDT', interval: '4h', limit: 200 } },
-          { id: 'tc_1b', name: 'indicators', args: { symbol: 'BTCUSDT', interval: '4h' } },
+          { id: 'tc_1b', name: 'indicators', args: { symbol: 'BTCUSDT', interval: '4h', series: 24, fields: ['adx', 'boll_bandwidth'] } },
           { id: 'tc_1c', name: 'kline_structure', args: { symbol: 'ETHUSDT', interval: '4h' } },
+          { id: 'tc_1d', name: 'trade_history', args: {} },
         ],
         results: [
           { id: 'tc_1a', name: 'klines', status: 'ok', preview: KLINES_PREVIEW },
           { id: 'tc_1b', name: 'indicators', status: 'ok', preview: INDICATORS_PREVIEW },
           { id: 'tc_1c', name: 'kline_structure', status: 'ok', preview: STRUCTURE_PREVIEW },
+          { id: 'tc_1d', name: 'trade_history', status: 'ok', preview: TRADE_HISTORY_PREVIEW },
         ],
       },
       {
         n: 2, text: CALL_TEXTS[1], startedAt: startedAt + 6800, endedAt: startedAt + 21400,
         toolCalls: [
-          { id: 'tc_2a', name: 'open_position', args: { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.08, leverage: 5, stopLossPrice: 62300, takeProfitPrice: 66500, playType: '趋势跟随' } },
+          { id: 'tc_2a', name: 'open_position', args: { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.08, leverage: 5, stopLossPrice: 62300, takeProfitPrice: 66500, playType: '趋势跟随', marketState: 'TRENDING', marketView: '4h 站稳 EMA20 之后每次回踩都收在 62,900 上方，看作单边上行', targetBasis: '66,500 是上一轮下跌的起点，过了 64,200 上方没有成交密集带' } },
           { id: 'tc_2b', name: 'set_stop_loss', args: { positionId: 501, stopLossPrice: 62300, reason: '成本已覆盖，移到保本上方' } },
           { id: 'tc_2c', name: 'close_position', args: { positionId: 88, reason: '清掉旧的 ETH 空单' } },
         ],
