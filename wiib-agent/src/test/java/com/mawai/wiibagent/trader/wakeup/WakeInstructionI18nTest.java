@@ -90,7 +90,7 @@ class WakeInstructionI18nTest {
 
     /** 波动警报叫醒的单币轮开场白 */
     private String alertOpening(AiTrader t, String observation, AgentLang lang, boolean webSearch) {
-        return flows.singleInstruction(t, "BTCUSDT", List.of(alert()), BOUNDARY, null, observation, "", "", lang, webSearch);
+        return flows.singleInstruction(t, "BTCUSDT", List.of(alert()), BOUNDARY, null, observation, "", "", "", lang, webSearch);
     }
 
     /** 整盘观察包：除了在盯的条件和补报的命中，别的都给空 */
@@ -189,7 +189,7 @@ class WakeInstructionI18nTest {
                 event(TradeEvent.LIMIT_FILLED), event(TradeEvent.STOP_LOSS), event(TradeEvent.LIQUIDATION));
         for (boolean webSearch : new boolean[]{false, true}) {
             PromptI18nAssertions.assertNoCjk("英文单币轮开场白", flows.singleInstruction(trader(), "BTCUSDT", triggers,
-                    BOUNDARY, null, "", "", "", AgentLang.EN, webSearch));
+                    BOUNDARY, null, "", "", "", "", AgentLang.EN, webSearch));
         }
         Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.EN, "trader.mark.conclusion"));
         for (String key : List.of("single.search", "single.closing", "single.exhausted")) {
@@ -640,7 +640,7 @@ class WakeInstructionI18nTest {
     void 单币轮开场白说上次看这个币() {
         long seen = BOUNDARY - 600_000L;
         for (AgentLang lang : AgentLang.values()) {
-            String single = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert()), BOUNDARY, seen, "", "", "", lang, false);
+            String single = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert()), BOUNDARY, seen, "", "", "", "", lang, false);
             String book = flows.stageOneInstruction(trader(), List.of(alert()), BOUNDARY, seen, "", "", lang, false);
             assertThat(single).contains(prompts.get(lang, "trader.wake.alertLastSeen", Map.of("symbol", "BTCUSDT",
                     "lastWake", prompts.get(lang, "trader.wake.alertWakeAt", Map.of("time", TIME_FMT.format(Instant.ofEpochMilli(seen)), "minutes", 10)),
@@ -669,7 +669,7 @@ class WakeInstructionI18nTest {
                 event(TradeEvent.STOP_LOSS), "这个币的仓位已经没了",
                 event(TradeEvent.LIQUIDATION), "这个币的仓位已经没了");
         asked.forEach((trigger, question) -> assertThat(flows.singleInstruction(trader(), "BTCUSDT", List.of(trigger),
-                BOUNDARY, null, "", "", "", AgentLang.ZH, true))
+                BOUNDARY, null, "", "", "", "", AgentLang.ZH, true))
                 .contains(question)
                 .contains("本轮分三段")
                 .contains("开仓、加仓、反手之前，要先取得足够明确的信息"));

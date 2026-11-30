@@ -1541,7 +1541,7 @@ class TraderWakeupLoopTest {
         TradeEvent e = new TradeEvent(TradeEvent.STOP_LOSS, 42L, 9L, null, "ETHUSDT", "SHORT",
                 new BigDecimal("0.50"), new BigDecimal("2377.0"), new BigDecimal("-13.1"), 1785171600000L + 600_000L);
 
-        String opening = flows.singleInstruction(trader(), "ETHUSDT", List.of(new EventTrigger(e)), e.at(), null, "", "", "", AgentLang.ZH, false);
+        String opening = flows.singleInstruction(trader(), "ETHUSDT", List.of(new EventTrigger(e)), e.at(), null, "", "", "", "", AgentLang.ZH, false);
 
         assertThat(opening).contains("持仓事件（")
                 .contains("ETHUSDT SHORT 止损单已触发，平掉 0.5 @2377")
@@ -1561,7 +1561,7 @@ class TraderWakeupLoopTest {
         EventTrigger event = new EventTrigger(new TradeEvent(TradeEvent.LIMIT_FILLED, 99L, 9L, 100L, "BTCUSDT", "LONG",
                 new BigDecimal("0.5"), new BigDecimal("63000"), null, base + 660_000L));
 
-        String opening = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L, null, "", "", "", AgentLang.ZH, false);
+        String opening = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L, null, "", "", "", "", AgentLang.ZH, false);
 
         assertThat(opening).contains("接连发生了 2 件事");
         assertThat(opening.indexOf("- 行情波动警报")).isLessThan(opening.indexOf("- 持仓事件（"));

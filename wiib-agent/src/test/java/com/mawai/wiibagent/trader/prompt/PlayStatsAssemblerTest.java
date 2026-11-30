@@ -208,27 +208,25 @@ class PlayStatsAssemblerTest {
     }
 
     /**
-     * 按开仓时的行情判断分桶、止盈到达、最近 10 笔三行。11 笔多单入场 100、止损 98（R=2），最近的在前：
-     * 前 6 笔震荡（第 3 笔赚 20，其余各亏 10），再 3 笔单边各赚 30（没设止盈），1 笔说不准亏 5，最早 1 笔老计划没写、赚 15。
-     * 设了止盈 104 的 8 笔里，第 3 笔和最早那笔持仓期间到过 104；没到的 6 笔里，第 1 笔和说不准那笔途中到过 +0.5R
+     * 止盈到达、最近 10 笔两行，开仓时的行情判断不再分桶。11 笔多单入场 100、止损 98（R=2），最近的在前：
+     * 前 6 笔里第 3 笔赚 20、其余各亏 10，再 3 笔各赚 30（没设止盈），1 笔亏 5，最早 1 笔赚 15。
+     * 设了止盈 104 的 8 笔里，第 3 笔和最早那笔持仓期间到过 104；没到的 6 笔里，第 1 笔和第 10 笔途中到过 +0.5R
      */
     @Test
-    void marketStateTargetReachAndRecentLines() {
-        String[] states = {"RANGING", "RANGING", "RANGING", "RANGING", "RANGING", "RANGING", "TRENDING", "TRENDING", "TRENDING", "UNSURE", null};
+    void targetReachAndRecentLines() {
         String[] pnls = {"-10", "-10", "20", "-10", "-10", "-10", "30", "30", "30", "-5", "15"};
         String[] highs = {"102", "100.5", "104.5", "100.5", "100.5", "100.5", null, null, null, "101.5", "105"};
         List<FuturesPositionDTO> positions = new ArrayList<>();
         List<AiTraderPlan> plans = new ArrayList<>();
         // 这批单子的 K 线一次取回，旧在前
         List<KlineBar> bars = new ArrayList<>();
-        for (int i = 0; i < states.length; i++) {
-            long open = T0 + (states.length - i) * 7200_000L;
+        for (int i = 0; i < pnls.length; i++) {
+            long open = T0 + (pnls.length - i) * 7200_000L;
             FuturesPositionDTO p = pos(pnls[i], open);
             p.setEntryPrice(new BigDecimal("100"));
             p.setClosedPrice(new BigDecimal("99"));
             positions.add(p);
             AiTraderPlan pl = plan("PULLBACK", open, false);
-            pl.setMarketState(states[i]);
             pl.setStopLossPrice(new BigDecimal("98"));
             if (highs[i] != null) {
                 pl.setTakeProfitsJson("[{\"price\":104,\"percent\":100}]");
@@ -246,23 +244,66 @@ class PlayStatsAssemblerTest {
         when(planMapper.selectList(any())).thenReturn(plans);
 
         assertThat(assembler.assemble(trader(), AgentLang.ZH))
-                .contains("按开仓时的行情判断：单边 3笔（样本不足） ｜ 震荡 6笔 1胜5负 合计-30.00 USDT ｜ 说不准 1笔（样本不足） ｜ 没写 1笔（样本不足）\n")
                 .contains("止盈到达（止盈档按首批下单时设的，加仓时改的不算）：设了止盈 8 笔，持仓期间到过第一档 2 笔；没到的 6 笔里，途中到过 +0.5R 的 2 笔\n")
-                .contains("最近 10 笔：4胜6负 合计+55.00 USDT ｜ 开仓时判断 单边 3 笔、震荡 6 笔、说不准 1 笔 ｜ 持仓期间到过第一档止盈 1 笔\n");
-        assertThat(assembler.assemble(trader(), AgentLang.EN))
-                .contains("By market state at entry: trending 3 trades (insufficient sample) | ranging 6 trades, 1W 5L, total -30.00 USDT")
-                .contains("Last 10 trades: 4W 6L, total +55.00 USDT | market state at entry: trending 3, ranging 6, unsure 1 |");
+                .contains("最近 10 笔：4胜6负 合计+55.00 USDT\n")
+                .doesNotContain("行情判断");
+        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("Last 10 trades: 4W 6L, total +55.00 USDT\n");
     }
 
-    /** 不够样本线的最近几笔只给笔数；老计划没写行情判断的单列；一笔都没设止盈就没有止盈到达那一行 */
+    /** 不够样本线的最近几笔只给笔数；一笔都没设止盈就没有止盈到达那一行 */
     @Test
     void recentLineUnderTheSampleLineGivesCountsOnly() {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos("10", T0), pos("-5", T0 + 7200_000L)));
         when(planMapper.selectList(any())).thenReturn(List.of(plan("PULLBACK", T0, false), plan("PULLBACK", T0 + 7200_000L, false)));
 
         assertThat(assembler.assemble(trader(), AgentLang.ZH))
-                .contains("最近 2 笔（样本不足，不给胜负）｜ 开仓时判断 单边 0 笔、震荡 0 笔、说不准 0 笔、没写 2 笔 ｜ 持仓期间到过第一档止盈 0 笔\n")
+                .contains("最近 2 笔（样本不足，不给胜负）\n")
                 .doesNotContain("止盈到达");
+    }
+
+    /**
+     * 单币轮只给两行：止盈到达只算这个币，最近几笔算全部币；按标签、入场方式、按币那几行不给。
+     * 两笔 BTC 多单入场 100、止损 98、止盈 104：新的那笔最高到过 104.5，旧的只到 100.5；一笔 ETH 也到过止盈，不算进 BTC 那一行
+     */
+    @Test
+    void symbolBlockGivesThatSymbolsTargetReachAndTheRecentTradesOfEverySymbol() {
+        long ethOpen = T0 + 2 * 7200_000L, btcNew = T0 + 7200_000L;
+        FuturesPositionDTO eth = pos("-5", ethOpen);
+        eth.setSymbol("ETHUSDT");
+        List<FuturesPositionDTO> positions = List.of(eth, pos("20", btcNew), pos("-10", T0));
+        List<AiTraderPlan> plans = new ArrayList<>();
+        for (FuturesPositionDTO p : positions) {
+            p.setEntryPrice(new BigDecimal("100"));
+            p.setClosedPrice(new BigDecimal("99"));
+            AiTraderPlan pl = plan("PULLBACK", p.getId(), false);
+            pl.setSymbol(p.getSymbol());
+            pl.setStopLossPrice(new BigDecimal("98"));
+            pl.setTakeProfitsJson("[{\"price\":104,\"percent\":100}]");
+            plans.add(pl);
+        }
+        when(historyStore.load(eq("ETHUSDT"), eq("5m"), anyLong(), anyLong())).thenReturn(bars(ethOpen, "105"));
+        List<KlineBar> btcBars = new ArrayList<>(bars(T0, "100.5"));
+        btcBars.addAll(bars(btcNew, "104.5"));
+        when(historyStore.load(eq("BTCUSDT"), eq("5m"), anyLong(), anyLong())).thenReturn(btcBars);
+        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
+        when(planMapper.selectList(any())).thenReturn(plans);
+
+        assertThat(assembler.assembleForSymbol(trader(), "BTCUSDT", AgentLang.ZH))
+                .startsWith("————— 本局战绩（代码统计，盈亏已计入手续费与资金费；止盈到达只算 BTCUSDT 的单子，最近几笔算全部币；")
+                .contains("：设了止盈 2 笔，持仓期间到过第一档 1 笔；没到的 1 笔里，途中到过 +0.5R 的 0 笔\n")
+                .contains("最近 3 笔（样本不足，不给胜负）\n")
+                .doesNotContain("PULLBACK").doesNotContain("按入场方式").doesNotContain("按币");
+        assertThat(assembler.assembleForSymbol(trader(), "BTCUSDT", AgentLang.EN))
+                .contains("take-profit reach counts BTCUSDT trades only");
+    }
+
+    /** 一笔单子开仓那根和下一根 5m：开仓那根收在 100，下一根最高到 high */
+    private static List<KlineBar> bars(long open, String high) {
+        return List.of(
+                new KlineBar(open, open + 299_999L, new BigDecimal("100"), new BigDecimal("100.2"),
+                        new BigDecimal("99.8"), new BigDecimal("100"), BigDecimal.ONE),
+                new KlineBar(open + 300_000L, open + 599_999L, new BigDecimal("100"), new BigDecimal(high),
+                        new BigDecimal("99.5"), new BigDecimal("100"), BigDecimal.ONE));
     }
 
     /**

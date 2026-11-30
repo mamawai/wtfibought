@@ -7,9 +7,7 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
-import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
-import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
@@ -28,15 +26,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 本局论点战绩统计（纯代码，可单测）：sim 已平仓位 ⟵配对⟶ 本局计划，按论点标签聚合成
- * 统计块，另按入场方式、按币、按开仓时写的行情判断各分一次桶，再加止盈到达一行、最近 {@value #RECENT} 笔一行
- * （后两行用持仓期间的路径事实 {@link CaseFileBuilder#held}）。两份：交易员每轮开场白的（{@link #assemble}），
- * 复盘素材和指令生成器的多一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。配对复用 {@link TradePairing#pairAll}——复盘/竞技场/统计
+ * 统计块，另按入场方式、按币各分一次桶，再加止盈到达一行（用持仓期间的路径事实 {@link CaseFileBuilder#held}）、
+ * 最近 {@value #RECENT} 笔一行。三份：整盘轮开场白的（{@link #assemble}）；单币轮开场白的只有这个币的止盈到达和
+ * 最近几笔（{@link #assembleForSymbol}）；复盘素材和指令生成器的多一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。
+ * 配对复用 {@link TradePairing#pairAll}——复盘/竞技场/统计
  * 三处必须同一套算法。事实裁定归代码，模型只许引用不许自算，与复盘战绩表同一条纪律。
  * <p>
  * stale 过滤在<b>配对之后</b>：被忽略的计划仍参与配对占位，先滤后配会让它的仓位
@@ -70,6 +68,25 @@ public class PlayStatsAssembler {
     /** 交易员每轮开场白的统计块；本局无可统计交易或任何失败 → null（不注入） */
     public String assemble(AiTrader t, AgentLang lang) {
         return orAbsent(t, () -> block(settled(t), "", lang));
+    }
+
+    /** 单币轮开场白的统计块：这个币的止盈到达，和全部币的最近几笔；本局无可统计交易或任何失败 → null（不注入） */
+    public String assembleForSymbol(AiTrader t, String symbol, AgentLang lang) {
+        return orAbsent(t, () -> {
+            List<Settled> trades = settled(t);
+            if (trades.isEmpty()) {
+                return null;
+            }
+            StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsHeaderSymbol",
+                    Map.of("symbol", symbol))).append('\n');
+            String targets = targetLine(trades.stream().filter(s -> symbol.equals(s.pos().getSymbol())).toList(), lang);
+            if (targets != null) {
+                sb.append(targets).append('\n');
+            }
+            sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
+            sb.append(prompts.get(lang, "trader.label.playStatsFooter")).append('\n');
+            return sb.toString();
+        });
     }
 
     /** 复盘素材和指令生成器的统计块：比开场白那份多一段开仓后不动的重放汇总，样本够了才带 */
@@ -119,7 +136,7 @@ public class PlayStatsAssembler {
         return picked.stream().map(pos -> new Settled(pos, planByPos.get(pos), held.get(pos.getId()))).toList();
     }
 
-    /** 成文：标签行、入场方式行、按币行、按行情判断行、止盈到达行、最近几笔行，extra 接在后面，最后是 footer；一笔都没有返回 null */
+    /** 成文：标签行、入场方式行、按币行、止盈到达行、最近几笔行，extra 接在后面，最后是 footer；一笔都没有返回 null */
     private String block(List<Settled> trades, String extra, AgentLang lang) {
         if (trades.isEmpty()) {
             return null;
@@ -130,10 +147,6 @@ public class PlayStatsAssembler {
         int unknownEntry = 0;
         // 再按币分一次桶
         Map<String, List<BigDecimal>> bySymbol = new LinkedHashMap<>();
-        // 再按开仓时写的行情判断分一次桶：单边、震荡、说不准、老计划没写的，这个顺序，空桶不列
-        Map<String, List<BigDecimal>> byMarket = new LinkedHashMap<>();
-        TradeGuard.MARKET_STATES.forEach(state -> byMarket.put(CaseFileRenderer.marketKey(state), new ArrayList<>()));
-        byMarket.put(CaseFileRenderer.marketKey(null), new ArrayList<>());
         for (Settled s : trades) {
             BigDecimal pnl = s.pos().getClosedPnl();
             byPlay.computeIfAbsent(s.plan().getPlayType(), k -> new ArrayList<>()).add(pnl);
@@ -144,9 +157,7 @@ public class PlayStatsAssembler {
                 byEntry.computeIfAbsent(entry, k -> new ArrayList<>()).add(pnl);
             }
             bySymbol.computeIfAbsent(s.pos().getSymbol(), k -> new ArrayList<>()).add(pnl);
-            byMarket.get(CaseFileRenderer.marketKey(s.plan().getMarketState())).add(pnl);
         }
-        byMarket.values().removeIf(List::isEmpty);
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsHeader",
                 Map.of("n", trades.size()))).append('\n');
         byPlay.entrySet().stream()
@@ -158,8 +169,6 @@ public class PlayStatsAssembler {
         sb.append(prompts.get(lang, "trader.label.playStatsSymbolLine", Map.of("rows", bucketRows(
                 bySymbol.entrySet().stream().sorted((a, b) -> b.getValue().size() - a.getValue().size()).toList(),
                 symbol -> symbol, lang)))).append('\n');
-        sb.append(prompts.get(lang, "trader.label.playStatsMarketLine", Map.of("rows", bucketRows(byMarket.entrySet(),
-                key -> prompts.get(lang, "trader.label.marketState." + key), lang)))).append('\n');
         String targets = targetLine(trades, lang);
         if (targets != null) {
             sb.append(targets).append('\n');
@@ -187,21 +196,12 @@ public class PlayStatsAssembler {
                 "n", withTargets.size(), "hit", hit, "missed", withTargets.size() - hit, "half", half));
     }
 
-    /** 最近几笔一行：胜负与合计（不够样本线的不给）、开仓时三种行情判断各几笔（老计划没写的有才列）、持仓期间到过第一档止盈几笔 */
+    /** 最近几笔一行：胜负与合计，不够样本线的只给笔数 */
     private String recentLine(List<Settled> recent, AgentLang lang) {
-        Map<String, Long> states = recent.stream().collect(Collectors.groupingBy(
-                s -> CaseFileRenderer.marketKey(s.plan().getMarketState()), Collectors.counting()));
-        long unwritten = states.getOrDefault(CaseFileRenderer.marketKey(null), 0L);
         List<BigDecimal> pnls = recent.stream().map(s -> s.pos().getClosedPnl()).toList();
         long wins = pnls.stream().filter(p -> p.signum() > 0).count();
         return prompts.get(lang, recent.size() < MIN_SAMPLE ? "trader.label.playStatsRecentLineSmall" : "trader.label.playStatsRecentLine",
-                Map.of("n", recent.size(), "wins", wins, "losses", recent.size() - wins, "pnl", signedSum(pnls),
-                        "trending", states.getOrDefault("trending", 0L),
-                        "ranging", states.getOrDefault("ranging", 0L),
-                        "unsure", states.getOrDefault("unsure", 0L),
-                        "unwritten", unwritten == 0 ? ""
-                                : prompts.get(lang, "trader.label.playStatsRecentUnwritten", Map.of("n", unwritten)),
-                        "hit", recent.stream().filter(s -> reachedFirstTarget(s.held())).count()));
+                Map.of("n", recent.size(), "wins", wins, "losses", recent.size() - wins, "pnl", signedSum(pnls)));
     }
 
     /** 首批档的入场方式；旧计划从入场上下文取。 */

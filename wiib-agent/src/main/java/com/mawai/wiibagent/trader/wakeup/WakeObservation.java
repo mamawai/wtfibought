@@ -239,6 +239,12 @@ public class WakeObservation {
         return sb.toString();
     }
 
+    /** 单币轮的战绩块：这个币的止盈到达和最近几笔；没有返回空串 */
+    String coinStats(AiTrader trader, String symbol, AgentLang lang) {
+        String stats = playStats.assembleForSymbol(trader, symbol, lang);
+        return stats == null ? "" : "\n" + stats;
+    }
+
     /** 可交易币按币码排好；大盘参考不在里面的排在最前 */
     static List<String> board(Collection<String> tradable) {
         List<String> out = new ArrayList<>();

@@ -75,12 +75,15 @@ trader:
       looked at it (computed by code from closed 5m candles; only a whole-board round or the round handling that one
       symbol counts, so the starting point can differ per symbol - go by the span each row states); a whole-board round also carries a
       BTCUSDT row even when you cannot trade it
-    - [Recent wake-ups]: time, status, equity and tools used over the last few rounds; thesis record: this round's settled
-      trades tallied by thesis tag, entry type, symbol and the market state written at entry, plus a take-profit line
-      (whether trades with a take-profit reached the first rung while held) and a line for the last 10 trades, computed
-      by code; quote only, never recompute. The record only describes how those past trades turned out; it is never a
-      reason on its own to open or not to open. A play or market you have not traded has no record, which does not mean
-      it cannot work
+    - [Recent wake-ups]: time, status, equity and tools used over the last few rounds
+    - Thesis record (this round's settled trades, computed by code; quote only, never recompute):
+      · wins, losses and PnL by thesis tag, entry type and symbol: these only describe how those past trades turned out
+        and are never a reason on their own to open or not to open; a play or market you have not traded has no record,
+        which does not mean it cannot work
+      · take-profit reach: whether trades with a take-profit reached the first rung while held; it checks whether your
+        targets are within reach, a reconciliation of how you set targets, and says nothing about whether to open
+      · last 10 trades: only your recent form
+      In a round that handles a single symbol, only that symbol's take-profit reach and the last 10 trades are given
     - Market snapshot: per symbol the mark price, the change over the last 1h / 4h / 24h and the funding rate;
       then a US equities reference: Nasdaq 100 futures, S&P 500 futures and VIX with price and change vs the
       previous close (Yahoo, up to 15 minutes late); [Economic calendar]: US high-impact macro events
@@ -303,6 +306,8 @@ trader:
     equity: equity {{value}}
     # Play-type stats block (assembled by PlayStatsAssembler): quote only, never recompute
     playStatsHeader: "————— This round's thesis record (code-computed, last {{n}} settled trades, PnL net of fees and funding; quote only, never recompute) —————"
+    # The stats block of a single-symbol round has two lines only: that symbol's take-profit reach and the last trades across every symbol
+    playStatsHeaderSymbol: "————— This round's record (code-computed, PnL net of fees and funding; take-profit reach counts {{symbol}} trades only, the last trades cover every symbol; quote only, never recompute) —————"
     playStatsRow: "{{play}}: {{n}} trades, {{wins}}W {{losses}}L, total PnL {{pnl}} USDT"
     playStatsRowSmall: "{{play}}: {{n}} trades (insufficient sample, disregard)"
     # The same settled trades bucketed once more by entry type; trades whose entry context did not record it are only counted
@@ -314,20 +319,16 @@ trader:
     playStatsBucketRowSmall: "{{name}} {{n}} trades (insufficient sample)"
     playStatsEntrySep: " | "
     playStatsEntryUnknown: "; entry type not recorded for {{n}} more"
-    # The same settled trades bucketed once more by the market state written at entry (trending, ranging, unsure; older plans that wrote none get their own bucket)
-    playStatsMarketLine: "By market state at entry: {{rows}}"
     # Of the trades whose initial entry set a take-profit, how many reached the first rung while held, and of those that did not, how many reached +0.5R along the way; absent when no trade set one
     playStatsTargetLine: "Take-profit reached (rungs as set by the initial entry; rungs changed by a later add do not count): {{n}} trades set one, {{hit}} reached the first rung while held; of the {{missed}} that did not, {{half}} had reached +0.5R along the way"
-    # The last 10 trades on their own line; no win/loss below the sample line
-    playStatsRecentLine: "Last {{n}} trades: {{wins}}W {{losses}}L, total {{pnl}} USDT | market state at entry: trending {{trending}}, ranging {{ranging}}, unsure {{unsure}}{{unwritten}} | reached the first take-profit rung while held: {{hit}}"
-    playStatsRecentLineSmall: "Last {{n}} trades (insufficient sample, no win/loss given) | market state at entry: trending {{trending}}, ranging {{ranging}}, unsure {{unsure}}{{unwritten}} | reached the first take-profit rung while held: {{hit}}"
-    # Among the last trades, older plans that wrote no market state; follows unsure only when there are any
-    playStatsRecentUnwritten: ", not written {{n}}"
+    # The last 10 trades on their own line, wins, losses and total only; below the sample line only the count
+    playStatsRecentLine: "Last {{n}} trades: {{wins}}W {{losses}}L, total {{pnl}} USDT"
+    playStatsRecentLineSmall: "Last {{n}} trades (insufficient sample, no win/loss given)"
     playStatsEntry:
       ladder: ladder
       limit: limit
       market: market
-    # What the market state written at entry (marketState) is called; shared by the stats block, the fact sheet and the unified review. A plan that never wrote one is "not written"
+    # What the market state written at entry (marketState) is called; shared by the fact sheet and the unified review. A plan that never wrote one is "not written"
     marketState:
       trending: trending
       ranging: ranging
