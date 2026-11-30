@@ -2,6 +2,7 @@ package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.LlmClient;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
@@ -17,6 +18,7 @@ import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
+import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
@@ -53,6 +55,8 @@ class WakeSession {
     private final WhaleToolkit whaleToolkit;
     private final NewsToolkit newsToolkit;
     private final CrossAssetToolkit crossAssetToolkit;
+    /** 只为挂 trade_history：它自己过去的单子是怎么走的 */
+    private final DebriefToolkit debriefToolkit;
     private final LocalizedToolCallbacks localizedTools;
     private final PromptCatalog prompts;
     /** 限时跑会话：到点或关停叫停都走同一条收尾路 */
@@ -75,7 +79,7 @@ class WakeSession {
      * @param decision  动作轨迹和用量记到它上面
      * @param inbox     每次调模型前问一次：这段时间插进来的话
      */
-    Outcome run(UsageTrackingChatModel model, boolean webSearch, String systemPrompt, WakeFlows.Flow flow,
+    Outcome run(UsageTrackingChatModel model, boolean webSearch, String systemPrompt, WakeFlows.Flow flow, AiTrader trader,
                 TradeTools tradeTools, AgentLang lang, long deadline, AiTraderDecision decision, TraderLiveHub.Run run,
                 Supplier<List<Message>> inbox) throws Exception {
         String instruction = flow.opening();
@@ -84,7 +88,7 @@ class WakeSession {
         // 不强制 tool_choice："先读事实、用工具求证"写在开场白的问题里
         // 开了联网搜索的多挂一个 web_search：搜索单独发一次请求，用量记在同一轮账上
         LlmClient client = LlmClient.builder().model(model).systemPrompt(systemPrompt)
-                .tools(wakeTools(lang, tradeTools, webSearch
+                .tools(wakeTools(trader, lang, tradeTools, webSearch
                         ? new WebSearchTool(model, prompts.get(lang, "trader.wake.searchInstruction")) : null))
                 .build();
         // 被保险丝拦下的调用回的那句占位
@@ -171,12 +175,13 @@ class WakeSession {
      * 包私有：单测直接调它，验的才是建循环时真正挂上去的那批工具，而不是测试里另抄一份清单。
      * <p>
      * 快讯工具的语言在这里烤进实例（英文取译文，缺译文回落中文原文）——取哪门语言的新闻不是模型的选择。
+     * 历史单子只挂 trade_history，不挂单笔复盘用的 round_detail。
      *
      * @param webSearch 联网搜索工具，没开联网搜索时为 null，不挂
      */
-    List<ToolCallback> wakeTools(AgentLang lang, TradeTools tradeTools, WebSearchTool webSearch) {
+    List<ToolCallback> wakeTools(AiTrader trader, AgentLang lang, TradeTools tradeTools, WebSearchTool webSearch) {
         List<Object> toolkits = new ArrayList<>(List.of(tradeTools, indicatorToolkit, marketToolkit, derivativesToolkit,
-                whaleToolkit, crossAssetToolkit, newsToolkit.boundTo(lang)));
+                whaleToolkit, crossAssetToolkit, newsToolkit.boundTo(lang), debriefToolkit.tradeHistoryFor(trader, lang)));
         if (webSearch != null) {
             toolkits.add(webSearch);
         }

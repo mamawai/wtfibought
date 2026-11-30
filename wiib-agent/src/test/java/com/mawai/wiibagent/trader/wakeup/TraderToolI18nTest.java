@@ -3,9 +3,11 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
+import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
@@ -27,6 +29,9 @@ import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
+import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.learning.CaseFileRenderer;
+import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.trader.DecisionText;
@@ -75,6 +80,10 @@ class TraderToolI18nTest {
 
     private final PromptCatalog prompts = new PromptCatalog();
     private final BinanceRestClient binance = mock(BinanceRestClient.class);
+    private final DebriefToolkit debriefToolkit = new DebriefToolkit(mock(AiTraderDecisionMapper.class),
+            mock(AiTraderPlanMapper.class), mock(SimTradeClient.class),
+            new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts));
+    private final AiTrader trader = new AiTrader();
 
     private final WakeSession runner = new WakeSession(
             new IndicatorToolkit(new KlineFetcher(binance, 60_000)),
@@ -83,7 +92,7 @@ class TraderToolI18nTest {
             new WhaleToolkit(mock(WhaleQueryService.class)),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             new CrossAssetToolkit(mock(CrossAssetService.class)),
-            new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns());
+            debriefToolkit, new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns());
 
     /** 只做反射扫描的壳：工具方法一个都不会被调起来，依赖给 null 即可 */
     private final TradeTools tradeTools = new TradeTools(
@@ -95,7 +104,7 @@ class TraderToolI18nTest {
             mock(EntryContext.class), _ -> true, new AccountGate());
 
     private Map<String, String> descriptions(AgentLang lang) {
-        return runner.wakeTools(lang, tradeTools, null).stream().collect(Collectors.toMap(
+        return runner.wakeTools(trader, lang, tradeTools, null).stream().collect(Collectors.toMap(
                 cb -> cb.getToolDefinition().name(), cb -> cb.getToolDefinition().description()));
     }
 
@@ -108,7 +117,8 @@ class TraderToolI18nTest {
                         new WhaleToolkit(mock(WhaleQueryService.class)),
                         new CrossAssetToolkit(mock(CrossAssetService.class)),
                         new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class))
-                                .boundTo(AgentLang.EN)))
+                                .boundTo(AgentLang.EN),
+                        debriefToolkit.tradeHistoryFor(trader, AgentLang.EN)))
                 .map(cb -> cb.getToolDefinition().name())
                 .collect(Collectors.toSet());
     }
@@ -129,10 +139,16 @@ class TraderToolI18nTest {
         assertThat(descriptions(AgentLang.ZH).keySet()).isEqualTo(annotatedNames());
     }
 
+    /** 查自己过去的单子挂 trade_history；单笔复盘用的 round_detail 不挂 */
+    @Test
+    void 唤醒挂历史单子不挂轮次详情() {
+        assertThat(descriptions(AgentLang.ZH).keySet()).contains("trade_history").doesNotContain("round_detail");
+    }
+
     /** 换描述不能把自动推导的 inputSchema 弄丢：参数没了模型就调不动工具 */
     @Test
     void 参数与schema照旧由注解推导() {
-        ToolCallback open = runner.wakeTools(AgentLang.EN, tradeTools, null).stream()
+        ToolCallback open = runner.wakeTools(trader, AgentLang.EN, tradeTools, null).stream()
                 .filter(cb -> "open_position".equals(cb.getToolDefinition().name()))
                 .findFirst().orElseThrow();
         assertThat(open.getToolDefinition().inputSchema())
@@ -143,7 +159,7 @@ class TraderToolI18nTest {
         assertThat(schema.path("properties").path("entries").path("items").path("required").toString()).isEqualTo("[\"quantity\"]");
         assertThat(schema.path("properties").has("quantity")).isFalse();
         assertThat(schema.path("properties").has("orderType")).isFalse();
-        var cancel = runner.wakeTools(AgentLang.EN, tradeTools, null).stream()
+        var cancel = runner.wakeTools(trader, AgentLang.EN, tradeTools, null).stream()
                 .filter(cb -> "cancel_order".equals(cb.getToolDefinition().name())).findFirst().orElseThrow();
         assertThat(MAPPER.readTree(cancel.getToolDefinition().inputSchema()).path("required").toString())
                 .isEqualTo("[\"orderIds\",\"reason\"]");
@@ -170,7 +186,7 @@ class TraderToolI18nTest {
                 new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.EN, null),
                 prompts, new MessageCatalog(), mock(EntryContext.class), _ -> true, new AccountGate());
-        ToolCallback cb = runner.wakeTools(AgentLang.EN, bound, null).stream()
+        ToolCallback cb = runner.wakeTools(trader, AgentLang.EN, bound, null).stream()
                 .filter(t -> "open_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         String result = cb.call("{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"entries\":" + entries
                 + ",\"leverage\":10,\"stopLossPrice\":95000,\"playType\":\"PULLBACK\",\"signalsUsed\":\"support\",\"invalidationCondition\":\"support breaks\""

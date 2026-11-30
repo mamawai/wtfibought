@@ -14,6 +14,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -30,14 +31,16 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 单笔复盘的两个查历史工具：轮次详情先给总览（回执只带开头）、按调用序号再给全文，别人的轮和复盘行不给；
- * 历史单子不给编号是清单、给编号是那一笔的事实表和单笔复盘。
+ * 查历史的两个工具：轮次详情先给总览（回执只带开头）、按调用序号再给全文，别人的轮和复盘行不给；
+ * 历史单子不给编号是清单（带开仓时的行情判断和持仓期间的路径），给编号是那一笔的事实表和单笔复盘。
  */
 class DebriefToolkitTest {
 
@@ -53,8 +56,9 @@ class DebriefToolkitTest {
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
+    private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final DebriefToolkit toolkit = new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
-            new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(new PromptCatalog()));
+            new CaseFileBuilder(historyStore), new CaseFileRenderer(new PromptCatalog()));
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -95,7 +99,7 @@ class DebriefToolkitTest {
     @Test
     void roundDetailGivesToolsOverviewThenOneCallOrTheOpening() {
         when(decisionMapper.selectOne(any())).thenReturn(round(AiTraderDecision.KIND_TRADE, trace()));
-        DebriefToolkit.Tools tools = toolkit.boundTo(trader(), AgentLang.ZH);
+        DebriefToolkit.RoundDetailTool tools = toolkit.roundDetailFor(trader());
 
         String overview = tools.roundDetail(901L, null, null);
 
@@ -173,15 +177,27 @@ class DebriefToolkitTest {
         AiTraderPlan plan = new AiTraderPlan();
         plan.setPositionId(42L);
         plan.setPlayType("BREAKOUT");
+        plan.setMarketState("RANGING");
+        plan.setMarketView("99000~101500 来回");
+        plan.setStopLossPrice(new BigDecimal("98000"));
+        plan.setTakeProfitsJson("[{\"price\":103000,\"percent\":100}]");
         AiTraderPlan stale = new AiTraderPlan();
         stale.setPositionId(43L);
         stale.setStale(true);
         when(planMapper.selectList(any())).thenReturn(List.of(plan, stale));
+        // R = 2000：成交那根只认收盘 100600，下一根最高 101200 是 +0.6R（第 5 分钟），没到 103000；平仓那根开 99500
+        when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, "100000", "100800", "99800", "100600"),
+                bar(T0 + 300_000L, "100600", "101200", "100400", "101000"),
+                bar(T0 + H, "99500", "99600", "98900", "99000")));
 
         String list = toolkit.tradeHistory(trader(), AgentLang.ZH, null);
 
-        // 主人标了不算数的那笔不列
+        // 主人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径
         assertThat(list).contains("\"positionId\":42").contains("\"playType\":\"BREAKOUT\"")
+                .contains("\"marketState\":\"RANGING\"").contains("\"marketView\":\"99000~101500 来回\"")
+                .contains("\"maxFavorableR\":0.60").contains("\"targetsHit\":0").contains("\"targets\":1")
+                .contains("\"minutesToHalfR\":5")
                 .contains("\"closeManner\":\"stopLoss\"").doesNotContain("ETHUSDT");
 
         AiTraderDecision debrief = new AiTraderDecision();
@@ -192,5 +208,10 @@ class DebriefToolkitTest {
 
         assertThat(one).contains("\"factSheet\":\"- [42] BTCUSDT LONG ").contains("\"debrief\":\"【单笔复盘】");
         assertThat(toolkit.tradeHistory(trader(), AgentLang.ZH, 43L)).contains("\"available\":false");
+    }
+
+    private static KlineBar bar(long openTime, String o, String h, String l, String c) {
+        return new KlineBar(openTime, openTime + 299_999L, new BigDecimal(o), new BigDecimal(h), new BigDecimal(l),
+                new BigDecimal(c), BigDecimal.ONE);
     }
 }

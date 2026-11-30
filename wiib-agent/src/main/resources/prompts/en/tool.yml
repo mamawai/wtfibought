@@ -471,9 +471,16 @@ tool:
 
   trade_history: |-
     The closed trades of this round. Without positionId: the list, newest first, at most 50, each with position id, symbol,
-    side, setup type, open and close times (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated) and net P&L.
-    With positionId: that trade's fact sheet (factSheet, written the same way as the fact sheet in the opening material) and
-    its debrief text (debrief; absent if the trade has not been debriefed yet).
+    side, setup type, the market state (marketState) and market view (marketView) written at entry, open and close times
+    (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated), net P&L, and the path while it was
+    held: maxFavorableR = the largest open profit in R (R = distance from the final average entry to the plan's stop),
+    targets = how many take-profit rungs the initial entry set (rungs changed by a later add do not count),
+    targetsHit = how many of them the best price reached, minutesToHalfR = minutes from entry to the first touch of +0.5R.
+    An item that does not apply is null: all of these for a trade with no plan paired, and otherwise each one for an
+    older trade that wrote no market state, a trade never on the favourable side of entry, an initial entry with no
+    take-profit, a trade that never reached +0.5R.
+    With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, replay, 1h closes, plan and
+    entry context, one row each) and its debrief text (debrief; absent if the trade has not been debriefed yet).
 
   news_archive: |-
     News flashes published in a time range, from the local archive (title + body + source + publication time). from and to are

@@ -320,8 +320,8 @@ public class DebriefRunner {
         ToolCallTraceHook calls = new ToolCallTraceHook();
         // 只挂能查历史时刻的：轮次详情、历史单子、带 endTime 的 K 线三件套、带起止时刻的快讯存档
         LlmClient client = LlmClient.builder().model(model).systemPrompt(system)
-                .tools(localizedTools.of(lang, debriefToolkit.boundTo(trader, lang), indicatorToolkit,
-                        newsToolkit.archiveFor(lang)))
+                .tools(localizedTools.of(lang, debriefToolkit.roundDetailFor(trader), debriefToolkit.tradeHistoryFor(trader, lang),
+                        indicatorToolkit, newsToolkit.archiveFor(lang)))
                 .build();
         String notExecuted = prompts.get(lang, "llm.callLimit.notExecuted");
         ReactLoop loop = ReactLoop.builder().client(client)

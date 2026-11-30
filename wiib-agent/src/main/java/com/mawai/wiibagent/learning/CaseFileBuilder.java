@@ -1,5 +1,7 @@
 package com.mawai.wiibagent.learning;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
@@ -26,7 +28,7 @@ import java.util.Objects;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 复盘的事实表：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、
+ * 复盘的事实表：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、持仓期间到过几档止盈、
  * 第一次收回入场价、出场后 4h/24h 最有利价）、开仓后不动的重放，加计划与入场上下文；统一复盘里按单子类型分组。
  * 纯代码，数字全来自本地 kline_history。
  */
@@ -44,7 +46,12 @@ public class CaseFileBuilder {
     static final List<BigDecimal> STOP_WIDTHS = List.of(
             BigDecimal.ONE, new BigDecimal("1.5"), new BigDecimal("2"), new BigDecimal("3"));
 
+    /** 持仓期间路径事实的缓存最多存几笔 */
+    static final int HELD_CACHE_SIZE = 20_000;
+
     private final KlineHistoryStore historyStore;
+    /** 已平仓位持仓期间的路径事实，按仓位编号存 */
+    private final Cache<Long, Held> heldCache = Caffeine.newBuilder().maximumSize(HELD_CACHE_SIZE).build();
 
     /** 一笔已了结交易：sim 仓位 + 配对的计划 + 入场上下文 + 路径 + 重放（没计划止损或开仓后没 K 线时为 null） */
     public record TradeCase(FuturesPositionDTO pos, AiTraderPlan plan, JsonNode entryCtx, Path path, Replay replay) {
@@ -59,6 +66,11 @@ public class CaseFileBuilder {
         public boolean win() {
             return net() != null && net().signum() > 0;
         }
+
+        /** 持仓期间那几项路径事实 */
+        public Held held() {
+            return Held.of(path, plan);
+        }
     }
 
     /**
@@ -66,6 +78,7 @@ public class CaseFileBuilder {
      * 成交那一根、平仓那一根里分不清先后，浮盈只认一定在持仓期间出现过的价（见 {@link #seen}）；
      * 一直没到过入场价有利一侧的没有浮盈，mfe 三项为 null。
      * minToHalfR / minTo1R 是开仓后多少分钟第一次走到 +0.5R / +1R；firstBackAt 是入场根之后第一根收盘穿回入场价的时刻，平仓那一根看出场价。
+     * targetsHit 是持仓期间按最大浮盈价到过首批下单时设的几档止盈（加仓时改的不算），首批没设止盈为 null，一直没有浮盈的是 0。
      * afterMs 是出场后的 K 线覆盖了多久（平仓那根的下一根开盘到最后一根收盘），盖满 24 小时记 24 小时，出场后一根都没有是 0。
      * bestAfter4h 是出场后 4 小时内的最有利价，覆盖不到 4 小时为 null；bestAfter 是覆盖到的这一段里的最有利价。
      * targetsAfter 是这一段里到过计划里的几档止盈，没设止盈或出场后没有 K 线为 null。
@@ -73,11 +86,21 @@ public class CaseFileBuilder {
      */
     public record Path(BigDecimal mfePrice, Long mfeAt, BigDecimal mfeR,
                        BigDecimal maePrice, BigDecimal maeR,
-                       Long minToHalfR, Long minTo1R, Long firstBackAt,
+                       Long minToHalfR, Long minTo1R, Long firstBackAt, Integer targetsHit,
                        List<KlineBar> hourly,
                        BigDecimal bestAfter4h, BigDecimal bestAfter, Integer targetsAfter, long afterMs) {
-        static final Path EMPTY = new Path(null, null, null, null, null, null, null, null,
+        static final Path EMPTY = new Path(null, null, null, null, null, null, null, null, null,
                 List.of(), null, null, null, 0);
+    }
+
+    /**
+     * 一笔已平仓位持仓期间的路径事实，平仓之后不再变：最大浮盈几 R、到 +0.5R 用了几分钟、到过首批下单时设的几档止盈、首批共设了几档。
+     * 各项缺了的缘由同 {@link Path}。trade_history 清单、交易记录、战绩块、统一复盘的结局都用它
+     */
+    public record Held(BigDecimal maxFavorableR, Long minutesToHalfR, Integer targetsHit, int targets) {
+        static Held of(Path p, AiTraderPlan plan) {
+            return new Held(p.mfeR(), p.minToHalfR(), p.targetsHit(), initialTargets(plan).size());
+        }
     }
 
     /** 重放的结局：到过止盈档并且整仓了结、没到过止盈档就被止损、走完仓位还没了结 */
@@ -157,6 +180,43 @@ public class CaseFileBuilder {
                 path(pos, plan, bars.stream().filter(b -> b.openTime() >= openBar).toList(), openMs, openBar, closeBar), replay(pos, plan, bars, openBar));
     }
 
+    /**
+     * 一批已平仓位各自持仓期间的路径事实，按仓位编号给。没缓存的按币各取一次 K 线（最早开仓那根到最晚平仓那根），
+     * 再按每笔自己的时段切；开仓那根到平仓那根一根不缺的存进缓存，之后不再拉 K 线
+     *
+     * @param planByPos 这些仓位各自配上的计划
+     */
+    public Map<Long, Held> held(List<FuturesPositionDTO> positions, Map<FuturesPositionDTO, AiTraderPlan> planByPos) {
+        Map<Long, Held> out = new HashMap<>();
+        Map<String, List<FuturesPositionDTO>> uncached = new HashMap<>();
+        for (FuturesPositionDTO pos : positions) {
+            Held cached = heldCache.getIfPresent(pos.getId());
+            if (cached != null) {
+                out.put(pos.getId(), cached);
+            } else {
+                uncached.computeIfAbsent(pos.getSymbol(), k -> new ArrayList<>()).add(pos);
+            }
+        }
+        uncached.forEach((symbol, list) -> {
+            long from = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow();
+            long to = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow() + BAR_MS;
+            List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
+            for (FuturesPositionDTO pos : list) {
+                long openMs = TradePairing.msOf(pos.getCreatedAt());
+                long openBar = LadderReplay.floorBar(openMs);
+                long closeBar = LadderReplay.floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+                List<KlineBar> bars = all.stream().filter(b -> b.openTime() >= openBar && b.openTime() <= closeBar).toList();
+                AiTraderPlan plan = planByPos.get(pos);
+                Held held = Held.of(path(pos, plan, bars, openMs, openBar, closeBar), plan);
+                if (bars.size() == (closeBar - openBar) / BAR_MS + 1) {
+                    heldCache.put(pos.getId(), held);
+                }
+                out.put(pos.getId(), held);
+            }
+        });
+        return out;
+    }
+
     /** 只要重放：论点战绩每轮都算 */
     public Replay replay(FuturesPositionDTO pos, AiTraderPlan plan) {
         long openMs = TradePairing.msOf(pos.getCreatedAt());
@@ -176,6 +236,13 @@ public class CaseFileBuilder {
 
     private static long replayStart(AiTraderPlan plan, long openBar) {
         return PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).mapToLong(e -> LadderReplay.floorBar(e.getPlacedAt())).min().orElse(openBar);
+    }
+
+    /** 首批下单时设的止盈档，加仓时改的不算；没有逐档记录的老计划用计划上的止盈档 */
+    private static List<TargetRung> initialTargets(AiTraderPlan plan) {
+        return PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).findFirst()
+                .map(e -> e.getTargets() == null ? List.<TargetRung>of() : e.getTargets())
+                .orElseGet(() -> TargetRung.of(plan));
     }
 
     public static boolean hasFilledAdds(AiTraderPlan plan) {
@@ -473,9 +540,11 @@ public class CaseFileBuilder {
         Integer targetsAfter = bestAfter == null || rungs.isEmpty() ? null : reached(rungs, bestAfter, isLong);
         BigDecimal mfe = mfeExc == null ? null : isLong ? entry.add(mfeExc) : entry.subtract(mfeExc);
         BigDecimal mae = maeExc == null ? null : isLong ? entry.subtract(maeExc) : entry.add(maeExc);
+        List<TargetRung> initial = initialTargets(plan);
+        Integer targetsHit = initial.isEmpty() ? null : mfe == null ? 0 : reached(initial, mfe, isLong);
         return new Path(mfe, mfeAt, frac(mfeExc == null ? null : mfeExc.abs(), stopDist),
                 mae, frac(maeExc == null ? null : maeExc.abs(), stopDist),
-                minToHalfR, minTo1R, firstBackAt, hourlyBars(inTrade),
+                minToHalfR, minTo1R, firstBackAt, targetsHit, hourlyBars(inTrade),
                 has4h ? best4h : null, bestAfter, targetsAfter, afterMs);
     }
 

@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
@@ -239,6 +240,65 @@ class CaseFileBuilderTest {
         assertThat(p.mfeAt()).isNull();
         assertThat(p.mfeR()).isNull();
         assertThat(p.maePrice()).isEqualByComparingTo("101.5");
+    }
+
+    /** 持仓期间到过几档止盈按最大浮盈价对计划的止盈档数：两档到了一档；没设止盈没有这一项；一直没浮盈的是 0 档 */
+    @Test
+    void targetsHitWhileHeldCountsRungsTheBestPriceReached() {
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, new double[]{100, 101, 99.5, 100.5}),
+                bar(T0 + M5, new double[]{100.5, 104, 100, 103}),
+                bar(T0 + 2 * M5, new double[]{103, 103.5, 98, 98.5})));
+        AiTraderPlan ladder = plan("98", null, null);
+        ladder.setTakeProfitsJson("[{\"price\":102,\"percent\":50},{\"price\":106,\"percent\":50}]");
+        FuturesPositionDTO pos = position("LONG", "100", "98.5", T0, T0 + 12 * 60_000L);
+
+        assertThat(builder.build(pos, ladder).path().targetsHit()).isEqualTo(1);
+        assertThat(builder.build(pos, plan("98", null, null)).path().targetsHit()).isNull();
+        assertThat(builder.build(position("SHORT", "100", "101", T0 + 60_000L, T0 + 6 * 60_000L), plan("102", "96", null))
+                .path().targetsHit()).isZero();
+    }
+
+    /** 加仓时改过止盈的单子按首批下单时设的止盈档数：首批那一档 102 到过，加仓改成的 106 / 110 不算 */
+    @Test
+    void targetsHitCountsTheInitialBatchTargetsWhenAnAddMovedThem() {
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, new double[]{100, 101, 99.5, 100.5}),
+                bar(T0 + M5, new double[]{100.5, 104, 100, 103}),
+                bar(T0 + 2 * M5, new double[]{103, 103.5, 98, 98.5})));
+        FuturesPositionDTO pos = position("LONG", "100", "98.5", T0, T0 + 12 * 60_000L);
+        PlanEntry add = entry("103", "1", "98", null, "FILLED", T0 + M5, "0.04"); add.setAdd(true);
+        AiTraderPlan plan = ladder(entry("100", "1", "98", "102", "FILLED", T0, "0.04"), add);
+        plan.setStopLossPrice(new BigDecimal("98"));
+        plan.setTakeProfitsJson("[{\"price\":106,\"percent\":50},{\"price\":110,\"percent\":50}]");
+
+        CaseFileBuilder.Held held = builder.held(List.of(pos), Map.of(pos, plan)).get(1L);
+
+        assertThat(held.targetsHit()).isEqualTo(1);
+        assertThat(held.targets()).isEqualTo(1);
+    }
+
+    /** 持仓期间那几项按一批取：开仓那根到平仓那根缺一根的照算不存；一根不缺的存下，再要不再拉 K 线 */
+    @Test
+    void heldIsCachedOnceEveryBarOfTheTradeIsIn() {
+        FuturesPositionDTO pos = position("LONG", "100", "98.5", T0, T0 + 12 * 60_000L);
+        Map<FuturesPositionDTO, AiTraderPlan> planByPos = Map.of(pos, plan("98", "102", null));
+        // 中间那根还没补上
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, new double[]{100, 101, 99.5, 100.5}),
+                bar(T0 + 2 * M5, new double[]{103, 103.5, 98, 98.5})));
+
+        assertThat(builder.held(List.of(pos), planByPos).get(1L).maxFavorableR()).isEqualByComparingTo("1.50");
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, new double[]{100, 101, 99.5, 100.5}),
+                bar(T0 + M5, new double[]{100.5, 104, 100, 103}),
+                bar(T0 + 2 * M5, new double[]{103, 103.5, 98, 98.5})));
+        CaseFileBuilder.Held held = builder.held(List.of(pos), planByPos).get(1L);
+        builder.held(List.of(pos), planByPos);
+
+        // R = 2：最大浮盈 104 是 +2R，第 5 分钟到 +0.5R，到过 1/1 档
+        assertThat(held).isEqualTo(new CaseFileBuilder.Held(new BigDecimal("2.00"), 5L, 1, 1));
+        verify(store, times(2)).load(eq("BTCUSDT"), eq("5m"), eq(T0), eq(T0 + 3 * M5));
     }
 
     @Test

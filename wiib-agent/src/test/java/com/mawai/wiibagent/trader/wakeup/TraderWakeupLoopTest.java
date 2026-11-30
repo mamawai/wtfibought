@@ -20,6 +20,7 @@ import com.mawai.wiibcommon.handover.InFlight;
 import com.mawai.wiibcommon.handover.Intake;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibcommon.market.TradeEvent;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.toolkit.BeijingTime;
@@ -35,6 +36,9 @@ import com.mawai.wiibquant.market.service.NewsCache;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
+import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.learning.CaseFileRenderer;
+import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.SearchEvent;
@@ -192,7 +196,10 @@ class TraderWakeupLoopTest {
             new MarketToolkit(mock(MarketDataService.class)),
             mock(DerivativesToolkit.class), mock(WhaleToolkit.class),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
-            mock(CrossAssetToolkit.class), new LocalizedToolCallbacks(prompts), prompts, runs);
+            mock(CrossAssetToolkit.class),
+            new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
+                    new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
+            new LocalizedToolCallbacks(prompts), prompts, runs);
 
     private final TraderWakeupRunner runner = new TraderWakeupRunner(
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,

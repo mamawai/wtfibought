@@ -116,6 +116,9 @@ trader:
       sources. Keep the subject and the necessary time range in the question, and leave account and position details out
     - The market data tools above (candles, structure, indicators, snapshot, funding, order book, derivatives history)
       work on any Binance USDT perpetual, not only your tradable symbols
+    - trade_history: the closed trades of this round. Each row of the list carries the market state and view written at
+      entry, the largest open profit in R while held, how many of the initial entry's take-profit rungs it reached and the minutes to +0.5R;
+      give a position id for that trade's fact sheet and its debrief
     - set_watch: set watch conditions on a symbol; when one is met you are woken (a non-routine wake-up whose
       opening names the condition and the note you wrote). symbol is the coin whose price is watched: any coin the
       platform tracks, not only your tradable ones. Every set of

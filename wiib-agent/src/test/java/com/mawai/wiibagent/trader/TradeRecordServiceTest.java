@@ -7,7 +7,10 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.market.KlineBar;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
+import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.RunningDebriefs;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
@@ -27,6 +30,8 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -50,8 +55,9 @@ class TradeRecordServiceTest {
     private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final RunningDebriefs running = mock(RunningDebriefs.class);
+    private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final TradeRecordService service =
-            new TradeRecordService(sim, planMapper, decisionMapper, running);
+            new TradeRecordService(sim, planMapper, decisionMapper, running, new CaseFileBuilder(historyStore));
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -108,13 +114,23 @@ class TradeRecordServiceTest {
         return d;
     }
 
-    /** 止损带走：配上计划与开仓决策，不挂平仓决策（依据是计划里的原始止损） */
+    /** 止损带走：配上计划与开仓决策，不挂平仓决策（依据是计划里的原始止损）；带持仓期间的路径事实 */
     @Test
     void pairsPlanAndOpenDecisionAndSkipsCloseDecisionWhenStoppedOut() {
         FuturesPositionDTO pos = closedLong(1L, "94");
         pos.setClosedBy("STOP_LOSS");
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(OPEN_MS)));
+        AiTraderPlan plan = plan(OPEN_MS);
+        plan.setStopLossPrice(new BigDecimal("95"));
+        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        // R = 5：下一根最高 104 是 +0.8R，第 5 分钟到 +0.5R；没设止盈
+        when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                new KlineBar(OPEN_MS, OPEN_MS + 299_999L, new BigDecimal("100"), new BigDecimal("101"), new BigDecimal("99"),
+                        new BigDecimal("101"), BigDecimal.ONE),
+                new KlineBar(OPEN_MS + 300_000L, OPEN_MS + 599_999L, new BigDecimal("101"), new BigDecimal("104"),
+                        new BigDecimal("100"), new BigDecimal("103"), BigDecimal.ONE),
+                new KlineBar(CLOSE_MS, CLOSE_MS + 299_999L, new BigDecimal("96"), new BigDecimal("96"), new BigDecimal("94"),
+                        new BigDecimal("94"), BigDecimal.ONE)));
         // 第一次 selectList 是开仓决策查询，第二次是平仓决策查询
         when(decisionMapper.selectList(any())).thenReturn(
                 List.of(decision(100L, OPEN_MS, "突破做多", OPENED_BTC_LONG)),
@@ -133,6 +149,7 @@ class TradeRecordServiceTest {
         assertThat(r.closeDecision()).isNull();
         assertThat(r.openedAt()).isEqualTo(OPEN_MS);
         assertThat(r.closedAt()).isEqualTo(CLOSE_MS);
+        assertThat(r.held()).isEqualTo(new CaseFileBuilder.Held(new BigDecimal("0.80"), 5L, null, 0));
     }
 
     /** 主动平仓：从 actionsJson 里按 positionId 找到平仓那一轮，带 reason；多轮减仓取最后一轮 */

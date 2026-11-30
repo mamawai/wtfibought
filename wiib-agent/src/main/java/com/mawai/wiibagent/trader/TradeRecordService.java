@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
+import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.DebriefRunner;
 import com.mawai.wiibagent.learning.ReviewRunner;
 import com.mawai.wiibagent.learning.RunningDebriefs;
@@ -53,12 +54,15 @@ public class TradeRecordService {
     private final AiTraderDecisionMapper decisionMapper;
     /** 每个交易员正在复盘哪一笔 */
     private final RunningDebriefs running;
+    /** 持仓期间的路径事实，和 trade_history 给交易员的是同一份 */
+    private final CaseFileBuilder caseFiles;
 
     /** 时间线里那一条决策的引用（id 可对上时间线卡）；reason 只有平仓有——close_position 的一句话理由 */
     public record DecisionRef(long id, long wakeTime, String kind, String reasoning, String reason) {
     }
 
     /**
+     * held 是持仓期间的路径事实（最大浮盈几 R、到过几档止盈等），没配上计划的为 null。
      * debrief 是这笔的单笔复盘（时间线上的 DEBRIEF 行，只带 id 和时刻），还没复盘成功就是 null。
      * debriefable：能点"立即复盘"（计划正好绑着这个仓位、没忽略、没复盘成功过、没在复盘、平仓那根 K 线已经收进来）；
      * debriefing：正在复盘的就是这一笔；debriefError：还没复盘成功、最近一次失败的原因，没失败过为 null。
@@ -68,7 +72,7 @@ public class TradeRecordService {
     public record TradeRecord(long positionId, String symbol, String side, Integer leverage,
                               BigDecimal entryPrice, BigDecimal closedPrice, BigDecimal closedPnl,
                               long openedAt, long closedAt, String closeMannerKey,
-                              AiTraderPlan plan, DecisionRef openDecision, DecisionRef closeDecision,
+                              AiTraderPlan plan, CaseFileBuilder.Held held, DecisionRef openDecision, DecisionRef closeDecision,
                               DecisionRef debrief, boolean debriefable, boolean debriefing, String debriefError,
                               DecisionRef review, Long reviewDueAt) {
     }
@@ -93,6 +97,9 @@ public class TradeRecordService {
         Long debriefingPos = running.positionOf(t.getId());
         Debriefs debriefs = debriefs(t, closed);
         Map<Long, DecisionRef> reviewById = reviews(planByPos.values());
+        // 配上计划的才有持仓期间的路径事实
+        Map<Long, CaseFileBuilder.Held> heldByPos = caseFiles.held(
+                closed.stream().filter(planByPos::containsKey).toList(), planByPos);
         long now = System.currentTimeMillis();
 
         List<TradeRecord> out = new ArrayList<>(closed.size());
@@ -115,7 +122,7 @@ public class TradeRecordService {
             out.add(new TradeRecord(pos.getId(), pos.getSymbol(), pos.getSide(), pos.getLeverage(),
                     pos.getEntryPrice(), pos.getClosedPrice(), pos.getClosedPnl(),
                     TradePairing.msOf(pos.getCreatedAt()), closeMs,
-                    mannerKey, plan,
+                    mannerKey, plan, heldByPos.get(pos.getId()),
                     open == null ? null
                             : new DecisionRef(open.getId(), open.getWakeTime(), open.getKind(), open.getReasoning(), null),
                     // 止损/止盈带走的依据就是计划里的原始止损/目标，不挂平仓决策

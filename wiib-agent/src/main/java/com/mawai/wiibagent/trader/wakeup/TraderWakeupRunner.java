@@ -281,7 +281,7 @@ public class TraderWakeupRunner {
         tradeTools.seeOpening(ledger.positions(), ledger.pendingOrders(), prepared.armed(), ledger.lastActionNo());
         // 整盘的联网轮前两段不许开仓，中途这个币来了触发才放开，插话里要说一声
         boolean unlocks = !brief.scope().single() && webSearch;
-        WakeSession.Outcome outcome = session.run(model, webSearch, prompt, flow, tradeTools, lang, deadline, decision, run,
+        WakeSession.Outcome outcome = session.run(model, webSearch, prompt, flow, trader, tradeTools, lang, deadline, decision, run,
                 () -> {
                     WakeRound.Arrivals arrivals = round.take();
                     taken.addAll(arrivals.triggers());

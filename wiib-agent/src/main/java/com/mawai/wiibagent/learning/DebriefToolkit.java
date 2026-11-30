@@ -28,8 +28,8 @@ import java.util.stream.Stream;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 单笔复盘查历史用的两个工具：某一轮用过的工具和开场白（round_detail）、本局已了结的单子（trade_history）。
- * 只读，查的都是这个交易员当前这一局的。
+ * 查历史用的两个工具：某一轮用过的工具和开场白（round_detail）、本局已了结的单子（trade_history）。
+ * 只读，查的都是这个交易员当前这一局的。单笔复盘两个都挂，交易员唤醒只挂 trade_history
  */
 @Component
 @RequiredArgsConstructor
@@ -49,18 +49,22 @@ public class DebriefToolkit {
     private final CaseFileBuilder caseFiles;
     private final CaseFileRenderer caseRenderer;
 
-    /** 建循环时取一份绑着交易员和语言的工具挂上去 */
-    public Tools boundTo(AiTrader trader, AgentLang lang) {
-        return new Tools(this, trader, lang);
+    /** 建循环时取一份绑着交易员的轮次详情挂上去，单笔复盘用 */
+    public RoundDetailTool roundDetailFor(AiTrader trader) {
+        return new RoundDetailTool(this, trader);
     }
 
-    /** 交易员和语言在建循环时定下，不做成工具参数 */
+    /** 建循环时取一份绑着交易员和语言的历史单子挂上去，单笔复盘和交易员唤醒都用 */
+    public TradeHistoryTool tradeHistoryFor(AiTrader trader, AgentLang lang) {
+        return new TradeHistoryTool(this, trader, lang);
+    }
+
+    /** 交易员在建循环时定下，不做成工具参数 */
     @RequiredArgsConstructor
-    public static class Tools {
+    public static class RoundDetailTool {
 
         private final DebriefToolkit toolkit;
         private final AiTrader trader;
-        private final AgentLang lang;
 
         // 描述在词表 tool.round_detail（见 LocalizedToolCallbacks）
         @Tool(name = "round_detail")
@@ -73,6 +77,15 @@ public class DebriefToolkit {
                 Boolean opening) {
             return toolkit.roundDetail(trader, decisionId, call, opening);
         }
+    }
+
+    /** 交易员和语言在建循环时定下，不做成工具参数 */
+    @RequiredArgsConstructor
+    public static class TradeHistoryTool {
+
+        private final DebriefToolkit toolkit;
+        private final AiTrader trader;
+        private final AgentLang lang;
 
         // 描述在词表 tool.trade_history
         @Tool(name = "trade_history")
@@ -178,7 +191,8 @@ public class DebriefToolkit {
     }
 
     /**
-     * 不给仓位编号：本局已了结的单子，新的在前，最多 {@value #LIST_LIMIT} 笔，主人标了不算数的不列。
+     * 不给仓位编号：本局已了结的单子，新的在前，最多 {@value #LIST_LIMIT} 笔，主人标了不算数的不列；
+     * 每笔带开仓时写的行情判断和看法，和持仓期间的路径事实（{@link CaseFileBuilder#held}，平仓后不变，有缓存），不适用的是 null。
      * 给仓位编号：那一笔的事实表，和它的单笔复盘正文（还没有就没有这一项）
      */
     String tradeHistory(AiTrader t, AgentLang lang, Long positionId) {
@@ -191,17 +205,28 @@ public class DebriefToolkit {
                 .filter(p -> planByPos.get(p) == null || !Boolean.TRUE.equals(planByPos.get(p).getStale())).toList();
         if (positionId == null) {
             ArrayNode arr = MAPPER.createArrayNode();
-            for (FuturesPositionDTO p : visible.stream().limit(LIST_LIMIT).toList()) {
+            List<FuturesPositionDTO> listed = visible.stream().limit(LIST_LIMIT).toList();
+            // 配上计划的才有持仓期间的路径事实，没配上的那几项是 null
+            Map<Long, CaseFileBuilder.Held> heldByPos = caseFiles.held(
+                    listed.stream().filter(planByPos::containsKey).toList(), planByPos);
+            for (FuturesPositionDTO p : listed) {
                 AiTraderPlan plan = planByPos.get(p);
+                CaseFileBuilder.Held held = heldByPos.get(p.getId());
                 arr.addObject()
                         .put("positionId", p.getId())
                         .put("symbol", p.getSymbol())
                         .put("side", p.getSide())
                         .put("playType", plan == null ? null : plan.getPlayType())
+                        .put("marketState", plan == null ? null : plan.getMarketState())
+                        .put("marketView", plan == null ? null : plan.getMarketView())
                         .put("opened", BeijingTime.format(TradePairing.msOf(p.getCreatedAt())))
                         .put("closed", BeijingTime.format(TradePairing.msOf(p.getUpdatedAt())))
                         .put("closeManner", TradePairing.closeMannerKey(p))
-                        .put("net", p.getClosedPnl());
+                        .put("net", p.getClosedPnl())
+                        .put("maxFavorableR", held == null ? null : held.maxFavorableR())
+                        .put("targetsHit", held == null ? null : held.targetsHit())
+                        .put("targets", held == null ? null : held.targets())
+                        .put("minutesToHalfR", held == null ? null : held.minutesToHalfR());
             }
             return MAPPER.writeValueAsString(arr);
         }
