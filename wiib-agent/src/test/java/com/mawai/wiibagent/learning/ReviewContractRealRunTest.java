@@ -17,8 +17,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -89,7 +92,7 @@ class ReviewContractRealRunTest {
         }
     }
 
-    /** 手造素材：一组两笔的 PULLBACK（一赢一亏，带重放和单笔复盘正文）+ 行情 + 账本里一条假设，两笔都已归到它名下 */
+    /** 手造素材：两笔 PULLBACK 一赢一亏，按结局各一组（带重放和单笔复盘正文）+ 行情 + 账本里一条假设，两笔都已归到它名下 */
     private ReviewMaterialAssembler.ReviewMaterial material(AgentLang lang) {
         String none = prompts.get(lang, "reviewer.label.none");
         // 赢的那笔各档止损宽度都到目标；亏的那笔原样被止损，放宽以后都没了结
@@ -108,9 +111,7 @@ class ReviewContractRealRunTest {
         boolean zh = lang == AgentLang.ZH;
         String debrief = prompts.get(lang, "reviewer.label.caseDebrief",
                 Map.of("after", prompts.get(lang, "reviewer.label.duration.hours", Map.of("n", 24)))) + "\n";
-        String cases = prompts.get(lang, "reviewer.label.casesHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n"
-                + prompts.get(lang, "reviewer.label.caseGroup", Map.of("play", "PULLBACK", "n", 2, "wins", 1, "net", "-120")) + "\n"
-                + prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(Map.entry("id", 2238),
+        String won = prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(Map.entry("id", 2238),
                         Map.entry("symbol", "BTCUSDT"), Map.entry("side", "LONG"), Map.entry("opened", "10-09 09:00"), Map.entry("closed", "10-09 11:30"),
                         Map.entry("held", prompts.get(lang, "reviewer.label.duration.hours", Map.of("n", 2))),
                         Map.entry("entry", "100000"), Map.entry("stop", "99000"), Map.entry("target", "102000"), Map.entry("exit", "101400"),
@@ -122,15 +123,18 @@ class ReviewContractRealRunTest {
                                 "gap4", "+1700", "gap", "+2400", "targets", prompts.get(lang, "reviewer.label.caseTargetsAfter", Map.of("hit", 1, "total", 1))))))) + "\n"
                 + caseRenderer.replayLine(winner, CaseFileBuilder.AFTER_LONG_MS, lang) + "\n"
                 + prompts.get(lang, "reviewer.label.caseHourly", Map.of("closes", "100600 101300 101400")) + "\n"
-                + prompts.get(lang, "reviewer.label.casePlan", Map.of("signals", "1h EMA20 回踩企稳 + 量比 1.6", "invalidation", "1h 收盘跌破 99000", "revisions", none)) + "\n"
+                + prompts.get(lang, "reviewer.label.casePlan", Map.of("play", "PULLBACK", "signals", "1h EMA20 回踩企稳 + 量比 1.6",
+                        "invalidation", "1h 收盘跌破 99000", "state", caseRenderer.marketState("TRENDING", lang),
+                        "view", zh ? "1h 高点低点都在抬高，回踩 EMA20 没破" : "1h highs and lows both rising, the pullback held above EMA20",
+                        "basis", zh ? "前高 102000" : "prior high at 102000", "revisions", none)) + "\n"
                 + prompts.get(lang, "reviewer.label.caseCtx", Map.ofEntries(
                         Map.entry("adx", "31.2"), Map.entry("bollBw", "2.8"), Map.entry("atr", "420"), Map.entry("stopAtr", "2.4"), Map.entry("stopPct", "1.0"),
                         Map.entry("eventMin", none), Map.entry("eventTitle", ""), Map.entry("hour", "9"), Map.entry("funding", "0.0001"),
                         Map.entry("orderType", "MARKET"), Map.entry("leverage", "10"), Map.entry("pending", ""))) + "\n"
                 + debrief + (zh
                 ? "    路径：09:00 市价开多，11:05 到过 101900，11:30 主动平在 101400。\n    对在哪：1h EMA20 回踩企稳、量比 1.6，之后一路走高。\n    少赚了多少：出场后 24 小时到过 103800。\n    管理动作：提前平仓，比原计划不动少了 0.58R。\n    有没有写下要做却没照做的：无\n"
-                : "    Path: market long at 09:00, reached 101900 at 11:05, closed by hand at 101400 at 11:30.\n    What was right: the 1h EMA20 pullback held with volume ratio 1.6 and price kept rising.\n    Left on the table: price reached 103800 within 24h of the exit.\n    Managing the position: closed early, 0.58R below leaving it untouched.\n    Anything written down and not done: none\n")
-                + prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(Map.entry("id", 2241),
+                : "    Path: market long at 09:00, reached 101900 at 11:05, closed by hand at 101400 at 11:30.\n    What was right: the 1h EMA20 pullback held with volume ratio 1.6 and price kept rising.\n    Left on the table: price reached 103800 within 24h of the exit.\n    Managing the position: closed early, 0.58R below leaving it untouched.\n    Anything written down and not done: none\n");
+        String lost = prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(Map.entry("id", 2241),
                         Map.entry("symbol", "BTCUSDT"), Map.entry("side", "LONG"), Map.entry("opened", "10-09 16:00"), Map.entry("closed", "10-09 17:40"),
                         Map.entry("held", prompts.get(lang, "reviewer.label.duration.minutes", Map.of("n", 100))),
                         Map.entry("entry", "101000"), Map.entry("stop", "100000"), Map.entry("target", "103000"), Map.entry("exit", "99950"),
@@ -142,14 +146,33 @@ class ReviewContractRealRunTest {
                                 "gap4", "+950", "gap", "+950", "targets", prompts.get(lang, "reviewer.label.caseTargetsAfter", Map.of("hit", 0, "total", 1))))))) + "\n"
                 + caseRenderer.replayLine(loser, CaseFileBuilder.AFTER_LONG_MS, lang) + "\n"
                 + prompts.get(lang, "reviewer.label.caseHourly", Map.of("closes", "100800 99950")) + "\n"
-                + prompts.get(lang, "reviewer.label.casePlan", Map.of("signals", "1h EMA20 回踩 + 量比 1.1", "invalidation", "1h 收盘跌破 100000", "revisions", none)) + "\n"
+                + prompts.get(lang, "reviewer.label.casePlan", Map.of("play", "PULLBACK", "signals", "1h EMA20 回踩 + 量比 1.1",
+                        "invalidation", "1h 收盘跌破 100000", "state", caseRenderer.marketState("UNSURE", lang),
+                        "view", zh ? "1h 冲高回落以后横着走，方向说不清" : "1h going sideways after a spike and pullback, direction unclear",
+                        "basis", zh ? "前高 103000" : "prior high at 103000", "revisions", none)) + "\n"
                 + prompts.get(lang, "reviewer.label.caseCtx", Map.ofEntries(
                         Map.entry("adx", "17.5"), Map.entry("bollBw", "1.2"), Map.entry("atr", "380"), Map.entry("stopAtr", "2.6"), Map.entry("stopPct", "1.0"),
                         Map.entry("eventMin", "45"), Map.entry("eventTitle", "CPI"), Map.entry("hour", "16"), Map.entry("funding", "0.0003"),
                         Map.entry("orderType", "MARKET"), Map.entry("leverage", "10"), Map.entry("pending", ""))) + "\n"
                 + debrief + (zh
                 ? "    路径：16:00 市价开多，16:20 到过 101600，16:45 收回入场价，17:40 止损带走。\n    方向错了还是被洗掉：方向错了，出场后 24 小时最高只到 100900。\n    问题出在哪：进场方式，量比只有 1.1，离 CPI 公布 45 分钟。\n    管理动作：没动过。\n    有没有写下要做却没照做的：无\n"
-                : "    Path: market long at 16:00, reached 101600 at 16:20, closed back through entry at 16:45, stopped at 17:40.\n    Wrong direction or shaken out: wrong direction, the best price within 24h of the exit was only 100900.\n    Where the problem lay: entry method, volume ratio was only 1.1, 45 minutes before CPI.\n    Managing the position: nothing was changed.\n    Anything written down and not done: none\n")
+                : "    Path: market long at 16:00, reached 101600 at 16:20, closed back through entry at 16:45, stopped at 17:40.\n    Wrong direction or shaken out: wrong direction, the best price within 24h of the exit was only 100900.\n    Where the problem lay: entry method, volume ratio was only 1.1, 45 minutes before CPI.\n    Managing the position: nothing was changed.\n    Anything written down and not done: none\n");
+        // 两笔都到过 +0.5R、没到第一档止盈：亏的那笔一组在前，赚的那笔一组在后；块开头是行情判断 × 结局的表
+        String empty = " | " + none;
+        String cases = prompts.get(lang, "reviewer.label.casesHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n"
+                + prompts.get(lang, "reviewer.label.matrixHeader") + "\n"
+                + "| " + prompts.get(lang, "reviewer.label.matrixCorner") + Arrays.stream(CaseFileBuilder.Ending.values())
+                .map(e -> " | " + ending(e, lang)).collect(Collectors.joining()) + " |\n|---|---|---|---|---|\n"
+                + "| " + caseRenderer.marketState("TRENDING", lang) + empty + empty + empty
+                + " | " + prompts.get(lang, "reviewer.label.matrixCell", Map.of("n", 1, "net", "+280")) + " |\n"
+                + "| " + caseRenderer.marketState("UNSURE", lang) + empty
+                + " | " + prompts.get(lang, "reviewer.label.matrixCell", Map.of("n", 1, "net", "-400")) + empty + empty + " |\n"
+                + prompts.get(lang, "reviewer.label.caseGroup", Map.of("ending", ending(CaseFileBuilder.Ending.GAVE_BACK, lang),
+                "n", 1, "wins", 0, "net", "-400")) + "\n"
+                + lost
+                + prompts.get(lang, "reviewer.label.caseGroup", Map.of("ending", ending(CaseFileBuilder.Ending.OTHER, lang),
+                "n", 1, "wins", 1, "net", "+280")) + "\n"
+                + won
                 + prompts.get(lang, "reviewer.label.caseReplaySummary") + "\n"
                 + playStats.replayLines(List.of(winner, loser), lang);
         String market = prompts.get(lang, "reviewer.label.marketHeader") + "\n"
@@ -175,5 +198,10 @@ class ReviewContractRealRunTest {
     /** 一档止损宽度的重放结局；未决没有 r */
     private static CaseFileBuilder.WidthOutcome width(String width, CaseFileBuilder.Outcome outcome, String r) {
         return new CaseFileBuilder.WidthOutcome(new BigDecimal(width), outcome, r == null ? null : new BigDecimal(r));
+    }
+
+    /** 结局的叫法 */
+    private String ending(CaseFileBuilder.Ending ending, AgentLang lang) {
+        return prompts.get(lang, "reviewer.label.ending." + ending.name().toLowerCase(Locale.ROOT));
     }
 }

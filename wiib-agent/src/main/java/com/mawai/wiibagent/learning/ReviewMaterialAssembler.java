@@ -10,6 +10,7 @@ import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
+import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.toolkit.BeijingTime;
@@ -52,8 +53,8 @@ import static com.mawai.wiibagent.learning.CaseFileRenderer.signed;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 统一复盘的素材组装（纯代码）：战绩表、本局论点战绩、本批单子（每笔事实表加它的单笔复盘正文，按单子类型分组）、
- * 本期行情、盯盘布防、经验账本。事实裁定归代码、模型只解读。
+ * 统一复盘的素材组装（纯代码）：战绩表、本局论点战绩、本批单子（开头一张行情判断 × 结局的表，每笔事实表加它的单笔复盘正文，
+ * 按结局分组）、本期行情、盯盘布防、经验账本。事实裁定归代码、模型只解读。
  * <p>
  * 本批单子：有成功的单笔复盘、还没进过统一复盘、主人没忽略、平仓不晚于窗口右端的单子。
  * 行情、盯盘布防、撤掉的限价档、战绩表的权益看窗口 (fromMs, toMs]，窗口由 {@link ReviewRunner} 定，右端在 24 小时之前。
@@ -344,8 +345,8 @@ public class ReviewMaterialAssembler {
     // ==================== 本批单子 ====================
 
     /**
-     * 按单子类型分组，每笔是事实表加它的单笔复盘正文（标着平仓后多久做的），复盘之后才新增的条目列在正文下面；
-     * 末尾是本批重放汇总、窗口里没成交就撤掉的限价档、窗口里持有过但不在本批的仓位
+     * 开头一张开仓时写的行情判断 × 结局的表，再按结局分组，每笔是事实表加它的单笔复盘正文（标着平仓后多久做的），
+     * 复盘之后才新增的条目列在正文下面；末尾是本批重放汇总、窗口里没成交就撤掉的限价档、窗口里持有过但不在本批的仓位
      */
     private String casesBlock(List<CaseFileBuilder.TradeCase> cases, Map<Long, AiTraderDecision> debriefs,
                               Map<Long, Set<Long>> gaps, List<CaseFileBuilder.CancelledLimit> cancelled,
@@ -354,10 +355,12 @@ public class ReviewMaterialAssembler {
                 Map.of("guide", caseRenderer.guide(lang)))).append('\n');
         if (cases.isEmpty()) {
             sb.append(prompts.get(lang, "reviewer.label.casesNone")).append('\n');
+        } else {
+            sb.append(marketByEnding(cases, lang));
         }
-        for (CaseFileBuilder.SetupGroup g : CaseFileBuilder.groups(cases)) {
+        for (CaseFileBuilder.EndingGroup g : CaseFileBuilder.groups(cases)) {
             sb.append(prompts.get(lang, "reviewer.label.caseGroup", Map.of(
-                    "play", g.playType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : g.playType(),
+                    "ending", endingName(g.ending(), lang),
                     "n", g.trades().size(), "wins", g.wins(), "net", signed(g.net().setScale(0, RoundingMode.HALF_UP))))).append('\n');
             for (CaseFileBuilder.TradeCase c : g.trades()) {
                 AiTraderDecision d = debriefs.get(c.pos().getId());
@@ -405,6 +408,42 @@ public class ReviewMaterialAssembler {
                     "entry", entryPrice(h.plan(), h.pos(), lang),
                     "state", prompts.get(lang, h.closedInWindow() ? "reviewer.label.heldClosed" : "reviewer.label.heldOpen"))))
                     .append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 结局的叫法 */
+    private String endingName(CaseFileBuilder.Ending ending, AgentLang lang) {
+        return prompts.get(lang, "reviewer.label.ending." + ending.name().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * 开仓时写的行情判断 × 结局的表：行是本批出现过的行情判断（单边、震荡、说不准、老计划没写），列是四种结局，
+     * 格子是笔数和净额，没有单子的格子写"—"
+     */
+    private String marketByEnding(List<CaseFileBuilder.TradeCase> cases, AgentLang lang) {
+        String none = prompts.get(lang, "reviewer.label.none");
+        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.matrixHeader")).append('\n')
+                .append("| ").append(prompts.get(lang, "reviewer.label.matrixCorner"));
+        for (CaseFileBuilder.Ending ending : CaseFileBuilder.Ending.values()) {
+            sb.append(" | ").append(endingName(ending, lang));
+        }
+        sb.append(" |\n|---").append("|---".repeat(CaseFileBuilder.Ending.values().length)).append("|\n");
+        List<String> states = new ArrayList<>(TradeGuard.MARKET_STATES);
+        states.add(null);
+        for (String state : states) {
+            List<CaseFileBuilder.TradeCase> row = cases.stream()
+                    .filter(c -> Objects.equals(c.plan().getMarketState(), state)).toList();
+            if (row.isEmpty()) {
+                continue;
+            }
+            sb.append("| ").append(caseRenderer.marketState(state, lang));
+            for (CaseFileBuilder.Ending ending : CaseFileBuilder.Ending.values()) {
+                List<CaseFileBuilder.TradeCase> cell = row.stream().filter(c -> c.ending() == ending).toList();
+                sb.append(" | ").append(cell.isEmpty() ? none : prompts.get(lang, "reviewer.label.matrixCell", Map.of(
+                        "n", cell.size(), "net", signed(CaseFileBuilder.net(cell).setScale(0, RoundingMode.HALF_UP)))));
+            }
+            sb.append(" |\n");
         }
         return sb.toString();
     }

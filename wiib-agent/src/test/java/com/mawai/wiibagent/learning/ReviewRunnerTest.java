@@ -146,8 +146,8 @@ class ReviewRunnerTest {
     private static final String OUTPUT = """
             【本期复盘】
             战绩：起始权益 10000.00 → 期末权益 9800.00，期间收益率 -2.00%
-            PULLBACK（2 笔，1 胜，净 -300）
-            分界线：赢的那笔是限价等回踩，亏的那笔是市价追
+            没到过 +0.5R（2 笔，1 胜，净 -300）
+            病因：赢的那笔是限价等回踩，亏的那笔是市价追
             机会：没错过
             【经验更新】
             #9 名下 42 ｜ 止损放在 1.2 个 ATR
@@ -187,7 +187,7 @@ class ReviewRunnerTest {
         assertThat(d.getWakeTime()).isEqualTo(BOUNDARY);
         assertThat(d.getIntervalCode()).isEqualTo("1d");
         // 正文 + 更新表整篇存进 REVIEW 行，公开上时间线
-        assertThat(d.getReasoning()).contains("分界线").contains("新增 PULLBACK");
+        assertThat(d.getReasoning()).contains("病因").contains("新增 PULLBACK");
         assertThat(d.getEquity()).isNull();
         assertThat(d.getError()).isNull();
         assertThat(d.getModelCalls()).isEqualTo(1);
@@ -272,7 +272,7 @@ class ReviewRunnerTest {
         assertThat(up.getAllValues().getFirst().getSqlSet()).contains("memory_after");
         assertThat(up.getAllValues().getLast().getSqlSet()).contains("reasoning");
         assertThat(up.getAllValues().getLast().getParamNameValuePairs().values()).anySatisfy(v -> assertThat(v.toString())
-                .contains("分界线")
+                .contains("病因")
                 .endsWith("""
                         【代码记账】下面这些是代码按名下单子的账做的：
                         - #5 转为规律（当前段名下 5 笔，3 个平仓日，合计 +31.00）：破位后挂限价等反抽
@@ -293,7 +293,7 @@ class ReviewRunnerTest {
         verify(model).call(prompt.capture());
         String all = allText(prompt.getValue());
         // 身份：跨单子，不逐笔重做
-        assertThat(all).contains("写给明天").contains("你不再逐笔分析").contains("找分界线").contains("不要逐笔重做");
+        assertThat(all).contains("写给明天").contains("你不再逐笔分析").contains("你写每一类的病因").contains("不要逐笔重做");
         // 事实纪律：数字只许引用、不复述指令、不继承旧教训；归类只补单笔复盘之后才新增的条目；新增只收三个格子
         assertThat(all).contains("只许原样复述")
                 .contains("主人指令里的规定不能当假设写进账本").contains("上期的教训不许重抄")
@@ -305,7 +305,7 @@ class ReviewRunnerTest {
                 .contains("Write no other #<id> sorting rows")
                 .contains("it is only promoted once a later review puts new trades under it");
         // 输出契约：编号归类行只有补归类那一种
-        assertThat(all).contains("【本期复盘】").contains("【经验更新】").contains("分界线：…")
+        assertThat(all).contains("【本期复盘】").contains("【经验更新】").contains("病因：…")
                 .contains("新增 <单子类型代码或 通用>").contains("#<编号> <名下|守|破> <仓位编号>");
         // 窗口行、五块素材、主人指令在场，指令排在素材前
         assertThat(all).contains("复盘窗口").contains("现在是 ");

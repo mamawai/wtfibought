@@ -34,7 +34,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * 事实表的路径指标：多空两向、到 +0.5R/+1R 用时、第一次收回入场价、出场后最有利价与是否到过目标；
- * 没 K 线时全空；分组排序。
+ * 没 K 线时全空；结局分组。
  */
 class CaseFileBuilderTest {
 
@@ -525,19 +525,30 @@ class CaseFileBuilderTest {
         }
     }
 
+    /**
+     * 结局按持仓期间到没到过第一档止盈、+0.5R 和最后赚没赚定：到过止盈的最后亏了也算到过止盈，没设止盈的落在后三类，净额为 0 算不赚；
+     * 分组按四类的顺序，空的不列
+     */
     @Test
-    void groupsPreferRepeatedSetupsThenSize() {
+    void endingsFollowTheHeldPathAndTheNet() {
         List<CaseFileBuilder.TradeCase> cases = List.of(
-                tradeCase("BREAKOUT", "900"),
-                tradeCase("PULLBACK", "-100"),
-                tradeCase(null, "-5"),
-                tradeCase("PULLBACK", "50"));
+                tradeCase("-5", 0, null),
+                tradeCase("-100", 0, 20L),
+                tradeCase("900", 2, 5L),
+                tradeCase("0", null, 30L),
+                tradeCase("-30", 1, 10L));
 
-        List<CaseFileBuilder.SetupGroup> groups = CaseFileBuilder.groups(cases);
+        List<CaseFileBuilder.EndingGroup> groups = CaseFileBuilder.groups(cases);
 
-        assertThat(groups).extracting(CaseFileBuilder.SetupGroup::playType).containsExactly("PULLBACK", "BREAKOUT", null);
+        assertThat(groups).extracting(CaseFileBuilder.EndingGroup::ending).containsExactly(
+                CaseFileBuilder.Ending.REACHED_TARGET, CaseFileBuilder.Ending.GAVE_BACK, CaseFileBuilder.Ending.NO_HALF_R);
+        assertThat(groups.getFirst().trades()).containsExactly(cases.get(2), cases.get(4));
         assertThat(groups.getFirst().wins()).isEqualTo(1);
-        assertThat(groups.getFirst().net()).isEqualByComparingTo("-50");
+        assertThat(groups.getFirst().net()).isEqualByComparingTo("870");
+        assertThat(groups.get(1).trades()).containsExactly(cases.get(1), cases.get(3));
+        assertThat(groups.get(1).wins()).isZero();
+        assertThat(groups.get(1).net()).isEqualByComparingTo("-100");
+        assertThat(tradeCase("50", null, 40L).ending()).isEqualTo(CaseFileBuilder.Ending.OTHER);
     }
 
     @Test
@@ -812,11 +823,12 @@ class CaseFileBuilderTest {
         return plan;
     }
 
-    private static CaseFileBuilder.TradeCase tradeCase(String playType, String net) {
+    /** 只带净盈亏和持仓期间到过几档止盈、几分钟到 +0.5R 的单子；targetsHit 为 null 是没设止盈，minToHalfR 为 null 是没到过 +0.5R */
+    private static CaseFileBuilder.TradeCase tradeCase(String net, Integer targetsHit, Long minToHalfR) {
         FuturesPositionDTO p = new FuturesPositionDTO();
         p.setClosedPnl(new BigDecimal(net));
-        AiTraderPlan plan = new AiTraderPlan();
-        plan.setPlayType(playType);
-        return new CaseFileBuilder.TradeCase(p, plan, null, CaseFileBuilder.Path.EMPTY, null);
+        CaseFileBuilder.Path path = new CaseFileBuilder.Path(null, null, null, null, null, minToHalfR, null, null, targetsHit,
+                List.of(), null, null, null, 0);
+        return new CaseFileBuilder.TradeCase(p, new AiTraderPlan(), null, path, null);
     }
 }

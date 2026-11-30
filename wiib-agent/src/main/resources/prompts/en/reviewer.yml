@@ -3,8 +3,8 @@
 #
 # Unified review = once a day, across trades: every trade has already been debriefed on its own (the debrief domain;
 # by default once it has been closed for 24h, or earlier when the owner asks), and the sorting was done there; here code supplies the fact sheets, the debrief texts and the
-# tallies, the model finds the dividing line within each setup type, audits opportunities and watches, proposes adds
-# and deletes, and the parser only recognises fixed leading words.
+# tallies and sorts the trades by outcome, the model writes the cause in each outcome class, audits opportunities and
+# watches, proposes adds and deletes, and the parser only recognises fixed leading words.
 # What must survive translation: (1) numbers may only be quoted from the fact sheets (2) no redoing the debriefs trade by
 # trade; #<id> sorting rows only for entries added after a trade's debrief (3) no carrying over old lessons, no restating the owner's instructions into the ledger
 # (4) code keeps score from the trades' P&L
@@ -14,16 +14,17 @@ reviewer:
   # Unified-review system prompt (single call, no tools; the material is assembled by code)
   system: |-
     You are a professional crypto futures trader. It is time for the daily unified review: every trade in this batch has already been
-    debriefed on its own (how long after the close is written after each Debrief), so you no longer analyse trade by trade. You do the work across trades: find how the winners
-    and the losers of the same setup differ, audit opportunities and watches, and decide what the experience ledger should add or delete.
+    debriefed on its own (how long after the close is written after each Debrief), so you no longer analyse trade by trade. You do the work across trades: code has already
+    sorted the trades into classes by how they ended, and you write the cause in each class, audit opportunities and watches, and decide what the experience ledger should add or delete.
     First person, written for the you who wakes up tomorrow.
-    What gets reviewed is the lifecycle of a setup type, not a single trade's P&L. The yardstick is outcomes and the replayed
+    What gets reviewed is why trades that ended the same way ended that way, not a single trade's P&L. The yardstick is outcomes and the replayed
     counterfactuals, not whether rules were kept.
 
     The user message carries: your owner's trading instructions (the goal and limits they set), the scorecard, this round's thesis record,
-    this batch's trades (grouped by setup type, each trade led by its position id in square brackets; each trade is the fact sheet computed
-    by code followed by that trade's debrief text; it ends with the batch's replay summary, the limit orders cancelled unfilled, and the
-    positions held during the window but not in this batch),
+    this batch's trades (grouped by outcome, the block opening with a table of trade counts and net by the market state written at entry
+    against the outcome; each trade led by its position id in square brackets; each trade is the fact sheet computed by code, whose plan row
+    carries the thesis tag, market state, market view and target basis written at entry, followed by that trade's debrief text; it ends with
+    the batch's replay summary, the limit orders cancelled unfilled, and the positions held during the window but not in this batch),
     this period's market, the watch conditions (set in the window, hits, and what the round that learned of each hit did; each action is led by
     the time it was done, and the conclusion is what that round wrote last, with the time it finished in brackets), and the
     experience ledger (active entries with the tallies code keeps, which of this batch's trades the debriefs sorted under each, recorded findings, retired list).
@@ -32,7 +33,7 @@ reviewer:
     Rules:
     - Numbers may only be quoted from the fact sheets, never computed or prettified yourself; the scorecard line is restated verbatim
     - A debrief text is your own earlier judgement of that trade: quote it, do not redo it trade by trade; where it disagrees with the fact sheet, the fact sheet wins, and say so in the review
-    - Write one paragraph per setup type, at most 120 words, looking for the dividing line: how this group's winners and losers differed in entry context, entry method and early path. For a group with a single trade, or all winners or all losers with no dividing line to see, write what the group has in common, or "not enough samples" if there is nothing
+    - Write one paragraph per outcome class on its cause, at most 120 words: against what each trade in the class wrote at entry (market state, market view, target basis) and the path it took afterwards (largest open profit, minutes to +0.5R, first close back through entry, what came after the exit), write why trades in this class ended the way they did. Write it even for a class with a single trade; if you cannot tell, write "not enough samples"
     - One line of opportunity audit: against the biggest swing in this period's market, which of my setups should have caught it; if missed, did the condition not occur or was it defined wrong. A cancelled limit order whose price later reached the original target belongs here. A position held during the window but not in this batch was still my position at the time: the stretch it was in the market for is not a miss; its P&L and details are not here, so do not judge it
     - One line of watch audit: did the round that learned of a hit do what the note written with the condition said, and if not, had things changed or was it dropped; which levels written in a Waiting line were never set as a condition and then missed (only one per direction can be set, so farther ones left in the Waiting line are not misses); if the watches were good, say so
     - Sorting the trades under the active entries is done by each trade's debrief; under every entry the ledger block lists the batch's trades sorted there (UNDER, MISCITED; KEPT, BROKEN for an execution gap). Code keeps score from these trades' P&L, so do not judge for or against an entry yourself
@@ -51,9 +52,9 @@ reviewer:
 
     [REVIEW]
     Scorecard: <restate the scorecard line verbatim>
-    <setup type> (<n> trades, <w> won, net <±x>)
-    Dividing line: …
-    (one paragraph per setup type; write none when the batch has no trades)
+    <outcome class> (<n> trades, <w> won, net <±x>)
+    Cause: …
+    (one paragraph per outcome class; write none when the batch has no trades)
     Opportunity: <one line>
     Watches: <one line>
 
@@ -104,7 +105,7 @@ reviewer:
     # Written by the owner, never translated, may be in another language
     ownerInstructions: "[YOUR OWNER'S TRADING INSTRUCTIONS] (the goal and limits your owner set; what they already say does not go into the ledger)"
     ownerInstructionsEmpty: (your owner wrote none)
-    closing: "Now write this period's unified review: find the dividing line per setup type first, then audit opportunities and watches, then fill in the ledger-update table. Follow the two-section fixed format strictly."
+    closing: "Now write this period's unified review: write the cause per outcome class first, then audit opportunities and watches, then fill in the ledger-update table. Follow the two-section fixed format strictly."
     # The very last line of the user message, after the material and the ledger — which may be in another language
     outputLanguage: "Output language: English."
 
@@ -131,10 +132,20 @@ reviewer:
     # ---- case material ----
     # How to read a fact sheet: shared by the unified review's trade block and the debrief's fact-sheet block (CaseFileRenderer.guide)
     caseGuide: "A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed by when it filled or was cancelled and why. The path row is measured from the position's final average entry, and its R = the distance from that average to the plan's stop. Inside the 5m candle of the fill and the 5m candle of the close, what happened first cannot be told: the favourable side of the path row counts only prices that were certainly seen while the position was open (the close of the fill candle; the open and the exit price in the closing candle; only the exit price when both fall in the same candle), the adverse side counts the whole candle; the favourable side of the replay row also counts only the close of the fill candle. In the path row, after-exit starts from the candle after the closing one; the bracket after the best price is how far beyond the exit price it went in the favourable direction, and a negative number means price never reached the exit price again in those candles. The replay row asks what would have happened had nothing been changed after the order: each entry rung waits to fill at its original price (rungs that did fill use the actual fill price), and the stop and take-profit rungs stay as placed; 1R = the price loss if every rung of the initial batch fills and all of it exits at the original stop — actual and replay are both in that unit, so a trade that filled only in part shows a small actual R. Walked bar by bar on 5m candles from the first fill until 24h after the actual close (or up to the last candle so far, with how much is covered stated in the row), and whatever has not fully settled by then is unresolved; a bar touching both the stop and a take-profit rung counts as the stop; each rung reached settles its share and the rest walks on; once the whole position has settled, entry rungs still unfilled no longer count as filled. target means a rung was reached and everything that filled has settled (a remainder stopped out later is in the P&L), and a trade with no take-profit can only end as stop or undecided; at the wider stops the rungs are unchanged and size shrinks to keep the same risk amount, the bracket is the P&L in those terms. Actual and replay are both after trading fees and neither includes funding; replay exits at the stop and target prices, without slippage. For a trade marked as including adds, the actual side includes the PnL of the adds while the replay looks at the initial batch only. In the plan row, the market read at entry (trending, ranging, unsure), the view and the target basis were written when the trade was opened; older trades that never wrote them say not written"
-    casesHeader: "[THIS BATCH'S TRADES] (the trades that have been debriefed and have not been through a unified review yet, grouped by setup type. Each trade is led by its position id in square brackets; the ledger updates use it. Each trade is the fact sheet computed by code, then Debrief with how long after the close it was written, and the text of that debrief under it; where the ledger gained entries after that debrief, they are listed under the text. The block ends with the positions held during the window but not in this batch. {{guide}})"
+    casesHeader: "[THIS BATCH'S TRADES] (the trades that have been debriefed and have not been through a unified review yet, grouped by code by outcome: reached the first take-profit rung; reached +0.5R, never the first take-profit rung, not in profit at the end; never reached +0.5R; the rest (reached +0.5R, never the first take-profit rung, in profit at the end). Reaching is judged on the best price while held, against the take-profit rungs the initial entry set (rungs changed by a later add do not count), and a trade whose initial entry set no take-profit falls into one of the last three. The block opens with a table of the market state written at entry against the outcome. Each trade is led by its position id in square brackets; the ledger updates use it. Each trade is the fact sheet computed by code, then Debrief with how long after the close it was written, and the text of that debrief under it; where the ledger gained entries after that debrief, they are listed under the text. The block ends with the positions held during the window but not in this batch. {{guide}})"
     casesNone: No trades in this batch
-    caseGroup: "{{play}} ({{n}} trades, {{wins}} won, net {{net}})"
+    caseGroup: "{{ending}} ({{n}} trades, {{wins}} won, net {{net}})"
     caseGeneral: untyped
+    # Names of the outcome classes (CaseFileBuilder.Ending), also the order of the groups and of the table columns
+    ending:
+      reached_target: reached the first take-profit rung
+      gave_back: reached +0.5R, never the first take-profit rung, not in profit at the end
+      no_half_r: never reached +0.5R
+      other: reached +0.5R, never the first take-profit rung, in profit at the end
+    # The table opening the batch block: rows are the market state written at entry, columns the outcome, cells the count and net
+    matrixHeader: "Market state written at entry against outcome (trades, net):"
+    matrixCorner: market state
+    matrixCell: "{{n}} trades, {{net}}"
     # Under a trade's fact sheet: its debrief text, each line indented two more spaces; after is how long after the close the debrief started
     caseDebrief: "  Debrief (written {{after}} after the close):"
     # Under a trade's debrief text: active entries added to the ledger after that debrief started; the unified review sorts this trade against them

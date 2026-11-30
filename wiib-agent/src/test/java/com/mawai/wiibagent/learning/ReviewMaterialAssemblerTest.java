@@ -335,7 +335,9 @@ class ReviewMaterialAssemblerTest {
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
-        assertThat(cases).startsWith("【本批单子】").contains("\nBREAKOUT（1 笔，0 胜，净 -50）\n");
+        // 到过 +0.56R、没到 110000、最后亏了；开头那张表里记在开仓时写的单边那一行
+        assertThat(cases).startsWith("【本批单子】").contains("\n到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -50）\n")
+                .contains("\n| 单边 | — | 1 笔，-50 | — | — |\n");
         // 事实表下面是单笔复盘正文，段标记和归类行不带
         assertThat(cases).contains("  单笔复盘（平仓后 21小时 做的）：\n    路径：第 42 笔的路径\n    管理动作：没动过\n")
                 .doesNotContain("【归类】").doesNotContain("#75 名下 42");
@@ -382,7 +384,8 @@ class ReviewMaterialAssemblerTest {
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
-        assertThat(cases).contains("RANGE（1 笔，1 胜，净 +10）");
+        // 成交那根收 99300 是 +0.7R，没到 98000，最后赚了
+        assertThat(cases).contains("到过 +0.5R、没到第一档止盈、最后赚了（1 笔，1 胜，净 +10）");
         // 空单出场 99000，之后最低 97900：多走了 1100
         assertThat(cases).contains("出场后只看得到 5分钟：4h / 5分钟 内最有利 — / 97900（比出场价多走 — / +1100），到过原目标 1/1 档");
         // 重放从开仓那根的下一根数到最后一根，只有 65 分钟：顺向 2100 是 2.10R，拿满 24 小时的位置没有；各档都了结了，不写走到哪
@@ -441,7 +444,7 @@ class ReviewMaterialAssemblerTest {
         assertThat(renderer.replayLine(decided, 2 * H, AgentLang.ZH)).endsWith("止损原样 止损（-1.02R）");
     }
 
-    /** 没有 K 线：路径全部留空、没有 1h 收盘行，其余事实照出；计划没标类型的归到"未标类型" */
+    /** 没有 K 线：路径全部留空、没有 1h 收盘行，其余事实照出；计划行里没标类型的写"未标类型"，老计划没写的行情判断写"没写" */
     @Test
     void caseWithoutBarsLeavesPathBlank() {
         FuturesPositionDTO pos = closedPos("LONG", "100000", "101000", "10", FROM + H, FROM + 2 * H);
@@ -452,7 +455,8 @@ class ReviewMaterialAssemblerTest {
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
-        assertThat(cases).contains("未标类型（1 笔，1 胜，净 +10）");
+        assertThat(cases).contains("没到过 +0.5R（1 笔，1 胜，净 +10）")
+                .contains("  计划：未标类型 ｜ 论点 信号-null ｜ 失效 失效-null ｜ 开仓时判断行情 没写，看法 没写 ｜ 目标依据 没设止盈 ｜ 修订 —");
         assertThat(cases).contains("  价格路径（以最终均价为参照）：最大浮盈 —（—，—）｜ 最大逆向 —（—）｜ 到 +0.5R / +1R 用时 — / — 分 ｜ 首次收回入场价 — ｜ 出场后没有 K 线");
         assertThat(cases).doesNotContain("1h 收盘");
         assertThat(cases).doesNotContain("入场上下文");
@@ -503,7 +507,7 @@ class ReviewMaterialAssemblerTest {
 
     /**
      * 收的是做完单笔复盘、还没进过统一复盘的单子，不看平仓在不在窗口里：窗口之前平的也收；
-     * 没有成功的单笔复盘的、已经进过统一复盘的不收。每个单子类型的组里每笔都给完整事实表
+     * 没有成功的单笔复盘的、已经进过统一复盘的不收。组里每笔都给完整事实表（没有 K 线，四笔都是没到过 +0.5R）
      */
     @Test
     void batchIsDebriefedTradesNotYetReviewedAndEveryGroupIsListedInFull() {
@@ -532,8 +536,8 @@ class ReviewMaterialAssemblerTest {
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
         String cases = m.casesBlock();
-        assertThat(cases).contains("PULLBACK（2 笔，1 胜，净 -30）").contains("BREAKOUT（1 笔，1 胜，净 +500）")
-                .contains("RANGE（1 笔，0 胜，净 -5）").doesNotContain("★");
+        assertThat(cases).contains("没到过 +0.5R（4 笔，2 胜，净 +465）")
+                .contains("  计划：PULLBACK ｜").contains("  计划：BREAKOUT ｜").contains("  计划：RANGE ｜").doesNotContain("★");
         // 四笔都有事实表（出场价都在）和各自的单笔复盘正文；没复盘的、进过统一复盘的不出现
         assertThat(cases).contains("出场 99960").contains("出场 100010").contains("出场 100500").contains("出场 99995")
                 .contains("路径：第 1 笔的路径").contains("路径：第 4 笔的路径")
@@ -542,6 +546,59 @@ class ReviewMaterialAssemblerTest {
         assertThat(m.trades()).containsOnlyKeys(1L, 2L, 3L, 4L);
         // 落账后要盖编号的计划行
         assertThat(m.planIds()).containsExactlyInAnyOrder(101L, 102L, 103L, 104L);
+    }
+
+    /**
+     * 按结局分组，四类的顺序、空的不列；块开头那张表按开仓时写的行情判断分行。四笔多单入场 100000、止损 99000（R=1000）：
+     * 单边那笔到过止盈 102000；震荡两笔，一笔到过 +0.8R 没到止盈、亏了，一笔没设止盈只到 +0.3R；老计划没写的那笔到过 +0.6R、赚了
+     */
+    @Test
+    void casesAreGroupedByEndingUnderATableOfMarketStateAgainstEnding() {
+        String[] states = {"TRENDING", "RANGING", "RANGING", null};
+        String[] targets = {"102000", "102000", null, null};
+        String[] highs = {"102500", "100800", "100300", "100600"};
+        String[] pnls = {"200", "-100", "-150", "50"};
+        List<FuturesPositionDTO> closed = new ArrayList<>();
+        List<AiTraderPlan> plans = new ArrayList<>();
+        List<AiTraderDecision> debriefs = new ArrayList<>();
+        for (int i = 0; i < states.length; i++) {
+            long id = 11 + i;
+            long open = FROM + (i + 1) * H;
+            FuturesPositionDTO p = closedPos("LONG", "100000", "100000", pnls[i], open, open + H);
+            p.setId(id);
+            closed.add(p);
+            AiTraderPlan plan = boundPlan(id, "PULLBACK", open);
+            plan.setMarketState(states[i]);
+            plan.setStopLossPrice(new BigDecimal("99000"));
+            plan.setTakeProfitsJson(targets[i] == null ? null : "[{\"price\":" + targets[i] + ",\"percent\":100}]");
+            plans.add(plan);
+            debriefs.add(debrief(id, ""));
+            when(historyStore.load(eq("BTCUSDT"), eq("5m"), eq(open), anyLong())).thenReturn(List.of(
+                    bar5m(open, "100000", "100100", "99900", "100000"), bar5m(open + M5, "100000", highs[i], "99900", "100000")));
+        }
+        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(closed);
+        when(planMapper.selectList(any())).thenReturn(plans);
+        stubDecisionLists(debriefs, List.of());
+
+        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+
+        assertThat(cases).contains("""
+                开仓时写的行情判断 × 结局（笔数，净额）：
+                | 行情判断 | 到过第一档止盈 | 到过 +0.5R、没到第一档止盈、最后不赚 | 没到过 +0.5R | 到过 +0.5R、没到第一档止盈、最后赚了 |
+                |---|---|---|---|---|
+                | 单边 | 1 笔，+200 | — | — | — |
+                | 震荡 | — | 1 笔，-100 | 1 笔，-150 | — |
+                | 没写 | — | — | — | 1 笔，+50 |
+                """);
+        List<String> groups = List.of("到过第一档止盈（1 笔，1 胜，净 +200）", "到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -100）",
+                "没到过 +0.5R（1 笔，0 胜，净 -150）", "到过 +0.5R、没到第一档止盈、最后赚了（1 笔，1 胜，净 +50）");
+        assertThat(groups).allSatisfy(g -> assertThat(cases).contains("\n" + g + "\n"));
+        assertThat(cases.indexOf(groups.get(0))).isLessThan(cases.indexOf(groups.get(1)));
+        assertThat(cases.indexOf(groups.get(2))).isLessThan(cases.indexOf(groups.get(3)));
+        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.EN).casesBlock())
+                .contains("| market state | reached the first take-profit rung | reached +0.5R, never the first take-profit rung, not in profit at the end |")
+                .contains("| ranging | — | 1 trades, -100 | 1 trades, -150 | — |")
+                .contains("\nnever reached +0.5R (1 trades, 0 won, net -150)\n");
     }
 
     /** 一篇最多收 20 笔，取平仓最早的；收不下的不盖编号，留给下一篇 */
@@ -683,7 +740,7 @@ class ReviewMaterialAssemblerTest {
 
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
-        assertThat(m.casesBlock()).contains("PULLBACK（1 笔，1 胜，净 +30）")
+        assertThat(m.casesBlock()).contains("没到过 +0.5R（1 笔，1 胜，净 +30）").contains("  计划：PULLBACK ｜")
                 .doesNotContain("REVERSAL").doesNotContain("-50");
         assertThat(m.statsBlock()).contains("本批单子 1 笔");
         // 权益线不许跟着变：钱账是决策行权益序列算的，stale 只动教材

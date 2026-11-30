@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,7 +28,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 复盘的事实表：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、持仓期间到过几档止盈、
- * 第一次收回入场价、出场后 4h/24h 最有利价）、开仓后不动的重放，加计划与入场上下文；统一复盘里按单子类型分组。
+ * 第一次收回入场价、出场后 4h/24h 最有利价）、开仓后不动的重放，加计划与入场上下文；统一复盘里按结局分组。
  * 纯代码，数字全来自本地 kline_history。
  */
 @Component
@@ -71,6 +70,11 @@ public class CaseFileBuilder {
         public Held held() {
             return Held.of(path, plan);
         }
+
+        /** 统一复盘给它定的结局 */
+        public Ending ending() {
+            return Ending.of(held(), net());
+        }
     }
 
     /**
@@ -100,6 +104,25 @@ public class CaseFileBuilder {
     public record Held(BigDecimal maxFavorableR, Long minutesToHalfR, Integer targetsHit, int targets) {
         static Held of(Path p, AiTraderPlan plan) {
             return new Held(p.mfeR(), p.minToHalfR(), p.targetsHit(), initialTargets(plan).size());
+        }
+    }
+
+    /**
+     * 统一复盘给一笔单子定的结局，按持仓期间的路径和最后赚没赚，这个顺序也是复盘里的分组顺序：
+     * 到过第一档止盈；到过 +0.5R、没到第一档、最后不赚；没到过 +0.5R；其余（到过 +0.5R、没到第一档、最后赚了）。
+     * 没设止盈的单子落在后三类
+     */
+    public enum Ending {
+        REACHED_TARGET, GAVE_BACK, NO_HALF_R, OTHER;
+
+        public static Ending of(Held held, BigDecimal net) {
+            if (held.targetsHit() != null && held.targetsHit() > 0) {
+                return REACHED_TARGET;
+            }
+            if (held.minutesToHalfR() == null) {
+                return NO_HALF_R;
+            }
+            return net != null && net.signum() > 0 ? OTHER : GAVE_BACK;
         }
     }
 
@@ -153,8 +176,8 @@ public class CaseFileBuilder {
                                  List<TargetRung> targets, long cancelledAt, Long crossedAt, CancelledEnd end, int reachedTargets) {
     }
 
-    /** 同一类单子的一组，赢亏同台 */
-    public record SetupGroup(String playType, List<TradeCase> trades, int wins, BigDecimal net) {
+    /** 同一种结局的一组 */
+    public record EndingGroup(Ending ending, List<TradeCase> trades, int wins, BigDecimal net) {
     }
 
     /** 一个币在窗口内的 OHLC 与极值时刻；from / to 是实际有 K 线的首根开盘与末根收盘时刻 */
@@ -347,22 +370,21 @@ public class CaseFileBuilder {
         return plan == null || plan.getEntryCtxJson() == null ? null : MAPPER.readTree(plan.getEntryCtxJson());
     }
 
-    /** 按单子类型分组；排序：两笔以上的在前，再按净额绝对值 */
-    public static List<SetupGroup> groups(List<TradeCase> cases) {
-        Map<String, List<TradeCase>> byPlay = new LinkedHashMap<>();
-        for (TradeCase c : cases) {
-            byPlay.computeIfAbsent(Objects.toString(c.playType(), ""), k -> new ArrayList<>()).add(c);
+    /** 按结局分组，{@link Ending} 的顺序，空的不列 */
+    public static List<EndingGroup> groups(List<TradeCase> cases) {
+        List<EndingGroup> out = new ArrayList<>();
+        for (Ending ending : Ending.values()) {
+            List<TradeCase> trades = cases.stream().filter(c -> c.ending() == ending).toList();
+            if (!trades.isEmpty()) {
+                out.add(new EndingGroup(ending, trades, (int) trades.stream().filter(TradeCase::win).count(), net(trades)));
+            }
         }
-        List<SetupGroup> out = new ArrayList<>();
-        for (Map.Entry<String, List<TradeCase>> e : byPlay.entrySet()) {
-            int wins = (int) e.getValue().stream().filter(TradeCase::win).count();
-            BigDecimal net = e.getValue().stream().map(TradeCase::net).filter(Objects::nonNull)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            out.add(new SetupGroup(e.getKey().isEmpty() ? null : e.getKey(), e.getValue(), wins, net));
-        }
-        out.sort(Comparator.comparing((SetupGroup g) -> g.trades().size() >= 2 ? 0 : 1)
-                .thenComparing(g -> g.net().abs(), Comparator.reverseOrder()));
         return out;
+    }
+
+    /** 几笔的净盈亏合计，没有净盈亏的不算 */
+    public static BigDecimal net(List<TradeCase> cases) {
+        return cases.stream().map(TradeCase::net).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** 窗口内该币的 OHLC；没 K 线返回 null */

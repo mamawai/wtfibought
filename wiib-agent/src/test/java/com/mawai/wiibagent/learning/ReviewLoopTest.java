@@ -245,8 +245,8 @@ class ReviewLoopTest {
                 new AssistantMessage("""
                         【本期复盘】
                         战绩：起始权益 10000.00 → 期末权益 9989.00，期间收益率 -0.11%
-                        BREAKOUT（1 笔，0 胜，净 -11）
-                        分界线：样本不足
+                        到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -11）
+                        病因：样本不足
                         机会：BTC 窗口低到高 1.0%，没有可做的单边
                         【经验更新】
                         新增 BREAKOUT 入场条件 限制型 ｜ 突破前高后不等回踩 → 不市价追 ｜ BTC 100000 市价追多 -11 ｜ 名下 42""")))));
@@ -260,14 +260,15 @@ class ReviewLoopTest {
         verify(model).call(prompt.capture());
         String all = prompt.getValue().getInstructions().stream().map(Message::getText).reduce("", String::concat);
         assertThat(all).contains("起始权益 10000.00").contains("-0.11%");                       // 战绩表
-        assertThat(all).contains("\nBREAKOUT（1 笔，0 胜，净 -11）\n").contains("- [42] BTCUSDT LONG"); // 单子组
+        // 结局组：到过 +0.9R、没到 102000、最后亏了
+        assertThat(all).contains("\n到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -11）\n").contains("- [42] BTCUSDT LONG");
         assertThat(all).contains("  单笔复盘（平仓后 24小时 做的）：\n    路径：10 分钟到目标 45%，第 3 根收回入场价，第 4 根止损\n    方向错了还是被洗掉：方向错了\n");
         assertThat(all).contains("证据 ETH 09:32\n  本批单笔复盘归到它这里的单子：名下 [42] BTCUSDT LONG BREAKOUT ");
         assertThat(all).contains("最大浮盈 100900").contains("+0.90R")                            // 路径
                 .contains("最大逆向 98850（-1.15R）")
                 .contains("出场后只看得到 30分钟：4h / 30分钟 内最有利 — / 99400（比出场价多走 — / +500），到过原目标 0/1 档");
         assertThat(all).contains("1h ADX 31.2 ｜ 1h 布林带宽 2.8").contains("止损 3.1 个 ATR");   // 入场上下文
-        assertThat(all).contains("论点 突破前高100200").contains("失效 1h收盘跌回99500下方");       // 计划
+        assertThat(all).contains("计划：BREAKOUT ｜ 论点 突破前高100200").contains("失效 1h收盘跌回99500下方");       // 计划
         assertThat(all).contains("【本期行情】").contains("- BTCUSDT 100000 → 99300");             // 行情
         assertThat(all).contains("#5 假设 入场条件 执行型 BREAKOUT ｜ 突破前高 → 等 1h 收稳再进 ｜ "
                 + "名下 0 笔，赚 0 亏 0，合计 +0.00，0 天；当前段 0 笔，合计 +0.00，0 天 ｜ 证据 ETH 09:32");
@@ -293,7 +294,7 @@ class ReviewLoopTest {
         // REVIEW 行存全文；memory_after 与 ai_trader.memory 是渲染后的账本
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
-        assertThat(dec.getValue().getReasoning()).contains("分界线").contains("新增 BREAKOUT");
+        assertThat(dec.getValue().getReasoning()).contains("病因").contains("新增 BREAKOUT");
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTraderDecision>> snap = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
         verify(decisionMapper).update(isNull(), snap.capture());
