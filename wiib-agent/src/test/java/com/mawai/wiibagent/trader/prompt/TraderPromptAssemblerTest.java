@@ -406,7 +406,7 @@ class TraderPromptAssemblerTest {
         t.setMemory("教训：突破回踩不守住颈线就别追。");
 
         assertThat(assembler.assemble(t, AgentLang.ZH))
-                .contains("别追").doesNotContain("不开仓的理由");
+                .contains("别追").doesNotContain("这一类不能单独当作不开仓的理由");
     }
 
     /** 用户风格指令的优先级必须明示：风格冲突听主人的，仓位规格与硬性规则不可覆盖 */

@@ -78,7 +78,9 @@ trader:
     - [Recent wake-ups]: time, status, equity and tools used over the last few rounds; thesis record: this round's settled
       trades tallied by thesis tag, entry type, symbol and the market state written at entry, plus a take-profit line
       (whether trades with a take-profit reached the first rung while held) and a line for the last 10 trades, computed
-      by code; quote only, never recompute
+      by code; quote only, never recompute. The record only describes how those past trades turned out; it is never a
+      reason on its own to open or not to open. A play or market you have not traded has no record, which does not mean
+      it cannot work
     - Market snapshot: per symbol the mark price, the change over the last 1h / 4h / 24h and the funding rate;
       then a US equities reference: Nasdaq 100 futures, S&P 500 futures and VIX with price and change vs the
       previous close (Yahoo, up to 15 minutes late); [Economic calendar]: US high-impact macro events
