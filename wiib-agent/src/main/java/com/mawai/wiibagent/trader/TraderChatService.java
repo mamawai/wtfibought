@@ -264,6 +264,9 @@ public class TraderChatService {
                 row.put("playType", r.plan().getPlayType())
                         .put("signalsUsed", r.plan().getSignalsUsed())
                         .put("invalidationCondition", r.plan().getInvalidationCondition())
+                        .put("marketState", r.plan().getMarketState())
+                        .put("marketView", r.plan().getMarketView())
+                        .put("targetBasis", r.plan().getTargetBasis())
                         .put("originalStop", r.plan().getStopLossPrice())
                         .set("targets", MAPPER.valueToTree(TargetRung.of(r.plan())));
             }
@@ -339,6 +342,9 @@ public class TraderChatService {
                 .put("playType", p.getPlayType())
                 .put("signalsUsed", p.getSignalsUsed())
                 .put("invalidationCondition", p.getInvalidationCondition())
+                .put("marketState", p.getMarketState())
+                .put("marketView", p.getMarketView())
+                .put("targetBasis", p.getTargetBasis())
                 .put("entryPrice", p.getEntryPrice())
                 .put("originalStop", p.getStopLossPrice())
                 .put("openedAt", time(p.getOpenedWakeTime()));

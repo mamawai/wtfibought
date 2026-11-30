@@ -69,6 +69,10 @@ public class TradeTools {
     public static final Set<String> SERIAL_TOOLS = Set.of(
             "open_position", "close_position", "reverse_position", "set_stop_loss", "set_take_profit", "write_plan", "cancel_order", "set_watch");
 
+    /** 开仓、反手、补计划三个工具共用的两项参数说明 */
+    private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (moving one way), RANGING (going back and forth) or UNSURE (cannot tell)";
+    private static final String MARKET_VIEW_DESC = "Your view of the market right now, in your own words";
+
     private final SimTradeClient simTradeClient;
     private final long simUserId;
     private final Set<String> symbolWhitelist;
@@ -313,11 +317,14 @@ public class TradeTools {
                                @ToolParam(description = "Take-profit rungs, optional: up to 3, each {price, percent}; they are recorded as the plan's targets", required = false) List<TargetRung> takeProfits,
                                @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                                @ToolParam(description = "One sentence citing concrete data behind this trade") String signalsUsed,
-                               @ToolParam(description = "Market condition that proves this thesis wrong") String invalidationCondition) {
+                               @ToolParam(description = "Market condition that proves this thesis wrong") String invalidationCondition,
+                               @ToolParam(description = MARKET_STATE_DESC) String marketState,
+                               @ToolParam(description = MARKET_VIEW_DESC) String marketView,
+                               @ToolParam(description = "Why the take-profit targets can be reached; required when takeProfits is set", required = false) String targetBasis) {
         TradeGuard.OpenReq req = new TradeGuard.OpenReq(symbol, side, entries, leverage,
                 stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
                 takeProfits == null ? List.of() : takeProfits,
-                playType, signalsUsed, invalidationCondition);
+                playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis);
         ObjectNode argSummary = openArgs(req);
         return acting("open_position", argSummary, () -> {
             if (roundExpired()) {
@@ -425,19 +432,24 @@ public class TradeTools {
             @ToolParam(description = "NEW position take-profit rungs, optional, up to 3 {price, percent}", required = false) List<TargetRung> takeProfits,
             @ToolParam(description = "NEW thesis: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
             @ToolParam(description = "Concrete market evidence for the new trade and why reverse now") String signalsUsed,
-            @ToolParam(description = "Market condition that would invalidate the NEW thesis") String invalidationCondition) {
+            @ToolParam(description = "Market condition that would invalidate the NEW thesis") String invalidationCondition,
+            @ToolParam(description = MARKET_STATE_DESC) String marketState,
+            @ToolParam(description = MARKET_VIEW_DESC) String marketView,
+            @ToolParam(description = "Why the NEW position's take-profit targets can be reached; required when takeProfits is set", required = false) String targetBasis) {
         ObjectNode args = MAPPER.createObjectNode().put("positionId", positionId)
                 .put("quantity", quantity).put("leverage", leverage).put("stopLossPrice", stopLossPrice)
                 .put("playType", playType).put("signalsUsed", signalsUsed)
-                .put("invalidationCondition", invalidationCondition);
+                .put("invalidationCondition", invalidationCondition)
+                .put("marketState", marketState).put("marketView", marketView).put("targetBasis", targetBasis);
         args.set("takeProfits", MAPPER.valueToTree(takeProfits));
         return acting("reverse_position", args, () -> reverse(positionId, quantity, leverage, stopLossPrice, takeProfits,
-                playType, signalsUsed, invalidationCondition, args));
+                playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis, args));
     }
 
     /** 反手：先全平旧仓，再按新论点反向开仓；两条腿各记各的结果 */
     private String reverse(long positionId, double quantity, int leverage, Double stopLossPrice, List<TargetRung> takeProfits,
-                           String playType, String signalsUsed, String invalidationCondition, ObjectNode args) {
+                           String playType, String signalsUsed, String invalidationCondition,
+                           String marketState, String marketView, String targetBasis, ObjectNode args) {
         ObjectNode legs = MAPPER.createObjectNode();
         ObjectNode activeLeg = null;
         boolean closed = false;
@@ -464,7 +476,8 @@ public class TradeTools {
             TradeGuard.OpenReq req = new TradeGuard.OpenReq(pos.getSymbol(), "LONG".equals(pos.getSide()) ? "SHORT" : "LONG",
                     List.of(new EntryRung(BigDecimal.valueOf(quantity), null)), leverage,
                     stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
-                    takeProfits == null ? List.of() : takeProfits, playType, signalsUsed, invalidationCondition);
+                    takeProfits == null ? List.of() : takeProfits, playType, signalsUsed, invalidationCondition,
+                    marketState, marketView, targetBasis);
             args.put("symbol", req.symbol()).put("side", req.side());
             // 预演平仓：扣掉旧仓，和平仓时 sim 会一起撤掉的同方向分组入场单
             Account afterClose = new Account(before.positions().stream()
@@ -757,16 +770,24 @@ public class TradeTools {
     public String writePlan(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                             @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                             @ToolParam(description = "One sentence citing concrete data behind holding this position") String signalsUsed,
-                            @ToolParam(description = "Market condition that proves this thesis wrong (NOT a PnL number)") String invalidationCondition) {
+                            @ToolParam(description = "Market condition that proves this thesis wrong (NOT a PnL number)") String invalidationCondition,
+                            @ToolParam(description = MARKET_STATE_DESC) String marketState,
+                            @ToolParam(description = MARKET_VIEW_DESC) String marketView,
+                            @ToolParam(description = "Why the position's current take-profit orders can be reached; required when it has any", required = false) String targetBasis) {
         ObjectNode args = MAPPER.createObjectNode()
                 .put("positionId", positionId)
                 .put("playType", playType)
                 .put("signalsUsed", signalsUsed)
-                .put("invalidationCondition", invalidationCondition);
-        return acting("write_plan", args, () -> filePlan(positionId, playType, signalsUsed, invalidationCondition, args));
+                .put("invalidationCondition", invalidationCondition)
+                .put("marketState", marketState)
+                .put("marketView", marketView)
+                .put("targetBasis", targetBasis);
+        return acting("write_plan", args, () -> filePlan(positionId, playType, signalsUsed, invalidationCondition,
+                marketState, marketView, targetBasis, args));
     }
 
-    private String filePlan(long positionId, String playType, String signalsUsed, String invalidationCondition, ObjectNode args) {
+    private String filePlan(long positionId, String playType, String signalsUsed, String invalidationCondition,
+                            String marketState, String marketView, String targetBasis, ObjectNode args) {
         try {
             FuturesPositionDTO pos = findPosition(positionId);
             if (pos == null) {
@@ -788,6 +809,13 @@ public class TradeTools {
                 return rejected("write_plan", args,
                         prompts.get(ctx.lang(), "trader.guard.invalidationRequired"));
             }
+            // 止损和止盈档都抄仓位现挂的单
+            List<TargetRung> targets = TargetRung.of(pos);
+            String read = TradeGuard.validateMarketRead(marketState, marketView, targetBasis, !targets.isEmpty(),
+                    prompts, ctx.lang());
+            if (read != null) {
+                return rejected("write_plan", args, read);
+            }
             AiTraderPlan plan = new AiTraderPlan();
             plan.setTraderId(ctx.traderId());
             plan.setRoundNo(ctx.roundNo());
@@ -796,10 +824,12 @@ public class TradeTools {
             plan.setPlayType(playType);
             plan.setSignalsUsed(signalsUsed);
             plan.setInvalidationCondition(invalidationCondition);
+            plan.setMarketState(marketState);
+            plan.setMarketView(marketView);
+            plan.setTargetBasis(targets.isEmpty() ? null : targetBasis);
             plan.setEntryPrice(pos.getEntryPrice());
-            // 止损和止盈档都抄仓位现挂的单
             plan.setStopLossPrice(StopOrders.tightest(pos));
-            plan.setTakeProfitsJson(TargetRung.toJson(TargetRung.of(pos)));
+            plan.setTakeProfitsJson(TargetRung.toJson(targets));
             // 补立也盖仓位id：入参已经 findPosition 对 sim 校验过，不是模型凭空抄的
             plan.setPositionId(pos.getId());
             // 持有时长按仓位真实开仓时间算，不是补立时刻——补立不能"清零仓龄"
@@ -1113,7 +1143,10 @@ public class TradeTools {
         return args
                 .put("playType", req.playType())
                 .put("signalsUsed", req.signalsUsed())
-                .put("invalidationCondition", req.invalidationCondition());
+                .put("invalidationCondition", req.invalidationCondition())
+                .put("marketState", req.marketState())
+                .put("marketView", req.marketView())
+                .put("targetBasis", req.targetBasis());
     }
 
     private static ObjectNode action(String tool, ObjectNode args) {

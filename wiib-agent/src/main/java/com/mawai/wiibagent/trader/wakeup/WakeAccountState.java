@@ -133,10 +133,14 @@ final class WakeAccountState {
                 }
                 // 开仓时刻按 sim 仓位自己的，不按计划的
                 long opened = TradePairing.msOf(p.getCreatedAt());
+                // 开仓时写下的行情判断、看法、目标依据：老计划没写的是 null，没设止盈的目标依据也是 null
                 ObjectNode planJson = MAPPER.createObjectNode()
                         .put("playType", plan.getPlayType())
                         .put("signalsUsed", plan.getSignalsUsed())
                         .put("invalidationCondition", plan.getInvalidationCondition())
+                        .put("marketState", plan.getMarketState())
+                        .put("marketView", plan.getMarketView())
+                        .put("targetBasis", plan.getTargetBasis())
                         .put("entryPrice", plan.getEntryPrice())
                         .put("originalStop", plan.getStopLossPrice())
                         .put("openedAt", BeijingTime.shortFormat(opened))
@@ -192,6 +196,9 @@ final class WakeAccountState {
                     ObjectNode planJson = MAPPER.createObjectNode()
                             .put("playType", plan.getPlayType())
                             .put("invalidationCondition", plan.getInvalidationCondition())
+                            .put("marketState", plan.getMarketState())
+                            .put("marketView", plan.getMarketView())
+                            .put("targetBasis", plan.getTargetBasis())
                             .put("placedAt", BeijingTime.shortFormat(placed))
                             .put("pendingFor", humanizeHeld(prompts, lang, wakeTime - placed));
                     if (plan.getEntriesJson() != null) {

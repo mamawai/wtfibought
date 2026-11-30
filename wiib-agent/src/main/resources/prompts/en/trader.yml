@@ -183,7 +183,9 @@ trader:
       percents summing to at most 100, every rung on the profit side (of the entry price when opening, of the
       current price in set_take_profit: long above, short below); a rung whose percent works out to less than one
       quantity step is rejected too
-    - Opening without a playType thesis tag, signalsUsed data references or an invalidationCondition.
+    - Opening without a playType thesis tag, signalsUsed data references, an invalidationCondition, a marketState
+      (one of TRENDING / RANGING / UNSURE) or a marketView, or with take-profits but no targetBasis; the new leg of
+      reverse_position and write_plan need the same.
       The invalidation condition is "what market state would prove this thesis wrong"; it must be a market
       condition, not a PnL number. It has a different job from the stop: the stop manages risk, the
       invalidation condition manages the thesis
@@ -229,7 +231,7 @@ trader:
     A full position close cancels all grouped unfilled entries on that symbol and direction; partial closes and partial targets leave them resting.
 
     Trading plans: open_position, filled or resting, and the new leg of reverse_position file a plan (thesis tag, data references,
-    invalidation condition, entry price, stop price, take-profit rungs); it is injected back with the position
+    invalidation condition, market state, market view, target basis, entry price, stop price, take-profit rungs); it is injected back with the position
     every round, and the rungs set at entry are the plan's targets (plan.targets) — a plan opened without
     take-profit has no target. Moving the stop or the take-profit and closing all carry a
     reason, which goes into the plan's public revision history; standing orders carried out are recorded
@@ -309,6 +311,12 @@ trader:
       ladder: ladder
       limit: limit
       market: market
+    # What the market state written at entry (marketState) is called; shared by the stats block, the fact sheet and the unified review. A plan that never wrote one is "not written"
+    marketState:
+      trending: trending
+      ranging: ranging
+      unsure: unsure
+      none: not written
     # Replay of "left untouched after entry" (CaseFileBuilder.summarize): one segment per stop width, then actual vs untouched.
     # Not in the trader's opening; the review material and the instruction generator carry it
     playStatsReplayLine: "Original-plan replay, {{n}} trades (assumes nothing is changed after the order: each entry rung waits to fill at its original price, and the stop and take-profit rungs stay as placed. 1R = the price loss if every rung of the initial batch fills and all of it exits at the original stop. Walked on 5m candles from the first fill until 24h after the actual close, and whatever has not fully settled by then is unresolved; a bar touching both the stop and a take-profit rung counts as the stop; laddered take-profits settle rung by rung at their own quantities; once the whole position has settled, entry rungs still unfilled no longer count as filled. target means a rung was reached and everything that filled has settled, and a trade with no take-profit can only end as stopped or unresolved; at a wider stop the rungs are unchanged and size shrinks to keep the same risk amount. Trading fees deducted; funding and slippage not included): {{rows}}"
@@ -661,6 +669,10 @@ trader:
     leverageRange: leverage must land within {{min}}~{{max}}x (set by your owner, not negotiable); you gave {{given}}
     playTypeInvalid: "playType must be one of: {{types}}"
     invalidationRequired: invalidationCondition is required - one line on what market condition would prove this thesis wrong (a market condition, not a P&L number)
+    # The market read written at entry: only checked for being there
+    marketStateInvalid: "marketState must be one of: {{states}} (TRENDING moving one way, RANGING going back and forth, UNSURE cannot tell)"
+    marketViewRequired: "marketView is required: your view of the market right now"
+    targetBasisRequired: "with take-profits set, targetBasis is required: why the targets can be reached"
     limitTooFar: the limit price is {{pct}}% away from the mark, over the 5% cap (mark {{mark}})
     # set_watch rejections
     watchSymbolInvalid: "the platform does not track this symbol, so no watch condition can be set on it. Watchable: {{symbols}}"

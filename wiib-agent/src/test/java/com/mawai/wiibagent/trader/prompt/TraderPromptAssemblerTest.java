@@ -282,7 +282,7 @@ class TraderPromptAssemblerTest {
                 .doesNotContain("2:1");
     }
 
-    /** 模板必须交代护栏会拒的动作：放宽止损、把止盈放到现价另一侧、给已有计划的仓再写计划 */
+    /** 模板必须交代护栏会拒的动作：放宽止损、把止盈放到现价另一侧、给已有计划的仓再写计划、开仓没写行情判断 */
     @Test
     void templateMentionsGuardRejections() {
         String prompt = assembler.assemble(trader(), AgentLang.ZH);
@@ -291,7 +291,10 @@ class TraderPromptAssemblerTest {
                 .contains("write_plan")
                 .contains("放宽止损")
                 .contains("set_take_profit 把任一档放到现价另一侧")
-                .contains("计划不可改写");
+                .contains("计划不可改写")
+                .contains("marketState 行情判断（TRENDING / RANGING / UNSURE 三选一）")
+                .contains("没写 targetBasis 目标依据");
+        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("a marketState").contains("no targetBasis");
     }
 
     /** 仓位规格随配置渲染：杠杆措辞是"区间里选"而非上限——模型选低了同样被拒；保证金只有上限 */

@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 一个仓位一条：开仓那刻立的论点、依据、失效条件、入场/止损价与止盈分档，外加后来每次改动的留痕。
+ * 一个仓位一条：开仓那刻立的论点、依据、失效条件、对行情的判断、入场/止损价与止盈分档，外加后来每次改动的留痕。
  * 键 (trader, round, symbol, side)，活的至多一条；加仓＝新论点覆盖旧的。
  * <p>
  * 每次唤醒把活着的计划原样塞回提示词——没记忆的模型才看得见这仓当初为什么开、什么情况算论点错了、
@@ -51,6 +51,16 @@ public class AiTraderPlan {
 
     /** 失效条件：什么市场状况证明论点错了（市场条件而非盈亏数字），触发才允许主动平仓 */
     private String invalidationCondition;
+
+    /** 开仓时它对行情的判断：TRENDING 单边 / RANGING 震荡 / UNSURE 说不准；老计划没写为 null */
+    private String marketState;
+
+    /** 开仓时它对当前行情的看法，自由写；老计划没写为 null */
+    private String marketView;
+
+    /** 开仓时它写的目标凭什么到得了；没设止盈、老计划为 null。加仓时跟着止盈档一起换 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String targetBasis;
 
     /** 最近一次开仓或加仓的加权入场参照价。 */
     private BigDecimal entryPrice;

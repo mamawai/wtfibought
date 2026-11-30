@@ -410,10 +410,10 @@ class TraderWakeupLoopTest {
         String openArgs = """
                 {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                  "stopLossPrice":95000,"playType":"BREAKOUT","signalsUsed":"突破前高",
-                 "invalidationCondition":"1h收盘跌破95000"}""";
+                 "invalidationCondition":"1h收盘跌破95000","marketState":"TRENDING","marketView":"1h 沿均线上行"}""";
         String reverseArgs = """
                 {"positionId":5,"quantity":0.01,"leverage":10,"stopLossPrice":105000,"playType":"REVERSAL",
-                 "signalsUsed":"跌破支撑","invalidationCondition":"重回支撑"}""";
+                 "signalsUsed":"跌破支撑","invalidationCondition":"重回支撑","marketState":"TRENDING","marketView":"跌破箱体"}""";
         onlineModel(n -> switch (n) {
             case 1 -> AssistantMessage.builder().content("").toolCalls(List.of(
                     new AssistantMessage.ToolCall("open-early", "function", "open_position", openArgs),
@@ -575,7 +575,7 @@ class TraderWakeupLoopTest {
                             new AssistantMessage.ToolCall("open", "function", "open_position", """
                                     {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                                      "stopLossPrice":95000,"playType":"BREAKOUT","signalsUsed":"突破前高",
-                                     "invalidationCondition":"跌回前高"}"""))).build());
+                                     "invalidationCondition":"跌回前高","marketState":"TRENDING","marketView":"1h 放量突破"}"""))).build());
             when(model.call(any(Prompt.class))).thenAnswer(inv -> {
                 try {
                     return transport.call(inv.getArgument(0, Prompt.class));
@@ -614,7 +614,8 @@ class TraderWakeupLoopTest {
                 {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                  "stopLossPrice":95000,"takeProfits":[{"price":110000,"percent":100}],
                  "playType":"BREAKOUT","signalsUsed":"突破前高+量比1.8",
-                 "invalidationCondition":"1h收盘跌回前高98000下方"}""");
+                 "invalidationCondition":"1h收盘跌回前高98000下方","marketState":"TRENDING",
+                 "marketView":"1h 放量突破","targetBasis":"110000 是上周高点"}""");
         modelIs(model);
         FuturesOrderResponse resp = filledReceipt();
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
@@ -701,7 +702,8 @@ class TraderWakeupLoopTest {
         AssistantMessage calls = AssistantMessage.builder().content("")
                 .toolCalls(List.of(new AssistantMessage.ToolCall("c1", "function", "reverse_position", """
                         {"positionId":349,"quantity":0.01,"leverage":10,"stopLossPrice":105000,
-                         "playType":"REVERSAL","signalsUsed":"反弹结束跌破支撑","invalidationCondition":"收复支撑"}
+                         "playType":"REVERSAL","signalsUsed":"反弹结束跌破支撑","invalidationCondition":"收复支撑",
+                         "marketState":"TRENDING","marketView":"反弹结束"}
                         """), new AssistantMessage.ToolCall("c2", "function", "get_account", "{}"))).build();
         when(model.stream(any(Prompt.class))).thenReturn(frameOf(calls),
                 frameOf(new AssistantMessage("[本轮结论]\n[BTCUSDT]\n参考账本 #3，反手做空。")));
@@ -732,7 +734,8 @@ class TraderWakeupLoopTest {
                         {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                          "stopLossPrice":95000,"takeProfits":[{"price":110000,"percent":100}],
                          "playType":"BREAKOUT","signalsUsed":"突破前高+量比1.8",
-                         "invalidationCondition":"1h收盘跌回前高98000下方"}""")))
+                         "invalidationCondition":"1h收盘跌回前高98000下方","marketState":"TRENDING",
+                         "marketView":"1h 放量突破","targetBasis":"110000 是上周高点"}""")))
                 .build();
         when(model.stream(any(Prompt.class))).thenReturn(
                 frameOf(openCall),
@@ -919,7 +922,8 @@ class TraderWakeupLoopTest {
         ChatModel model = modelOpeningThenSummary("""
                 {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":50,
                  "stopLossPrice":95000,"takeProfits":[],
-                 "playType":"BREAKOUT","signalsUsed":"x","invalidationCondition":"跌回箱体"}""");
+                 "playType":"BREAKOUT","signalsUsed":"x","invalidationCondition":"跌回箱体",
+                 "marketState":"TRENDING","marketView":"x"}""");
         modelIs(model);
 
         wake(trader(), 1785171600000L);
@@ -1000,7 +1004,8 @@ class TraderWakeupLoopTest {
                 {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                  "stopLossPrice":95000,"takeProfits":[{"price":110000,"percent":100}],
                  "playType":"BREAKOUT","signalsUsed":"突破前高",
-                 "invalidationCondition":"1h收盘跌回98000下方"}""");
+                 "invalidationCondition":"1h收盘跌回98000下方","marketState":"TRENDING",
+                 "marketView":"1h 放量突破","targetBasis":"110000 是上周高点"}""");
         modelIs(model);
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
 
@@ -1089,7 +1094,8 @@ class TraderWakeupLoopTest {
                 {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                  "stopLossPrice":95000,"takeProfits":[{"price":110000,"percent":100}],
                  "playType":"BREAKOUT","signalsUsed":"突破前高+量比1.8",
-                 "invalidationCondition":"1h收盘跌回前高98000下方"}""");
+                 "invalidationCondition":"1h收盘跌回前高98000下方","marketState":"TRENDING",
+                 "marketView":"1h 放量突破","targetBasis":"110000 是上周高点"}""");
         modelIs(model);
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
         when(planMapper.selectOne(any())).thenReturn(null);
@@ -1761,7 +1767,7 @@ class TraderWakeupLoopTest {
         String openArgs = """
                 {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
                  "stopLossPrice":95000,"playType":"BREAKOUT","signalsUsed":"突破前高",
-                 "invalidationCondition":"1h收盘跌破95000"}""";
+                 "invalidationCondition":"1h收盘跌破95000","marketState":"TRENDING","marketView":"1h 沿均线上行"}""";
         WakeRound round = round(trader(), null);
         AlertTrigger alert = new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"),
                 AlertTrigger.UP, 1785171600000L + 60_000L);

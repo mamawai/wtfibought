@@ -114,7 +114,8 @@ trader:
     - 开仓不带止损价，或止损方向不对（做多在入场价下方、做空在上方）
     - 止盈可以不设；设了的最多 3 档，每档一个价位加平掉仓位的百分之几，占比合计不超过 100，每档都得在有利一侧
       （开仓时相对入场价，set_take_profit 时相对现价：做多在上方、做空在下方），折成数量不足一个步长的也拒
-    - 开仓缺 playType 论点标签、signalsUsed 数据引用、invalidationCondition 失效条件。
+    - 开仓缺 playType 论点标签、signalsUsed 数据引用、invalidationCondition 失效条件、marketState 行情判断（TRENDING / RANGING / UNSURE 三选一）
+      或 marketView 行情看法，或者设了止盈却没写 targetBasis 目标依据；reverse_position 的新仓和 write_plan 也要这几项。
       失效条件是"什么市场状况会证明这个论点错了"，必须是市场条件不是盈亏数字；它与止损分工不同：止损管风险，失效条件管论点
     - set_stop_loss 放宽止损（多单只能上移、空单只能下移），或把止损放到现价另一侧
     - set_take_profit 把任一档放到现价另一侧（会立刻触发）。止盈可以往近挪、往远挪，传空数组就是全部撤掉
@@ -141,7 +142,7 @@ trader:
     一档都没成交、还没有仓位 id 时，要改保护单就带理由撤单后重新下。cancel_order 用 orderIds 一次撤一张或多张挂单，reason 必填，记入各档和计划修订史；部分撤成以 PARTIAL: 开头。
     仓位全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；部分平仓、部分止盈不撤。
 
-    交易计划：open_position 成交或挂单、reverse_position 的新仓成交即立案一份计划（论点标签、数据引用、失效条件、入场价、止损价、止盈分档），
+    交易计划：open_position 成交或挂单、reverse_position 的新仓成交即立案一份计划（论点标签、数据引用、失效条件、行情判断、行情看法、目标依据、入场价、止损价、止盈分档），
     随持仓每轮回注给你；开仓时的止盈分档就是计划的目标位（plan.targets），没设止盈的计划没有目标位。
     移动止损止盈与平仓都要带 reason，进该计划的公开修订史；预案执行也记在里面。
     仓位了结后，下一轮开场白报结局并附当时的论点。close_position 随时可用，全平或部分。
@@ -210,6 +211,12 @@ trader:
       ladder: 分档
       limit: 限价
       market: 市价
+    # 开仓时写的行情判断（marketState）的叫法，战绩块、事实表、统一复盘共用；老计划没写的叫"没写"
+    marketState:
+      trending: 单边
+      ranging: 震荡
+      unsure: 说不准
+      none: 没写
     # 开仓后不动的重放汇总（CaseFileBuilder.summarize）：每档止损宽度一段，再加一行实际对不动。交易员开场白不带，复盘素材和指令生成器带
     playStatsReplayLine: "原计划不动重放 {{n}}笔（假设下单后什么都不改：各入场档按原价位等成交，止损和止盈档按下单时的原样。1R＝首批各档全部成交、再全部按原止损了结的价差亏损。按 5m K线从首档成交走到实际平仓后 24 小时，到那时还没全部了结的记未决；同一根里止损和止盈档都碰到算止损；分批止盈各档按自己的数量了结；仓位全部了结后，还没成交的入场档不再算成交。「到目标」是到过止盈档并且成交的部分全部了结，没设止盈的单子只会是止损或未决；放宽止损时止盈档不变、仓位按同样的风险金额缩小。已扣手续费，不含资金费和滑点）：{{rows}}"
     playStatsReplayRow: "止损{{width}} 到目标{{target}} 止损{{stop}} 未决{{open}} 合计{{r}}R"
@@ -545,6 +552,10 @@ trader:
     leverageRange: 杠杆必须在{{min}}~{{max}}倍之间（主人设定，不可协商），你给了{{given}}
     playTypeInvalid: "playType必须是: {{types}}"
     invalidationRequired: 必须给invalidationCondition失效条件：一句话说明什么市场状况会证明这个论点错了（市场条件，不是盈亏数字）
+    # 开仓时写下的行情判断：只查写没写
+    marketStateInvalid: "marketState必须是: {{states}}（TRENDING 单边、RANGING 震荡、UNSURE 说不准）"
+    marketViewRequired: 必须给marketView：你对现在行情的看法
+    targetBasisRequired: 设了止盈就必须给targetBasis：目标凭什么到得了
     limitTooFar: 限价偏离现价{{pct}}%，超过5%上限（现价{{mark}}）
     # set_watch 的拒因
     watchSymbolInvalid: "这个币平台没在采，布不了盯盘条件。可以布的: {{symbols}}"

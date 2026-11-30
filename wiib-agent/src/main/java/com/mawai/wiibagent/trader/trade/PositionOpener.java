@@ -303,6 +303,9 @@ class PositionOpener {
             plan.setPlayType(req.playType());
             plan.setSignalsUsed(req.signalsUsed());
             plan.setInvalidationCondition(req.invalidationCondition());
+            plan.setMarketState(req.marketState());
+            plan.setMarketView(req.marketView());
+            plan.setTargetBasis(req.takeProfits().isEmpty() ? null : req.targetBasis());
             plan.setEntryPrice(entryRef);
             plan.setStopLossPrice(req.stopLossPrice());
             plan.setTakeProfitsJson(TargetRung.toJson(req.takeProfits()));

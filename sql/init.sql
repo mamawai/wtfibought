@@ -809,6 +809,9 @@ CREATE TABLE IF NOT EXISTS ai_trader_plan (
     play_type       VARCHAR(20),
     signals_used    TEXT,
     invalidation_condition TEXT NOT NULL,
+    market_state    VARCHAR(8),
+    market_view     TEXT,
+    target_basis    TEXT,
     entry_price     NUMERIC(20,8),
     stop_loss_price NUMERIC(20,8),
     take_profits_json TEXT,
@@ -831,6 +834,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_atp_live ON ai_trader_plan (trader_id, roun
 COMMENT ON COLUMN ai_trader_plan.take_profits_json IS '最近一次开仓或加仓的止盈分档快照JSON [{price,percent}]；没设为NULL，现挂止盈以sim为准';
 COMMENT ON TABLE ai_trader_plan IS 'AI Trader持仓交易计划：开仓立的论点/失效条件/止损止盈快照，每次唤醒原样回注提示词（nof1式plan reinjection）——退出纪律的记忆载体。键(symbol,side)：sim同向开仓自动并入，任意时刻至多一仓，加仓=新论点覆盖';
 COMMENT ON COLUMN ai_trader_plan.invalidation_condition IS '失效条件：什么市场状况证明论点错了（市场条件而非盈亏数字），触发才允许主动平仓';
+COMMENT ON COLUMN ai_trader_plan.market_state IS '开仓时trader对行情的判断：TRENDING单边/RANGING震荡/UNSURE说不准；老计划没写为NULL';
+COMMENT ON COLUMN ai_trader_plan.market_view IS '开仓时trader对当前行情的看法，自由写；老计划没写为NULL';
+COMMENT ON COLUMN ai_trader_plan.target_basis IS '开仓时trader写的目标凭什么到得了；没设止盈、老计划为NULL；加仓时跟着止盈档一起换';
 COMMENT ON COLUMN ai_trader_plan.stop_loss_price IS '最近一次开仓或加仓的止损快照；现挂止损以sim为准';
 COMMENT ON COLUMN ai_trader_plan.opened_wake_time IS '开仓所在唤醒边界(ms)，回注时计算已持有时长';
 COMMENT ON COLUMN ai_trader_plan.revisions_json IS '修订历史追加式JSON [{time,type,change,reason}]：加仓覆盖/移动止盈/移动止损/补立/预案执行——修改必须留痕带理由，价格字段是最近一次开仓或加仓的快照';

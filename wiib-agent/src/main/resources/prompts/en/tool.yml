@@ -271,14 +271,15 @@ tool:
   trader_plans: |-
     Get the trading plans of the user's AI trader: all live plans plus the recently closed ones.
     Each plan carries the thesis (playType), the data it cited (signalsUsed), the invalidation
-    condition, entry/stop/target prices and the revision history of stop-loss moves.
+    condition, the market read it wrote at entry (marketState / marketView / targetBasis),
+    entry/stop/target prices and the revision history of stop-loss moves.
     The optional trader is a trader name (see trader_list, case-insensitive); trader in the result names the trader this data belongs to.
 
   trader_trades: |-
     Get the closed trades of the user's AI trader, newest first: symbol, side, leverage, entry and
     close price, realized PnL, open/close time, how it was closed (closeManner: stopLoss / takeProfit /
-    manual / liquidated), the plan behind it (playType, signalsUsed, invalidation condition, original
-    stop and target) and, for a manual close, the close reason: the line it wrote when it closed with a
+    manual / liquidated), the plan behind it (playType, signalsUsed, invalidation condition, the market read
+    written at entry, original stop and target) and, for a manual close, the close reason: the line it wrote when it closed with a
     tool, or, when one of its standing orders closed it (closedByPreset=true), that order's condition,
     note and result. Also count, wins and total
     realized PnL over the returned trades. Returns hasTrader=false when the user has not created a trader yet.
@@ -336,7 +337,10 @@ tool:
     the step for each entry. Omit takeProfits to place no targets.
     playType: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER.
     signalsUsed cites concrete data; invalidationCondition is the market condition that disproves
-    the thesis, not a PnL number. Entries, stop, targets and thesis are recorded in one plan.
+    the thesis, not a PnL number. marketState is your judgement of the market right now: TRENDING (moving
+    one way), RANGING (going back and forth) or UNSURE (cannot tell); marketView is your view of the market
+    right now; with takeProfits set, targetBasis says why the targets can be reached. Entries, stop, targets,
+    thesis and these judgements are recorded in one plan.
     The receipt lists each rung. If only part of the batch went through, the reply starts with
     PARTIAL: and the rungs that filled stay. If a rung's outcome is unknown it starts with UNKNOWN: —
     reconcile with get_account before resubmitting. If the whole batch is refused, rungs already
@@ -348,9 +352,9 @@ tool:
   reverse_position: |-
     Fully close positionId at MARKET, then open the opposite side of the same symbol at MARKET.
     quantity and leverage describe the NEW position; quantity need not match the old position.
-    stopLossPrice is REQUIRED for the new side. Optional takeProfits and required playType, signalsUsed and
-    invalidationCondition have the same meaning as open_position; signalsUsed also explains why
-    you are reversing now. The symbol and opposite side are inferred from the current position.
+    stopLossPrice is REQUIRED for the new side. Optional takeProfits, required playType, signalsUsed,
+    invalidationCondition, marketState and marketView, and targetBasis (required with takeProfits) have the same
+    meaning as open_position; signalsUsed also explains why you are reversing now. The symbol and opposite side are inferred from the current position.
     The new order is checked against the same opening rules before closing, then checked again
     using the refreshed account and mark price after closing. Existing same-side exposure is
     handled like open_position (an add). This is two orders, not an atomic transaction:
@@ -386,7 +390,9 @@ tool:
   write_plan: |-
     Backfill a trading plan for an open position that has NO plan record (positionId from the
     [Account] block in your opening message, or get_account). The stop and the take-profit rungs are
-    copied from the position's current orders.
+    copied from the position's current orders. playType, signalsUsed, invalidationCondition, marketState and
+    marketView have the same meaning as open_position; when the position has take-profit orders, targetBasis
+    says why those targets can be reached.
     Rejected if the position already has a plan — plans are immutable; the only
     legal ways to change a thesis are adding to the position or closing and reopening.
 

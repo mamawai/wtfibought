@@ -138,6 +138,8 @@ class TraderToolI18nTest {
         assertThat(open.getToolDefinition().inputSchema())
                 .contains("symbol").contains("stopLossPrice").contains("invalidationCondition");
         var schema = MAPPER.readTree(open.getToolDefinition().inputSchema());
+        // 行情判断和看法必填，目标依据只在设了止盈时要，交给护栏查
+        assertThat(schema.path("required").toString()).contains("\"marketState\"", "\"marketView\"").doesNotContain("targetBasis");
         assertThat(schema.path("properties").path("entries").path("items").path("required").toString()).isEqualTo("[\"quantity\"]");
         assertThat(schema.path("properties").has("quantity")).isFalse();
         assertThat(schema.path("properties").has("orderType")).isFalse();
@@ -171,7 +173,8 @@ class TraderToolI18nTest {
         ToolCallback cb = runner.wakeTools(AgentLang.EN, bound, null).stream()
                 .filter(t -> "open_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         String result = cb.call("{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"entries\":" + entries
-                + ",\"leverage\":10,\"stopLossPrice\":95000,\"playType\":\"PULLBACK\",\"signalsUsed\":\"support\",\"invalidationCondition\":\"support breaks\"}");
+                + ",\"leverage\":10,\"stopLossPrice\":95000,\"playType\":\"PULLBACK\",\"signalsUsed\":\"support\",\"invalidationCondition\":\"support breaks\""
+                + ",\"marketState\":\"RANGING\",\"marketView\":\"back and forth in a range\"}");
         if (entries.equals("[]")) assertThat(result).contains("REJECTED");
         else assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
     }

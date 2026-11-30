@@ -27,6 +27,9 @@ public final class TradeGuard {
     public static final Set<String> PLAY_TYPES = Set.of(
             "BREAKOUT", "PULLBACK", "REVERSAL", "TREND_FOLLOW", "RANGE", "NEWS", "FUNDING", "OTHER");
 
+    /** 开仓时它对行情的判断：单边、震荡、说不准 */
+    public static final List<String> MARKET_STATES = List.of("TRENDING", "RANGING", "UNSURE");
+
     /** 限价偏离现价上限：防模型幻觉出离谱价格，与用户配置无关，不开放 */
     public static final BigDecimal MAX_LIMIT_DEVIATION = new BigDecimal("0.05");
 
@@ -55,11 +58,13 @@ public final class TradeGuard {
 
     /**
      * 开仓请求（工具参数的结构化镜像）。takeProfits 是止盈分档，空表＝不设止盈。
+     * marketState / marketView / targetBasis 是它开仓时写下的行情判断、行情看法、目标依据。
      * 变体构造归测试侧（TradeGuardTest 的 with* 助手）。
      */
     public record OpenReq(String symbol, String side, List<EntryRung> entries, Integer leverage,
                           BigDecimal stopLossPrice, List<TargetRung> takeProfits,
-                          String playType, String signalsUsed, String invalidationCondition) {
+                          String playType, String signalsUsed, String invalidationCondition,
+                          String marketState, String marketView, String targetBasis) {
 
         /** 各档数量合计 */
         public BigDecimal quantity() {
@@ -147,6 +152,11 @@ public final class TradeGuard {
         }
         if (req.invalidationCondition() == null || req.invalidationCondition().isBlank()) {
             return prompts.get(lang, "trader.guard.invalidationRequired");
+        }
+        String read = validateMarketRead(req.marketState(), req.marketView(), req.targetBasis(),
+                !req.takeProfits().isEmpty(), prompts, lang);
+        if (read != null) {
+            return read;
         }
         for (EntryRung entry : req.entries()) {
             if (entry.limitPrice() != null) {
@@ -275,6 +285,25 @@ public final class TradeGuard {
             }
             String quantities = targetQuantities(req.takeProfits(), entry.quantity(), req.symbol(), prompts, lang);
             if (quantities != null) return quantities;
+        }
+        return null;
+    }
+
+    /**
+     * 开仓时写下的行情判断：marketState 三选一、marketView 不空，设了止盈的 targetBasis 也不空。只看写没写，不看写的什么。通过返回 null
+     *
+     * @param hasTargets 这份计划有没有止盈档
+     */
+    public static String validateMarketRead(String marketState, String marketView, String targetBasis, boolean hasTargets,
+                                            PromptCatalog prompts, AgentLang lang) {
+        if (marketState == null || !MARKET_STATES.contains(marketState)) {
+            return prompts.get(lang, "trader.guard.marketStateInvalid", Map.of("states", MARKET_STATES));
+        }
+        if (marketView == null || marketView.isBlank()) {
+            return prompts.get(lang, "trader.guard.marketViewRequired");
+        }
+        if (hasTargets && (targetBasis == null || targetBasis.isBlank())) {
+            return prompts.get(lang, "trader.guard.targetBasisRequired");
         }
         return null;
     }

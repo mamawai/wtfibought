@@ -312,6 +312,9 @@ class ReviewMaterialAssemblerTest {
         plan.setPositionId(42L);
         plan.setSignalsUsed("突破前高+量比1.8");
         plan.setInvalidationCondition("1h收盘跌回98000下方");
+        plan.setMarketState("TRENDING");
+        plan.setMarketView("4h 连着三根放量阳线");
+        plan.setTargetBasis("110000 是上周高点");
         plan.setStopLossPrice(new BigDecimal("95500"));
         plan.setTakeProfitsJson("[{\"price\":110000,\"percent\":100}]");
         plan.setRevisionsJson("[{\"time\":\"x\",\"type\":\"stop_loss\",\"change\":\"95500→96000\",\"reason\":\"锁利\"}]");
@@ -352,7 +355,8 @@ class ReviewMaterialAssemblerTest {
                 .contains("：止损原样 到目标0 止损1 未决0 合计-1.02R ｜ 止损1.5倍 到目标0 止损0 未决1 合计+0R ｜ ")
                 .contains("管理动作 1笔：实际合计-1.11R，原计划不动合计-1.02R");
         assertThat(cases).contains("  1h 收盘：102000 99700 95200");
-        assertThat(cases).contains("  计划：论点 突破前高+量比1.8 ｜ 失效 1h收盘跌回98000下方 ｜ 修订 stop_loss 95500→96000（锁利）");
+        assertThat(cases).contains("  计划：BREAKOUT ｜ 论点 突破前高+量比1.8 ｜ 失效 1h收盘跌回98000下方 ｜ 开仓时判断行情 单边，看法 4h 连着三根放量阳线"
+                + " ｜ 目标依据 110000 是上周高点 ｜ 修订 stop_loss 95500→96000（锁利）");
         assertThat(cases).contains("  入场上下文：1h ADX 31.2 ｜ 1h 布林带宽 2.8 ｜ 1h ATR 350.5 ｜ 止损 12.8 个 ATR（4.5%）｜ 距最近的美国 High 事件 -90 分 CPI"
                 + " ｜ 新加坡时间 9 时 ｜ 资金费 0.0001 ｜ MARKET 10x");
     }

@@ -208,7 +208,7 @@ class TradeToolsTest {
         when(simTradeClient.getAllPositions(99L)).thenThrow(new IllegalStateException("sim 连不上"));
 
         assertThat(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0,
-                null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000")).isEqualTo("ERROR: sim 连不上");
+                null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000", "TRENDING", "1h 沿均线上行", null)).isEqualTo("ERROR: sim 连不上");
         assertThat(tools.actions()).singleElement()
                 .satisfies(a -> assertThat(a.path("status").asString()).isEqualTo("error"));
     }
@@ -348,14 +348,14 @@ class TradeToolsTest {
 
     private String reverseLong() {
         return tools.reversePosition(5L, 0.02, 10, 105000.0, oneRung("90000"),
-                "REVERSAL", "跌破支撑，反手做空", "重回支撑上方");
+                "REVERSAL", "跌破支撑，反手做空", "重回支撑上方", "TRENDING", "1h 跌破箱体下沿后放量", "90000 是箱体高度");
     }
 
     private String ladderOpen() {
         return tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(new BigDecimal("0.01"), null),
                 new EntryRung(new BigDecimal("0.02"), new BigDecimal("98000")),
                 new EntryRung(new BigDecimal("0.03"), new BigDecimal("97000"))), 10, 95000.0,
-                oneRung("110000"), "PULLBACK", "回踩", "跌破支撑");
+                oneRung("110000"), "PULLBACK", "回踩", "跌破支撑", "TRENDING", "1h 沿均线上行", "前高 110000");
     }
 
     private static FuturesOrderResponse entryReceipt(long id, String status, FuturesOpenRequest req) {
@@ -442,7 +442,8 @@ class TradeToolsTest {
         openingAllowed.set(false);
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
 
-        assertThat(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000"))
+        assertThat(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000",
+                "TRENDING", "1h 沿均线上行", null))
                 .startsWith("REJECTED:").contains(PROMPTS.get(AgentLang.ZH, "trader.reject.openingStage"));
         assertThat(reverseLong()).startsWith("REJECTED:").contains(PROMPTS.get(AgentLang.ZH, "trader.reject.openingStage"));
 
@@ -468,7 +469,8 @@ class TradeToolsTest {
         String only = "这一轮只处理 ETHUSDT";
 
         assertThat(ethRound.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10,
-                95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000")).startsWith("REJECTED:").contains(only);
+                95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000", "TRENDING", "1h 沿均线上行", null))
+                .startsWith("REJECTED:").contains(only);
         assertThat(ethRound.closePosition(5L, 0.01, "到目标位")).startsWith("REJECTED:").contains(only);
         assertThat(ethRound.setStopLoss(5L, 99000, "锁保本")).startsWith("REJECTED:").contains(only);
         assertThat(ethRound.cancelOrder(List.of(77L), "计划失效")).contains(only);
@@ -553,7 +555,7 @@ class TradeToolsTest {
         when(simTradeClient.closePosition(eq(99L), any())).thenReturn(reverseCloseReceipt("FILLED"));
 
         String told = book.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10,
-                95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000");
+                95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000", "TRENDING", "1h 沿均线上行", null);
 
         assertThat(told).startsWith("REJECTED:").contains("别的币的仓位在你上次查看之后变了").contains("ETHUSDT");
         verify(simTradeClient, never()).openPosition(anyLong(), any());
@@ -692,13 +694,15 @@ class TradeToolsTest {
                 .filter(t -> "reverse_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         JsonNode schema = MAPPER.readTree(cb.getToolDefinition().inputSchema());
         assertThat(schema.path("properties").propertyNames()).containsExactlyInAnyOrder(
-                "positionId", "quantity", "leverage", "stopLossPrice", "takeProfits", "playType", "signalsUsed", "invalidationCondition");
+                "positionId", "quantity", "leverage", "stopLossPrice", "takeProfits", "playType", "signalsUsed", "invalidationCondition",
+                "marketState", "marketView", "targetBasis");
         assertThat(schema.path("required").valueStream().map(JsonNode::asString).toList()).containsExactlyInAnyOrder(
-                "positionId", "quantity", "leverage", "stopLossPrice", "playType", "signalsUsed", "invalidationCondition");
+                "positionId", "quantity", "leverage", "stopLossPrice", "playType", "signalsUsed", "invalidationCondition",
+                "marketState", "marketView");
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
         cb.call("""
                 {"positionId":5,"quantity":0.02,"leverage":10,"playType":"REVERSAL",
-                 "signalsUsed":"跌破支撑","invalidationCondition":"重回支撑上方"}
+                 "signalsUsed":"跌破支撑","invalidationCondition":"重回支撑上方","marketState":"TRENDING","marketView":"跌破箱体"}
                 """);
         verify(simTradeClient, never()).closePosition(anyLong(), any());
         assertThat(tools.actions().getFirst().has("rejected")).isTrue();
@@ -738,6 +742,11 @@ class TradeToolsTest {
         assertThat(plan.getValue().getPositionId()).isEqualTo(9L);
         assertThat(plan.getValue().getSide()).isEqualTo("SHORT");
         assertThat(plan.getValue().getSignalsUsed()).isEqualTo("跌破支撑，反手做空");
+        // 新仓开仓时写的行情判断随计划落库，反手动作里的开仓腿也带着
+        assertThat(plan.getValue().getMarketState()).isEqualTo("TRENDING");
+        assertThat(plan.getValue().getMarketView()).isEqualTo("1h 跌破箱体下沿后放量");
+        assertThat(plan.getValue().getTargetBasis()).isEqualTo("90000 是箱体高度");
+        assertThat(result.path("result").path("open").path("args").path("marketState").asString()).isEqualTo("TRENDING");
     }
 
     @Test
@@ -753,7 +762,8 @@ class TradeToolsTest {
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), false, false), AgentLang.ZH, null),
                 PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
-        String result = single.reversePosition(5L, 0.02, 10, 95000.0, null, "REVERSAL", "反弹突破", "跌回突破位");
+        String result = single.reversePosition(5L, 0.02, 10, 95000.0, null, "REVERSAL", "反弹突破", "跌回突破位",
+                "UNSURE", "反弹力度还看不清", null);
         assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
         ArgumentCaptor<FuturesOpenRequest> open = ArgumentCaptor.forClass(FuturesOpenRequest.class);
         verify(simTradeClient).openPosition(eq(99L), open.capture());
@@ -780,7 +790,7 @@ class TradeToolsTest {
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, false), AgentLang.ZH, null),
                 PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
         String result = noHedge.reversePosition(5L, 0.02, 10, 105000.0, oneRung("90000"),
-                "REVERSAL", "跌破支撑", "重回支撑");
+                "REVERSAL", "跌破支撑", "重回支撑", "TRENDING", "跌破箱体", "箱体高度");
         if (grouped) {
             assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
             InOrder order = inOrder(simTradeClient);
@@ -1175,9 +1185,22 @@ class TradeToolsTest {
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
         when(planMapper.selectOne(any())).thenReturn(existingPlan());
 
-        String r = tools.writePlan(5L, "RANGE", "x", "跌破区间下沿");
+        String r = tools.writePlan(5L, "RANGE", "x", "跌破区间下沿", "RANGING", "x", "x");
 
         assertThat(r).startsWith("REJECTED").contains("已有计划");
+        verify(planMapper, never()).insert(any(AiTraderPlan.class));
+    }
+
+    /** 补立同样要写行情判断；仓位挂着止盈单的还要目标依据 */
+    @Test
+    void writePlanRequiresTheMarketRead() {
+        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
+        when(planMapper.selectOne(any())).thenReturn(null);
+
+        assertThat(tools.writePlan(5L, "RANGE", "区间下沿获支撑", "1h收盘跌破区间下沿94000", null, "区间来回", "上沿"))
+                .startsWith("REJECTED").contains("marketState");
+        assertThat(tools.writePlan(5L, "RANGE", "区间下沿获支撑", "1h收盘跌破区间下沿94000", "RANGING", "区间来回", null))
+                .startsWith("REJECTED").contains("targetBasis");
         verify(planMapper, never()).insert(any(AiTraderPlan.class));
     }
 
@@ -1187,7 +1210,8 @@ class TradeToolsTest {
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
         when(planMapper.selectOne(any())).thenReturn(null);
 
-        String r = tools.writePlan(5L, "RANGE", "区间下沿获支撑", "1h收盘跌破区间下沿94000");
+        String r = tools.writePlan(5L, "RANGE", "区间下沿获支撑", "1h收盘跌破区间下沿94000",
+                "RANGING", "94000~110000 区间来回", "110000 是区间上沿");
 
         assertThat(r).contains("ok");
         ArgumentCaptor<AiTraderPlan> cap = ArgumentCaptor.forClass(AiTraderPlan.class);
@@ -1202,6 +1226,9 @@ class TradeToolsTest {
             assertThat(t.percent()).isEqualByComparingTo("100");
         });
         assertThat(p.getInvalidationCondition()).contains("94000");
+        assertThat(p.getMarketState()).isEqualTo("RANGING");
+        assertThat(p.getMarketView()).isEqualTo("94000~110000 区间来回");
+        assertThat(p.getTargetBasis()).isEqualTo("110000 是区间上沿");
         assertThat(p.getRevisionsJson()).contains("补立");
         // 补立同样绑仓位：id 已经 findPosition 对 sim 校验过
         assertThat(p.getPositionId()).isEqualTo(5L);
@@ -1224,6 +1251,8 @@ class TradeToolsTest {
         ArgumentCaptor<AiTraderPlan> cap = ArgumentCaptor.forClass(AiTraderPlan.class);
         verify(planMapper).insert(cap.capture());
         assertThat(cap.getValue().getPositionId()).isEqualTo(42L);
+        assertThat(cap.getValue().getMarketState()).isEqualTo("TRENDING");
+        assertThat(cap.getValue().getTargetBasis()).isEqualTo("110000 是箱体高度");
         // 上下文异步补写，落库那一刻为空
         assertThat(cap.getValue().getEntryCtxJson()).isNull();
     }
@@ -1276,7 +1305,8 @@ class TradeToolsTest {
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
         when(planMapper.selectOne(any())).thenReturn(null);
 
-        JsonNode facts = MAPPER.readTree(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), BigDecimal.valueOf(96000.0))), 10, 95000.0, oneRung("110000"), "PULLBACK", "回踩支撑", "1h收盘跌破95000")).path("facts").path("batch");
+        JsonNode facts = MAPPER.readTree(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), BigDecimal.valueOf(96000.0))), 10, 95000.0, oneRung("110000"), "PULLBACK", "回踩支撑", "1h收盘跌破95000",
+                "TRENDING", "1h 沿均线上行", "前高 110000")).path("facts").path("batch");
 
         assertThat(facts.path("entryRef").asDecimal()).isEqualByComparingTo("96000");
         assertThat(facts.path("feeRoundTrip").asDecimal()).isEqualByComparingTo("0.58");
@@ -1296,7 +1326,8 @@ class TradeToolsTest {
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
         when(planMapper.selectOne(any())).thenReturn(null);
 
-        JsonNode receipt = MAPPER.readTree(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000"));
+        JsonNode receipt = MAPPER.readTree(tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, null, "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000",
+                "TRENDING", "1h 沿均线上行", "写了也不存"));
 
         ArgumentCaptor<FuturesOpenRequest> req = ArgumentCaptor.forClass(FuturesOpenRequest.class);
         verify(simTradeClient).openPosition(eq(99L), req.capture());
@@ -1305,6 +1336,9 @@ class TradeToolsTest {
         ArgumentCaptor<AiTraderPlan> plan = ArgumentCaptor.forClass(AiTraderPlan.class);
         verify(planMapper).insert(plan.capture());
         assertThat(plan.getValue().getTakeProfitsJson()).isNull();
+        // 没有目标位，目标依据也不存
+        assertThat(plan.getValue().getTargetBasis()).isNull();
+        assertThat(plan.getValue().getMarketView()).isEqualTo("1h 沿均线上行");
         assertThat(receipt.path("facts").path("batch").has("lossAtStop")).isTrue();
         assertThat(receipt.path("facts").path("batch").has("gainAtTargets")).isFalse();
         assertThat(receipt.path("facts").path("batch").has("rewardRiskAfterFees")).isFalse();
@@ -1320,7 +1354,8 @@ class TradeToolsTest {
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
         when(planMapper.selectOne(any())).thenReturn(null);
 
-        tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, List.of(rung("105000", "50"), rung("110000", "30")), "BREAKOUT", "突破前高", "1h收盘跌回箱体内");
+        tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, List.of(rung("105000", "50"), rung("110000", "30")), "BREAKOUT", "突破前高", "1h收盘跌回箱体内",
+                "TRENDING", "1h 放量突破箱体", "箱体高度");
 
         ArgumentCaptor<FuturesOpenRequest> req = ArgumentCaptor.forClass(FuturesOpenRequest.class);
         verify(simTradeClient).openPosition(eq(99L), req.capture());
@@ -1341,7 +1376,8 @@ class TradeToolsTest {
                 new FuturesTakeProfit("t2", new BigDecimal("107000"), new BigDecimal("0.005"))));
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(held));
 
-        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, List.of(rung("105000", "30"), rung("110000", "30"), rung("120000", "40")), "PULLBACK", "回踩确认支撑", "1h收盘跌破97000");
+        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, List.of(rung("105000", "30"), rung("110000", "30"), rung("120000", "40")), "PULLBACK", "回踩确认支撑", "1h收盘跌破97000",
+                "TRENDING", "1h 沿均线上行", "前高");
 
         assertThat(r).startsWith("REJECTED").contains("已经有 2 个止盈价位").contains("最多 4 个");
         verify(simTradeClient, never()).openPosition(anyLong(), any());
@@ -1361,7 +1397,8 @@ class TradeToolsTest {
         when(simTradeClient.openPosition(eq(99L), any())).thenAnswer(call -> entryReceipt(9, "FILLED", call.getArgument(1)));
         String result = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(new BigDecimal("0.01"), null)),
                 10, 95000.0, reusePrices ? List.of(rung("105000.0", "50"), rung("106000.0", "50"))
-                        : List.of(rung("110000", "50"), rung("120000", "50")), "PULLBACK", "回踩", "跌破支撑");
+                        : List.of(rung("110000", "50"), rung("120000", "50")), "PULLBACK", "回踩", "跌破支撑",
+                "TRENDING", "1h 沿均线上行", "前高");
         if (reusePrices) {
             assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
             verify(simTradeClient).openPosition(eq(99L), any());
@@ -1412,7 +1449,8 @@ class TradeToolsTest {
 
     /** 常规开仓参数（护栏全过），下单链路的用例都用它 */
     private String openOnce(TradeTools t) {
-        return t.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, oneRung("110000"), "BREAKOUT", "突破前高", "1h收盘跌回箱体内");
+        return t.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, oneRung("110000"), "BREAKOUT", "突破前高", "1h收盘跌回箱体内",
+                "TRENDING", "1h 放量突破箱体", "110000 是箱体高度");
     }
 
     /**
@@ -1517,7 +1555,8 @@ class TradeToolsTest {
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
                 PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
 
-        String r = strict.openPosition(null, "SHORT", List.of(new EntryRung(BigDecimal.valueOf(0.64), null)), 20, 64980.0, oneRung("64640"), "BREAKOUT", "突破", "收回箱体");
+        String r = strict.openPosition(null, "SHORT", List.of(new EntryRung(BigDecimal.valueOf(0.64), null)), 20, 64980.0, oneRung("64640"), "BREAKOUT", "突破", "收回箱体",
+                "TRENDING", "跌破箱体", "箱体高度");
 
         assertThat(r).startsWith("REJECTED").contains("白名单").contains("完整给出全部参数");
     }
@@ -1529,7 +1568,8 @@ class TradeToolsTest {
      */
     @Test
     void missingStopLossRejectedInsteadOfOpeningNakedLong() {
-        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, null, oneRung("110000"), "BREAKOUT", "突破前高", "1h收盘跌回箱体内");
+        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, null, oneRung("110000"), "BREAKOUT", "突破前高", "1h收盘跌回箱体内",
+                "TRENDING", "1h 放量突破箱体", "箱体高度");
 
         assertThat(r).startsWith("REJECTED").contains("止损");
         verify(simTradeClient, never()).openPosition(anyLong(), any());
@@ -1550,7 +1590,8 @@ class TradeToolsTest {
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
         when(planMapper.selectOne(any())).thenReturn(existingPlan());
 
-        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, oneRung("110000"), "PULLBACK", "回踩确认支撑", "1h收盘跌破97000");
+        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, oneRung("110000"), "PULLBACK", "回踩确认支撑", "1h收盘跌破97000",
+                "RANGING", "97000~110000 来回", "区间上沿");
 
         assertThat(r).doesNotStartWith("REJECTED").contains("777");
         assertThat(tools.actions().get(0).path("status").asString(null)).isEqualTo("ok");
@@ -1586,13 +1627,18 @@ class TradeToolsTest {
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
         when(planMapper.selectOne(any())).thenReturn(existingPlan());
 
-        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.02), BigDecimal.valueOf(97000.0))), 10, 95000.0, oneRung("110000"), "PULLBACK", "二次回踩", "1h收盘跌破96000");
+        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.02), BigDecimal.valueOf(97000.0))), 10, 95000.0, oneRung("110000"), "PULLBACK", "二次回踩", "1h收盘跌破96000",
+                "RANGING", "96000~110000 来回", "区间上沿");
 
         assertThat(r).doesNotStartWith("REJECTED").contains("601");
         ArgumentCaptor<AiTraderPlan> cap = ArgumentCaptor.forClass(AiTraderPlan.class);
         verify(planMapper).updateById(cap.capture());
         assertThat(cap.getValue().getId()).isEqualTo(21L);
         assertThat(cap.getValue().getRevisionsJson()).contains("1h收盘跌回98000下方");
+        // 加仓覆盖：行情判断和论点一样换成新的
+        assertThat(cap.getValue().getMarketState()).isEqualTo("RANGING");
+        assertThat(cap.getValue().getMarketView()).isEqualTo("96000~110000 来回");
+        assertThat(cap.getValue().getTargetBasis()).isEqualTo("区间上沿");
         verify(planMapper, never()).insert(any(AiTraderPlan.class));
     }
 
@@ -1654,7 +1700,8 @@ class TradeToolsTest {
     void marginCapUsesEquityAtOpenTime() {
         when(simTradeClient.getEquity(99L)).thenReturn(new BigDecimal("5000"));
 
-        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.4), null)), 10, 95000.0, null, "BREAKOUT", "突破前高", "1h收盘跌回箱体内");
+        String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.4), null)), 10, 95000.0, null, "BREAKOUT", "突破前高", "1h收盘跌回箱体内",
+                "TRENDING", "1h 放量突破箱体", null);
 
         assertThat(r).startsWith("REJECTED").contains("本次各档合计数量最多");
         verify(simTradeClient, never()).openPosition(anyLong(), any());

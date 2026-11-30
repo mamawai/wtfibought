@@ -159,6 +159,9 @@ public class TraderPlanStore {
             current.setPlayType(plan.getPlayType());
             current.setSignalsUsed(plan.getSignalsUsed());
             current.setInvalidationCondition(plan.getInvalidationCondition());
+            current.setMarketState(plan.getMarketState());
+            current.setMarketView(plan.getMarketView());
+            current.setTargetBasis(plan.getTargetBasis());
             current.setEntryPrice(plan.getEntryPrice());
             current.setStopLossPrice(plan.getStopLossPrice());
             current.setTakeProfitsJson(plan.getTakeProfitsJson());
@@ -577,6 +580,9 @@ public class TraderPlanStore {
         row.setPlayType(from.getPlayType());
         row.setSignalsUsed(from.getSignalsUsed());
         row.setInvalidationCondition(from.getInvalidationCondition());
+        row.setMarketState(from.getMarketState());
+        row.setMarketView(from.getMarketView());
+        row.setTargetBasis(from.getTargetBasis());
         row.setEntryPrice(from.getEntryPrice());
         row.setStopLossPrice(from.getStopLossPrice());
         row.setTakeProfitsJson(from.getTakeProfitsJson());

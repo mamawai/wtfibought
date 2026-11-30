@@ -20,12 +20,13 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、重放、1h 收盘、计划（论点、失效、修订史）、入场上下文。
+ * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、重放、1h 收盘、计划（论点标签与论点、失效、开仓时写的行情判断与目标依据、修订史）、入场上下文。
  * 数由 {@link CaseFileBuilder} 算好，这里只管写成行；行模板在 {@link PromptCatalog} 的 {@code reviewer.label.case*}。
  */
 @Component
@@ -82,14 +83,34 @@ public class CaseFileRenderer {
             sb.append(prompts.get(lang, "reviewer.label.caseNoPlan")).append('\n');
         } else {
             sb.append(prompts.get(lang, "reviewer.label.casePlan", Map.of(
+                    "play", plan.getPlayType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : plan.getPlayType(),
                     "signals", nullSafe(plan.getSignalsUsed()),
                     "invalidation", nullSafe(plan.getInvalidationCondition()),
+                    "state", marketState(plan.getMarketState(), lang),
+                    "view", written(plan.getMarketView(), lang),
+                    "basis", TargetRung.of(plan).isEmpty() ? prompts.get(lang, "reviewer.label.caseNoTarget")
+                            : written(plan.getTargetBasis(), lang),
                     "revisions", revisions(plan.getRevisionsJson(), lang, none)))).append('\n');
         }
         if (c.entryCtx() != null) {
             sb.append(ctxLine(c.entryCtx(), c.pos(), lang)).append('\n');
         }
         return sb.toString();
+    }
+
+    /** 开仓时行情判断在词表 trader.label.marketState 下的键：trending / ranging / unsure，老计划没写是 none */
+    public static String marketKey(String state) {
+        return state == null ? "none" : state.toLowerCase(Locale.ROOT);
+    }
+
+    /** 开仓时行情判断的叫法（单边、震荡、说不准），老计划没写的写"没写" */
+    String marketState(String state, AgentLang lang) {
+        return prompts.get(lang, "trader.label.marketState." + marketKey(state));
+    }
+
+    /** 开仓时写下的一段话，老计划没写的写"没写" */
+    private String written(String text, AgentLang lang) {
+        return text == null ? prompts.get(lang, "trader.label.marketState.none") : text;
     }
 
     /** 止盈档的写法；没设止盈写"无" */

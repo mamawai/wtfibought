@@ -169,6 +169,7 @@ class TraderChatServiceTest {
         AiTraderPlan kept = new AiTraderPlan();
         kept.setPlayType("BREAKOUT");
         kept.setInvalidationCondition("跌回 95");
+        kept.setMarketState("TRENDING");
         TradeRecordService.DecisionRef close = new TradeRecordService.DecisionRef(9L, 4_000L,
                 AiTraderDecision.KIND_TRADE, "全文", "失效条件触发");
         when(tradeRecordService.closedTrades(any())).thenReturn(List.of(
@@ -183,6 +184,9 @@ class TraderChatServiceTest {
         assertThat(out.path("totalClosedPnl").decimalValue()).isEqualByComparingTo("8.5");
         JsonNode first = out.get("trades").get(0);
         assertThat(first.path("playType").asString(null)).isEqualTo("BREAKOUT");
+        // 开仓时写的行情判断跟着计划给；没写的那两项不出
+        assertThat(first.path("marketState").asString(null)).isEqualTo("TRENDING");
+        assertThat(first.has("marketView")).isFalse();
         assertThat(first.path("closeManner").asString(null)).isEqualTo("manual");
         assertThat(first.path("closedByPreset").asBoolean()).isFalse();
         assertThat(first.path("closeReason").asString(null)).isEqualTo("失效条件触发");

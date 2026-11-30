@@ -210,13 +210,14 @@ tool:
 
   trader_plans: |-
     获取当前用户 AI 交易员的交易计划：全部在场计划外加最近归档的几条。每条计划带论点
-    （playType）、引用的数据（signalsUsed）、失效条件、开仓/止损/目标价，以及止损移动的修订史。
+    （playType）、引用的数据（signalsUsed）、失效条件、开仓时写的行情判断（marketState / marketView / targetBasis）、
+    开仓/止损/目标价，以及止损移动的修订史。
     可选参数 trader 是交易员名字（见 trader_list，不分大小写）；返回里的 trader 是这份数据所属交易员的名字。
 
   trader_trades: |-
     获取当前用户 AI 交易员已了结的交易，新的在前：标的、方向、杠杆、开仓价/平仓价、已实现盈亏、
     开平时刻、了结方式（closeManner：stopLoss/takeProfit/manual/liquidated）、背后的计划（论点 playType、
-    引用的数据、失效条件、原始止损与目标价），主动平仓的还带平仓理由：它调工具平的是它写的那句话，
+    引用的数据、失效条件、开仓时写的行情判断、原始止损与目标价），主动平仓的还带平仓理由：它调工具平的是它写的那句话，
     它布的预案平的（closedByPreset=true）是那条预案的条件、备注和执行结果。
     另给本次返回这几笔的笔数、盈利笔数与盈亏合计。用户还没创建交易员时返回 hasTrader=false。
     可选参数 trader 是交易员名字（见 trader_list，不分大小写）；返回里的 trader 是这份数据所属交易员的名字。
@@ -261,7 +262,9 @@ tool:
     须在所有入场价的有利一侧，占比合计不超过 100；每个入场档分出的止盈数量都要够步长。
     不传 takeProfits 就不挂止盈。playType：BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER。
     signalsUsed 引用具体数据；invalidationCondition 写证明论点错误的市场条件，不是盈亏数字。
-    各档、止损、目标和论点统一写入计划。回执逐档报结果：只成了一部分的以 PARTIAL: 开头，已成交的档留着；
+    marketState 是你对现在行情的判断：TRENDING 单边、RANGING 震荡、UNSURE 说不准；marketView 是你对现在行情的看法；
+    设了 takeProfits 的，targetBasis 写目标凭什么到得了。
+    各档、止损、目标、论点和这几项判断统一写入计划。回执逐档报结果：只成了一部分的以 PARTIAL: 开头，已成交的档留着；
     有档结果未知的以 UNKNOWN: 开头，先 get_account 核对，不要直接重下；整批被拒时，已挂上的档会撤回，返回 ERROR 和原因。
     facts.batch 是本次情景估算：数量、加权均价、名义额、往返手续费、止损距离（% 与心跳 ATR14 倍数）、
     止损处损失及权益占比；设了目标再给目标收益和盈亏比。facts.sameSide 是这个币这个方向现挂止损的合计情景估算。
@@ -270,7 +273,7 @@ tool:
   reverse_position: |-
     按 positionId 市价全平旧仓，确认后市价开同币反向仓。symbol 与反向 side 从旧仓推导，不传。
     quantity、leverage 是新仓的数量和杠杆，数量不必等于旧仓；stopLossPrice 是新仓止损，必填。
-    takeProfits 可选，其余 playType、signalsUsed、invalidationCondition 与 open_position 同义；
+    takeProfits 可选，其余 playType、signalsUsed、invalidationCondition、marketState、marketView、targetBasis 与 open_position 同义；
     signalsUsed 同时说明当下反手的数据依据。新仓沿用开仓护栏、全仓模式、计划记录和 facts 回执；
     若反向已有持仓，按普通开仓的加仓语义处理。全平前先预检，平完再按最新账户与价格校验开仓。
     平仓和反向开仓分别执行。partial 表示未完整执行，查看平仓、开仓的回执确认已完成的部分；
@@ -298,7 +301,8 @@ tool:
 
   write_plan: |-
     给一个没有计划记录的在场持仓补立交易计划（positionId 见开场白【当前账户】的持仓，或 get_account）。
-    止损价和止盈分档都抄仓位当前挂着的单。
+    止损价和止盈分档都抄仓位当前挂着的单。playType、signalsUsed、invalidationCondition、marketState、marketView 与 open_position 同义；
+    仓位挂着止盈单的，targetBasis 写这些目标凭什么到得了。
     已有计划的仓位会被拒——计划不可改，改论点的合法途径只有加仓或平掉重开。
 
   cancel_order: |-
