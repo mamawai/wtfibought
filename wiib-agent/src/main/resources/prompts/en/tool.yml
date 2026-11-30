@@ -52,7 +52,7 @@ tool:
     source, with no scoring. A section that is absent means that source was not available this time.
     Times are UTC+8.
     - asOf: when this snapshot was collected (it is cached for up to a minute)
-    - lastPrice; atr is the 5m atr14 — for stop distances use the atr14 of your own timeframe from `indicators`
+    - lastPrice; atr is the 5m atr14; other timeframes are in `indicators`
     - price_change: {5m,15m,30m,1h,4h,24h} percent change per window
     - accountLongShort: Binance long/short account ratio, latest 5m point: ratio, longAccount and shortAccount
       (shares of accounts), plus low24h / high24h = the lowest and highest ratio over the last 24h
@@ -84,18 +84,16 @@ tool:
       25d_skew = avg IV of calls 5-8% OTM minus avg IV of puts 5-8% OTM
       (positive = calls richer; 0 = not enough strikes to compute);
       term_slope = ATM IV of the next expiry minus the nearest (positive = further expiry priced higher)
-    Useful for judging whether the options market is pricing in larger moves than realized volatility suggests.
 
   funding_history: |-
     Get recent funding rate history (last 30 settlements; the interval is per contract, 8h for
     most, 4h or 1h for some) plus the next funding time and current mark price for a crypto
-    perpetual symbol. Rates are raw decimals per settlement: 0.0001 = 0.01%. Useful for carry judgment:
-    persistently positive funding = longs paying shorts (crowded long), negative = the opposite.
+    perpetual symbol. Rates are raw decimals per settlement: 0.0001 = 0.01%.
+    A positive rate means longs pay shorts, a negative one the reverse.
 
   orderbook_depth: |-
     Get the top 10 bid/ask levels (price, quantity) of the futures orderbook for a crypto
-    perpetual symbol. Useful for seeing where large resting orders (walls) sit relative to
-    current price when choosing limit order placement or judging near support/resistance.
+    perpetual symbol.
 
   klines: |-
     Get raw OHLCV candlesticks for a crypto perpetual symbol from Binance futures.
@@ -109,11 +107,8 @@ tool:
     Optional endTime ("yyyy-MM-dd HH:mm", UTC+8) ends the window at that past moment instead of now
     (the bar containing it is the last one) — for a specific day or the stretch around an event.
     The three tools called with the same endTime still read one shared window.
-    Call it when your method requires reading the candles bar by bar: verifying candle
-    patterns, applying your own swing or structure definition, or inspecting a stretch
-    that `kline_structure` pointed you at. This is the only tool that gives you every
-    bar — `kline_structure` carries raw candles too, but only the recent ones and those
-    around each key point.
+    This is the only tool that gives you every bar — `kline_structure` carries raw candles
+    too, but only the recent ones and those around each key point.
     If you also call `kline_structure` on the same symbol+interval, pass
     includeBars=false there so its focus_bars don't repeat these rows.
 
@@ -125,15 +120,14 @@ tool:
     (the same window `klines` gives for the same endTime). Fields:
     ma7/ma25/ma99 + ema12/ema20/ema26 (moving averages); ma_alignment: 1 = MA7>MA25>MA99 bullish
     stacking, -1 = bearish stacking, 0 = tangled;
-    rsi14 + rsi14_trend (>70 overbought, <30 oversold);
-    macd_dif/dea/hist + macd_hist_trend (momentum); macd_cross appears only when a golden/death
+    rsi14 + rsi14_trend;
+    macd_dif/dea/hist + macd_hist_trend; macd_cross appears only when a golden/death
     cross happened on the last bar, otherwise the field is absent;
     boll_upper/mid/lower + boll_pb (%B on a 0-100 scale: >100 closed above the upper band, <0 below
-    the lower band, 50 at the middle) + boll_bandwidth ((upper-lower)/mid*100; shrinking = squeeze,
-    expanding = trending);
-    atr14 (Wilder RMA volatility; common stop-distance unit);
-    kdj_k/d/j; adx + plus_di/minus_di (adx>25 trending, <15 ranging; direction = which DI is larger);
-    obv/obv_ma20/obv_trend + volume_ma20/volume_ratio (volume confirmation; volume_ratio = last bar
+    the lower band, 50 at the middle) + boll_bandwidth ((upper-lower)/mid*100);
+    atr14 (Wilder RMA volatility);
+    kdj_k/d/j; adx + plus_di/minus_di;
+    obv/obv_ma20/obv_trend + volume_ma20/volume_ratio (volume_ratio = last bar
     volume / 20-bar average);
     close_trend. Every *_trend field is one of rising_5 (5 consecutive rises), falling_5, mostly_up,
     mostly_down, sideways.

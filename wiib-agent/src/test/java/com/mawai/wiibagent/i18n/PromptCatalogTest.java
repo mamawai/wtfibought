@@ -32,4 +32,20 @@ class PromptCatalogTest {
                     .isNotEqualTo(production.find(AgentLang.ZH, key));
         }
     }
+
+    /** 行情数据工具的说明只给数字：阈值判读、止损单位、用途建议都不许写回去 */
+    @Test
+    void 行情工具说明不带判读() {
+        PromptCatalog production = new PromptCatalog();
+        Map<AgentLang, List<String>> readings = Map.of(
+                AgentLang.ZH, List.of("超买", "超卖", "挤压", "趋势中", "adx>25", "震荡", "止损距离", "carry", "拥挤", "用于",
+                        "动量", "量能确认", "才调它"),
+                AgentLang.EN, List.of("overbought", "oversold", "squeeze", "trending", "ranging", "stop", "carry", "crowded", "Useful",
+                        "momentum", "volume confirmation", "Call it when"));
+        readings.forEach((lang, words) -> {
+            for (String tool : List.of("klines", "indicators", "market_snapshot", "funding_history", "option_iv", "orderbook_depth")) {
+                assertThat(production.get(lang, "tool." + tool)).as("%s tool.%s", lang.code(), tool).doesNotContain(words);
+            }
+        });
+    }
 }

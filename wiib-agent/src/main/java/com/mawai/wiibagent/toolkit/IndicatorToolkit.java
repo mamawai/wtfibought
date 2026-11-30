@@ -103,8 +103,8 @@ public class IndicatorToolkit {
             @ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
             @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,
             @ToolParam(required = false, description = """
-                    Swing half-window in bars (default 6). Smaller = more and finer turns
-                    (3 suits scalping); larger = only the major ones (12+ suits swing trading).""")
+                    Swing half-window in bars (default 6). Smaller = more and finer turns;
+                    larger = only the major ones.""")
             Integer swingWindow,
             @ToolParam(required = false, description = """
                     Recent-window size (default 20): drives the volume/volatility ratios and how many

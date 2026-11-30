@@ -313,7 +313,7 @@ public class TradeTools {
                                @ToolParam(description = "Take-profit rungs, optional: up to 3, each {price, percent}; they are recorded as the plan's targets", required = false) List<TargetRung> takeProfits,
                                @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                                @ToolParam(description = "One sentence citing concrete data behind this trade") String signalsUsed,
-                               @ToolParam(description = "Market condition that proves this thesis wrong, e.g. '1h close back below 64200 box top'") String invalidationCondition) {
+                               @ToolParam(description = "Market condition that proves this thesis wrong") String invalidationCondition) {
         TradeGuard.OpenReq req = new TradeGuard.OpenReq(symbol, side, entries, leverage,
                 stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
                 takeProfits == null ? List.of() : takeProfits,
@@ -550,7 +550,7 @@ public class TradeTools {
     @Tool(name = "set_stop_loss")
     public String setStopLoss(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                               @ToolParam(description = "New stop-loss price") double stopLossPrice,
-                              @ToolParam(description = "Why you move the stop now, e.g. 'price +2R, lock breakeven'") String reason) {
+                              @ToolParam(description = "Why you move the stop now") String reason) {
         ObjectNode args = MAPPER.createObjectNode()
                 .put("positionId", positionId)
                 .put("stopLossPrice", stopLossPrice)
@@ -613,7 +613,7 @@ public class TradeTools {
     @Tool(name = "set_take_profit")
     public String setTakeProfit(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "The whole new set of take-profit rungs, each {price, percent}; an empty array removes them all") List<TargetRung> takeProfits,
-                                @ToolParam(description = "Why you change the targets now, e.g. 'trend accelerating, extend to next resistance'") String reason) {
+                                @ToolParam(description = "Why you change the targets now") String reason) {
         List<TargetRung> rungs = takeProfits == null ? List.of() : takeProfits;
         ObjectNode args = MAPPER.createObjectNode()
                 .put("positionId", positionId)

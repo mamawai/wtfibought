@@ -44,7 +44,7 @@ tool:
   market_snapshot: |-
     获取加密永续合约标的的实时横截面：各数据源最新的原始读数，不打分。哪一段没出现，就是那个数据源这次没取到。时刻都是新加坡时间。
     - asOf：这份快照的取数时刻（最多缓存一分钟）
-    - lastPrice 现价；atr 是 5m 周期的 atr14，止损距离请用 indicators 里你分析的那个周期的 atr14
+    - lastPrice 现价；atr 是 5m 周期的 atr14，别的周期的在 indicators 里
     - price_change：{5m,15m,30m,1h,4h,24h} 各窗口涨跌幅（%）
     - accountLongShort：Binance 账户多空比，最新一个 5m 点的 ratio、longAccount / shortAccount（多空账户各占多少），
       low24h / high24h 是最近 24 小时里这个比值的最低和最高
@@ -70,16 +70,14 @@ tool:
     - ivSummary：ATM_IV＝距交割一天以上的最近到期日里，最接近平值的 call 的隐含波动率（年化 %）；
       25d_skew＝虚值 5%~8% 的 call IV 均值 − 虚值 5%~8% 的 put IV 均值（正＝call 更贵；0＝档位不够算不出）；
       term_slope＝次近到期日 ATM IV − 最近到期日 ATM IV（正＝远期定价更高）
-    用于判断期权市场定价的波动预期是否大于已实现波动率。
 
   funding_history: |-
     获取永续合约最近的资金费率历史（最近 30 次结算；结算间隔各合约不同，多数 8 小时，也有 4 小时、1 小时的），
     外加下次结算时间与当前标记价。费率是原始小数、按每期计：0.0001＝0.01%。
-    用于 carry 判断：资金费持续为正=多头付费给空头（多头拥挤），为负则相反。
+    费率为正是多头付给空头，为负反过来。
 
   orderbook_depth: |-
-    获取合约盘口前 10 档买卖挂单（价格、数量）。用于观察大额挂单墙相对现价的位置——
-    选限价单挂单位、判断近端支撑/阻力时用。
+    获取合约盘口前 10 档买卖挂单（价格、数量）。
 
   klines: |-
     获取 Binance 合约的原始 OHLCV K 线。固定返回 192 行 [openTime(毫秒), open, high, low, close, volume]，
@@ -89,9 +87,7 @@ tool:
     interval：5m/15m/1h/4h/1d——192 根分别覆盖 16小时 / 2天 / 8天 / 32天 / 192天。
     可选 endTime（新加坡时间 yyyy-MM-dd HH:mm）：窗口改为以那个时刻结尾（含它所在那根），看过去某一天、
     某次事件前后用；不传就是截止现在。三个工具传同一个 endTime 还是同一段数据。
-    当你的方法需要逐根读 K 线时才调它：验证 K 线形态、套用你自己的摆动/结构定义、
-    或细看 `kline_structure` 指给你的某一段。这是唯一给全每一根的工具——`kline_structure`
-    也带原始 K 线，但只有最近的和各关键点附近的。
+    这是唯一给全每一根的工具——`kline_structure` 也带原始 K 线，但只有最近的和各关键点附近的。
     同一 symbol+interval 若同时调 `kline_structure`，那边传 includeBars=false，
     免得它的 focus_bars 与这里的行重复。
 
@@ -100,13 +96,13 @@ tool:
     还在走的那根不算进来，下文说的"末根"一律指刚收盘的那根。传了 endTime 就按以它结尾的那段历史窗口算，
     和传同一个 endTime 的 `klines` 是同一段。字段：
     ma7/ma25/ma99 + ema12/ema20/ema26（均线）；ma_alignment：1=MA7>MA25>MA99 多头排列，-1=空头排列，0=纠缠；
-    rsi14 + rsi14_trend（>70 超买，<30 超卖）；
-    macd_dif/dea/hist + macd_hist_trend（动量）；macd_cross 只在末根刚发生金叉/死叉时出现（golden/death），没发生就没这个字段；
+    rsi14 + rsi14_trend；
+    macd_dif/dea/hist + macd_hist_trend；macd_cross 只在末根刚发生金叉/死叉时出现（golden/death），没发生就没这个字段；
     boll_upper/mid/lower + boll_pb（%B，0~100：>100 收在上轨之上，<0 收在下轨之下，50 在中轨）
-    + boll_bandwidth（(上轨−下轨)÷中轨×100；收窄=挤压，扩张=趋势中）；
-    atr14（Wilder RMA 波动率；常用的止损距离单位）；
-    kdj_k/d/j；adx + plus_di/minus_di（adx>25 趋势，<15 震荡；方向看 plus_di 与 minus_di 谁大）；
-    obv/obv_ma20/obv_trend + volume_ma20/volume_ratio（量能确认；volume_ratio=末根量÷20 根均量）；
+    + boll_bandwidth（(上轨−下轨)÷中轨×100）；
+    atr14（Wilder RMA 波动率）；
+    kdj_k/d/j；adx + plus_di/minus_di；
+    obv/obv_ma20/obv_trend + volume_ma20/volume_ratio（volume_ratio=末根量÷20 根均量）；
     close_trend。各 *_trend 字段取值：rising_5=连续 5 根上行、falling_5=连续 5 根下行、mostly_up/mostly_down=多数上行/下行、sideways=涨跌各半。
 
   kline_structure: |-
