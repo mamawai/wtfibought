@@ -1087,7 +1087,9 @@ const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** 详情页现场流：一轮播完歇 8 秒再来一轮，随时打开都能赶上动画 */
 async function playLive(res: ServerResponse, alive: () => boolean) {
   while (alive()) {
-    const frame = (event: string, data: Record<string, unknown>) => send(res, event, data);
+    // 每帧带上这一轮的编号，前端按它把帧归到同一轮
+    const run = `mock-${now()}`;
+    const frame = (event: string, data: Record<string, unknown>) => send(res, event, { run, ...data });
 
     for (const f of buildRun()) {
       if (!alive()) return;
