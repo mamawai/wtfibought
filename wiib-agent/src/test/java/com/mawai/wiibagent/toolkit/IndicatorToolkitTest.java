@@ -10,6 +10,7 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -163,7 +164,7 @@ class IndicatorToolkitTest {
         BigDecimal fromStructure = MAPPER.readTree(
                         toolkit.klineStructure("BTCUSDT", "1h", null, null, false, null, null))
                 .get("volatility").path("atr14").asDecimal(null);
-        BigDecimal fromIndicators = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null))
+        BigDecimal fromIndicators = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, null, null))
                 .path("atr14").asDecimal(null);
 
         assertThat(fromStructure).isEqualByComparingTo(fromIndicators);
@@ -187,7 +188,7 @@ class IndicatorToolkitTest {
         IndicatorToolkit toolkit = toolkitWith(192);
         toolkit.nowMs = () -> LAST_OPEN + 1_000L;
 
-        assertThat(toolkit.indicators("BTCUSDT", "5m", null)).isEqualTo(expectedIndicators(191));
+        assertThat(toolkit.indicators("BTCUSDT", "5m", null, null, null)).isEqualTo(expectedIndicators(191));
     }
 
     @Test
@@ -196,7 +197,47 @@ class IndicatorToolkitTest {
         IndicatorToolkit toolkit = toolkitWith(192);
         toolkit.nowMs = () -> LAST_CLOSE + 1L;
 
-        assertThat(toolkit.indicators("BTCUSDT", "5m", null)).isEqualTo(expectedIndicators(192));
+        assertThat(toolkit.indicators("BTCUSDT", "5m", null, null, null)).isEqualTo(expectedIndicators(192));
+    }
+
+    // ==================== indicators 的序列 ====================
+
+    /** 带 series：time 一列加各数值指标一列，旧在前，末一格就是单点那份；标签字段不出；其余部分和不带时一样；根数夹到 1~48 */
+    @Test
+    void indicatorsSeriesEndsWithTheSinglePointValues() {
+        IndicatorToolkit toolkit = toolkitWith(192);
+        JsonNode point = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, null, null));
+        ObjectNode out = (ObjectNode) MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 999, null));
+        JsonNode series = out.remove("series");
+
+        assertThat(out).isEqualTo(point);
+        assertThat(series.get("time")).hasSize(IndicatorToolkit.MAX_SERIES);
+        assertThat(series.propertyNames()).contains("time", "rsi14", "adx", "atr14", "boll_bandwidth")
+                .doesNotContain("rsi14_trend", "ma_alignment", "macd_cross", "close_trend");
+        assertThat(series.get("adx").get(IndicatorToolkit.MAX_SERIES - 1).decimalValue())
+                .isEqualByComparingTo(point.get("adx").decimalValue());
+        assertThat(MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 0, null)).get("series").get("time")).hasSize(1);
+    }
+
+    /** fields 只留点名的几个；截到那一根不够 99 根的没有 ma99，那一格是 null，各列照样对齐 */
+    @Test
+    void indicatorsSeriesKeepsNamedFieldsAndAlignsMissingValues() {
+        JsonNode series = MAPPER.readTree(toolkitWith(121).indicators("BTCUSDT", "1h", null, 48, List.of("ma99", "rsi14")))
+                .get("series");
+
+        assertThat(series.propertyNames()).containsExactly("time", "ma99", "rsi14");
+        assertThat(series.get("ma99")).hasSize(48);
+        assertThat(series.get("ma99").get(24).isNull()).isTrue();
+        assertThat(series.get("ma99").get(25).isNull()).isFalse();
+    }
+
+    /** fields 里有不是数值型字段的名字：报错，列出认不出的和可用的 */
+    @Test
+    void indicatorsSeriesRejectsUnknownFields() {
+        JsonNode out = MAPPER.readTree(toolkitWith(192).indicators("BTCUSDT", "1h", null, 12, List.of("adx", "bandwidth")));
+
+        assertThat(out.path("available").asBoolean(true)).isFalse();
+        assertThat(out.path("reason").asString("")).contains("[bandwidth]").contains("boll_bandwidth");
     }
 
     @Test

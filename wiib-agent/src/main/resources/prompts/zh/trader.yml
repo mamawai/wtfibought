@@ -53,7 +53,7 @@ trader:
       · kline_structure：摆动点、三等分的分段量价、量能密集带，另附最近一段与各关键点附近的实物K线；
         相邻摆动点之间逐段的量价（segments_swing）占整份输出四成多，传 includeSwingSegments=true 才带
       · klines：全部 192 根原始 OHLCV，需要逐根看时用它
-      · indicators：刚收盘那根的 RSI/MACD/BOLL/ATR 等点状态
+      · indicators：刚收盘那根的 RSI/MACD/BOLL/ATR 等点状态；传 series 另给最近至多 48 根各自的数值，fields 可只要其中几项
       · klines 的末根多半还没走完（openTime 加一个周期晚于现在就还在走），已收盘的是它前一根；
         kline_structure 与 indicators 只按已收盘的算，不含在走的那根
       · 三者都可传 endTime（新加坡时间 yyyy-MM-dd HH:mm），窗口改为以它结尾；不传就是截止现在

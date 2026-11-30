@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +28,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * {@link KlineStructureCalculator} 出。三个工具的分工：
  * <ul>
  *   <li>{@code klines} —— 原始 K 线，含还在走的末根（它的 close 就是最新价），让它自己看形态</li>
- *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…）</li>
+ *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…），要的话另带最近至多 48 根各自的数值</li>
  *   <li>{@code kline_structure} —— 整段的路径：摆动点、分段量价、量能密集带</li>
  * </ul>
  * 后两个只按已收盘的 K 线算：唤醒时在走的那根才开了几秒，量比、金叉死叉、*_trend 掺进它全是噪声。
@@ -57,6 +58,8 @@ public class IndicatorToolkit {
     private static final int KLINE_BARS = 192;
     /** swing 半窗上限：window*2+1 得装得下，192 根理论到 95；卡 50 是不让模型把窗口开到没有 swing 可出 */
     private static final int MAX_SWING_WINDOW = 50;
+    /** indicators 的序列最多给几根 */
+    static final int MAX_SERIES = 48;
     /** 截止时间参数的格式，按新加坡时间读 */
     /** 三个工具共用的截止时间参数说明 */
     private static final String END_TIME_DESC = """
@@ -85,7 +88,15 @@ public class IndicatorToolkit {
     @Tool(name = "indicators")
     public String indicators(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                              @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,
-                             @ToolParam(required = false, description = END_TIME_DESC) String endTime) {
+                             @ToolParam(required = false, description = END_TIME_DESC) String endTime,
+                             @ToolParam(required = false, description = """
+                                     Number of most recent closed bars (1-48) to also return each numeric indicator's value on,
+                                     oldest first. Omit for the last closed bar only.""")
+                             Integer series,
+                             @ToolParam(required = false, description = """
+                                     Field names the series keeps; every numeric field when omitted.
+                                     A name that is not a numeric field returns an error listing the available ones.""")
+                             List<String> fields) {
         String err = validateInterval(interval);
         if (err != null) {
             return error(err);
@@ -95,7 +106,38 @@ public class IndicatorToolkit {
         if (bars.isEmpty()) {
             return error("kline data unavailable");
         }
-        return MAPPER.writeValueAsString(CryptoIndicatorCalculator.calcAll(toCalcRows(bars)));
+        List<BigDecimal[]> rows = toCalcRows(bars);
+        Map<String, Object> last = CryptoIndicatorCalculator.calcAll(rows);
+        // 没要序列，或者根数不够连末根都算不出：回包照旧
+        if (series == null || last.containsKey("error")) {
+            return MAPPER.writeValueAsString(last);
+        }
+        List<Map<String, BigDecimal>> points = CryptoIndicatorCalculator.calcSeries(rows, Math.clamp(series, 1, MAX_SERIES));
+        Set<String> numeric = points.getLast().keySet();
+        if (fields != null && !numeric.containsAll(fields)) {
+            return error("unknown series fields " + fields.stream().filter(f -> !numeric.contains(f)).toList()
+                    + ", available: " + numeric);
+        }
+        Map<String, Object> out = new LinkedHashMap<>(last);
+        out.put("series", seriesColumns(bars, points, fields));
+        return MAPPER.writeValueAsString(out);
+    }
+
+    /**
+     * 指标序列成列：time 一列（那根 K 线的开盘时刻，新加坡时间）加各指标一列，旧在前；fields 给了就只留这几个。
+     * 某一根算不出的字段（根数不够 99 时的 ma99）那一格是 null，各列照样对齐
+     */
+    private static ObjectNode seriesColumns(List<KlineBar> bars, List<Map<String, BigDecimal>> points, List<String> fields) {
+        ObjectNode out = MAPPER.createObjectNode();
+        ArrayNode time = out.putArray("time");
+        bars.subList(bars.size() - points.size(), bars.size()).forEach(b -> time.add(BeijingTime.format(b.openTime())));
+        for (String field : points.getLast().keySet()) {
+            if (fields == null || fields.isEmpty() || fields.contains(field)) {
+                ArrayNode column = out.putArray(field);
+                points.forEach(p -> column.add(p.get(field)));
+            }
+        }
+        return out;
     }
 
     @Tool(name = "kline_structure")

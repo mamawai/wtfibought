@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -57,6 +58,27 @@ class CryptoIndicatorCalculatorTest {
 
         assertThat(a.get("boll_bandwidth")).isEqualTo(b.get("boll_bandwidth"));
         assertThat(a.get("boll_pb")).isEqualTo(b.get("boll_pb"));
+    }
+
+    /** 序列的每一点是截到那一根的 calcAll 的数值部分：末一点就是整段的单点值；截到那一根不够 30 根的点不出 */
+    @Test
+    void seriesLastPointEqualsSinglePoint() {
+        List<BigDecimal[]> klines = new ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            BigDecimal close = bd("100").add(BigDecimal.valueOf(Math.sin(i / 7.0) * 5));
+            klines.add(new BigDecimal[]{close.add(bd("1")), close.subtract(bd("1")), close, BigDecimal.valueOf(100 + i)});
+        }
+
+        List<Map<String, BigDecimal>> series = CryptoIndicatorCalculator.calcSeries(klines, 10);
+
+        Map<String, Object> single = new LinkedHashMap<>(CryptoIndicatorCalculator.calcAll(klines));
+        single.values().removeIf(v -> !(v instanceof BigDecimal));
+        assertThat(series).hasSize(10);
+        assertThat(series.getLast()).isEqualTo(single).doesNotContainKeys("rsi14_trend", "ma_alignment", "close_trend");
+        Map<String, Object> earlier = new LinkedHashMap<>(CryptoIndicatorCalculator.calcAll(klines.subList(0, 149)));
+        earlier.values().removeIf(v -> !(v instanceof BigDecimal));
+        assertThat(series.get(8)).isEqualTo(earlier);
+        assertThat(CryptoIndicatorCalculator.calcSeries(klines.subList(0, 40), 20)).hasSize(11);
     }
 
     private static BigDecimal bd(String value) {

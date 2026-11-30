@@ -93,7 +93,8 @@ trader:
         candles of the latest segment and around each key point; the leg-by-leg price and volume between swing
         points (segments_swing) is a little under half of the whole output and comes only with includeSwingSegments=true
       · klines: all 192 raw OHLCV bars, for when you need to read bar by bar
-      · indicators: point readings of RSI/MACD/BOLL/ATR and the rest on the bar that just closed
+      · indicators: point readings of RSI/MACD/BOLL/ATR and the rest on the bar that just closed; with series it
+        also gives the values on each of up to the last 48 closed bars, and fields narrows that to the ones named
       · the last bar of klines is usually still forming (its openTime plus one interval is later than
         now); the closed bar is the one before it. kline_structure and indicators use closed bars only
         and leave the forming one out

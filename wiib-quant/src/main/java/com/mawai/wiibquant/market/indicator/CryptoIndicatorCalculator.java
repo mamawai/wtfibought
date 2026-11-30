@@ -73,6 +73,8 @@ public class CryptoIndicatorCalculator {
     /** 多数内部序列的默认小数位；最终输出会按字段语义单独收敛精度。 */
     private static final int SCALE = 8;
     private static final int ATR_MEAN_RECENT = 30;
+    /** 算一份指标至少要的 K 线根数 */
+    private static final int MIN_BARS = 30;
 
     // ==================== 1. 综合计算入口 ====================
 
@@ -87,7 +89,7 @@ public class CryptoIndicatorCalculator {
      * @return 指标字段 Map（字段定义见类级 Javadoc 表格）；输入不足时只含一个 {@code error} 字段
      */
     public static Map<String, Object> calcAll(List<BigDecimal[]> klines) {
-        if (klines == null || klines.size() < 30) return Map.of("error", "K线数据不足");
+        if (klines == null || klines.size() < MIN_BARS) return Map.of("error", "K线数据不足");
 
         // 把 K 线拆成四条并列序列，后续每个指标只挑自己需要的那几条。
         List<BigDecimal> closes = new ArrayList<>(klines.size());
@@ -178,11 +180,31 @@ public class CryptoIndicatorCalculator {
     }
 
     /**
+     * 最近 points 根各自的指标，旧在前：每一根用截到它为止的那一段调 {@link #calcAll}，只留数值型字段
+     * （*_trend、ma_alignment、macd_cross 这些标签不要）。末一个就是 calcAll(klines) 的数值部分；
+     * 越早的点用到的 K 线越少，ATR、ADX 这类记忆长的指标和以那一根结尾单算一次会有很小的差别。
+     * 截到那一根不够 {@value #MIN_BARS} 根的点不出
+     */
+    public static List<Map<String, BigDecimal>> calcSeries(List<BigDecimal[]> klines, int points) {
+        List<Map<String, BigDecimal>> out = new ArrayList<>();
+        for (int end = Math.max(MIN_BARS, klines.size() - points + 1); end <= klines.size(); end++) {
+            Map<String, BigDecimal> row = new LinkedHashMap<>();
+            calcAll(klines.subList(0, end)).forEach((field, v) -> {
+                if (v instanceof BigDecimal d) {
+                    row.put(field, d);
+                }
+            });
+            out.add(row);
+        }
+        return out;
+    }
+
+    /**
      * research 离线回测用轻量快照：只算方向/regime 当前真正读取的字段。
      * 避免每个历史决策点都跑 KDJ/OBV/量能/结构等 live 全量指标，数值口径仍复用本类同一套算法。
      */
     public static Map<String, Object> calcResearchSnapshot(List<BigDecimal[]> klines, boolean lastClosed) {
-        if (klines == null || klines.size() < 30) return Map.of("error", "K线数据不足");
+        if (klines == null || klines.size() < MIN_BARS) return Map.of("error", "K线数据不足");
 
         List<BigDecimal> closes = new ArrayList<>(klines.size());
         List<BigDecimal> highs = new ArrayList<>(klines.size());

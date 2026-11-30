@@ -104,6 +104,10 @@ tool:
     kdj_k/d/j；adx + plus_di/minus_di；
     obv/obv_ma20/obv_trend + volume_ma20/volume_ratio（volume_ratio=末根量÷20 根均量）；
     close_trend。各 *_trend 字段取值：rising_5=连续 5 根上行、falling_5=连续 5 根下行、mostly_up/mostly_down=多数上行/下行、sideways=涨跌各半。
+    传 series（1~48）另带一段 series：最近这么多根已收盘 K 线各自的指标值，time 一列（那根 K 线的开盘时刻，新加坡时间）加各指标一列，旧在前；
+    只有数值型字段，*_trend、ma_alignment、macd_cross 不在里面；fields 给了就只带这几个字段，里面有不是数值型字段的名字会报错并列出可用的。
+    每一根按窗口里截到它为止的那一段算，越早的点用到的 K 线越少（最少 144 根），ATR、ADX 这类记忆长的指标
+    和传 endTime 以那一根结尾单查一次的值会有很小的差别。
 
   kline_structure: |-
     与 `klines` 同一段 192 根窗口里已收盘 K 线的结构摘要——路径、分段、量价分布与关键价位，都替你算好；
