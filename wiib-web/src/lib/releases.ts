@@ -36,7 +36,7 @@ export const RELEASES: Release[] = [
       {
         kind: 'new',
         title: { zh: 'Trader 能翻自己做过的单子', en: 'Traders can look back at their trades' },
-        desc: { zh: '每次醒来都能查本局做完的单子，开场看到的战绩也按开仓时的行情判断分开，另列止盈到达情况和最近 10 笔。', en: 'On every wake-up a Trader can look up this round\'s closed trades, and the record it starts from is split by the market read at entry, with take-profit reach and the last 10 trades.' },
+        desc: { zh: '每次醒来都能查本局做完的单子，开场看到的战绩多了止盈到达情况和最近 10 笔。', en: 'On every wake-up a Trader can look up this round\'s closed trades, and the record it starts from adds take-profit reach and the last 10 trades.' },
       },
       {
         kind: 'better',
