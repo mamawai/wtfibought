@@ -20,6 +20,68 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    version: '3.4.1',
+    date: '2026-11-30',
+    items: [
+      {
+        kind: 'new',
+        title: { zh: '开仓先写下行情判断', en: 'Market read written at entry' },
+        desc: { zh: 'Trader 开仓时要写下当时的行情判断（单边、震荡、说不准）和一句看法，设了止盈还要写目标凭什么到得了；时间线、持仓和做完的交易里都看得到。', en: 'When it opens a position, a Trader writes down its read of the market (trending, ranging or unsure) with its view, and with a take-profit set, why the target can be reached; the timeline, positions and closed trades show it.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: '交易卡片带上持仓中的走势', en: 'Trade cards show the path while held' },
+        desc: { zh: '做完的交易多一行：持仓中最大浮盈几 R，开仓时设的止盈到过几档。', en: 'Closed trades gain a line: the largest open profit in R while held, and how many of the take-profit rungs set at entry were reached.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: 'Trader 能翻自己做过的单子', en: 'Traders can look back at their trades' },
+        desc: { zh: '每次醒来都能查本局做完的单子，开场看到的战绩也按开仓时的行情判断分开，另列止盈到达情况和最近 10 笔。', en: 'On every wake-up a Trader can look up this round\'s closed trades, and the record it starts from is split by the market read at entry, with take-profit reach and the last 10 trades.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '统一复盘按结局归类', en: 'Unified review sorted by outcome' },
+        desc: { zh: '单子按结局分成到过第一档止盈、到过 +0.5R 最后没赚、没到过 +0.5R 和其余四类，每类写病因，开头一张行情判断 × 结局的表。', en: 'Trades are sorted into four outcomes (reached the first take-profit, reached +0.5R but not in profit at the end, never reached +0.5R, the rest), each with its cause, under a table of market read against outcome.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '行情工具只给数字', en: 'Market tools give numbers only' },
+        desc: { zh: '工具说明不再附带超买超卖、趋势震荡这类判读，技术指标还能带上最近至多 48 根 K 线上的数值。', en: 'Tool descriptions no longer carry readings such as overbought or trending, and indicators can also return their values over up to the last 48 candles.' },
+      },
+    ],
+  },
+  {
+    version: '3.4.0',
+    date: '2026-11-27',
+    items: [
+      {
+        kind: 'new',
+        title: { zh: '更新不停机', en: 'Updates without downtime' },
+        desc: { zh: '服务更新时新实例先接手，旧实例把手上的活做完再退，Trader 正在跑的那一轮不会被打断。', en: 'During an update a new instance takes over first and the old one finishes what it has in hand, so a Trader round in progress is no longer cut off.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '行情断线重连更快', en: 'Faster quote reconnect' },
+        desc: { zh: '行情推送断开后 1 秒就重连，原来要等 5 秒。', en: 'Live quotes reconnect 1 second after a drop, down from 5.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '被更新打断的一轮不算失败', en: 'Rounds cut by an update are not failures' },
+        desc: { zh: '服务更新时没跑完的一轮记成「服务更新，这一轮提前收尾」，不计入连续失败，Trader 不会因此被自动暂停。', en: 'A round an update cuts short is recorded as "Service update" and no longer counts toward consecutive failures, so the Trader is not auto-paused for it.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '开屏标出数据来源', en: 'Data source on the splash screen' },
+        desc: { zh: '开屏动画下方多了一行 Data via Binance。', en: 'The splash screen now carries a "Data via Binance" line.' },
+      },
+      {
+        kind: 'fix',
+        title: { zh: '复盘素材里的价位取整', en: 'Rounded prices in review material' },
+        desc: { zh: '复盘看到的价位取整，不再带 8 位小数。', en: 'Prices shown to reviews are rounded instead of carrying 8 decimals.' },
+      },
+    ],
+  },
+  {
     version: '3.3.2',
     date: '2026-11-25',
     items: [
