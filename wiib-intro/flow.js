@@ -88,7 +88,7 @@ const PANELS = [
     num: 'HARNESS 01',
     title: { zh: 'trader agent', en: 'trader agent' },
     sub: { zh: '唯一会动真账本的 · 几轮可并行', en: 'the only one that touches the real ledger · rounds run in parallel' },
-    w: 1168, h: 672,
+    w: 1168, h: 688,
     lanes: [
       { x: 224, y: 34, t: { zh: '一次唤醒 · 几轮可以并行', en: 'One wake · rounds run in parallel' } },
       { x: 456, y: 376, t: { zh: '复盘 · 有自己的位子，不挡唤醒', en: 'Reviews · own slot, never block a wake' } }
@@ -180,25 +180,25 @@ const PANELS = [
         badge: { zh: '全站公开', en: 'Public' },
         detail: { zh: '推理全文、交易动作、开仓论点与失效条件全部公开上决策时间线；单币轮的决策行记着它只处理的那个币，时间线上标「只处理 ETH」。结论按币增量：每轮只写有变化的币，单币轮只写自己那一段、不写总评；结论里写的账本 #编号由代码计数。计划了结归档不删，是单笔复盘和统一复盘的原料。思考过程另走一条线：逐字吐字和每次工具的入参回执实时推给主人（唤醒现场，几轮同时在跑各推各的），也落库可回看，但只有主人看得到——公开的只到决策正文为止。', en: 'Full reasoning, trade actions, theses and invalidations all go public on the decision timeline; a single-symbol round’s row records its coin and the timeline marks it “ETH only”. Conclusions are per-symbol deltas: each round writes only the coins that changed, and a single-symbol round writes just its own section with no overview; any ledger #id cited there is counted by code. Settled plans are archived, never deleted — raw material for the debrief and the unified review. The process runs on a separate line: token-by-token output and every tool’s arguments and results stream live to the owner (several rounds stream side by side) and are kept for replay, but only the owner sees them — the public part stops at the decision text.' } },
       // 右列：循环里被调用的
-      { id: 'data', x: 944, y: 16, w: 208, h: 234, tag: 'TOOLS', icon: 'database',
-        title: { zh: '数据工具 ×11', en: 'Data tools ×11' },
+      { id: 'data', x: 944, y: 16, w: 208, h: 250, tag: 'TOOLS', icon: 'database',
+        title: { zh: '数据工具 ×12', en: 'Data tools ×12' },
         rows: [
           { id: 'klines', t: 'klines' }, { id: 'kstruct', t: 'kline_structure' },
           { id: 'ind', t: 'indicators' }, { id: 'snap', t: 'market_snapshot' },
           { id: 'iv', t: 'option_iv' }, { id: 'fund', t: 'funding_history' },
           { id: 'depth', t: 'orderbook_depth' }, { id: 'deriv', t: 'derivatives_history' },
           { id: 'whale', t: 'whale_positions' }, { id: 'cross', t: 'cross_asset_snapshot' },
-          { id: 'news', t: 'news_search' }
+          { id: 'news', t: 'news_search' }, { id: 'hist', t: 'trade_history' }
         ],
-        detail: { zh: 'K 线 / 结构 / 指标 / 行情快照（多空比、持仓量、主动买卖、资金费、清算、盘口、逐笔成交的原始读数，不打分）/ 期权 IV / 资金费历史 / 盘口深度 / 衍生品序列（持仓量、多空比、主动买卖）/ Hyperliquid 大户持仓 / 跨资产快照（美股指数、美元、美债收益率、VIX、黄金、原油）/ BlockBeats 快讯（可按关键词查历史）。行情数据工具能查任意 Binance USDT 永续，不限于可交易的那几个；同一批调用并发执行。主人开了联网搜索、端点也开了的另挂一个 web_search。中性事实，不带平台观点。', en: 'Candles / structure / indicators / market snapshot (raw readings, no scoring: long-short ratios, open interest, taker flow, funding, liquidations, book, trades) / option IV / funding history / orderbook depth / derivatives series (open interest, long-short ratios, taker flow) / Hyperliquid whale positions / cross-asset snapshot (US indices, the dollar, Treasury yields, VIX, gold, crude) / BlockBeats news (history searchable by keyword). The market data tools cover any Binance USDT perpetual, not only the tradable symbols, and one batch runs in parallel. A trader whose owner switched web search on, on an endpoint that has it, also gets web_search. Neutral facts, no platform opinions.' } },
-      { id: 'guard', x: 944, y: 264, w: 208, h: 90, tag: 'GUARD', icon: 'shield-check',
+        detail: { zh: 'K 线 / 结构 / 指标 / 行情快照（多空比、持仓量、主动买卖、资金费、清算、盘口、逐笔成交的原始读数，不打分）/ 期权 IV / 资金费历史 / 盘口深度 / 衍生品序列（持仓量、多空比、主动买卖）/ Hyperliquid 大户持仓 / 跨资产快照（美股指数、美元、美债收益率、VIX、黄金、原油）/ BlockBeats 快讯（可按关键词查历史）/ 自己本局已了结的单子（开仓时写的行情判断、持仓期间最大浮盈几 R、到过几档止盈）。指标可以带最近 48 根的序列。行情数据工具能查任意 Binance USDT 永续，不限于可交易的那几个；同一批调用并发执行。主人开了联网搜索、端点也开了的另挂一个 web_search。中性事实，不带平台观点。', en: 'Candles / structure / indicators / market snapshot (raw readings, no scoring: long-short ratios, open interest, taker flow, funding, liquidations, book, trades) / option IV / funding history / orderbook depth / derivatives series (open interest, long-short ratios, taker flow) / Hyperliquid whale positions / cross-asset snapshot (US indices, the dollar, Treasury yields, VIX, gold, crude) / BlockBeats news (history searchable by keyword) / its own closed trades of the round (the market state written at entry, the largest open profit in R while held, take-profit rungs reached). Indicators can carry a series over the last 48 bars. The market data tools cover any Binance USDT perpetual, not only the tradable symbols, and one batch runs in parallel. A trader whose owner switched web search on, on an endpoint that has it, also gets web_search. Neutral facts, no platform opinions.' } },
+      { id: 'guard', x: 944, y: 280, w: 208, h: 90, tag: 'GUARD', icon: 'shield-check',
         title: { zh: 'TradeGuard 硬校验', en: 'TradeGuard' },
         rows: [
           { id: 'spec', t: { zh: '杠杆 · 保证金 · 仓位 · 双开', en: 'lev · margin · hedge' } },
           { id: 'veto', t: { zh: '止损必填 · 越界即拒', en: 'SL required · veto' } }
         ],
         detail: { zh: '开仓入口一票否决：币种白名单、杠杆区间、保证金占比、同币杠杆一致、单仓模式、禁对冲都来自主人的设定；止损必填且方向要对，止盈可以不设、设了最多分 3 档且每档都在有利一侧，限价偏离现价不超过 5%。越界一律拒绝而不是悄悄截断——平台把数字改小模型不知道，后面的止损计算全是错的。拒因原样返回，还把能用的数量区间算好给它，模型改了就能重试；所有调用（含被拒的）都记入动作轨迹。盯盘条件也在这里过一道：每币向上、向下、到时刻各最多一条，类型要认得、价格类要给正价位，触及类的价位已经被现价越过就拒（布下去会立刻触发）。', en: 'A veto at the open: symbol whitelist, leverage range, margin share, same-symbol leverage, single-position mode and no-hedge all come from the owner; a stop-loss is required and must sit on the right side, a take-profit is optional — up to 3 rungs, each on the profit side — and a limit price may not stray more than 5% from mark. Out-of-range orders are rejected, never silently clamped — a size the model didn’t choose poisons every stop calculation after it. The reason goes back verbatim with the allowed quantity range worked out, so the model can fix and retry; every call, rejected ones included, lands in the action trace. Watch conditions pass here too: at most one upward, one downward and one timed per symbol, a known kind, a positive level for price kinds, and a touch level the price has already crossed is refused (it would fire at once).' } },
-      { id: 'trade', x: 944, y: 368, w: 208, h: 202, tag: 'TOOLS', icon: 'wrench',
+      { id: 'trade', x: 944, y: 384, w: 208, h: 202, tag: 'TOOLS', icon: 'wrench',
         title: { zh: '交易工具 ×9', en: 'Trade tools ×9' },
         rows: [
           { id: 'acct', t: 'get_account' }, { id: 'open', t: 'open_position' },
@@ -207,7 +207,7 @@ const PANELS = [
           { id: 'cancel', t: 'cancel_order' }, { id: 'watch', t: 'set_watch' }
         ],
         detail: { zh: '非 Spring bean：每一轮 new 一个，绑定该 trader 的 sim 子账户、币种白名单和账户闸；单币轮的交易和盯盘工具只认自己那个币（对别的币动手被拒并说明原因），查行情的工具不限币。每个写动作在账户闸里排队，动手前和这一轮上次看到的账户比一下，变了先告诉它、它重新提交才执行。开仓要带止损、论点标签、数据引用和失效条件，计划随开仓落库、之后不可改；止盈可以不设，也可以分最多 3 档各平一部分。回执报这笔的往返手续费、止损是几倍 ATR、风险占权益多少，设了止盈的再给扣费后的盈亏比，只报数不评价。止损只许收紧不许放宽；止盈可以往近挪、往远挪或撤掉。write_plan 只给没有计划的持仓补立；set_watch 给一个币布盯盘条件，一次整组替换，条件上可以挂预案。平仓要写一句理由。什么时候退出由模型自己判断，主人的交易指令里有要求的按主人的。', en: 'Not Spring beans: built fresh every round, bound to this trader’s sim sub-account, symbol whitelist and account gate; in a single-symbol round the trade and watch tools accept only that coin (anything else is refused with the reason), while market tools take any symbol. Every write queues at the account gate and is checked against what this round last saw — if the account changed, it is told first and must resubmit. An open carries its stop, thesis tag, data citation and invalidation; the plan is stored with the position and never edited; a take-profit is optional and may be split into up to 3 rungs, each closing part. The receipt reports round-trip fees, the stop in ATR multiples and the share of equity at risk, plus reward-to-risk after fees when a take-profit is set — facts, no verdict. Stops can only be tightened, never loosened; a take-profit may move nearer, farther, or be removed. write_plan only backfills a position that has none; set_watch arms a symbol’s watch conditions, replacing the whole set at once, and a condition may carry a standing order. A close needs a one-line reason. When to exit is the model’s own judgement, within whatever the owner’s instructions require.' } },
-      { id: 'sim', x: 944, y: 584, w: 208, h: 72, tag: 'SIM', icon: 'server',
+      { id: 'sim', x: 944, y: 600, w: 208, h: 72, tag: 'SIM', icon: 'server',
         title: { zh: 'wiib-sim 子账户', en: 'wiib-sim account' },
         sub: { zh: '模拟盘账本 · 唯一事实源', en: 'the ledger of record' },
         detail: { zh: '真实开平仓落在 wiib-sim 的子账户上，与真人、量化策略走同一套账本规则：真实档位杠杆、真实资金费、自动强平。', en: 'Real opens and closes land on a wiib-sim sub-account under the same ledger rules as humans and quant strategies: real leverage tiers, real funding, automatic liquidation.' } },
@@ -228,11 +228,11 @@ const PANELS = [
         sub: { zh: '每天 08:00 · 单次调用 · 无工具', en: 'daily 08:00 · one call · no tools' },
         rows: [
           { id: 'u1', t: { zh: '收做完单笔复盘的 · ≤20 笔', en: 'debriefed trades · ≤20' } },
-          { id: 'u2', t: { zh: '每类单子写一段分界线', en: 'a dividing line per setup' } },
+          { id: 'u2', t: { zh: '按结局分类 · 每类写病因', en: 'a cause per outcome class' } },
           { id: 'u3', t: { zh: '没单子 · 静默跳过', en: 'nothing new → skipped' } }
         ],
         stream: 2,
-        detail: { zh: '不是 agent：每天新加坡 08:00 一次（也能点播），单次调用、没有工具。\n素材代码算齐：战绩表、论点战绩、本批单子（做完单笔复盘、还没进过统一复盘的，一篇最多 20 笔，按单子类型分组，每笔事实表 + 单笔复盘正文）、本期行情、盯盘布防、经验账本。窗口整体晚 24 小时，平仓到进账本是 24 到 48 小时；提前做了单笔复盘的也要等窗口盖住它平仓那一刻。\n每个单子类型写一段分界线：赢的和亏的差在哪，看不出写「样本不足」；再审机会和布防。经验更新只提新增、发现、删除。没有可收的单子、窗口内也没开过仓就静默跳过，不烧钱。\n复盘位每个 trader 一个，单笔复盘、统一复盘、点播复盘共用，一次只跑一个，不占唤醒位、不挡唤醒，日线边界对交易只是一根普通边界。', en: 'Not an agent: once a day at 08:00 Singapore time (or on demand), a single call with no tools.\nCode gathers the material: the scorecard, play stats, the batch (debriefed trades not yet in a unified review — up to 20, grouped by setup, each with its fact sheet and debrief), the period’s market, the watches and the ledger. The window runs 24h behind, so a close reaches the ledger in 24 to 48 hours; a trade debriefed early still waits until the window covers its close.\nEach setup gets a dividing line — where winners and losers differed, or “not enough samples” — plus an opportunity and a watch audit. Ledger updates only propose adds, findings and deletes. With nothing to collect and no opens in the window it is skipped silently, at no cost.\nEach trader has one review slot shared by debriefs, the unified review and on-demand reviews, one at a time and separate from the wakes, so it never blocks one — for trading, the daily boundary is just another candle.' } },
+        detail: { zh: '不是 agent：每天新加坡 08:00 一次（也能点播），单次调用、没有工具。\n素材代码算齐：战绩表、论点战绩、本批单子（做完单笔复盘、还没进过统一复盘的，一篇最多 20 笔，代码按结局分成四类，开头一张开仓时写的行情判断 × 结局的表，每笔事实表 + 单笔复盘正文）、本期行情、盯盘布防、经验账本。窗口整体晚 24 小时，平仓到进账本是 24 到 48 小时；提前做了单笔复盘的也要等窗口盖住它平仓那一刻。\n每个结局类别写一段病因：对着这一类里各笔开仓时写的行情判断、目标依据和事后的路径，写为什么走成这样，看不出写「样本不足」；再审机会和布防。经验更新只提新增、发现、删除。没有可收的单子、窗口内也没开过仓就静默跳过，不烧钱。\n复盘位每个 trader 一个，单笔复盘、统一复盘、点播复盘共用，一次只跑一个，不占唤醒位、不挡唤醒，日线边界对交易只是一根普通边界。', en: 'Not an agent: once a day at 08:00 Singapore time (or on demand), a single call with no tools.\nCode gathers the material: the scorecard, play stats, the batch (debriefed trades not yet in a unified review — up to 20, sorted by code into four outcome classes under a table of the market state written at entry against the outcome, each with its fact sheet and debrief), the period’s market, the watches and the ledger. The window runs 24h behind, so a close reaches the ledger in 24 to 48 hours; a trade debriefed early still waits until the window covers its close.\nEach outcome class gets its cause — why trades that ended that way did, read against the market state and target basis written at entry and the path afterwards, or “not enough samples” — plus an opportunity and a watch audit. Ledger updates only propose adds, findings and deletes. With nothing to collect and no opens in the window it is skipped silently, at no cost.\nEach trader has one review slot shared by debriefs, the unified review and on-demand reviews, one at a time and separate from the wakes, so it never blocks one — for trading, the daily boundary is just another candle.' } },
       { id: 'ledger', x: 224, y: 402, w: 200, h: 126, tag: 'LEDGER · CODE', icon: 'book-marked',
         title: { zh: '经验账本 · 代码记账', en: 'Experience ledger' },
         rows: [
@@ -255,10 +255,10 @@ const PANELS = [
       { id: 'asm-ag', from: 'asm', to: 'agent', pts: [[668, 150], [700, 150]] },
       { id: 'ag-data', from: 'agent', to: 'data', pts: [[900, 100], [944, 100]] },
       // 开仓、布盯盘先过 TradeGuard；移止损止盈、平仓、撤单直接到交易工具。两条共用 x=922 那条竖线
-      { id: 'ag-guard', from: 'agent', to: 'guard', pts: [[900, 160], [922, 160], [922, 309], [944, 309]] },
-      { id: 'ag-trade', from: 'agent', to: 'trade', pts: [[900, 160], [922, 160], [922, 450], [944, 450]] },
-      { id: 'guard-trade', from: 'guard', to: 'trade', pts: [[1048, 354], [1048, 368]] },
-      { id: 'trade-sim', from: 'trade', to: 'sim', pts: [[1048, 570], [1048, 584]] },
+      { id: 'ag-guard', from: 'agent', to: 'guard', pts: [[900, 160], [922, 160], [922, 325], [944, 325]] },
+      { id: 'ag-trade', from: 'agent', to: 'trade', pts: [[900, 160], [922, 160], [922, 466], [944, 466]] },
+      { id: 'guard-trade', from: 'guard', to: 'trade', pts: [[1048, 370], [1048, 384]] },
+      { id: 'trade-sim', from: 'trade', to: 'sim', pts: [[1048, 586], [1048, 600]] },
       { id: 'ag-dec', from: 'agent', to: 'dec', pts: [[800, 180], [800, 216]] },
       { id: 'dec-deb', from: 'dec', to: 'debrief', pts: [[800, 348], [800, 402]] },
       { id: 'deb-rev', from: 'debrief', to: 'review', pts: [[700, 460], [668, 460]] },
@@ -1088,7 +1088,7 @@ async function traderScript(c, scene) {
     await c.pulse('trade-sim'); c.on('sim');
     c.log('SIM', { zh: 'open_position ETHUSDT 空 8x · 2.4 ETH 成交 3,142.50 · 止损 3,260 · 止盈 2,990', en: 'open_position ETHUSDT short 8x · 2.4 ETH filled at 3,142.50 · SL 3,260 · TP 2,990' });
     await c.pulse('trade-sim', { reverse: true, cls: 'dim' });
-    c.log('PLAN', { zh: '计划随开仓落库：PULLBACK · 数据引用 · 失效条件「1h 收盘站上 3,208」', en: 'plan stored with the open: PULLBACK · citation · invalidation “1h close above 3,208”' });
+    c.log('PLAN', { zh: '计划随开仓落库：PULLBACK · 数据引用 · 失效条件「1h 收盘站上 3,208」· 行情判断与目标依据', en: 'plan stored with the open: PULLBACK · citation · invalidation “1h close above 3,208” · market read and target basis' });
     await c.sleep(600);
     // 同一批：BTC 限价单 + ETH 盯盘，批里有动作工具就整批串行
     c.count('agent', 6);
