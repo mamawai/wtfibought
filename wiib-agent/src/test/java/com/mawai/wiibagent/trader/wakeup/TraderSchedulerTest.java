@@ -125,13 +125,13 @@ class TraderSchedulerTest {
         return t;
     }
 
-    /** 让整盘的例行轮卡住不结束，返回放行用的闩和这一轮的把手 */
-    private CountDownLatch holdRoutine(ArgumentCaptor<WakeRound> round) {
+    /** 让整盘的例行轮卡住不结束，返回放行用的闩；这一轮的把手在 verify 里抓 */
+    private CountDownLatch holdRoutine() {
         CountDownLatch hold = new CountDownLatch(1);
         doAnswer(inv -> {
             hold.await();
             return null;
-        }).when(runner).wake(any(), anyLong(), round.capture());
+        }).when(runner).wake(any(), anyLong(), any());
         return hold;
     }
 
@@ -205,11 +205,10 @@ class TraderSchedulerTest {
         TraderScheduler s = sched();
         s.nowMs = () -> H1_BOUNDARY - 600_000L;
         CountDownLatch hold = new CountDownLatch(1);
-        ArgumentCaptor<WakeRound> manual = ArgumentCaptor.forClass(WakeRound.class);
         doAnswer(inv -> {
             hold.await();
             return null;
-        }).when(runner).wakeManual(any(), anyLong(), manual.capture());
+        }).when(runner).wakeManual(any(), anyLong(), any());
         assertThat(s.tryManualWake(trader1h())).isNull();
         verify(runner, timeout(2_000)).wakeManual(any(), anyLong(), any());
 
@@ -229,13 +228,13 @@ class TraderSchedulerTest {
         TraderScheduler s = sched();
         s.nowMs = () -> H1_BOUNDARY - 600_000L;
         CountDownLatch hold = new CountDownLatch(1);
-        ArgumentCaptor<WakeRound> manual = ArgumentCaptor.forClass(WakeRound.class);
         doAnswer(inv -> {
             hold.await();
             return null;
-        }).when(runner).wakeManual(any(), anyLong(), manual.capture());
+        }).when(runner).wakeManual(any(), anyLong(), any());
         s.tryManualWake(trader1h());
-        verify(runner, timeout(2_000)).wakeManual(any(), anyLong(), any());
+        ArgumentCaptor<WakeRound> manual = ArgumentCaptor.forClass(WakeRound.class);
+        verify(runner, timeout(2_000)).wakeManual(any(), anyLong(), manual.capture());
         s.onKlineClosed(fresh(s, "BTCUSDT", H1_CLOSE));
 
         assertThat(manual.getValue().take().routineBoundary()).isEqualTo(H1_BOUNDARY);
@@ -417,10 +416,10 @@ class TraderSchedulerTest {
         traderInDb();
         when(traderMapper.selectList(any())).thenReturn(List.of(trader1h()));
         TraderScheduler s = sched();
-        ArgumentCaptor<WakeRound> routine = ArgumentCaptor.forClass(WakeRound.class);
-        CountDownLatch hold = holdRoutine(routine);
+        CountDownLatch hold = holdRoutine();
         s.onKlineClosed(fresh(s, "BTCUSDT", H1_CLOSE));
-        verify(runner, timeout(2_000)).wake(any(), anyLong(), any());
+        ArgumentCaptor<WakeRound> routine = ArgumentCaptor.forClass(WakeRound.class);
+        verify(runner, timeout(2_000)).wake(any(), anyLong(), routine.capture());
         AlertTrigger trig = alert("ETHUSDT");
 
         s.dispatch(7L, trig);
@@ -453,10 +452,10 @@ class TraderSchedulerTest {
         traderInDb();
         when(traderMapper.selectList(any())).thenReturn(List.of(trader1h()));
         TraderScheduler s = sched();
-        ArgumentCaptor<WakeRound> routine = ArgumentCaptor.forClass(WakeRound.class);
-        CountDownLatch hold = holdRoutine(routine);
+        CountDownLatch hold = holdRoutine();
         s.onKlineClosed(fresh(s, "BTCUSDT", H1_CLOSE));
-        verify(runner, timeout(2_000)).wake(any(), anyLong(), any());
+        ArgumentCaptor<WakeRound> routine = ArgumentCaptor.forClass(WakeRound.class);
+        verify(runner, timeout(2_000)).wake(any(), anyLong(), routine.capture());
         EquityDropTrigger drop = equityDrop();
 
         s.dispatch(7L, drop);
@@ -515,12 +514,12 @@ class TraderSchedulerTest {
         WatchTrigger hit = closeHit(31L, "BTCUSDT", H1_BOUNDARY);
         when(watchSentinel.closeHits(eq("BTCUSDT"), eq(H1_CLOSE), any())).thenReturn(List.of(hit));
         TraderScheduler s = sched();
-        ArgumentCaptor<WakeRound> routine = ArgumentCaptor.forClass(WakeRound.class);
-        CountDownLatch hold = holdRoutine(routine);
+        CountDownLatch hold = holdRoutine();
 
         s.onKlineClosed(fresh(s, "BTCUSDT", H1_CLOSE));
 
-        verify(runner, timeout(2_000)).wake(any(AiTrader.class), eq(H1_BOUNDARY), any());
+        ArgumentCaptor<WakeRound> routine = ArgumentCaptor.forClass(WakeRound.class);
+        verify(runner, timeout(2_000)).wake(any(AiTrader.class), eq(H1_BOUNDARY), routine.capture());
         assertThat(routine.getValue().take().triggers()).containsExactly(hit);
         verify(runner, after(300).never()).wakeTriggered(any(), any(), any());
         hold.countDown();

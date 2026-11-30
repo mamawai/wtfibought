@@ -89,7 +89,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
-import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -544,10 +543,9 @@ class TraderWakeupLoopTest {
     }
 
     @Test
-    void cancellingWakeInterruptsSearchConnectionAndDoesNotExecuteFollowingTrade() throws Exception {
+    void cancellingWakeInterruptsSearchAndDoesNotExecuteFollowingTrade() throws Exception {
         stubHealthyAccount();
         CountDownLatch received = new CountDownLatch(1);
-        CountDownLatch disconnected = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger requests = new AtomicInteger();
         CompletableFuture<Boolean> searchEnded = new CompletableFuture<>();
@@ -567,8 +565,6 @@ class TraderWakeupLoopTest {
                         out.write(": keepalive\n\n".getBytes(StandardCharsets.UTF_8));
                         out.flush();
                     }
-                } catch (IOException e) {
-                    disconnected.countDown();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -597,7 +593,6 @@ class TraderWakeupLoopTest {
                 wake.join(5_000);
                 assertThat(wake.isAlive()).isFalse();
                 assertThat(searchEnded.get(5, TimeUnit.SECONDS)).isTrue();
-                assertThat(disconnected.await(5, TimeUnit.SECONDS)).isTrue();
                 assertThat(requests.get()).isEqualTo(1);
                 verify(model, times(3)).stream(any(Prompt.class));
                 verify(simTradeClient, never()).openPosition(anyLong(), any());

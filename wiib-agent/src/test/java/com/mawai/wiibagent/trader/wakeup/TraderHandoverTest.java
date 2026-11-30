@@ -145,9 +145,9 @@ class TraderHandoverTest {
         doAnswer(inv -> {
             hold.await();
             return null;
-        }).when(old.runner).wakeManual(any(), anyLong(), round.capture());
+        }).when(old.runner).wakeManual(any(), anyLong(), any());
         assertThat(old.scheduler.tryManualWake(trader1h())).isNull();
-        verify(old.runner, timeout(2_000)).wakeManual(any(), anyLong(), any());
+        verify(old.runner, timeout(2_000)).wakeManual(any(), anyLong(), round.capture());
         return hold;
     }
 
