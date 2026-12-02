@@ -877,8 +877,45 @@ export interface TraderExperience {
   /** 连着几篇复盘名下没有新单子 */
   idleReviews: number;
   createdAt: string;
-  /** trader 现在看不看得到：现役的规律，或破满 2 次的现役执行缺口（按开仓那一轮数，同一轮开的几笔算一次） */
+  /** 所属大类的编号；null=没归类（停用的条目不挂在大类下） */
+  groupId: number | null;
+  /**
+   * trader 现在看不看得到：没归类的是现役的规律，或破满 2 次的现役执行缺口（按开仓那一轮数，同一轮开的几笔算一次）；
+   * 归进大类的看大类
+   */
   shown: boolean;
+  tally: TraderExperienceTally;
+}
+
+/** 主人页的经验账本：本局全部大类和条目 */
+export interface TraderLedger {
+  groups: TraderExperienceGroup[];
+  entries: TraderExperience[];
+}
+
+/**
+ * 经验账本的一个大类：同一类问题的几条经验归在一起，统一复盘建类、归入、改名、移出。
+ * 归进来的条目不再单独转正、降级、停用，都按大类合起来的账判；大类停用时下面的条目随它一起停用（条目自己的状态不动）。
+ * 下面的条目都走了就删掉，主人钉住的留着
+ */
+export interface TraderExperienceGroup {
+  id: number;
+  roundNo: number;
+  name: string;
+  kind: 'GAP' | 'HYPOTHESIS' | 'RULE';
+  direction: TraderExperience['direction'];
+  status: 'ACTIVE' | 'RETIRED';
+  /** 主人钉住：代码不降级不停用，复盘也删不掉 */
+  pinned: boolean;
+  retireReason: string | null;
+  idleReviews: number;
+  createdAt: string;
+  /** trader 现在看不看得到：现役的规律类，或合起来破满 2 次的执行缺口类 */
+  shown: boolean;
+  /**
+   * under 系列是下面在用的条目名下的单子合起来（同一笔只算一次）；
+   * segment 系列是转正、降级看的那份：当前段的，不算各条新增时自带的单子
+   */
   tally: TraderExperienceTally;
 }
 

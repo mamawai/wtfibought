@@ -5,7 +5,7 @@ import type { BacktestTaskStatus, BacktestEventsPage, BacktestKlinesPage, Backte
 import type { LedgerEntry, LedgerBizTypeOption, PublicTrade, UserProfile, PositionHistoryItem, RankingSort } from '../types';
 import type { LlmEndpointView, LlmEndpointSaveRequest, LlmBindings, LlmPurpose } from '../types';
 import type { PromptGenEvent, PromptGenView } from '../types';
-import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, WalletTransferPreview, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, PredictionRound, PredictionBet, PredictionBuyRequest, PredictionBetLive, PredictionPnl, AssetSnapshot, CategoryAverages, ForceOrder, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderExperience, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
+import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, WalletTransferPreview, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, PredictionRound, PredictionBet, PredictionBuyRequest, PredictionBetLive, PredictionPnl, AssetSnapshot, CategoryAverages, ForceOrder, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderLedger, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -696,13 +696,20 @@ export const traderApi = {
   setPlanStale: (id: number, planId: number, stale: boolean) =>
     api.post<unknown, void>(`/ai/trader/${id}/plan/${planId}/stale`, { stale }),
   // 经验账本（仅主人）：本局全部条目；钉住/退役/恢复/删除。eid 是经验条目的 id
-  experiences: (id: number) => api.get<unknown, TraderExperience[]>(`/ai/trader/${id}/experiences`),
+  experiences: (id: number) => api.get<unknown, TraderLedger>(`/ai/trader/${id}/experiences`),
   pinExperience: (id: number, eid: number, pinned: boolean) =>
     api.post<unknown, void>(`/ai/trader/${id}/experience/${eid}/pin`, { pinned }),
   retireExperience: (id: number, eid: number, reason: string) =>
     api.post<unknown, void>(`/ai/trader/${id}/experience/${eid}/retire`, { reason }),
   reviveExperience: (id: number, eid: number) => api.post<unknown, void>(`/ai/trader/${id}/experience/${eid}/revive`),
   deleteExperience: (id: number, eid: number) => api.delete<unknown, void>(`/ai/trader/${id}/experience/${eid}`),
+  pinExperienceGroup: (id: number, gid: number, pinned: boolean) =>
+    api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/pin`, { pinned }),
+  retireExperienceGroup: (id: number, gid: number, reason: string) =>
+    api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/retire`, { reason }),
+  reviveExperienceGroup: (id: number, gid: number) => api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/revive`),
+  /** 只拆类：在用大类下面的条目退回没归类，停用大类下面随它停用的条目改成各自停用；条目和账都不删 */
+  deleteExperienceGroup: (id: number, gid: number) => api.delete<unknown, void>(`/ai/trader/${id}/experience-group/${gid}`),
 
   // ---- 唤醒过程实时流：只有主人连得进来，非主人后端直接拒 ----
   /**

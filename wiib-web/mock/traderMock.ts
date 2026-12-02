@@ -7,7 +7,7 @@
  */
 import type { Plugin } from 'vite';
 import type { ServerResponse } from 'node:http';
-import type { TraderExperience, TraderExperienceTally } from '../src/types';
+import type { TraderExperience, TraderExperienceGroup, TraderExperienceTally } from '../src/types';
 import { basePrice, hasFutures, klines, livePrice, roundPrice } from './market';
 import { handleQuotes } from './stompMock';
 import { LEDGER_BIZ_TYPES, LEDGER_ENTRIES, rankingRows } from './account';
@@ -119,25 +119,47 @@ const tally = (t: Partial<TraderExperienceTally>): TraderExperienceTally => ({
 
 /**
  * 经验账本：规律两条（机会型钉住了、限制型有引用不符）、待验证两条（存量的「怎么算看错」不会转正、降过级的入场条件）、
- * 没做到两条（破满 2 次它看得到、只破 1 次还看不到）、给主人的提醒一条、停用的一条。段号从 0 起，转正、降级各加一
+ * 没做到两条（破满 2 次它看得到、只破 1 次还看不到）、给主人的提醒一条、停用的一条。段号从 0 起，转正、降级各加一。
+ * 归进大类的：#2、#9 在转正了的类 22，#10、#11 在待验证的类 21，#12 随停用的类 23 一起停用（自己还是在用状态）
  */
 const EXPERIENCES: TraderExperience[] = [
-  { id: 1, roundNo: 3, playType: '趋势跟随', kind: 'RULE', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '4h 收盘站稳 EMA20 且 MACD 柱连续走扩时顺势做多，比在区间中轨进场稳得多。', evidence: 'R3 的 BTC 多单 #501、R2 的 #318 都是这个形态进的，两笔合计 +612', status: 'ACTIVE', pinned: true, retireReason: null, sourceId: null, citedOpen: 3, citedHold: 5, segmentNo: 1, idleReviews: 0, createdAt: '2026-09-03 08:00:12', shown: true,
+  { id: 1, roundNo: 3, playType: '趋势跟随', kind: 'RULE', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '4h 收盘站稳 EMA20 且 MACD 柱连续走扩时顺势做多，比在区间中轨进场稳得多。', evidence: 'R3 的 BTC 多单 #501、R2 的 #318 都是这个形态进的，两笔合计 +612', status: 'ACTIVE', pinned: true, retireReason: null, sourceId: null, citedOpen: 3, citedHold: 5, segmentNo: 1, idleReviews: 0, createdAt: '2026-09-03 08:00:12', groupId: null, shown: true,
     tally: tally({ under: 9, wins: 6, losses: 3, net: 1284.6, days: 6, segmentUnder: 4, segmentNet: 512.3, segmentDays: 3 }) },
-  { id: 2, roundNo: 3, playType: null, kind: 'RULE', slot: 'RISK', direction: 'RESTRICTION', text: '同一时间三个币同向开仓，本质是一个仓位加了三倍杠杆；同向敞口已经有两个币就别再开。', evidence: 'R2 中段 BTC / ETH / SOL 三多同开，回撤 -14%', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 6, segmentNo: 1, idleReviews: 1, createdAt: '2026-09-03 08:00:12', shown: true,
+  { id: 2, roundNo: 3, playType: null, kind: 'RULE', slot: 'RISK', direction: 'RESTRICTION', text: '同一时间三个币同向开仓，本质是一个仓位加了三倍杠杆；同向敞口已经有两个币就别再开。', evidence: 'R2 中段 BTC / ETH / SOL 三多同开，回撤 -14%', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 6, segmentNo: 1, idleReviews: 1, createdAt: '2026-09-03 08:00:12', groupId: 22, shown: true,
     tally: tally({ under: 7, wins: 2, losses: 5, net: -846.2, days: 4, segmentUnder: 2, segmentNet: -310.4, segmentDays: 1, miscited: 2 }) },
-  { id: 3, roundNo: 3, playType: '区间高抛', kind: 'HYPOTHESIS', slot: 'FAIL_DEF', direction: 'EXECUTION', text: 'RSI 顶背离只说明动能减弱，不算反转；结构没破之前的背离空单大多被止损。', evidence: 'SOL 空单 #502 逆势进场，目前浮亏', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 2, createdAt: '2026-09-04 08:00:31', shown: false,
+  { id: 3, roundNo: 3, playType: '区间高抛', kind: 'HYPOTHESIS', slot: 'FAIL_DEF', direction: 'EXECUTION', text: 'RSI 顶背离只说明动能减弱，不算反转；结构没破之前的背离空单大多被止损。', evidence: 'SOL 空单 #502 逆势进场，目前浮亏', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 2, createdAt: '2026-09-04 08:00:31', groupId: null, shown: false,
     tally: tally({ under: 3, wins: 2, losses: 1, net: 186.4, days: 2, segmentUnder: 3, segmentNet: 186.4, segmentDays: 2 }) },
-  { id: 4, roundNo: 3, playType: null, kind: 'GAP', slot: 'EXEC', direction: 'EXECUTION', text: '指令要求「开仓前先写失效条件」，有两次是开完仓才补写的计划。', evidence: '#465、#442 的计划晚于开仓', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-04 08:00:31', shown: true,
+  { id: 4, roundNo: 3, playType: null, kind: 'GAP', slot: 'EXEC', direction: 'EXECUTION', text: '指令要求「开仓前先写失效条件」，有两次是开完仓才补写的计划。', evidence: '#465、#442 的计划晚于开仓', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-04 08:00:31', groupId: null, shown: true,
     tally: tally({ kept: 5, broken: 2 }) },
-  { id: 5, roundNo: 3, playType: null, kind: 'FINDING', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '你的指令偏好「顺着 4h 结构做」，但 SOL 这一局大部分时间在区间里横着，R3 有 6 次醒来是空转。考虑把 SOL 从币种里拿掉，或者写明区间里怎么做。', evidence: 'R3 第 1–3 天 SOL 的 6 次例行唤醒都以「没有边缘机会」收尾', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-05 08:00:05', shown: false,
+  { id: 5, roundNo: 3, playType: null, kind: 'FINDING', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '你的指令偏好「顺着 4h 结构做」，但 SOL 这一局大部分时间在区间里横着，R3 有 6 次醒来是空转。考虑把 SOL 从币种里拿掉，或者写明区间里怎么做。', evidence: 'R3 第 1–3 天 SOL 的 6 次例行唤醒都以「没有边缘机会」收尾', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-05 08:00:05', groupId: null, shown: false,
     tally: tally({}) },
-  { id: 6, roundNo: 3, playType: null, kind: 'RULE', slot: 'RISK', direction: 'EXECUTION', text: '止损挂在整数关口更安全。', evidence: 'R1 两笔单子', status: 'RETIRED', pinned: false, retireReason: '主人手动停用', sourceId: null, citedOpen: 1, citedHold: 0, segmentNo: 1, idleReviews: 0, createdAt: '2026-09-02 08:00:44', shown: false,
+  { id: 6, roundNo: 3, playType: null, kind: 'RULE', slot: 'RISK', direction: 'EXECUTION', text: '止损挂在整数关口更安全。', evidence: 'R1 两笔单子', status: 'RETIRED', pinned: false, retireReason: '主人手动停用', sourceId: null, citedOpen: 1, citedHold: 0, segmentNo: 1, idleReviews: 0, createdAt: '2026-09-02 08:00:44', groupId: null, shown: false,
     tally: tally({ under: 6, wins: 3, losses: 3, net: 74.8, days: 4, segmentUnder: 1, segmentNet: -42.6, segmentDays: 1 }) },
-  { id: 7, roundNo: 3, playType: null, kind: 'GAP', slot: 'EXEC', direction: 'EXECUTION', text: '失效条件触发 → 当根收盘就平，不等下一根确认', evidence: '#465 收盘跌破 205 后多拿了一根才平', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-05 08:00:05', shown: false,
+  { id: 7, roundNo: 3, playType: null, kind: 'GAP', slot: 'EXEC', direction: 'EXECUTION', text: '失效条件触发 → 当根收盘就平，不等下一根确认', evidence: '#465 收盘跌破 205 后多拿了一根才平', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-05 08:00:05', groupId: null, shown: false,
     tally: tally({ kept: 3, broken: 1 }) },
-  { id: 8, roundNo: 3, playType: '突破跟随', kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '日线新高且放量突破前高时跟进做多，不等回踩。', evidence: 'R2 的 #402、#417 放量突破后都拿到了目标', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 6, citedHold: 0, segmentNo: 2, idleReviews: 0, createdAt: '2026-09-02 08:00:44', shown: false,
+  { id: 8, roundNo: 3, playType: '突破跟随', kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '日线新高且放量突破前高时跟进做多，不等回踩。', evidence: 'R2 的 #402、#417 放量突破后都拿到了目标', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 6, citedHold: 0, segmentNo: 2, idleReviews: 0, createdAt: '2026-09-02 08:00:44', groupId: null, shown: false,
     tally: tally({ under: 12, wins: 6, losses: 6, net: 127.7, days: 7, segmentUnder: 2, segmentNet: -79.8, segmentDays: 2 }) },
+  { id: 9, roundNo: 3, playType: null, kind: 'HYPOTHESIS', slot: 'RISK', direction: 'RESTRICTION', text: '同一板块的两个币同时同向开仓，回撤几乎同步，等于一个仓位加了双倍杠杆。', evidence: 'R3 SOL、SUI 同时做多，同一根 1h 一起打到止损', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 2, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-06 08:00:21', groupId: 22, shown: true,
+    tally: tally({ under: 3, wins: 0, losses: 3, net: -322.1, days: 2, segmentUnder: 3, segmentNet: -322.1, segmentDays: 2 }) },
+  { id: 10, roundNo: 3, playType: '突破跟随', kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'RESTRICTION', text: '1h ADX 低于 20 时跌破支撑 → 不市价追空，等回抽到破位点挂限价。', evidence: 'HYPE 4 笔市价追空，3 笔被拉回扫掉', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 1, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-06 08:00:21', groupId: 21, shown: false,
+    tally: tally({ under: 3, wins: 0, losses: 3, net: -298.4, days: 2, segmentUnder: 3, segmentNet: -298.4, segmentDays: 2 }) },
+  { id: 11, roundNo: 3, playType: null, kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'RESTRICTION', text: '15m 缩量收破前低 → 等下一根放量确认再空，不在第一根追。', evidence: '#521、#533 第一根就追，随后被拉回', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-07 08:00:09', groupId: 21, shown: false,
+    tally: tally({ under: 3, wins: 1, losses: 2, net: -154.6, days: 2, segmentUnder: 3, segmentNet: -154.6, segmentDays: 2 }) },
+  { id: 12, roundNo: 3, playType: null, kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'RESTRICTION', text: '快讯没在第二个来源核实就追单，十有八九会被拉回。', evidence: 'R2 两次跟着快讯追空，消息随后被辟谣', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-03 08:00:12', groupId: 23, shown: false,
+    tally: tally({ under: 2, wins: 1, losses: 1, net: -58.3, days: 2, segmentUnder: 2, segmentNet: -58.3, segmentDays: 2 }) },
+];
+
+/**
+ * 大类：在用的两个（待验证的类 21、转正了的类 22），停用的一个（类 23，下面一条随它停用）。
+ * 合起来的账同一笔只算一次，所以比下面各条加起来少；转正看的那份不算各条新增时自带的单子
+ */
+const EXPERIENCE_GROUPS: TraderExperienceGroup[] = [
+  { id: 21, roundNo: 3, name: '低 ADX 或缩量时不市价追空', kind: 'HYPOTHESIS', direction: 'RESTRICTION', status: 'ACTIVE', pinned: false, retireReason: null, idleReviews: 0, createdAt: '2026-09-07 08:00:09', shown: false,
+    tally: tally({ under: 5, wins: 1, losses: 4, net: -386.5, days: 3, segmentUnder: 3, segmentNet: -241.2, segmentDays: 2 }) },
+  { id: 22, roundNo: 3, name: '同向敞口叠加', kind: 'RULE', direction: 'RESTRICTION', status: 'ACTIVE', pinned: false, retireReason: null, idleReviews: 1, createdAt: '2026-09-06 08:00:21', shown: true,
+    tally: tally({ under: 9, wins: 2, losses: 7, net: -1102.6, days: 5, segmentUnder: 2, segmentNet: -310.4, segmentDays: 1, miscited: 2 }) },
+  { id: 23, roundNo: 3, name: '消息没核实就追单', kind: 'HYPOTHESIS', direction: 'RESTRICTION', status: 'RETIRED', pinned: false, retireReason: '连续 10 篇复盘名下没有新单子，代码退役', idleReviews: 10, createdAt: '2026-09-03 08:00:12', shown: false,
+    tally: tally({ under: 2, wins: 1, losses: 1, net: -58.3, days: 2, segmentUnder: 1, segmentNet: -64.1, segmentDays: 1 }) },
 ];
 
 const DEFAULT_INSTRUCTIONS = `## 目标
@@ -1197,7 +1219,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         // ---- 配置台 / AI 页：模型端点、经验账本、平台默认指令、系统提示词预览 ----
         if (path === '/api/ai/llm-endpoints') return ok(res, ENDPOINTS);
         if (path === '/api/ai/llm-endpoints/bindings') return ok(res, { CHAT_MAIN: 12, CHAT_LIGHT: 13 });
-        if (/^\/api\/ai\/trader\/\d+\/experiences$/.test(path)) return ok(res, EXPERIENCES);
+        if (/^\/api\/ai\/trader\/\d+\/experiences$/.test(path)) return ok(res, { groups: EXPERIENCE_GROUPS, entries: EXPERIENCES });
         if (path === '/api/ai/trader/default-instructions') return ok(res, DEFAULT_INSTRUCTIONS);
         if (path === '/api/ai/trader/prompt-template') return ok(res, SYSTEM_PROMPT);
         if (path === '/api/ai/workbench/prefs') return ok(res, { subAgentsEnabled: true, subAgentLimit: 2, maxLimit: 4 });

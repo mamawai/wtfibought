@@ -95,6 +95,16 @@
   .p-mt .le .rt{display:flex;gap:8px;margin-top:12px}
   .p-mt .le .rt .inp{flex:1;height:34px;border-radius:10px}
   .p-mt .le .rt .inp input{font-size:13px;font-weight:400}
+  /* 大类：一行类头（点开按钮是个小徽章，箭头转 90°），下面的条目缩进、左边一条竖线；整块和别的条目之间一条分隔线 */
+  .p-mt .lgp{border-bottom:1px solid var(--color-border)}
+  .p-mt .lgp:last-child{border-bottom:0}
+  .p-mt .lgp > .le{border-bottom:0}
+  .p-mt .lgp-t .ic{transition:transform var(--t) var(--ease-control)}
+  .p-mt .lgp-t[aria-expanded="true"] .ic{transform:rotate(90deg)}
+  .p-mt .lgp-m{margin:0 0 16px 6px;padding-left:18px;border-left:2px solid var(--color-border)}
+  .p-mt .lgp-m .le{padding:12px 0}
+  .p-mt .lgp-u{margin-top:22px;font-size:12.5px;font-weight:500;color:var(--color-muted-foreground)}
+  @media (prefers-reduced-motion:reduce){.p-mt .lgp-t .ic{transition:none}}
 
   /* ---- 币种：一个小舞台。8 张币卡，背后是选中那几个币的代号（细体大字，按选中的先后往右错开）----
      选中一张：顶边一条这个币自己颜色的线从左画出来，卡面浮起来、蒙一层很淡的同色，logo 由灰变彩，角上打一个勾；
