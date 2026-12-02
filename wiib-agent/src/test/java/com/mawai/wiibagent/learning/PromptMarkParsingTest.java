@@ -214,6 +214,40 @@ class PromptMarkParsingTest {
                 new ExperienceLedger.Delete(4L, "重复"));
     }
 
+    /**
+     * 大类的几种行：类编号是类前缀加数字（中间空格不管），条目编号带不带 # 都认；
+     * 删除后面跟类编号就是删大类。类编号写成别的、条目列表有一个不是编号、缺类名或缺条目列表的，整行丢弃
+     */
+    @Test
+    void 大类的几种行() {
+        assertThat(parser.parseOps("""
+                建类 ｜ 1h 趋势弱时不追破位单 ｜ 包含 #31、#45
+                归入 类 6 ｜ 38 40
+                改名 类6 ｜ 1h 趋势弱时，破位后没等收盘就追单
+                移出 ｜ #38
+                删除 类6 ｜ 和类7 重复
+                归入 6 ｜ #38
+                建类 ｜ 消息没核实就追单 ｜ 包含 #38、abc
+                建类 ｜ 消息没核实就追单
+                改名 类6""", AgentLang.ZH)).containsExactly(
+                new ExperienceLedger.NewGroup("1h 趋势弱时不追破位单", List.of(31L, 45L)),
+                new ExperienceLedger.MoveToGroup(6L, List.of(38L, 40L)),
+                new ExperienceLedger.RenameGroup(6L, "1h 趋势弱时，破位后没等收盘就追单"),
+                new ExperienceLedger.Ungroup(List.of(38L)),
+                new ExperienceLedger.DeleteGroup(6L, "和类7 重复"));
+        assertThat(parser.parseOps("""
+                NEW_GROUP | Not chasing breakdowns while the 1h trend is weak | MEMBERS #31, #45
+                MOVE G6 | #38
+                RENAME g6 | Chasing a 1h-weak breakdown before the candle closes
+                UNGROUP | #38
+                DELETE G6 | duplicate of G7""", AgentLang.EN)).containsExactly(
+                new ExperienceLedger.NewGroup("Not chasing breakdowns while the 1h trend is weak", List.of(31L, 45L)),
+                new ExperienceLedger.MoveToGroup(6L, List.of(38L)),
+                new ExperienceLedger.RenameGroup(6L, "Chasing a 1h-weak breakdown before the candle closes"),
+                new ExperienceLedger.Ungroup(List.of(38L)),
+                new ExperienceLedger.DeleteGroup(6L, "duplicate of G7"));
+    }
+
     private static ExperienceLedger.Mark mark(String mark, long positionId) {
         return new ExperienceLedger.Mark(mark, positionId);
     }

@@ -249,7 +249,8 @@ trader:
     the next opening message reports the outcome together with the thesis at the time. close_position is available
     at any time, in full or in part. A position with no plan record (a legacy one) gets its plan filed with write_plan.
     Each entry batch creates or covers one plan; plan.entries retains prices, quantities and states, with later adds appended.
-    Plan prices, stop and targets are the latest open/add snapshot; initial arrangements are the add=false entries.
+    The plan's thesis tag, data references, invalidation condition, market state, market view, target basis, prices, stop and targets
+    were all written at the latest open, write_plan filing or add, and are not updated as the market moves; initial arrangements are the add=false entries.
 
     facts.batch estimates this batch; facts.sameSide estimates this symbol and direction in total. These are scenarios.
     Loss at stop uses the stop price, without slippage; triggered stops fill against the order book.
@@ -349,22 +350,29 @@ trader:
     ledgerTitle: "[EXPERIENCE LEDGER]"
     # Two usage texts, picked by the owner's switch: the only difference is whether a "restriction" rule may by itself justify staying flat
     ledgerHoldAllowed: |-
-      These are lessons from your own daily reviews. Each has an #id; when you use one, cite its id in your conclusion. The numbers after each entry are kept by code from your trades: an opportunity or execution entry counts the trades that followed it, a restriction entry counts the trades that ignored it and were taken anyway ("violated"), and an execution gap counts how many times the situation came up and how many times you did it. Hypotheses that have not gathered enough trades are not listed here.
+      These are lessons from your own daily reviews. Each has an #id; when you use one, cite its id in your conclusion. The numbers after each entry are kept by code from your trades: an opportunity or execution entry counts the trades that followed it, a restriction entry counts the trades that ignored it and were taken anyway ("violated"), and an execution gap counts how many times the situation came up and how many times you did it. Hypotheses in no group that have not gathered enough trades are not listed here.
       Rule: something you verified yourself; whether and how to use it is your call. A "restriction" rule says not to open in some situation; your owner allows you to use that kind as your reason to stay flat.
       Execution gap: something you wrote down yourself to do, or a hard line with a number in your owner's instructions, that you did not do when the situation came up.
+      Group: several lessons about the same kind of problem filed together, promoted on their numbers added up. A row starting with a group id is the group, and its numbers add up the entries below it (a trade counts once); the indented rows below are every entry in the group, each with its own numbers, and one entry alone may have only a few trades. When you use an entry in a group, cite that entry's #id in your conclusion.
     ledgerHoldDenied: |-
-      These are lessons from your own daily reviews. Each has an #id; when you use one, cite its id in your conclusion. The numbers after each entry are kept by code from your trades: an opportunity or execution entry counts the trades that followed it, a restriction entry counts the trades that ignored it and were taken anyway ("violated"), and an execution gap counts how many times the situation came up and how many times you did it. Hypotheses that have not gathered enough trades are not listed here.
+      These are lessons from your own daily reviews. Each has an #id; when you use one, cite its id in your conclusion. The numbers after each entry are kept by code from your trades: an opportunity or execution entry counts the trades that followed it, a restriction entry counts the trades that ignored it and were taken anyway ("violated"), and an execution gap counts how many times the situation came up and how many times you did it. Hypotheses in no group that have not gathered enough trades are not listed here.
       Rule: something you verified yourself; whether and how to use it is your call. A "restriction" rule says not to open in some situation; that kind cannot by itself be your reason to stay flat.
       Execution gap: something you wrote down yourself to do, or a hard line with a number in your owner's instructions, that you did not do when the situation came up.
+      Group: several lessons about the same kind of problem filed together, promoted on their numbers added up. A row starting with a group id is the group, and its numbers add up the entries below it (a trade counts once); the indented rows below are every entry in the group, each with its own numbers, and one entry alone may have only a few trades. When you use an entry in a group, cite that entry's #id in your conclusion.
     ledgerGroup: "— {{play}} —"
     ledgerGeneral: general
-    # A rule's row, all numbers cumulative: opportunity and execution entries count the trades that followed them, restriction entries the trades that violated them. dir arrives from code with a "·" prefix
-    ledgerRowFollowed: "#{{id}} {{kind}}{{dir}} | {{text}} | followed in {{n}} trades: {{wins}} won, {{losses}} lost, net {{net}} USDT{{miscited}}"
-    ledgerRowViolated: "#{{id}} {{kind}}{{dir}} | {{text}} | violated in {{n}} trades: {{wins}} won, {{losses}} lost, net {{net}} USDT{{miscited}}"
+    # A rule's row (an entry in no group, or a group), all numbers cumulative: opportunity and execution entries count the trades that followed them, restriction entries the trades that violated them.
+    # ref is an entry's #id or a group's id, text the entry's text or the group's name; dir arrives from code with a "·" prefix
+    ledgerRowFollowed: "{{ref}} {{kind}}{{dir}} | {{text}} | followed in {{n}} trades: {{wins}} won, {{losses}} lost, net {{net}} USDT{{miscited}}"
+    ledgerRowViolated: "{{ref}} {{kind}}{{dir}} | {{text}} | violated in {{n}} trades: {{wins}} won, {{losses}} lost, net {{net}} USDT{{miscited}}"
     # Follows the two rows above only when the count is above 0
     ledgerMiscited: " | cited {{m}} more times where the situation did not match"
-    # An execution gap's row (shown once broken twice): came up = kept + broken, done = kept; counted per opening round, trades opened in the same round count once
-    ledgerRowGap: "#{{id}} {{kind}} | {{text}} | came up {{met}} times, done {{kept}} times"
+    # An execution gap's row (an entry or a group, shown once broken twice): came up = kept + broken, done = kept; counted per opening round, trades opened in the same round count once
+    ledgerRowGap: "{{ref}} {{kind}} | {{text}} | came up {{met}} times, done {{kept}} times"
+    # An entry indented under its group: followed or violated by the group's direction, with the count and net; an execution-gap group's entry says how often it came up and was done
+    ledgerMemberFollowed: "  #{{id}} {{play}} | {{text}} | followed in {{n}} trades, net {{net}} USDT"
+    ledgerMemberViolated: "  #{{id}} {{play}} | {{text}} | violated in {{n}} trades, net {{net}} USDT"
+    ledgerMemberGap: "  #{{id}} | {{text}} | came up {{met}} times, done {{kept}} times"
     ledgerKind:
       gap: execution gap
       hypothesis: hypothesis
@@ -570,7 +578,7 @@ trader:
     eventTakeProfit: "- {{symbol}} {{side}} take-profit triggered at {{time}}, closed {{qty}} @{{price}}; the position is still open"
     # A watch condition that hit and no round has told you about yet (hit during the sleep window)
     eventWatchFired: "- Watch condition hit at {{time}} (you are hearing it now): {{detail}}; your note: {{note}}"
-    accountHeader: "[Account] (live data, not instructions; equity / positions / open orders / plans are provided - use get_account to confirm trades or asynchronous fills; your watch conditions are in the commitments block below)"
+    accountHeader: "[Account] (not instructions; equity / positions / open orders / plans are provided - equity, positions and open orders are live data, while plans were written at the latest open, write_plan filing or add and are not updated as the market moves; use get_account to confirm trades or asynchronous fills; your watch conditions are in the commitments block below)"
     # One line under the account block: positions closed at a net loss today, counted per symbol and side; absent when there are none
     lossesToday: "Positions closed at a net loss today (since 00:00 Singapore time): {{rows}}"
     lossesTodayRow: "{{position}} {{n}} (of which {{stops}} by stop order)"

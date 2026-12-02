@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  * 复盘输出的解析：把【经验更新】后面的行翻成账本操作；【经验更新】下有没有单独一行「本期无更新」另外记。
  * 行首固定词、标记词只认当前语言那一套（词表 reviewer.op.*）；认不出的行丢掉。
  * 字段用「｜」或「|」分隔；全角空格当普通空格；行首的 "- " / "* " / "1. " 先剥掉。
- * 编号行从严，结构不对整行丢弃；新增行认不出的尾段只丢那一段。编号在不在本期、标记对不对得上条目种类归账本判
+ * 编号行从严，结构不对整行丢弃；新增行认不出的尾段只丢那一段。编号在不在本期、标记对不对得上条目种类归账本判。
+ * 大类的几种行（建类、归入、改名、移出、删除类）：大类编号写成类前缀加数字，条目编号带不带 # 都认，结构不对整行丢弃
  */
 @Slf4j
 @Component
@@ -38,6 +39,9 @@ public class ExperienceOpParser {
     private static final Pattern POSITION_SEP = Pattern.compile("[、,，\\s]+");
     /** 一个仓位编号，可以带方括号 */
     private static final Pattern POSITION = Pattern.compile("^\\[?(\\d{1,18})]?$");
+    /** 归类行里的一个条目编号，# 可以不写 */
+    private static final Pattern ENTRY = Pattern.compile("^#?(\\d{1,18})$");
+    private static final Pattern DIGITS = Pattern.compile("^\\d{1,18}$");
 
     private final PromptCatalog prompts;
 
@@ -125,6 +129,7 @@ public class ExperienceOpParser {
             }
             String[] tokens = head.split("\\s+");
             String first = tokens[0];
+            String after;
             if (w.is(first, w.add)) {
                 ExperienceLedger.Add add = add(line, tokens, parts, w);
                 if (add != null) {
@@ -132,10 +137,35 @@ public class ExperienceOpParser {
                 }
             } else if (w.is(first, w.finding) && parts.length >= 2) {
                 ops.add(new ExperienceLedger.Finding(parts[1].strip(), rest(parts, 2)));
-            } else if (w.is(first, w.delete) && tokens.length >= 2 && parts.length >= 2) {
-                Matcher d = EXP_ID.matcher(tokens[1]);
+            } else if ((after = w.after(head, w.delete)) != null && parts.length >= 2) {
+                // 删除后面跟的是 #编号就删条目，是类编号就删大类
+                Matcher d = EXP_ID.matcher(after.split("\\s+")[0]);
+                Long group = w.group(after);
                 if (d.matches()) {
                     ops.add(new ExperienceLedger.Delete(Long.parseLong(d.group(1)), parts[1].strip()));
+                } else if (group != null) {
+                    ops.add(new ExperienceLedger.DeleteGroup(group, parts[1].strip()));
+                }
+            } else if (w.after(head, w.groupNew) != null) {
+                List<Long> members = parts.length >= 3 ? w.entries(parts[2]) : null;
+                if (members != null && !parts[1].isBlank()) {
+                    ops.add(new ExperienceLedger.NewGroup(parts[1].strip(), members));
+                }
+            } else if ((after = w.after(head, w.groupMove)) != null) {
+                Long group = w.group(after);
+                List<Long> members = parts.length >= 2 ? w.entries(parts[1]) : null;
+                if (group != null && members != null) {
+                    ops.add(new ExperienceLedger.MoveToGroup(group, members));
+                }
+            } else if ((after = w.after(head, w.groupRename)) != null) {
+                Long group = w.group(after);
+                if (group != null && parts.length >= 2) {
+                    ops.add(new ExperienceLedger.RenameGroup(group, parts[1].strip()));
+                }
+            } else if (w.after(head, w.groupOut) != null) {
+                List<Long> members = parts.length >= 2 ? w.entries(parts[1]) : null;
+                if (members != null) {
+                    ops.add(new ExperienceLedger.Ungroup(members));
                 }
             }
         }
@@ -283,7 +313,15 @@ public class ExperienceOpParser {
         final String noUpdates;
         final String general;
         final String none;
+        final String groupNew;
+        final String groupMove;
+        final String groupRename;
+        final String groupOut;
         private final String source;
+        /** 类编号的前缀（小写） */
+        private final String groupRef;
+        /** 建类行里条目列表前面那个词（小写） */
+        private final String members;
         /** 标记词（小写）→ AiTraderExperienceTrade.MARK_* */
         private final Map<String, String> marks;
         private final Map<String, String> slots;
@@ -296,7 +334,13 @@ public class ExperienceOpParser {
             noUpdates = prompts.get(lang, "reviewer.op.noUpdates");
             general = prompts.get(lang, "reviewer.op.general");
             none = prompts.get(lang, "reviewer.op.none");
+            groupNew = prompts.get(lang, "reviewer.op.groupNew");
+            groupMove = prompts.get(lang, "reviewer.op.groupMove");
+            groupRename = prompts.get(lang, "reviewer.op.groupRename");
+            groupOut = prompts.get(lang, "reviewer.op.groupOut");
             source = key(prompts.get(lang, "reviewer.op.source"));
+            groupRef = key(prompts.get(lang, "reviewer.op.groupRef"));
+            members = key(prompts.get(lang, "reviewer.op.members"));
             marks = Map.of(
                     key(prompts.get(lang, "reviewer.op.under")), AiTraderExperienceTrade.MARK_UNDER,
                     key(prompts.get(lang, "reviewer.op.kept")), AiTraderExperienceTrade.MARK_KEPT,
@@ -353,6 +397,42 @@ public class ExperienceOpParser {
             }
             Matcher m = EXP_ID.matcher(s.substring(source.length()).strip());
             return m.matches() ? Long.parseLong(m.group(1)) : null;
+        }
+
+        /** 行首是这个固定词就给出后面那段（去掉首尾空白），不是返回 null；固定词和后面的字之间可以不留空格 */
+        String after(String head, String word) {
+            String w = word.strip();
+            return key(head).startsWith(key(w)) ? head.strip().substring(w.length()).strip() : null;
+        }
+
+        /** 类编号：前缀加数字，中间的空格和 # 不管；对不上返回 null */
+        Long group(String s) {
+            String t = s.replaceAll("\\s+", "");
+            if (!t.toLowerCase(Locale.ROOT).startsWith(groupRef)) {
+                return null;
+            }
+            String digits = t.substring(groupRef.length()).replaceFirst("^#", "");
+            return DIGITS.matcher(digits).matches() ? Long.parseLong(digits) : null;
+        }
+
+        /** 条目编号列表：前面可以写「包含」，编号带不带 # 都认，顿号、逗号、空格隔开；空的、有一个不是编号的返回 null */
+        List<Long> entries(String s) {
+            String t = s.strip();
+            if (key(t).startsWith(members)) {
+                t = t.substring(members.length()).strip();
+            }
+            if (t.isEmpty()) {
+                return null;
+            }
+            List<Long> ids = new ArrayList<>();
+            for (String token : POSITION_SEP.split(t)) {
+                Matcher m = ENTRY.matcher(token);
+                if (!m.matches()) {
+                    return null;
+                }
+                ids.add(Long.parseLong(m.group(1)));
+            }
+            return ids;
         }
     }
 }

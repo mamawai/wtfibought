@@ -15,7 +15,6 @@ import com.mawai.wiibagent.trader.wakeup.WakeIntervals;
 import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -206,18 +205,17 @@ public class ReviewRunner {
                 .set(AiTraderDecision::getReasoning, d.getReasoning()));
     }
 
-    /** 一条结账结果：转正、降级带判它那一段的账，退役带闲置篇数 */
+    /** 一条结账结果（条目或大类）：转正、降级带判它那一段的账，退役带闲置篇数 */
     private String changeLine(ExperienceLedger.Change c, AgentLang lang) {
-        AiTraderExperience e = c.entry();
         ExperienceLedger.Tally t = c.tally();
         return switch (c.kind()) {
-            case PROMOTED -> prompts.get(lang, "reviewer.label.settledPromoted", Map.of("id", e.getId(),
+            case PROMOTED -> prompts.get(lang, "reviewer.label.settledPromoted", Map.of("ref", c.ref(),
                     "n", t.segmentUnder(), "days", t.segmentDays(), "net", ExperienceLedger.money(t.segmentNet()),
-                    "text", e.getText()));
-            case DEMOTED -> prompts.get(lang, "reviewer.label.settledDemoted", Map.of("id", e.getId(),
-                    "n", t.segmentUnder(), "net", ExperienceLedger.money(t.segmentNet()), "text", e.getText()));
-            case RETIRED -> prompts.get(lang, "reviewer.label.settledRetired", Map.of("id", e.getId(),
-                    "n", ExperienceLedger.IDLE_RETIRE, "text", e.getText()));
+                    "text", c.text()));
+            case DEMOTED -> prompts.get(lang, "reviewer.label.settledDemoted", Map.of("ref", c.ref(),
+                    "n", t.segmentUnder(), "net", ExperienceLedger.money(t.segmentNet()), "text", c.text()));
+            case RETIRED -> prompts.get(lang, "reviewer.label.settledRetired", Map.of("ref", c.ref(),
+                    "n", ExperienceLedger.IDLE_RETIRE, "text", c.text()));
         };
     }
 

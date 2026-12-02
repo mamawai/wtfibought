@@ -91,6 +91,9 @@ public class AiTraderExperience {
 
     private String retireReason;
 
+    /** 所属大类，null＝没归类；归进大类后转正、降级、闲置退役看大类 */
+    private Long groupId;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 

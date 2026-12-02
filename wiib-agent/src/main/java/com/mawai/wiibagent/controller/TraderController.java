@@ -8,6 +8,7 @@ import com.mawai.wiibcommon.dto.PositionHistoryDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.entity.UserLedger;
@@ -51,6 +52,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -266,32 +268,64 @@ public class TraderController {
     // ========== 经验账本（主人管理） ==========
 
     /**
-     * 主人页账本一条：条目本身 + 代码按名下单子算的账（主人标了不算数的单子不算）。
-     * shown＝trader 现在看得到它：现役的规律，或破满 2 次的现役执行缺口（按开仓那一轮数，同一轮开的几笔算一次）
+     * 主人页账本一条：条目本身 + 代码按名下单子算的账（主人标了不算数的单子不算）。groupId 是所属大类，null＝没归类。
+     * shown＝trader 现在看得到它：没归类的是现役的规律，或破满 2 次的现役执行缺口（按开仓那一轮数，同一轮开的几笔算一次）；
+     * 归进大类的看大类给不给 trader 看
      */
     public record ExperienceView(long id, int roundNo, String playType, String kind, String slot, String direction,
                                  String text, String evidence, String status, boolean pinned, String retireReason,
                                  Long sourceId, int citedOpen, int citedHold, int segmentNo, int idleReviews,
-                                 LocalDateTime createdAt, boolean shown, ExperienceLedger.Tally tally) {
+                                 LocalDateTime createdAt, Long groupId, boolean shown, ExperienceLedger.Tally tally) {
+    }
+
+    /**
+     * 主人页账本的一个大类：tally 的 under 系列是下面现役条目名下的单子合起来（同一笔只算一次），
+     * segment 系列是转正、降级看的那份（当前段、不算各条新增时自带的单子）。shown＝trader 现在看得到它：现役的规律类，或合起来破满 2 次的执行缺口类
+     */
+    public record ExperienceGroupView(long id, int roundNo, String name, String kind, String direction, String status,
+                                      boolean pinned, String retireReason, int idleReviews, LocalDateTime createdAt,
+                                      boolean shown, ExperienceLedger.Tally tally) {
+    }
+
+    /** 主人页的账本：本局全部大类和条目 */
+    public record LedgerView(List<ExperienceGroupView> groups, List<ExperienceView> entries) {
     }
 
     @GetMapping("/{id}/experiences")
-    @Operation(summary = "我的 trader 的经验账本（仅主人；本局全部条目：现役、发现、退役），每条带代码按名下单子算的账")
-    public Result<List<ExperienceView>> experiences(@CurrentUserId long userId, @PathVariable long id) {
+    @Operation(summary = "我的 trader 的经验账本（仅主人；本局全部大类和条目：现役、发现、退役），各带代码按名下单子算的账")
+    public Result<LedgerView> experiences(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
             return Result.fail(messages.get("trader.notFound"));
         }
+        // 先读大类再读条目：读完大类之后才归进新大类的条目，这一次当没归类
+        List<AiTraderExperienceGroup> groups = ledger.allGroups(t.getId(), t.getRoundNo());
+        Map<Long, AiTraderExperienceGroup> byId = groups.stream()
+                .collect(Collectors.toMap(AiTraderExperienceGroup::getId, g -> g));
         List<AiTraderExperience> all = ledger.all(t.getId(), t.getRoundNo());
+        for (AiTraderExperience e : all) {
+            if (e.getGroupId() != null && !byId.containsKey(e.getGroupId())) {
+                e.setGroupId(null);
+            }
+        }
         Map<Long, ExperienceLedger.Tally> tallies = ledger.tallies(all);
-        return Result.ok(all.stream().map(e -> experienceView(e, tallies.get(e.getId()))).toList());
-    }
-
-    private static ExperienceView experienceView(AiTraderExperience e, ExperienceLedger.Tally tally) {
-        return new ExperienceView(e.getId(), e.getRoundNo(), e.getPlayType(), e.getKind(), e.getSlot(), e.getDirection(),
-                e.getText(), e.getEvidence(), e.getStatus(), e.getPinned(), e.getRetireReason(),
-                e.getSourceId(), e.getCitedOpen(), e.getCitedHold(), e.getSegmentNo(), e.getIdleReviews(), e.getCreatedAt(),
-                AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus()) && ExperienceLedger.shown(e, tally), tally);
+        Map<Long, ExperienceLedger.Tally> groupTallies = ledger.groupTallies(groups, all);
+        List<ExperienceGroupView> groupViews = groups.stream().map(g -> new ExperienceGroupView(g.getId(), g.getRoundNo(),
+                g.getName(), g.getKind(), g.getDirection(), g.getStatus(), g.getPinned(), g.getRetireReason(),
+                g.getIdleReviews(), g.getCreatedAt(),
+                AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus()) && ExperienceLedger.shown(g, groupTallies.get(g.getId())),
+                groupTallies.get(g.getId()))).toList();
+        List<ExperienceView> entryViews = all.stream().map(e -> {
+            AiTraderExperienceGroup g = e.getGroupId() == null ? null : byId.get(e.getGroupId());
+            boolean shown = AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus()) && (g == null
+                    ? ExperienceLedger.shown(e, tallies.get(e.getId()))
+                    : AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus()) && ExperienceLedger.shown(g, groupTallies.get(g.getId())));
+            return new ExperienceView(e.getId(), e.getRoundNo(), e.getPlayType(), e.getKind(), e.getSlot(), e.getDirection(),
+                    e.getText(), e.getEvidence(), e.getStatus(), e.getPinned(), e.getRetireReason(),
+                    e.getSourceId(), e.getCitedOpen(), e.getCitedHold(), e.getSegmentNo(), e.getIdleReviews(), e.getCreatedAt(),
+                    e.getGroupId(), shown, tallies.get(e.getId()));
+        }).toList();
+        return Result.ok(new LedgerView(groupViews, entryViews));
     }
 
     /** 包装 Boolean：缺字段是格式错误要拒 */
@@ -312,7 +346,7 @@ public class TraderController {
     }
 
     @PostMapping("/{id}/experience/{eid}/retire")
-    @Operation(summary = "主人退役一条经验（留在退役名单，不再注入；理由会给复盘看）")
+    @Operation(summary = "主人退役一条经验（留在退役名单，不再注入；理由会给复盘看）；从大类里拿出来，大类空了就一起删掉（钉住的留着）")
     public Result<Void> retireExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid,
                                          @RequestBody RetireRequest req) {
         if (req.reason() == null || req.reason().isBlank()) {
@@ -322,15 +356,47 @@ public class TraderController {
     }
 
     @PostMapping("/{id}/experience/{eid}/revive")
-    @Operation(summary = "把退役的经验恢复为现役")
+    @Operation(summary = "把退役的经验恢复为现役，回来是没归类的")
     public Result<Void> reviveExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid) {
         return experienceOp(userId, id, t -> ledger.revive(t.getId(), eid));
     }
 
     @DeleteMapping("/{id}/experience/{eid}")
-    @Operation(summary = "物理删除一条经验及其名下单子")
+    @Operation(summary = "物理删除一条经验及其名下单子；它所在的大类空了就一起删掉（钉住的留着）")
     public Result<Void> deleteExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid) {
         return experienceOp(userId, id, t -> ledger.delete(t.getId(), eid));
+    }
+
+    @PostMapping("/{id}/experience-group/{gid}/pin")
+    @Operation(summary = "钉住/取消钉住一个大类（钉住的不会被代码自动降级或退役，复盘也删不掉，下面的条目都走了也留着）")
+    public Result<Void> pinExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid,
+                                           @RequestBody PinRequest req) {
+        if (req.pinned() == null) {
+            return Result.fail(messages.get("trader.experience.pinnedRequired"));
+        }
+        return experienceOp(userId, id, t -> ledger.pinGroup(t.getId(), gid, req.pinned()));
+    }
+
+    @PostMapping("/{id}/experience-group/{gid}/retire")
+    @Operation(summary = "主人退役一个大类（下面的条目随它一起不再注入；理由会给复盘看）")
+    public Result<Void> retireExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid,
+                                              @RequestBody RetireRequest req) {
+        if (req.reason() == null || req.reason().isBlank()) {
+            return Result.fail(messages.get("trader.experience.reasonRequired"));
+        }
+        return experienceOp(userId, id, t -> ledger.retireGroupByOwner(t.getId(), gid, req.reason()));
+    }
+
+    @PostMapping("/{id}/experience-group/{gid}/revive")
+    @Operation(summary = "把退役的大类恢复为现役，下面随它退役的条目一起回来")
+    public Result<Void> reviveExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid) {
+        return experienceOp(userId, id, t -> ledger.reviveGroup(t.getId(), gid));
+    }
+
+    @DeleteMapping("/{id}/experience-group/{gid}")
+    @Operation(summary = "删除一个大类：只拆类，现役大类下面的条目退回没归类，退役大类下面的条目退役；条目和名下单子都不删")
+    public Result<Void> deleteExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid) {
+        return experienceOp(userId, id, t -> ledger.deleteGroup(t.getId(), gid));
     }
 
     /** 主人改了账本就重渲染 memory，trader 下一轮读到的是改后的 */

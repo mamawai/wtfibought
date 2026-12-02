@@ -3,6 +3,7 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.mapper.AiTraderExperienceGroupMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -10,6 +11,7 @@ import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
 import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +28,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,6 +51,13 @@ import static com.mawai.wiibcommon.entity.AiTraderExperienceTrade.MARK_UNDER;
  * 降级：规律转正后名下满 {@value #DEMOTE_TRADES} 笔、合计反过来，钉住的不降。转正、降级各起一段，判断只看当前段；
  * 只在本篇有新单子记进它名下时判，本篇新建的不判转正。
  * 退役：连续 {@value #IDLE_RETIRE} 篇复盘名下没有新单子，钉住的、已转正的限制型不退；本期一笔已了结单子都没有的复盘不数。
+ * <p>
+ * 大类：同一类问题的条目归在一起（条目的 groupId；停用的条目不挂在大类下）。新增的条目不归类，统一复盘建类、归入、改名、移出、删除。
+ * 大类把下面条目名下的单子合起来算，同一笔只算一次；归进大类的条目不再单独转正、降级、闲置退役，都按大类判，
+ * 判转正、降级时不算各条目新增时自带的单子。归进了已转正的条目，大类直接算规律；这样来的规律，下面的规律都走了就退回假设。
+ * 大类降级时下面的规律一起降回假设。大类自己钉住、或下面有钉住的条目，都算钉住。
+ * 大类退役时下面的条目随它一起不再生效（条目自己的状态不动）；下面的条目都走了就删掉，主人钉住的留着。
+ * 没归类的条目照上面单条的规矩。
  * 写库按列，状态字段逐列 set。
  */
 @Slf4j
@@ -69,9 +79,12 @@ public class ExperienceLedger {
     static final Set<String> PROMOTE_SLOTS = Set.of(AiTraderExperience.SLOT_ENTRY, AiTraderExperience.SLOT_RISK);
     /** 退役名单给复盘看的条数 */
     static final int RETIRED_SHOWN = 10;
+    /** 退役名单给复盘看的大类个数 */
+    static final int RETIRED_GROUPS_SHOWN = 5;
 
     private final AiTraderExperienceMapper expMapper;
     private final AiTraderExperienceTradeMapper tradeMapper;
+    private final AiTraderExperienceGroupMapper groupMapper;
     private final AiTraderMapper traderMapper;
     /** 只为查主人标了不算数的单子 */
     private final TraderPlanStore planStore;
@@ -89,7 +102,7 @@ public class ExperienceLedger {
     }
 
     /** 复盘提议的一个操作 */
-    public sealed interface Op permits Classify, Add, Finding, Delete {
+    public sealed interface Op permits Classify, Add, Finding, Delete, NewGroup, MoveToGroup, RenameGroup, Ungroup, DeleteGroup {
     }
 
     /** 现役条目本期的归类；marks 为空＝写了「无」 */
@@ -109,13 +122,34 @@ public class ExperienceLedger {
     public record Delete(long id, String reason) implements Op {
     }
 
+    /** 建类：类名和归进去的条目；条目原来在别的大类里的改绑过来 */
+    public record NewGroup(String name, List<Long> members) implements Op {
+    }
+
+    /** 归入：把条目归进或换到已有的大类 */
+    public record MoveToGroup(long groupId, List<Long> members) implements Op {
+    }
+
+    /** 给大类改名 */
+    public record RenameGroup(long groupId, String name) implements Op {
+    }
+
+    /** 移出：条目退回没归类 */
+    public record Ungroup(List<Long> members) implements Op {
+    }
+
+    /** 删除大类：只对没转正、没钉住的大类生效，连同下面的条目一起退役 */
+    public record DeleteGroup(long groupId, String reason) implements Op {
+    }
+
     /** 一篇复盘的操作生效了几条、丢了几条 */
     public record Applied(int applied, int dropped) {
     }
 
     /**
      * 一条经验名下单子的账。under 系列只算「名下」：笔数、赚几笔、亏几笔、合计、覆盖几个平仓日；
-     * segment 系列是当前段的；kept / broken 是守、破的次数，按开仓那一轮数；miscited 是引用不符的笔数
+     * segment 系列是当前段的；kept / broken 是守、破的次数，按开仓那一轮数；miscited 是引用不符的笔数。
+     * 大类的账同一个形状：under 系列是下面条目名下的单子合起来（同一笔只算一次），segment 系列是转正、降级看的那份
      */
     public record Tally(int under, int wins, int losses, BigDecimal net, int days,
                         int segmentUnder, BigDecimal segmentNet, int segmentDays,
@@ -124,18 +158,36 @@ public class ExperienceLedger {
 
     public enum ChangeKind { PROMOTED, DEMOTED, RETIRED }
 
-    /** 复盘落账后代码结账的一条结果；tally 是判它那一刻的账 */
-    public record Change(ChangeKind kind, AiTraderExperience entry, Tally tally) {
+    /** 复盘落账后代码结账的一条结果：ref 是条目的 #编号或大类的类编号，text 是条目正文或类名；tally 是判它那一刻的账 */
+    public record Change(ChangeKind kind, String ref, String text, Tally tally) {
+    }
+
+    /** 现役的条目（含发现）和大类，一次读出来的：条目挂的大类都在 groups 里，退役大类下面的条目不算现役 */
+    public record Live(List<AiTraderExperience> entries, List<AiTraderExperienceGroup> groups) {
+        /** 不算发现的那些 */
+        public List<AiTraderExperience> lessons() {
+            return entries.stream().filter(e -> !AiTraderExperience.KIND_FINDING.equals(e.getKind())).toList();
+        }
     }
 
     // ==================== 查 ====================
 
-    public List<AiTraderExperience> active(long traderId, int roundNo) {
-        return expMapper.selectList(new LambdaQueryWrapper<AiTraderExperience>()
-                .eq(AiTraderExperience::getTraderId, traderId)
-                .eq(AiTraderExperience::getRoundNo, roundNo)
-                .eq(AiTraderExperience::getStatus, AiTraderExperience.STATUS_ACTIVE)
-                .orderByAsc(AiTraderExperience::getId));
+    /** 现役的条目和大类：先读大类，再读挂在没归类或现役大类下的条目 */
+    public Live live(long traderId, int roundNo) {
+        List<AiTraderExperienceGroup> groups = groupMapper.selectList(new LambdaQueryWrapper<AiTraderExperienceGroup>()
+                .eq(AiTraderExperienceGroup::getTraderId, traderId)
+                .eq(AiTraderExperienceGroup::getRoundNo, roundNo)
+                .eq(AiTraderExperienceGroup::getStatus, AiTraderExperience.STATUS_ACTIVE)
+                .orderByAsc(AiTraderExperienceGroup::getId));
+        Set<Long> ids = groups.stream().map(AiTraderExperienceGroup::getId).collect(Collectors.toSet());
+        List<AiTraderExperience> entries = expMapper.selectList(new LambdaQueryWrapper<AiTraderExperience>()
+                        .eq(AiTraderExperience::getTraderId, traderId)
+                        .eq(AiTraderExperience::getRoundNo, roundNo)
+                        .eq(AiTraderExperience::getStatus, AiTraderExperience.STATUS_ACTIVE)
+                        .orderByAsc(AiTraderExperience::getId)).stream()
+                .filter(e -> e.getGroupId() == null || ids.contains(e.getGroupId()))
+                .collect(Collectors.toCollection(ArrayList::new));
+        return new Live(entries, groups);
     }
 
     /** 本局全部条目（现役、发现、退役），给主人页与开新局带入 */
@@ -144,6 +196,14 @@ public class ExperienceLedger {
                 .eq(AiTraderExperience::getTraderId, traderId)
                 .eq(AiTraderExperience::getRoundNo, roundNo)
                 .orderByAsc(AiTraderExperience::getId));
+    }
+
+    /** 本局全部大类（现役、退役） */
+    public List<AiTraderExperienceGroup> allGroups(long traderId, int roundNo) {
+        return groupMapper.selectList(new LambdaQueryWrapper<AiTraderExperienceGroup>()
+                .eq(AiTraderExperienceGroup::getTraderId, traderId)
+                .eq(AiTraderExperienceGroup::getRoundNo, roundNo)
+                .orderByAsc(AiTraderExperienceGroup::getId));
     }
 
     public List<AiTraderExperience> retired(long traderId, int roundNo) {
@@ -155,9 +215,31 @@ public class ExperienceLedger {
                 .last("LIMIT " + RETIRED_SHOWN));
     }
 
+    /** 最近退役的几个大类 */
+    public List<AiTraderExperienceGroup> retiredGroups(long traderId, int roundNo) {
+        return groupMapper.selectList(new LambdaQueryWrapper<AiTraderExperienceGroup>()
+                .eq(AiTraderExperienceGroup::getTraderId, traderId)
+                .eq(AiTraderExperienceGroup::getRoundNo, roundNo)
+                .eq(AiTraderExperienceGroup::getStatus, AiTraderExperience.STATUS_RETIRED)
+                .orderByDesc(AiTraderExperienceGroup::getId)
+                .last("LIMIT " + RETIRED_GROUPS_SHOWN));
+    }
+
+    /** 挂在这几个大类下面的条目：现役大类的是在用的，退役大类的是随它失效的 */
+    public List<AiTraderExperience> members(Collection<Long> groupIds) {
+        return groupIds.isEmpty() ? List.of() : expMapper.selectList(new LambdaQueryWrapper<AiTraderExperience>()
+                .in(AiTraderExperience::getGroupId, groupIds)
+                .orderByAsc(AiTraderExperience::getId));
+    }
+
     public AiTraderExperience owned(long traderId, long id) {
         AiTraderExperience e = expMapper.selectById(id);
         return e != null && Objects.equals(e.getTraderId(), traderId) ? e : null;
+    }
+
+    public AiTraderExperienceGroup ownedGroup(long traderId, long id) {
+        AiTraderExperienceGroup g = groupMapper.selectById(id);
+        return g != null && Objects.equals(g.getTraderId(), traderId) ? g : null;
     }
 
     /** 这些条目各自名下单子的账，每条都有；主人标了不算数的单子不算 */
@@ -193,6 +275,82 @@ public class ExperienceLedger {
     }
 
     /**
+     * 这些大类的账（键是大类编号），每个都有：从 entries 里挑出挂在大类下面的条目，名下单子合起来算。
+     * 主人标了不算数的单子不算
+     */
+    public Map<Long, Tally> groupTallies(List<AiTraderExperienceGroup> groups, List<AiTraderExperience> entries) {
+        List<AiTraderExperience> members = entries.stream().filter(e -> e.getGroupId() != null).toList();
+        return groupTallies(groups, members, members.isEmpty() ? List.of() : rows(members));
+    }
+
+    /**
+     * 同上，名下单子行已经查好。合起来的那份（under 系列）全算、同一笔只算一次；
+     * 转正那份（segment 系列）只算能转正的格子、去掉各条新增时自带的单子、只算大类当前段的
+     */
+    private Map<Long, Tally> groupTallies(List<AiTraderExperienceGroup> groups, List<AiTraderExperience> entries,
+                                          List<AiTraderExperienceTrade> rows) {
+        if (groups.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> stale = planStore.stalePositionIds(groups.getFirst().getTraderId());
+        Map<Long, List<AiTraderExperienceTrade>> byEntry = rows.stream()
+                .filter(r -> !stale.contains(r.getPositionId()))
+                .collect(Collectors.groupingBy(AiTraderExperienceTrade::getExperienceId));
+        Map<Long, List<AiTraderExperience>> byGroup = byGroup(entries);
+        Map<Long, Tally> out = new HashMap<>();
+        for (AiTraderExperienceGroup g : groups) {
+            List<AiTraderExperienceTrade> all = new ArrayList<>();
+            List<AiTraderExperienceTrade> countable = new ArrayList<>();
+            for (AiTraderExperience m : byGroup.getOrDefault(g.getId(), List.of())) {
+                for (AiTraderExperienceTrade r : byEntry.getOrDefault(m.getId(), List.of())) {
+                    all.add(r);
+                    // 新增时自带的单子是拿来立这一条的，不算进转正
+                    boolean born = Objects.equals(r.getReviewId(), m.getCreatedReviewId());
+                    boolean inSegment = g.getSegmentReviewId() == null || r.getReviewId() > g.getSegmentReviewId();
+                    if (PROMOTE_SLOTS.contains(m.getSlot()) && !born && inSegment) {
+                        countable.add(r);
+                    }
+                }
+            }
+            out.put(g.getId(), groupTally(all, countable));
+        }
+        return out;
+    }
+
+    /** 大类的一份账：all 是下面条目名下的全部行，countable 是能算进转正的那几行；都按仓位去重 */
+    static Tally groupTally(List<AiTraderExperienceTrade> all, List<AiTraderExperienceTrade> countable) {
+        List<AiTraderExperienceTrade> under = distinct(all, MARK_UNDER);
+        List<AiTraderExperienceTrade> current = distinct(countable, MARK_UNDER);
+        List<Boolean> rounds = gapRounds(distinctGap(all));
+        int broken = (int) rounds.stream().filter(b -> b).count();
+        return new Tally(under.size(),
+                (int) under.stream().filter(r -> r.getNet().signum() > 0).count(),
+                (int) under.stream().filter(r -> r.getNet().signum() < 0).count(),
+                sum(under), days(under),
+                current.size(), sum(current), days(current),
+                rounds.size() - broken, broken, distinct(all, MARK_MISCITED).size());
+    }
+
+    /** 这种标记的行，同一笔只留一行 */
+    private static List<AiTraderExperienceTrade> distinct(List<AiTraderExperienceTrade> rows, String mark) {
+        Map<Long, AiTraderExperienceTrade> byPosition = new LinkedHashMap<>();
+        rows.stream().filter(r -> mark.equals(r.getMark())).forEach(r -> byPosition.putIfAbsent(r.getPositionId(), r));
+        return new ArrayList<>(byPosition.values());
+    }
+
+    /** 守、破的行，同一笔只留一行：在哪一条下面破了就算破 */
+    private static List<AiTraderExperienceTrade> distinctGap(List<AiTraderExperienceTrade> rows) {
+        Map<Long, AiTraderExperienceTrade> byPosition = new LinkedHashMap<>();
+        for (AiTraderExperienceTrade r : rows) {
+            if (MARK_BROKEN.equals(r.getMark())
+                    || MARK_KEPT.equals(r.getMark()) && !byPosition.containsKey(r.getPositionId())) {
+                byPosition.put(r.getPositionId(), r);
+            }
+        }
+        return new ArrayList<>(byPosition.values());
+    }
+
+    /**
      * 守、破的单子按开仓那一轮分开，每一轮给出算不算破：同一轮开的几笔算一次，其中有一笔破就算破。
      * 几个币各跑各的轮时，同时在跑的（时段有交集或首尾相接）算同一轮；认不出是哪一轮开的单子各算一次。
      * 持仓途中才破的也按开仓那一轮并
@@ -217,10 +375,21 @@ public class ExperienceLedger {
         return rounds;
     }
 
-    /** trader 看得到的条目：规律，和破满 {@value #GAP_SHOWN_BROKEN} 次的执行缺口 */
+    /** trader 看得到的条目（没归类的）：规律，和破满 {@value #GAP_SHOWN_BROKEN} 次的执行缺口 */
     public static boolean shown(AiTraderExperience e, Tally t) {
         return AiTraderExperience.KIND_RULE.equals(e.getKind())
                 || AiTraderExperience.KIND_GAP.equals(e.getKind()) && t.broken() >= GAP_SHOWN_BROKEN;
+    }
+
+    /** trader 看得到的大类：转正的，和合起来破满 {@value #GAP_SHOWN_BROKEN} 次的执行缺口类 */
+    public static boolean shown(AiTraderExperienceGroup g, Tally t) {
+        return AiTraderExperience.KIND_RULE.equals(g.getKind())
+                || AiTraderExperience.KIND_GAP.equals(g.getKind()) && t.broken() >= GAP_SHOWN_BROKEN;
+    }
+
+    /** 大类的类编号（词表里的前缀加编号） */
+    public static String groupRef(PromptCatalog prompts, long groupId, AgentLang lang) {
+        return prompts.get(lang, "reviewer.op.groupRef") + groupId;
     }
 
     // ==================== 复盘落账 ====================
@@ -233,7 +402,7 @@ public class ExperienceLedger {
     public Applied apply(long traderId, int roundNo, Long reviewId, List<Op> ops, AgentLang lang,
                          Map<Long, PeriodTrade> trades) {
         // 只为数现役的发现有几条：发现有上限
-        List<AiTraderExperience> actives = active(traderId, roundNo);
+        List<AiTraderExperience> actives = live(traderId, roundNo).entries();
         Set<Long> judged = new HashSet<>();
         int applied = 0;
         int dropped = 0;
@@ -243,6 +412,11 @@ public class ExperienceLedger {
                 case Add a -> add(traderId, roundNo, reviewId, a, lang, trades);
                 case Finding f -> finding(traderId, roundNo, reviewId, f, actives, lang);
                 case Delete d -> delete(traderId, roundNo, reviewId, d);
+                case NewGroup n -> newGroup(traderId, roundNo, reviewId, n, lang);
+                case MoveToGroup m -> moveToGroup(traderId, roundNo, reviewId, m);
+                case RenameGroup r -> renameGroup(traderId, roundNo, r, lang);
+                case Ungroup u -> ungroup(traderId, roundNo, reviewId, u);
+                case DeleteGroup d -> deleteGroup(traderId, roundNo, reviewId, d);
             };
             if (ok) {
                 applied++;
@@ -257,10 +431,7 @@ public class ExperienceLedger {
     /** 现役条目的归类：标记对得上种类、编号都在本期，才逐笔记下 */
     private boolean classify(long traderId, int roundNo, Long reviewId, Classify c, Map<Long, PeriodTrade> trades) {
         AiTraderExperience e = owned(traderId, c.id());
-        if (e == null || !Objects.equals(e.getRoundNo(), roundNo)
-                || !AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus())
-                || AiTraderExperience.KIND_FINDING.equals(e.getKind())
-                || !fits(classifyMarks(e), c.marks(), trades)) {
+        if (!lesson(e, roundNo) || !fits(classifyMarks(e), c.marks(), trades)) {
             return false;
         }
         record(e, reviewId, c.marks(), trades);
@@ -334,7 +505,7 @@ public class ExperienceLedger {
                 && (blank(a.playType()) || TradeGuard.PLAY_TYPES.contains(a.playType().trim().toUpperCase(Locale.ROOT)));
     }
 
-    /** 新增一条，连同它末尾列的本期单子（执行缺口带守、破，假设带名下）；条数没有上限。来源是本局的条目才记 */
+    /** 新增一条，连同它末尾列的本期单子（执行缺口带守、破，假设带名下）；条数没有上限，不归类。来源是本局的条目才记 */
     private boolean add(long traderId, int roundNo, Long reviewId, Add a, AgentLang lang, Map<Long, PeriodTrade> trades) {
         boolean gap = AiTraderExperience.SLOT_EXEC.equals(a.slot());
         if (!valid(a) || !fits(gap ? Set.of(MARK_KEPT, MARK_BROKEN) : Set.of(MARK_UNDER), a.marks(), trades)) {
@@ -369,8 +540,7 @@ public class ExperienceLedger {
     /** 删除：只对没钉住的现役假设和执行缺口生效，效果是退役并记理由 */
     private boolean delete(long traderId, int roundNo, Long reviewId, Delete d) {
         AiTraderExperience e = owned(traderId, d.id());
-        if (e == null || !Objects.equals(e.getRoundNo(), roundNo) || blank(d.reason())
-                || !AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus())
+        if (!lesson(e, roundNo) || blank(d.reason())
                 || !(AiTraderExperience.KIND_HYPOTHESIS.equals(e.getKind()) || AiTraderExperience.KIND_GAP.equals(e.getKind()))
                 || Boolean.TRUE.equals(e.getPinned())) {
             return false;
@@ -379,17 +549,177 @@ public class ExperienceLedger {
         return true;
     }
 
+    /** 建类：列的条目都合格、能放进同一类才建；归进了已转正的条目，大类直接算规律，当场另起一段 */
+    private boolean newGroup(long traderId, int roundNo, Long reviewId, NewGroup n, AgentLang lang) {
+        List<AiTraderExperience> members = lessons(traderId, roundNo, n.members());
+        if (blank(n.name()) || members == null) {
+            return false;
+        }
+        AiTraderExperience first = members.getFirst();
+        boolean gap = AiTraderExperience.KIND_GAP.equals(first.getKind());
+        if (!members.stream().allMatch(e -> fitsGroup(e, gap, first.getDirection()))) {
+            return false;
+        }
+        boolean rule = !gap && members.stream().anyMatch(e -> AiTraderExperience.KIND_RULE.equals(e.getKind()));
+        AiTraderExperienceGroup g = new AiTraderExperienceGroup();
+        g.setTraderId(traderId);
+        g.setRoundNo(roundNo);
+        g.setName(cut(n.name(), textMax(lang)));
+        g.setKind(gap ? AiTraderExperience.KIND_GAP : rule ? AiTraderExperience.KIND_RULE : AiTraderExperience.KIND_HYPOTHESIS);
+        g.setPromoted(false);
+        g.setDirection(first.getDirection());
+        g.setStatus(AiTraderExperience.STATUS_ACTIVE);
+        g.setSegmentReviewId(rule ? reviewId : null);
+        g.setIdleReviews(0);
+        g.setPinned(false);
+        g.setCreatedReviewId(reviewId);
+        groupMapper.insert(g);
+        bind(members, g.getId(), reviewId);
+        return true;
+    }
+
+    /** 归入：大类得是本局现役的，列的条目都合格、和大类同一类；归进了已转正的条目，假设大类直接算规律、另起一段 */
+    private boolean moveToGroup(long traderId, int roundNo, Long reviewId, MoveToGroup m) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, m.groupId());
+        List<AiTraderExperience> members = lessons(traderId, roundNo, m.members());
+        if (!liveGroup(g, roundNo) || members == null || !members.stream()
+                .allMatch(e -> fitsGroup(e, AiTraderExperience.KIND_GAP.equals(g.getKind()), g.getDirection()))) {
+            return false;
+        }
+        bind(members, g.getId(), reviewId);
+        if (AiTraderExperience.KIND_HYPOTHESIS.equals(g.getKind())
+                && members.stream().anyMatch(e -> AiTraderExperience.KIND_RULE.equals(e.getKind()))) {
+            move(g, AiTraderExperience.KIND_RULE, false, reviewId);
+        }
+        return true;
+    }
+
+    private boolean renameGroup(long traderId, int roundNo, RenameGroup r, AgentLang lang) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, r.groupId());
+        if (!liveGroup(g, roundNo) || blank(r.name())) {
+            return false;
+        }
+        g.setName(cut(r.name(), textMax(lang)));
+        groupMapper.update(null, updGroup(g.getId()).set(AiTraderExperienceGroup::getName, g.getName()));
+        return true;
+    }
+
+    /** 移出：列的条目都得在大类里；退回没归类后闲置从头数 */
+    private boolean ungroup(long traderId, int roundNo, Long reviewId, Ungroup u) {
+        List<AiTraderExperience> members = lessons(traderId, roundNo, u.members());
+        if (members == null || members.stream().anyMatch(e -> e.getGroupId() == null)) {
+            return false;
+        }
+        Set<Long> old = members.stream().map(AiTraderExperience::getGroupId).collect(Collectors.toSet());
+        for (AiTraderExperience e : members) {
+            e.setGroupId(null);
+            e.setIdleReviews(0);
+            expMapper.update(null, upd(e.getId())
+                    .set(AiTraderExperience::getGroupId, null)
+                    .set(AiTraderExperience::getIdleReviews, 0));
+        }
+        afterLeave(old, reviewId);
+        return true;
+    }
+
+    /** 删除大类：没转正、没钉住的现役大类退役，下面的条目随它一起不再生效 */
+    private boolean deleteGroup(long traderId, int roundNo, Long reviewId, DeleteGroup d) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, d.groupId());
+        if (!liveGroup(g, roundNo) || blank(d.reason()) || AiTraderExperience.KIND_RULE.equals(g.getKind())
+                || pinned(g, members(List.of(g.getId())))) {
+            return false;
+        }
+        retire(g, reviewId, d.reason());
+        return true;
+    }
+
+    /** 归类操作列的条目：都得是本局现役的假设、规律或执行缺口，一条不对整行不认；一条都没列也不认（都返回 null） */
+    private List<AiTraderExperience> lessons(long traderId, int roundNo, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return null;
+        }
+        List<AiTraderExperience> out = new ArrayList<>();
+        for (Long id : new LinkedHashSet<>(ids)) {
+            AiTraderExperience e = owned(traderId, id);
+            if (!lesson(e, roundNo)) {
+                return null;
+            }
+            out.add(e);
+        }
+        return out;
+    }
+
+    /** 本局现役、不是发现，挂在大类下面的那个大类也得现役 */
+    private boolean lesson(AiTraderExperience e, int roundNo) {
+        return e != null && Objects.equals(e.getRoundNo(), roundNo)
+                && AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus())
+                && !AiTraderExperience.KIND_FINDING.equals(e.getKind())
+                && (e.getGroupId() == null || liveGroup(groupMapper.selectById(e.getGroupId()), roundNo));
+    }
+
+    private static boolean liveGroup(AiTraderExperienceGroup g, int roundNo) {
+        return g != null && Objects.equals(g.getRoundNo(), roundNo) && AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus());
+    }
+
+    /** 能不能放进这一类：执行缺口只和执行缺口放一起，方向一致 */
+    private static boolean fitsGroup(AiTraderExperience e, boolean gap, String direction) {
+        return AiTraderExperience.KIND_GAP.equals(e.getKind()) == gap && Objects.equals(e.getDirection(), direction);
+    }
+
+    /** 条目挂到这个大类下；它们原来所在的大类跟着看一遍（见 afterLeave） */
+    private void bind(List<AiTraderExperience> members, long groupId, Long reviewId) {
+        Set<Long> old = new HashSet<>();
+        for (AiTraderExperience e : members) {
+            if (e.getGroupId() != null && e.getGroupId() != groupId) {
+                old.add(e.getGroupId());
+            }
+            e.setGroupId(groupId);
+            expMapper.update(null, upd(e.getId()).set(AiTraderExperience::getGroupId, groupId));
+        }
+        afterLeave(old, reviewId);
+    }
+
+    /**
+     * 有条目离开这几个现役大类之后：下面一条都不剩就删掉，主人钉住的留着；
+     * 只因为归进了规律才算规律的，剩下的条目里没有规律了就退回假设、另起一段（算钉住的不退）
+     */
+    private void afterLeave(Collection<Long> groupIds, Long reviewId) {
+        for (Long id : groupIds) {
+            AiTraderExperienceGroup g = groupMapper.selectById(id);
+            if (!AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus())) {
+                continue;
+            }
+            List<AiTraderExperience> left = members(List.of(id));
+            if (left.isEmpty()) {
+                if (!Boolean.TRUE.equals(g.getPinned())) {
+                    groupMapper.deleteById(id);
+                }
+            } else if (AiTraderExperience.KIND_RULE.equals(g.getKind()) && !Boolean.TRUE.equals(g.getPromoted())
+                    && left.stream().noneMatch(e -> AiTraderExperience.KIND_RULE.equals(e.getKind())) && !pinned(g, left)) {
+                move(g, AiTraderExperience.KIND_HYPOTHESIS, false, reviewId);
+            }
+        }
+    }
+
+    /** 大类算不算钉住：它自己钉住了，或下面有钉住的条目 */
+    private static boolean pinned(AiTraderExperienceGroup g, List<AiTraderExperience> members) {
+        return Boolean.TRUE.equals(g.getPinned()) || members.stream().anyMatch(e -> Boolean.TRUE.equals(e.getPinned()));
+    }
+
     // ==================== 复盘结账 ====================
 
     /**
      * 复盘落账后代码结账。本篇新记的单子是挂在这篇复盘上的行，引用不符不算。
-     * 转正、降级只判本篇有新单子记进名下的条目，本篇新建的不判转正。
+     * 没归类的条目：转正、降级只判本篇有新单子记进名下的，本篇新建的不判转正；
      * 闲置：本篇有新单子记进名下、守、破的清零；没有的加一，满 {@value #IDLE_RETIRE} 篇退役，
-     * 钉住的、本篇新建的、已转正的限制型不加一。发现不管。hasClosed：本期有没有已了结的单子，一笔都没有就什么都不动
+     * 钉住的、本篇新建的、已转正的限制型不加一。
+     * 归进大类的条目自己不判，看大类：下面任何一条本篇有新单子，就算大类有新单子，规矩同上，转正、降级看大类转正那份账；
+     * 大类自己钉住或下面有钉住的条目，就不降级、不加闲置；大类降级时下面的规律一起降回假设。
+     * 发现不管。hasClosed：本期有没有已了结的单子，一笔都没有就什么都不动
      */
     public List<Change> settle(long traderId, int roundNo, long reviewId, boolean hasClosed, AgentLang lang) {
-        List<AiTraderExperience> entries = active(traderId, roundNo).stream()
-                .filter(e -> !AiTraderExperience.KIND_FINDING.equals(e.getKind())).toList();
+        Live live = live(traderId, roundNo);
+        List<AiTraderExperience> entries = live.lessons();
         if (!hasClosed || entries.isEmpty()) {
             return List.of();
         }
@@ -399,15 +729,18 @@ public class ExperienceLedger {
         Set<Long> recorded = recordedBy(rows, reviewId, Set.of(MARK_UNDER, MARK_KEPT, MARK_BROKEN));
         List<Change> changes = new ArrayList<>();
         for (AiTraderExperience e : entries) {
+            if (e.getGroupId() != null) {
+                continue;
+            }
             Tally t = tallies.get(e.getId());
             boolean created = Objects.equals(e.getCreatedReviewId(), reviewId);
             if (under.contains(e.getId())) {
                 if (!created && promotes(e, t)) {
                     move(e, AiTraderExperience.KIND_RULE);
-                    changes.add(new Change(ChangeKind.PROMOTED, e, t));
+                    changes.add(new Change(ChangeKind.PROMOTED, "#" + e.getId(), e.getText(), t));
                 } else if (demotes(e, t)) {
                     move(e, AiTraderExperience.KIND_HYPOTHESIS);
-                    changes.add(new Change(ChangeKind.DEMOTED, e, t));
+                    changes.add(new Change(ChangeKind.DEMOTED, "#" + e.getId(), e.getText(), t));
                 }
             }
             // 已转正的限制型没有新单子＝被守住了
@@ -423,10 +756,48 @@ public class ExperienceLedger {
             }
             if (idle >= IDLE_RETIRE) {
                 retire(e, reviewId, prompts.get(lang, "reviewer.retire.idle", Map.of("n", IDLE_RETIRE)));
-                changes.add(new Change(ChangeKind.RETIRED, e, t));
+                changes.add(new Change(ChangeKind.RETIRED, "#" + e.getId(), e.getText(), t));
             } else if (idle != e.getIdleReviews()) {
                 e.setIdleReviews(idle);
                 expMapper.update(null, upd(e.getId()).set(AiTraderExperience::getIdleReviews, idle));
+            }
+        }
+        Map<Long, List<AiTraderExperience>> byGroup = byGroup(entries);
+        Map<Long, Tally> groupTallies = groupTallies(live.groups(), entries, rows);
+        for (AiTraderExperienceGroup g : live.groups()) {
+            List<AiTraderExperience> members = byGroup.getOrDefault(g.getId(), List.of());
+            Tally t = groupTallies.get(g.getId());
+            boolean created = Objects.equals(g.getCreatedReviewId(), reviewId);
+            boolean pinned = pinned(g, members);
+            String ref = groupRef(prompts, g.getId(), lang);
+            if (members.stream().anyMatch(m -> under.contains(m.getId()))) {
+                if (!created && promotes(g, t)) {
+                    move(g, AiTraderExperience.KIND_RULE, true, reviewId);
+                    changes.add(new Change(ChangeKind.PROMOTED, ref, g.getName(), t));
+                } else if (!pinned && demotes(g, t)) {
+                    move(g, AiTraderExperience.KIND_HYPOTHESIS, false, reviewId);
+                    // 下面的规律一起降回假设
+                    members.stream().filter(m -> AiTraderExperience.KIND_RULE.equals(m.getKind()))
+                            .forEach(m -> move(m, AiTraderExperience.KIND_HYPOTHESIS));
+                    changes.add(new Change(ChangeKind.DEMOTED, ref, g.getName(), t));
+                }
+            }
+            boolean keptRestriction = AiTraderExperience.KIND_RULE.equals(g.getKind())
+                    && AiTraderExperience.DIR_RESTRICTION.equals(g.getDirection());
+            int idle;
+            if (members.stream().anyMatch(m -> recorded.contains(m.getId()))) {
+                idle = 0;
+            } else if (pinned || created || keptRestriction) {
+                continue;
+            } else {
+                idle = g.getIdleReviews() + 1;
+            }
+            if (idle >= IDLE_RETIRE) {
+                retire(g, reviewId, prompts.get(lang, "reviewer.retire.idle", Map.of("n", IDLE_RETIRE)));
+                changes.add(new Change(ChangeKind.RETIRED, ref, g.getName(), t));
+            } else if (idle != g.getIdleReviews()) {
+                g.setIdleReviews(idle);
+                groupMapper.update(null, updGroup(g.getId()).set(AiTraderExperienceGroup::getIdleReviews, idle));
             }
         }
         return changes;
@@ -447,10 +818,23 @@ public class ExperienceLedger {
                 && favours(e.getDirection(), t.segmentNet());
     }
 
+    /** 假设大类，转正那份账够笔数、够平仓日，合计站在它这边；执行缺口类不转正 */
+    private static boolean promotes(AiTraderExperienceGroup g, Tally t) {
+        return AiTraderExperience.KIND_HYPOTHESIS.equals(g.getKind())
+                && t.segmentUnder() >= PROMOTE_TRADES && t.segmentDays() >= PROMOTE_DAYS
+                && favours(g.getDirection(), t.segmentNet());
+    }
+
     /** 规律转正后名下满笔数、合计反过来；钉住的不降 */
     private static boolean demotes(AiTraderExperience e, Tally t) {
         return AiTraderExperience.KIND_RULE.equals(e.getKind()) && !Boolean.TRUE.equals(e.getPinned())
                 && t.segmentUnder() >= DEMOTE_TRADES && favours(e.getDirection(), t.segmentNet().negate());
+    }
+
+    /** 规律大类转正后那份账满笔数、合计反过来（钉住的由调用方挡） */
+    private static boolean demotes(AiTraderExperienceGroup g, Tally t) {
+        return AiTraderExperience.KIND_RULE.equals(g.getKind())
+                && t.segmentUnder() >= DEMOTE_TRADES && favours(g.getDirection(), t.segmentNet().negate());
     }
 
     /** 合计站在它这边：限制型是小于 0，其余大于 0；等于 0 哪边都不算 */
@@ -467,63 +851,128 @@ public class ExperienceLedger {
                 .set(AiTraderExperience::getSegmentNo, e.getSegmentNo()));
     }
 
+    /** 大类换种类，从这篇复盘之后另起一段（没有复盘就从头算）；promoted：是不是自己按账转正的 */
+    private void move(AiTraderExperienceGroup g, String kind, boolean promoted, Long reviewId) {
+        g.setKind(kind);
+        g.setPromoted(promoted);
+        g.setSegmentReviewId(reviewId);
+        groupMapper.update(null, updGroup(g.getId())
+                .set(AiTraderExperienceGroup::getKind, kind)
+                .set(AiTraderExperienceGroup::getPromoted, promoted)
+                .set(AiTraderExperienceGroup::getSegmentReviewId, reviewId));
+    }
+
+    /** 停用：记理由，从大类里拿出来，原来的大类跟着看一遍（见 afterLeave） */
     private void retire(AiTraderExperience e, Long reviewId, String reason) {
+        Long group = e.getGroupId();
         e.setStatus(AiTraderExperience.STATUS_RETIRED);
         e.setRetiredReviewId(reviewId);
         e.setRetireReason(cut(reason, 255));
+        e.setGroupId(null);
         expMapper.update(null, upd(e.getId())
                 .set(AiTraderExperience::getStatus, AiTraderExperience.STATUS_RETIRED)
                 .set(AiTraderExperience::getRetiredReviewId, reviewId)
-                .set(AiTraderExperience::getRetireReason, e.getRetireReason()));
+                .set(AiTraderExperience::getRetireReason, e.getRetireReason())
+                .set(AiTraderExperience::getGroupId, null));
+        if (group != null) {
+            afterLeave(Set.of(group), reviewId);
+        }
+    }
+
+    private void retire(AiTraderExperienceGroup g, Long reviewId, String reason) {
+        g.setStatus(AiTraderExperience.STATUS_RETIRED);
+        g.setRetiredReviewId(reviewId);
+        g.setRetireReason(cut(reason, 255));
+        groupMapper.update(null, updGroup(g.getId())
+                .set(AiTraderExperienceGroup::getStatus, AiTraderExperience.STATUS_RETIRED)
+                .set(AiTraderExperienceGroup::getRetiredReviewId, reviewId)
+                .set(AiTraderExperienceGroup::getRetireReason, g.getRetireReason()));
     }
 
     // ==================== 注入 trader ====================
 
-    /** 现役里 trader 看得到的条目渲染成紧凑文本：标题行 + 按单子类型分组的条目行；一条都没有返回 null */
+    /**
+     * 现役里 trader 看得到的渲染成紧凑文本：标题行，看得到的大类（大类一行，下面列全部条目），
+     * 再是没归类、看得到的条目按单子类型分组；一条都没有返回 null
+     */
     public String render(long traderId, int roundNo, AgentLang lang) {
-        List<AiTraderExperience> entries = active(traderId, roundNo).stream()
-                .filter(e -> !AiTraderExperience.KIND_FINDING.equals(e.getKind())).toList();
-        Map<Long, Tally> tallies = tallies(entries);
-        List<AiTraderExperience> list = entries.stream().filter(e -> shown(e, tallies.get(e.getId()))).toList();
-        if (list.isEmpty()) {
+        Live live = live(traderId, roundNo);
+        List<AiTraderExperience> entries = live.lessons();
+        if (entries.isEmpty()) {
+            return null;
+        }
+        List<AiTraderExperienceTrade> rows = rows(entries);
+        Map<Long, Tally> tallies = tallies(entries, rows);
+        Map<Long, Tally> groupTallies = groupTallies(live.groups(), entries, rows);
+        Map<Long, List<AiTraderExperience>> byGroup = byGroup(entries);
+        List<AiTraderExperienceGroup> groups = live.groups().stream()
+                .filter(g -> byGroup.containsKey(g.getId()) && shown(g, groupTallies.get(g.getId()))).toList();
+        List<AiTraderExperience> singles = entries.stream()
+                .filter(e -> e.getGroupId() == null && shown(e, tallies.get(e.getId()))).toList();
+        if (groups.isEmpty() && singles.isEmpty()) {
             return null;
         }
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.ledgerTitle")).append('\n');
+        for (AiTraderExperienceGroup g : groups) {
+            sb.append(row(groupRef(prompts, g.getId(), lang), g.getKind(), g.getDirection(), g.getName(),
+                    groupTallies.get(g.getId()), lang)).append('\n');
+            for (AiTraderExperience m : byGroup.get(g.getId())) {
+                sb.append(memberRow(m, g, tallies.get(m.getId()), lang)).append('\n');
+            }
+        }
         Map<String, List<AiTraderExperience>> byPlay = new LinkedHashMap<>();
-        for (AiTraderExperience e : list) {
+        for (AiTraderExperience e : singles) {
             byPlay.computeIfAbsent(Objects.toString(e.getPlayType(), ""), k -> new ArrayList<>()).add(e);
         }
         for (Map.Entry<String, List<AiTraderExperience>> g : byPlay.entrySet()) {
             sb.append(prompts.get(lang, "trader.label.ledgerGroup", Map.of("play",
                     g.getKey().isEmpty() ? prompts.get(lang, "trader.label.ledgerGeneral") : g.getKey()))).append('\n');
             for (AiTraderExperience e : g.getValue()) {
-                sb.append(row(e, tallies.get(e.getId()), lang)).append('\n');
+                sb.append(row("#" + e.getId(), e.getKind(), e.getDirection(), e.getText(), tallies.get(e.getId()), lang))
+                        .append('\n');
             }
         }
         return sb.toString();
     }
 
-    /** 一行：规律按方向写照做或违反，引用不符大于 0 才带；执行缺口写碰到几次、做到几次（按开仓那一轮数）。数字都是累计 */
-    private String row(AiTraderExperience e, Tally t, AgentLang lang) {
-        String kind = prompts.get(lang, "trader.label.ledgerKind." + e.getKind().toLowerCase(Locale.ROOT));
-        if (AiTraderExperience.KIND_GAP.equals(e.getKind())) {
+    /**
+     * 一行（没归类的条目或大类）：规律按方向写照做或违反，引用不符大于 0 才带；执行缺口写碰到几次、做到几次（按开仓那一轮数）。
+     * 数字都是累计
+     */
+    private String row(String ref, String kind, String direction, String text, Tally t, AgentLang lang) {
+        String kindName = prompts.get(lang, "trader.label.ledgerKind." + kind.toLowerCase(Locale.ROOT));
+        if (AiTraderExperience.KIND_GAP.equals(kind)) {
             return prompts.get(lang, "trader.label.ledgerRowGap", Map.of(
-                    "id", e.getId(), "kind", kind, "text", e.getText(),
+                    "ref", ref, "kind", kindName, "text", text,
                     "met", t.kept() + t.broken(), "kept", t.kept()));
         }
-        String key = AiTraderExperience.DIR_RESTRICTION.equals(e.getDirection())
+        String key = AiTraderExperience.DIR_RESTRICTION.equals(direction)
                 ? "trader.label.ledgerRowViolated" : "trader.label.ledgerRowFollowed";
         return prompts.get(lang, key, Map.of(
-                "id", e.getId(),
-                "kind", kind,
-                "dir", "·" + prompts.get(lang, "trader.label.ledgerDir." + e.getDirection().toLowerCase(Locale.ROOT)),
-                "text", e.getText(),
+                "ref", ref,
+                "kind", kindName,
+                "dir", "·" + prompts.get(lang, "trader.label.ledgerDir." + direction.toLowerCase(Locale.ROOT)),
+                "text", text,
                 "n", t.under(),
                 "wins", t.wins(),
                 "losses", t.losses(),
                 "net", money(t.net()),
                 "miscited", t.miscited() > 0
                         ? prompts.get(lang, "trader.label.ledgerMiscited", Map.of("m", t.miscited())) : ""));
+    }
+
+    /** 大类下面的一条：缩进，按大类的方向写照做或违反几笔、合计；执行缺口类写碰到几次、做到几次 */
+    private String memberRow(AiTraderExperience m, AiTraderExperienceGroup g, Tally t, AgentLang lang) {
+        if (AiTraderExperience.KIND_GAP.equals(g.getKind())) {
+            return prompts.get(lang, "trader.label.ledgerMemberGap", Map.of(
+                    "id", m.getId(), "text", m.getText(), "met", t.kept() + t.broken(), "kept", t.kept()));
+        }
+        String key = AiTraderExperience.DIR_RESTRICTION.equals(g.getDirection())
+                ? "trader.label.ledgerMemberViolated" : "trader.label.ledgerMemberFollowed";
+        return prompts.get(lang, key, Map.of(
+                "id", m.getId(),
+                "play", m.getPlayType() == null ? prompts.get(lang, "trader.label.ledgerGeneral") : m.getPlayType(),
+                "text", m.getText(), "n", t.under(), "net", money(t.net())));
     }
 
     /** 渲染现役账本并按列写回 ai_trader.memory（trader 一条都看不到就写 null）；返回渲染文本 */
@@ -549,13 +998,11 @@ public class ExperienceLedger {
         return false;
     }
 
-    /** trader 结论里引用了哪些编号：开仓轮计 citedOpen，否则计 citedHold */
+    /** trader 结论里引用了哪些编号：开仓轮计 citedOpen，否则计 citedHold；退役大类下面的条目不计 */
     public void recordCitations(long traderId, int roundNo, Collection<Long> ids, boolean open) {
         for (Long id : ids) {
             AiTraderExperience e = owned(traderId, id);
-            if (e == null || !Objects.equals(e.getRoundNo(), roundNo)
-                    || !AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus())
-                    || AiTraderExperience.KIND_FINDING.equals(e.getKind())) {
+            if (!lesson(e, roundNo)) {
                 continue;
             }
             bump(e.getId(), open ? "cited_open" : "cited_hold");
@@ -565,20 +1012,38 @@ public class ExperienceLedger {
     // ==================== 开新局 / 清理 ====================
 
     /**
-     * 开新局带入：本局全部条目复制到新局，种类、段号、钉住、状态、退役原因、引用计数照搬，来源指回旧行，闲置清零；
-     * 名下的单子行一并复制到新条目上，主人标了不算数的不带。返回带入条数
+     * 开新局带入：本局全部大类和条目复制到新局，种类、段号、钉住、状态、退役原因、引用计数、建它的复盘照搬（新增时自带的单子靠它认），
+     * 条目的来源指回旧行、挂到复制出来的大类上，闲置清零；名下的单子行一并复制到新条目上，主人标了不算数的不带。返回带入条数
      */
     public int carryOver(long traderId, int fromRound, int toRound) {
         List<AiTraderExperience> entries = all(traderId, fromRound);
         if (entries.isEmpty()) {
             return 0;
         }
+        Map<Long, Long> groupIds = new HashMap<>();
+        for (AiTraderExperienceGroup g : allGroups(traderId, fromRound)) {
+            AiTraderExperienceGroup c = new AiTraderExperienceGroup();
+            c.setTraderId(traderId);
+            c.setRoundNo(toRound);
+            c.setName(g.getName());
+            c.setKind(g.getKind());
+            c.setPromoted(g.getPromoted());
+            c.setDirection(g.getDirection());
+            c.setStatus(g.getStatus());
+            c.setSegmentReviewId(g.getSegmentReviewId());
+            c.setIdleReviews(0);
+            c.setPinned(g.getPinned());
+            c.setCreatedReviewId(g.getCreatedReviewId());
+            c.setRetireReason(g.getRetireReason());
+            groupMapper.insert(c);
+            groupIds.put(g.getId(), c.getId());
+        }
         Set<Long> stale = planStore.stalePositionIds(traderId);
         Map<Long, List<AiTraderExperienceTrade>> rows = rows(entries).stream()
                 .filter(r -> !stale.contains(r.getPositionId()))
                 .collect(Collectors.groupingBy(AiTraderExperienceTrade::getExperienceId));
         for (AiTraderExperience e : entries) {
-            AiTraderExperience c = blank(traderId, toRound, null);
+            AiTraderExperience c = blank(traderId, toRound, e.getCreatedReviewId());
             c.setPlayType(e.getPlayType());
             c.setKind(e.getKind());
             c.setSlot(e.getSlot());
@@ -592,6 +1057,7 @@ public class ExperienceLedger {
             c.setRetireReason(e.getRetireReason());
             c.setSegmentNo(e.getSegmentNo());
             c.setSourceId(e.getId());
+            c.setGroupId(e.getGroupId() == null ? null : groupIds.get(e.getGroupId()));
             expMapper.insert(c);
             for (AiTraderExperienceTrade r : rows.getOrDefault(e.getId(), List.of())) {
                 r.setExperienceId(c.getId());
@@ -601,16 +1067,20 @@ public class ExperienceLedger {
         return entries.size();
     }
 
-    /** 该局号及以前的条目连同名下单子一起删 */
+    /** 该局号及以前的大类、条目连同名下单子一起删 */
     public void purgeRounds(long traderId, int roundNoInclusive) {
         purge(new LambdaQueryWrapper<AiTraderExperience>()
                 .eq(AiTraderExperience::getTraderId, traderId)
                 .le(AiTraderExperience::getRoundNo, roundNoInclusive));
+        groupMapper.delete(new LambdaQueryWrapper<AiTraderExperienceGroup>()
+                .eq(AiTraderExperienceGroup::getTraderId, traderId)
+                .le(AiTraderExperienceGroup::getRoundNo, roundNoInclusive));
     }
 
-    /** 删 trader：全部条目与名下单子 */
+    /** 删 trader：全部大类、条目与名下单子 */
     public void purgeAll(long traderId) {
         purge(new LambdaQueryWrapper<AiTraderExperience>().eq(AiTraderExperience::getTraderId, traderId));
+        groupMapper.delete(new LambdaQueryWrapper<AiTraderExperienceGroup>().eq(AiTraderExperienceGroup::getTraderId, traderId));
     }
 
     private void purge(LambdaQueryWrapper<AiTraderExperience> which) {
@@ -634,6 +1104,7 @@ public class ExperienceLedger {
         return true;
     }
 
+    /** 主人退役一条（从大类里拿出来，原来的大类跟着看一遍） */
     public boolean retireByOwner(long traderId, long id, String reason) {
         AiTraderExperience e = owned(traderId, id);
         if (e == null || !AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus())) {
@@ -643,6 +1114,7 @@ public class ExperienceLedger {
         return true;
     }
 
+    /** 恢复一条退役的：停用的条目不挂在大类下，回来就是没归类 */
     public boolean revive(long traderId, long id) {
         AiTraderExperience e = owned(traderId, id);
         if (e == null || !AiTraderExperience.STATUS_RETIRED.equals(e.getStatus())) {
@@ -656,6 +1128,7 @@ public class ExperienceLedger {
         return true;
     }
 
+    /** 物理删除一条和它名下的单子；它所在的大类跟着看一遍（见 afterLeave） */
     public boolean delete(long traderId, long id) {
         AiTraderExperience e = owned(traderId, id);
         if (e == null) {
@@ -664,6 +1137,67 @@ public class ExperienceLedger {
         tradeMapper.delete(new LambdaQueryWrapper<AiTraderExperienceTrade>()
                 .eq(AiTraderExperienceTrade::getExperienceId, id));
         expMapper.deleteById(id);
+        if (e.getGroupId() != null) {
+            afterLeave(Set.of(e.getGroupId()), null);
+        }
+        return true;
+    }
+
+    public boolean pinGroup(long traderId, long groupId, boolean pinned) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, groupId);
+        if (g == null) {
+            return false;
+        }
+        groupMapper.update(null, updGroup(groupId).set(AiTraderExperienceGroup::getPinned, pinned));
+        return true;
+    }
+
+    /** 主人退役一个大类：下面的条目随它一起不再生效 */
+    public boolean retireGroupByOwner(long traderId, long groupId, String reason) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, groupId);
+        if (g == null || !AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus())) {
+            return false;
+        }
+        retire(g, null, reason);
+        return true;
+    }
+
+    /** 恢复一个退役的大类，随它失效的条目跟着回来；下面一条都没有的不恢复 */
+    public boolean reviveGroup(long traderId, long groupId) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, groupId);
+        if (g == null || !AiTraderExperience.STATUS_RETIRED.equals(g.getStatus()) || members(List.of(groupId)).isEmpty()) {
+            return false;
+        }
+        groupMapper.update(null, updGroup(groupId)
+                .set(AiTraderExperienceGroup::getStatus, AiTraderExperience.STATUS_ACTIVE)
+                .set(AiTraderExperienceGroup::getRetiredReviewId, null)
+                .set(AiTraderExperienceGroup::getRetireReason, null)
+                .set(AiTraderExperienceGroup::getIdleReviews, 0));
+        return true;
+    }
+
+    /**
+     * 删除大类只拆类：现役大类下面的条目退回没归类、闲置从头数；退役大类下面随它失效的条目退役，理由照大类的。
+     * 条目和名下单子都不删
+     */
+    public boolean deleteGroup(long traderId, long groupId) {
+        AiTraderExperienceGroup g = ownedGroup(traderId, groupId);
+        if (g == null) {
+            return false;
+        }
+        boolean live = AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus());
+        for (AiTraderExperience e : members(List.of(groupId))) {
+            LambdaUpdateWrapper<AiTraderExperience> u = upd(e.getId()).set(AiTraderExperience::getGroupId, null);
+            if (live) {
+                u.set(AiTraderExperience::getIdleReviews, 0);
+            } else {
+                u.set(AiTraderExperience::getStatus, AiTraderExperience.STATUS_RETIRED)
+                        .set(AiTraderExperience::getRetiredReviewId, g.getRetiredReviewId())
+                        .set(AiTraderExperience::getRetireReason, g.getRetireReason());
+            }
+            expMapper.update(null, u);
+        }
+        groupMapper.deleteById(groupId);
         return true;
     }
 
@@ -673,6 +1207,14 @@ public class ExperienceLedger {
     private List<AiTraderExperienceTrade> rows(Collection<AiTraderExperience> entries) {
         return tradeMapper.selectList(new LambdaQueryWrapper<AiTraderExperienceTrade>()
                 .in(AiTraderExperienceTrade::getExperienceId, entries.stream().map(AiTraderExperience::getId).toList()));
+    }
+
+    /** 挂在大类下面的条目按大类分开，顺序照条目编号 */
+    private static Map<Long, List<AiTraderExperience>> byGroup(List<AiTraderExperience> entries) {
+        Map<Long, List<AiTraderExperience>> out = new LinkedHashMap<>();
+        entries.stream().filter(e -> e.getGroupId() != null)
+                .forEach(e -> out.computeIfAbsent(e.getGroupId(), k -> new ArrayList<>()).add(e));
+        return out;
     }
 
     private static BigDecimal sum(List<AiTraderExperienceTrade> rows) {
@@ -735,6 +1277,13 @@ public class ExperienceLedger {
         return new LambdaUpdateWrapper<AiTraderExperience>()
                 .eq(AiTraderExperience::getId, id)
                 .set(AiTraderExperience::getUpdatedAt, LocalDateTime.now());
+    }
+
+    /** 大类按 id 改列的起手：带上 updated_at */
+    private static LambdaUpdateWrapper<AiTraderExperienceGroup> updGroup(long id) {
+        return new LambdaUpdateWrapper<AiTraderExperienceGroup>()
+                .eq(AiTraderExperienceGroup::getId, id)
+                .set(AiTraderExperienceGroup::getUpdatedAt, LocalDateTime.now());
     }
 
     /** 计数列原子加一 */

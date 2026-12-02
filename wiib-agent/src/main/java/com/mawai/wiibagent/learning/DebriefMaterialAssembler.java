@@ -13,6 +13,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -94,13 +96,13 @@ public class DebriefMaterialAssembler {
 
     /** plan 是绑着这个仓位的计划行 */
     public DebriefMaterial assemble(AiTrader trader, FuturesPositionDTO pos, AiTraderPlan plan, AgentLang lang) {
-        List<AiTraderExperience> entries = ledger.active(trader.getId(), trader.getRoundNo()).stream()
-                .filter(e -> !AiTraderExperience.KIND_FINDING.equals(e.getKind())).toList();
+        ExperienceLedger.Live live = ledger.live(trader.getId(), trader.getRoundNo());
+        List<AiTraderExperience> entries = live.lessons();
         return new DebriefMaterial(
                 prompts.get(lang, "debrief.label.factsHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n"
                         + caseRenderer.render(caseFiles.build(pos, plan), lang),
                 roundsBlock(trader, pos, plan, lang),
-                ledgerBlock(trader, pos, plan, entries, lang),
+                ledgerBlock(trader, pos, plan, entries, live.groups(), lang),
                 entries.size());
     }
 
@@ -445,28 +447,50 @@ public class DebriefMaterialAssembler {
 
     // ==================== 经验账本 ====================
 
-    /** entries 是现役条目（发现不算）；列出它们，和开仓那轮引用了其中哪几条 */
+    /**
+     * entries 是现役条目（发现不算），groups 是同一次读出来的现役大类；按大类分组列出（类名作小标题，没归类的排在后面），
+     * 和开仓那轮引用了其中哪几条
+     */
     private String ledgerBlock(AiTrader t, FuturesPositionDTO pos, AiTraderPlan plan, List<AiTraderExperience> entries,
-                               AgentLang lang) {
+                               List<AiTraderExperienceGroup> groups, AgentLang lang) {
         StringBuilder sb = new StringBuilder(prompts.get(lang, "debrief.label.ledgerHeader",
                 Map.of("n", entries.size()))).append('\n');
         if (entries.isEmpty()) {
             return sb.append(prompts.get(lang, "debrief.label.ledgerEmpty")).append('\n').toString();
         }
-        for (AiTraderExperience e : entries) {
-            sb.append(prompts.get(lang, "debrief.label.ledgerRow", Map.of(
-                    "id", e.getId(),
-                    "kind", prompts.get(lang, "trader.label.ledgerKind." + e.getKind().toLowerCase(Locale.ROOT)),
-                    "slot", prompts.get(lang, "reviewer.op.slot." + ExperienceLedger.slotKey(e.getSlot())),
-                    "dir", prompts.get(lang, "reviewer.op.dir." + e.getDirection().toLowerCase(Locale.ROOT)),
-                    "play", e.getPlayType() == null ? prompts.get(lang, "reviewer.op.general") : e.getPlayType(),
-                    "text", e.getText()))).append('\n');
+        Map<Long, List<AiTraderExperience>> members = new LinkedHashMap<>();
+        entries.stream().filter(e -> e.getGroupId() != null)
+                .forEach(e -> members.computeIfAbsent(e.getGroupId(), k -> new ArrayList<>()).add(e));
+        for (AiTraderExperienceGroup g : groups) {
+            List<AiTraderExperience> list = members.get(g.getId());
+            if (list == null) {
+                continue;
+            }
+            sb.append(prompts.get(lang, "debrief.label.ledgerGroup", Map.of(
+                    "ref", ExperienceLedger.groupRef(prompts, g.getId(), lang), "name", g.getName()))).append('\n');
+            list.forEach(e -> sb.append(ledgerRow(e, lang)).append('\n'));
         }
+        List<AiTraderExperience> singles = entries.stream().filter(e -> e.getGroupId() == null).toList();
+        if (!members.isEmpty() && !singles.isEmpty()) {
+            sb.append(prompts.get(lang, "debrief.label.ledgerUngrouped")).append('\n');
+        }
+        singles.forEach(e -> sb.append(ledgerRow(e, lang)).append('\n'));
         Set<Long> ids = entries.stream().map(AiTraderExperience::getId).collect(Collectors.toSet());
         String cited = citedAtOpen(t, pos, plan).stream().filter(ids::contains).map(id -> "#" + id)
                 .collect(Collectors.joining(prompts.get(lang, "debrief.label.listSep")));
         return sb.append(cited.isEmpty() ? prompts.get(lang, "debrief.label.citedNone")
                 : prompts.get(lang, "debrief.label.cited", Map.of("ids", cited))).append('\n').toString();
+    }
+
+    /** 账本里的一条：编号、种类、格子、方向、单子类型、正文 */
+    private String ledgerRow(AiTraderExperience e, AgentLang lang) {
+        return prompts.get(lang, "debrief.label.ledgerRow", Map.of(
+                "id", e.getId(),
+                "kind", prompts.get(lang, "trader.label.ledgerKind." + e.getKind().toLowerCase(Locale.ROOT)),
+                "slot", prompts.get(lang, "reviewer.op.slot." + ExperienceLedger.slotKey(e.getSlot())),
+                "dir", prompts.get(lang, "reviewer.op.dir." + e.getDirection().toLowerCase(Locale.ROOT)),
+                "play", e.getPlayType() == null ? prompts.get(lang, "reviewer.op.general") : e.getPlayType(),
+                "text", e.getText()));
     }
 
     /**

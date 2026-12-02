@@ -8,6 +8,7 @@ import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
+import com.mawai.wiibagent.mapper.AiTraderExperienceGroupMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -87,8 +88,8 @@ class ReviewLoopTest {
     private final AiTraderExperienceTradeMapper tradeMapper = mock(AiTraderExperienceTradeMapper.class);
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
-    private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper, traderMapper,
-            planStore, prompts);
+    private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper,
+            mock(AiTraderExperienceGroupMapper.class), traderMapper, planStore, prompts);
 
     private final ReviewRunner runner = new ReviewRunner(
             new ReviewMaterialAssembler(decisionMapper, planMapper, simTradeClient, prompts,
@@ -245,8 +246,8 @@ class ReviewLoopTest {
                 new AssistantMessage("""
                         【本期复盘】
                         战绩：起始权益 10000.00 → 期末权益 9989.00，期间收益率 -0.11%
-                        到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -11）
-                        病因：样本不足
+                        分组：突破前高后市价追多 ｜ 42
+                        分析：样本不足
                         机会：BTC 窗口低到高 1.0%，没有可做的单边
                         【经验更新】
                         新增 BREAKOUT 入场条件 限制型 ｜ 突破前高后不等回踩 → 不市价追 ｜ BTC 100000 市价追多 -11 ｜ 名下 42""")))));
@@ -260,8 +261,7 @@ class ReviewLoopTest {
         verify(model).call(prompt.capture());
         String all = prompt.getValue().getInstructions().stream().map(Message::getText).reduce("", String::concat);
         assertThat(all).contains("起始权益 10000.00").contains("-0.11%");                       // 战绩表
-        // 结局组：到过 +0.9R、没到 102000、最后亏了
-        assertThat(all).contains("\n到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -11）\n").contains("- [42] BTCUSDT LONG");
+        assertThat(all).contains("- [42] BTCUSDT LONG");                                       // 单子
         assertThat(all).contains("  单笔复盘（平仓后 24小时 做的）：\n    路径：10 分钟到目标 45%，第 3 根收回入场价，第 4 根止损\n    方向错了还是被洗掉：方向错了\n");
         assertThat(all).contains("证据 ETH 09:32\n  本批单笔复盘归到它这里的单子：名下 [42] BTCUSDT LONG BREAKOUT ");
         assertThat(all).contains("最大浮盈 100900").contains("+0.90R")                            // 路径
@@ -294,7 +294,7 @@ class ReviewLoopTest {
         // REVIEW 行存全文；memory_after 与 ai_trader.memory 是渲染后的账本
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
-        assertThat(dec.getValue().getReasoning()).contains("病因").contains("新增 BREAKOUT");
+        assertThat(dec.getValue().getReasoning()).contains("分析：样本不足").contains("新增 BREAKOUT");
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTraderDecision>> snap = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
         verify(decisionMapper).update(isNull(), snap.capture());

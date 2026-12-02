@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.i18n;
 
-import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -8,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,20 +52,14 @@ class PromptCatalogTest {
         });
     }
 
-    /** 统一复盘的四种结局、开仓时写的三种行情判断加老计划没写的，两门语言都有自己的叫法 */
+    /** 开仓时写的三种行情判断加老计划没写的，两门语言都有自己的叫法 */
     @Test
-    void 结局和行情判断两门语言都有叫法() {
+    void 行情判断两门语言都有叫法() {
         PromptCatalog production = new PromptCatalog();
-        List<String> keys = new ArrayList<>();
-        for (CaseFileBuilder.Ending ending : CaseFileBuilder.Ending.values()) {
-            keys.add("reviewer.label.ending." + ending.name().toLowerCase(Locale.ROOT));
-        }
         List<String> states = new ArrayList<>(TradeGuard.MARKET_STATES);
         states.add(null);
         for (String state : states) {
-            keys.add("trader.label.marketState." + CaseFileRenderer.marketKey(state));
-        }
-        for (String key : keys) {
+            String key = "trader.label.marketState." + CaseFileRenderer.marketKey(state);
             assertThat(production.find(AgentLang.ZH, key)).as(key).isNotBlank();
             assertThat(production.find(AgentLang.EN, key)).as("英文词表缺 %s，回落成中文了", key)
                     .isNotEqualTo(production.find(AgentLang.ZH, key));

@@ -16,6 +16,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
@@ -122,6 +123,8 @@ class ReviewMaterialAssemblerTest {
             new ExperienceLedger.Tally(0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0, 0, 0);
 
     {
+        // 没单独桩的测试，账本是空的
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(), List.of()));
         // 没单独桩的条目，账都是零
         when(ledger.tallies(any())).thenAnswer(inv -> {
             Map<Long, ExperienceLedger.Tally> out = new HashMap<>();
@@ -335,9 +338,7 @@ class ReviewMaterialAssemblerTest {
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
-        // 到过 +0.56R、没到 110000、最后亏了；开头那张表里记在开仓时写的单边那一行
-        assertThat(cases).startsWith("【本批单子】").contains("\n到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -50）\n")
-                .contains("\n| 单边 | — | 1 笔，-50 | — | — |\n");
+        assertThat(cases).startsWith("【本批单子】");
         // 事实表下面是单笔复盘正文，段标记和归类行不带
         assertThat(cases).contains("  单笔复盘（平仓后 21小时 做的）：\n    路径：第 42 笔的路径\n    管理动作：没动过\n")
                 .doesNotContain("【归类】").doesNotContain("#75 名下 42");
@@ -384,8 +385,6 @@ class ReviewMaterialAssemblerTest {
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
-        // 成交那根收 99300 是 +0.7R，没到 98000，最后赚了
-        assertThat(cases).contains("到过 +0.5R、没到第一档止盈、最后赚了（1 笔，1 胜，净 +10）");
         // 空单出场 99000，之后最低 97900：多走了 1100
         assertThat(cases).contains("出场后只看得到 5分钟：4h / 5分钟 内最有利 — / 97900（比出场价多走 — / +1100），到过原目标 1/1 档");
         // 重放从开仓那根的下一根数到最后一根，只有 65 分钟：顺向 2100 是 2.10R，拿满 24 小时的位置没有；各档都了结了，不写走到哪
@@ -455,8 +454,7 @@ class ReviewMaterialAssemblerTest {
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
-        assertThat(cases).contains("没到过 +0.5R（1 笔，1 胜，净 +10）")
-                .contains("  计划：未标类型 ｜ 论点 信号-null ｜ 失效 失效-null ｜ 开仓时判断行情 没写，看法 没写 ｜ 目标依据 没设止盈 ｜ 修订 —");
+        assertThat(cases).contains("  计划：未标类型 ｜ 论点 信号-null ｜ 失效 失效-null ｜ 开仓时判断行情 没写，看法 没写 ｜ 目标依据 没设止盈 ｜ 修订 —");
         assertThat(cases).contains("  价格路径（以最终均价为参照）：最大浮盈 —（—，—）｜ 最大逆向 —（—）｜ 到 +0.5R / +1R 用时 — / — 分 ｜ 首次收回入场价 — ｜ 出场后没有 K 线");
         assertThat(cases).doesNotContain("1h 收盘");
         assertThat(cases).doesNotContain("入场上下文");
@@ -503,14 +501,14 @@ class ReviewMaterialAssemblerTest {
                 + TIME.format(Instant.ofEpochMilli(FROM + 2 * H)) + " 结束：撤单原因未知 ｜ 之后价格没穿过限价位，到过原目标 1/1 档");
     }
 
-    // ==================== 本批单子：收哪些、怎么分组 ====================
+    // ==================== 本批单子：收哪些、怎么排 ====================
 
     /**
      * 收的是做完单笔复盘、还没进过统一复盘的单子，不看平仓在不在窗口里：窗口之前平的也收；
-     * 没有成功的单笔复盘的、已经进过统一复盘的不收。组里每笔都给完整事实表（没有 K 线，四笔都是没到过 +0.5R）
+     * 没有成功的单笔复盘的、已经进过统一复盘的不收。代码不分组，按平仓先后排，每笔都给完整事实表
      */
     @Test
-    void batchIsDebriefedTradesNotYetReviewedAndEveryGroupIsListedInFull() {
+    void batchIsDebriefedTradesNotYetReviewedListedInCloseOrder() {
         FuturesPositionDTO p1 = closedPos("LONG", "100000", "99960", "-40", FROM - 40 * H, FROM - 39 * H);
         p1.setId(1L);
         FuturesPositionDTO p2 = closedPos("LONG", "100000", "100010", "10", FROM + 3 * H, FROM + 4 * H);
@@ -523,7 +521,8 @@ class ReviewMaterialAssemblerTest {
         notDebriefed.setId(5L);
         FuturesPositionDTO reviewed = closedPos("LONG", "100000", "99111", "-9", FROM + 9 * H, FROM + 10 * H);
         reviewed.setId(6L);
-        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(p1, p2, p3, p4, notDebriefed, reviewed));
+        // sim 给的顺序和平仓先后不一样
+        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(p3, p1, p4, p2, notDebriefed, reviewed));
         AiTraderPlan alreadyReviewed = boundPlan(6L, "RANGE", FROM + 9 * H);
         alreadyReviewed.setReviewId(800L);
         when(planMapper.selectList(any())).thenReturn(List.of(
@@ -536,8 +535,12 @@ class ReviewMaterialAssemblerTest {
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
         String cases = m.casesBlock();
-        assertThat(cases).contains("没到过 +0.5R（4 笔，2 胜，净 +465）")
-                .contains("  计划：PULLBACK ｜").contains("  计划：BREAKOUT ｜").contains("  计划：RANGE ｜").doesNotContain("★");
+        // 块头下面直接是平仓最早的那笔，没有组头
+        assertThat(cases).contains("）\n- [1] BTCUSDT LONG ");
+        assertThat(cases.indexOf("- [1] ")).isLessThan(cases.indexOf("- [2] "));
+        assertThat(cases.indexOf("- [2] ")).isLessThan(cases.indexOf("- [3] "));
+        assertThat(cases.indexOf("- [3] ")).isLessThan(cases.indexOf("- [4] "));
+        assertThat(cases).contains("  计划：PULLBACK ｜").contains("  计划：BREAKOUT ｜").contains("  计划：RANGE ｜").doesNotContain("★");
         // 四笔都有事实表（出场价都在）和各自的单笔复盘正文；没复盘的、进过统一复盘的不出现
         assertThat(cases).contains("出场 99960").contains("出场 100010").contains("出场 100500").contains("出场 99995")
                 .contains("路径：第 1 笔的路径").contains("路径：第 4 笔的路径")
@@ -546,59 +549,6 @@ class ReviewMaterialAssemblerTest {
         assertThat(m.trades()).containsOnlyKeys(1L, 2L, 3L, 4L);
         // 落账后要盖编号的计划行
         assertThat(m.planIds()).containsExactlyInAnyOrder(101L, 102L, 103L, 104L);
-    }
-
-    /**
-     * 按结局分组，四类的顺序、空的不列；块开头那张表按开仓时写的行情判断分行。四笔多单入场 100000、止损 99000（R=1000）：
-     * 单边那笔到过止盈 102000；震荡两笔，一笔到过 +0.8R 没到止盈、亏了，一笔没设止盈只到 +0.3R；老计划没写的那笔到过 +0.6R、赚了
-     */
-    @Test
-    void casesAreGroupedByEndingUnderATableOfMarketStateAgainstEnding() {
-        String[] states = {"TRENDING", "RANGING", "RANGING", null};
-        String[] targets = {"102000", "102000", null, null};
-        String[] highs = {"102500", "100800", "100300", "100600"};
-        String[] pnls = {"200", "-100", "-150", "50"};
-        List<FuturesPositionDTO> closed = new ArrayList<>();
-        List<AiTraderPlan> plans = new ArrayList<>();
-        List<AiTraderDecision> debriefs = new ArrayList<>();
-        for (int i = 0; i < states.length; i++) {
-            long id = 11 + i;
-            long open = FROM + (i + 1) * H;
-            FuturesPositionDTO p = closedPos("LONG", "100000", "100000", pnls[i], open, open + H);
-            p.setId(id);
-            closed.add(p);
-            AiTraderPlan plan = boundPlan(id, "PULLBACK", open);
-            plan.setMarketState(states[i]);
-            plan.setStopLossPrice(new BigDecimal("99000"));
-            plan.setTakeProfitsJson(targets[i] == null ? null : "[{\"price\":" + targets[i] + ",\"percent\":100}]");
-            plans.add(plan);
-            debriefs.add(debrief(id, ""));
-            when(historyStore.load(eq("BTCUSDT"), eq("5m"), eq(open), anyLong())).thenReturn(List.of(
-                    bar5m(open, "100000", "100100", "99900", "100000"), bar5m(open + M5, "100000", highs[i], "99900", "100000")));
-        }
-        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(closed);
-        when(planMapper.selectList(any())).thenReturn(plans);
-        stubDecisionLists(debriefs, List.of());
-
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
-
-        assertThat(cases).contains("""
-                开仓时写的行情判断 × 结局（笔数，净额）：
-                | 行情判断 | 到过第一档止盈 | 到过 +0.5R、没到第一档止盈、最后不赚 | 没到过 +0.5R | 到过 +0.5R、没到第一档止盈、最后赚了 |
-                |---|---|---|---|---|
-                | 单边 | 1 笔，+200 | — | — | — |
-                | 震荡 | — | 1 笔，-100 | 1 笔，-150 | — |
-                | 没写 | — | — | — | 1 笔，+50 |
-                """);
-        List<String> groups = List.of("到过第一档止盈（1 笔，1 胜，净 +200）", "到过 +0.5R、没到第一档止盈、最后不赚（1 笔，0 胜，净 -100）",
-                "没到过 +0.5R（1 笔，0 胜，净 -150）", "到过 +0.5R、没到第一档止盈、最后赚了（1 笔，1 胜，净 +50）");
-        assertThat(groups).allSatisfy(g -> assertThat(cases).contains("\n" + g + "\n"));
-        assertThat(cases.indexOf(groups.get(0))).isLessThan(cases.indexOf(groups.get(1)));
-        assertThat(cases.indexOf(groups.get(2))).isLessThan(cases.indexOf(groups.get(3)));
-        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.EN).casesBlock())
-                .contains("| market state | reached the first take-profit rung | reached +0.5R, never the first take-profit rung, not in profit at the end |")
-                .contains("| ranging | — | 1 trades, -100 | 1 trades, -150 | — |")
-                .contains("\nnever reached +0.5R (1 trades, 0 won, net -150)\n");
     }
 
     /** 一篇最多收 20 笔，取平仓最早的；收不下的不盖编号，留给下一篇 */
@@ -740,7 +690,7 @@ class ReviewMaterialAssemblerTest {
 
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
-        assertThat(m.casesBlock()).contains("没到过 +0.5R（1 笔，1 胜，净 +30）").contains("  计划：PULLBACK ｜")
+        assertThat(m.casesBlock()).contains("  计划：PULLBACK ｜")
                 .doesNotContain("REVERSAL").doesNotContain("-50");
         assertThat(m.statsBlock()).contains("本批单子 1 笔");
         // 权益线不许跟着变：钱账是决策行权益序列算的，stale 只动教材
@@ -881,7 +831,7 @@ class ReviewMaterialAssemblerTest {
         AiTraderExperience retired = exp(2L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_ENTRY,
                 AiTraderExperience.DIR_OPPORTUNITY, "BREAKOUT", "量比大于 2 才追");
         retired.setRetireReason("连续 10 篇复盘名下没有新单子，代码退役");
-        when(ledger.active(7L, 1)).thenReturn(List.of(rule, hyp, gap, finding));
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(rule, hyp, gap, finding), List.of()));
         when(ledger.retired(7L, 1)).thenReturn(List.of(retired));
         doReturn(Map.of(
                 3L, new ExperienceLedger.Tally(6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3, 0, 0, 2),
@@ -899,6 +849,60 @@ class ReviewMaterialAssemblerTest {
         assertThat(block).contains("#4 执行缺口 执行缺口 执行型 通用 ｜ 止损不小于缓冲 ｜ 守 3 次，破 1 次 ｜ 证据 证据-4\n");
         assertThat(block).contains("【已记录的发现】").contains("#5 指令第六条少赚 4800 ｜ 证据-5");
         assertThat(block).contains("【退役名单】").contains("#2 量比大于 2 才追 ｜ 连续 10 篇复盘名下没有新单子，代码退役");
+    }
+
+    /**
+     * 有大类时：大类一行（合起来的账和转正算的账）下面缩进列它的条目（各自只给名下累计），没归类的条目另起一段；
+     * 主人钉住、下面空了的大类也列出来；退役名单里大类下面列着随它失效、自己还是现役的条目
+     */
+    @Test
+    void ledgerBlockNestsEntriesUnderTheirGroups() {
+        AiTraderExperience a = exp(11L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_ENTRY,
+                AiTraderExperience.DIR_RESTRICTION, "BREAKOUT", "1h ADX 低于 20 不市价追空");
+        a.setGroupId(30L);
+        AiTraderExperience b = exp(12L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_RISK,
+                AiTraderExperience.DIR_RESTRICTION, null, "缩量破位等下一根再空");
+        b.setGroupId(30L);
+        AiTraderExperience single = exp(13L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_ENTRY,
+                AiTraderExperience.DIR_OPPORTUNITY, "PULLBACK", "回踩不破再挂多");
+        AiTraderExperienceGroup g = new AiTraderExperienceGroup();
+        g.setId(30L);
+        g.setName("低 ADX 时不市价追空");
+        g.setKind(AiTraderExperience.KIND_HYPOTHESIS);
+        g.setDirection(AiTraderExperience.DIR_RESTRICTION);
+        AiTraderExperienceGroup emptyPinned = new AiTraderExperienceGroup();
+        emptyPinned.setId(32L);
+        emptyPinned.setName("开盘前后十分钟不追");
+        emptyPinned.setKind(AiTraderExperience.KIND_HYPOTHESIS);
+        emptyPinned.setDirection(AiTraderExperience.DIR_RESTRICTION);
+        emptyPinned.setPinned(true);
+        AiTraderExperienceGroup gone = new AiTraderExperienceGroup();
+        gone.setId(31L);
+        gone.setName("消息没核实就追单");
+        gone.setRetireReason("和类30 重复");
+        AiTraderExperience goneMember = exp(14L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_ENTRY,
+                AiTraderExperience.DIR_RESTRICTION, null, "快讯没核实就追");
+        goneMember.setGroupId(31L);
+        goneMember.setStatus(AiTraderExperience.STATUS_ACTIVE);
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(a, b, single), List.of(g, emptyPinned)));
+        when(ledger.groupTallies(any(), any())).thenReturn(Map.of(
+                30L, new ExperienceLedger.Tally(3, 0, 3, new BigDecimal("-45.00"), 2, 2, new BigDecimal("-30.00"), 2, 0, 0, 0),
+                32L, NO_TRADES));
+        when(ledger.retiredGroups(7L, 1)).thenReturn(List.of(gone));
+        when(ledger.members(List.of(31L))).thenReturn(List.of(goneMember));
+
+        String block = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).ledgerBlock();
+
+        assertThat(block).startsWith("【经验账本】（现役 3 条，归在 1 个大类里的和 1 条没归类的；");
+        assertThat(block).contains("""
+                类30 假设 限制型 ｜ 低 ADX 时不市价追空 ｜ 合起来名下 3 笔，赚 0 亏 3，合计 -45.00，2 天；转正算的 2 笔，合计 -30.00，2 天
+                  #11 假设 入场条件 限制型 BREAKOUT ｜ 1h ADX 低于 20 不市价追空 ｜ 名下 0 笔，赚 0 亏 0，合计 +0.00，0 天 ｜ 证据 证据-11
+                  #12 假设 风险限制 限制型 通用 ｜ 缩量破位等下一根再空 ｜ 名下 0 笔，赚 0 亏 0，合计 +0.00，0 天 ｜ 证据 证据-12
+                类32 假设 限制型 ｜ 开盘前后十分钟不追 ｜ 合起来名下 0 笔，赚 0 亏 0，合计 +0.00，0 天；转正算的 0 笔，合计 +0.00，0 天
+                没归类的条目：
+                #13 假设 入场条件 机会型 PULLBACK ｜ 回踩不破再挂多 ｜ 名下 0 笔，赚 0 亏 0，合计 +0.00，0 天；当前段 0 笔，合计 +0.00，0 天 ｜ 证据 证据-13
+                """);
+        assertThat(block).contains("【退役名单】").contains("类31 消息没核实就追单 ｜ 和类30 重复\n  #14 快讯没核实就追\n");
     }
 
     @Test
@@ -930,13 +934,13 @@ class ReviewMaterialAssemblerTest {
         stubDecisionLists(List.of(
                 debrief(42L, "#62 名下 42 ｜ 条件对得上\n#61 破 42\n#75 名下 43"),
                 debrief(43L, "#62 引用不符 43\n#61 名下 43\n#75 无")), List.of());
-        when(ledger.active(7L, 1)).thenReturn(List.of(
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(
                 exp(62L, AiTraderExperience.KIND_RULE, AiTraderExperience.SLOT_ENTRY,
                         AiTraderExperience.DIR_RESTRICTION, "PULLBACK", "破位不挂内侧限价"),
                 exp(75L, AiTraderExperience.KIND_RULE, AiTraderExperience.SLOT_ENTRY,
                         AiTraderExperience.DIR_OPPORTUNITY, "PULLBACK", "保留原主阻力限价单"),
                 exp(61L, AiTraderExperience.KIND_GAP, AiTraderExperience.SLOT_EXEC,
-                        AiTraderExperience.DIR_EXECUTION, null, "止损不小于缓冲")));
+                        AiTraderExperience.DIR_EXECUTION, null, "止损不小于缓冲")), List.of()));
         // 42 号认得出是哪一轮开的：那一轮跑了 7 分钟，落库在开仓边界后 8 分钟；43 号认不出
         AiTraderDecision openRound = new AiTraderDecision();
         openRound.setWakeTime(opened);
@@ -975,8 +979,8 @@ class ReviewMaterialAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos, noNet));
         when(planMapper.selectList(any())).thenReturn(List.of(boundPlan(42L, "BREAKOUT", opened), boundPlan(43L, "BREAKOUT", opened)));
         stubDecisionLists(List.of(debrief(42L, "#62 名下 42"), debrief(43L, "#62 名下 43")), List.of());
-        when(ledger.active(7L, 1)).thenReturn(List.of(exp(62L, AiTraderExperience.KIND_RULE, AiTraderExperience.SLOT_ENTRY,
-                AiTraderExperience.DIR_OPPORTUNITY, "BREAKOUT", "破位后挂限价")));
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(exp(62L, AiTraderExperience.KIND_RULE,
+                AiTraderExperience.SLOT_ENTRY, AiTraderExperience.DIR_OPPORTUNITY, "BREAKOUT", "破位后挂限价")), List.of()));
 
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
@@ -1004,8 +1008,8 @@ class ReviewMaterialAssemblerTest {
         AiTraderExperience added = exp(90L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_ENTRY,
                 AiTraderExperience.DIR_OPPORTUNITY, "BREAKOUT", "回踩前高不破再进");
         added.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(opened + 3 * H), ZoneId.systemDefault()));
-        when(ledger.active(7L, 1)).thenReturn(List.of(exp(62L, AiTraderExperience.KIND_RULE, AiTraderExperience.SLOT_ENTRY,
-                AiTraderExperience.DIR_OPPORTUNITY, "BREAKOUT", "破位后挂限价"), added));
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(exp(62L, AiTraderExperience.KIND_RULE,
+                AiTraderExperience.SLOT_ENTRY, AiTraderExperience.DIR_OPPORTUNITY, "BREAKOUT", "破位后挂限价"), added), List.of()));
 
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 

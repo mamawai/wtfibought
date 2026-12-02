@@ -669,7 +669,7 @@ class PromptI18nTest {
         retired.setId(3L);
         retired.setText("chase only above volume ratio 2");
         retired.setRetireReason("No new trades under it for 10 reviews in a row; retired by code");
-        when(ledger.active(anyLong(), anyInt())).thenReturn(List.of(active, finding));
+        when(ledger.live(anyLong(), anyInt())).thenReturn(new ExperienceLedger.Live(List.of(active, finding), List.of()));
         when(ledger.retired(anyLong(), anyInt())).thenReturn(List.of(retired));
         when(ledger.tallies(any())).thenReturn(Map.of(1L, new ExperienceLedger.Tally(
                 6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3, 0, 0, 2)));

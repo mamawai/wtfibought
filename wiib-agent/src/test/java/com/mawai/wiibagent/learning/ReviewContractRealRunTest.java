@@ -17,16 +17,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 统一复盘输出契约的真跑验收：手造五块素材（单子带单笔复盘正文）交给真模型，看它是否按【本期复盘】/【经验更新】两段填表、
+ * 统一复盘输出契约的真跑验收：手造五块素材（单子带单笔复盘正文）交给真模型，看它是否按【本期复盘】/【经验更新】两段填表、自己给单子分组、
  * 经验更新里的行能否被 {@link ExperienceOpParser} 认出、没有要补归类的条目时有没有照规矩不写编号归类行。两门语言各跑一次。
  * <p>
  * 会烧真 token（2 次调用），默认跳过。跑法（项目根）：
@@ -82,6 +79,7 @@ class ReviewContractRealRunTest {
             log.info("[ReviewRealRun] {} 输出：\n{}", lang.code(), output);
 
             assertThat(output).as("%s 正文段标记", lang.code()).contains(lang == AgentLang.ZH ? "【本期复盘】" : "[REVIEW]");
+            assertThat(output).as("%s 自己给单子分组", lang.code()).contains(lang == AgentLang.ZH ? "分组：" : "Group:");
             ExperienceOpParser.ReviewParsed parsed = parser.parse(output, lang);
             // 有可认的新增、发现、删除，或者老实写了「本期无更新」
             assertThat(parsed.noUpdates() || !parsed.ops().isEmpty())
@@ -92,7 +90,7 @@ class ReviewContractRealRunTest {
         }
     }
 
-    /** 手造素材：两笔 PULLBACK 一赢一亏，按结局各一组（带重放和单笔复盘正文）+ 行情 + 账本里一条假设，两笔都已归到它名下 */
+    /** 手造素材：两笔 PULLBACK 一赢一亏，按平仓先后排（带重放和单笔复盘正文）+ 行情 + 账本里一条假设，两笔都已归到它名下 */
     private ReviewMaterialAssembler.ReviewMaterial material(AgentLang lang) {
         String none = prompts.get(lang, "reviewer.label.none");
         // 赢的那笔各档止损宽度都到目标；亏的那笔原样被止损，放宽以后都没了结
@@ -157,28 +155,16 @@ class ReviewContractRealRunTest {
                 + debrief + (zh
                 ? "    路径：16:00 市价开多，16:20 到过 101600，16:45 收回入场价，17:40 止损带走。\n    方向错了还是被洗掉：方向错了，出场后 24 小时最高只到 100900。\n    问题出在哪：进场方式，量比只有 1.1，离 CPI 公布 45 分钟。\n    管理动作：没动过。\n    有没有写下要做却没照做的：无\n"
                 : "    Path: market long at 16:00, reached 101600 at 16:20, closed back through entry at 16:45, stopped at 17:40.\n    Wrong direction or shaken out: wrong direction, the best price within 24h of the exit was only 100900.\n    Where the problem lay: entry method, volume ratio was only 1.1, 45 minutes before CPI.\n    Managing the position: nothing was changed.\n    Anything written down and not done: none\n");
-        // 两笔都到过 +0.5R、没到第一档止盈：亏的那笔一组在前，赚的那笔一组在后；块开头是行情判断 × 结局的表
-        String empty = " | " + none;
+        // 代码不分组，按平仓先后排：赚的那笔先平
         String cases = prompts.get(lang, "reviewer.label.casesHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n"
-                + prompts.get(lang, "reviewer.label.matrixHeader") + "\n"
-                + "| " + prompts.get(lang, "reviewer.label.matrixCorner") + Arrays.stream(CaseFileBuilder.Ending.values())
-                .map(e -> " | " + ending(e, lang)).collect(Collectors.joining()) + " |\n|---|---|---|---|---|\n"
-                + "| " + caseRenderer.marketState("TRENDING", lang) + empty + empty + empty
-                + " | " + prompts.get(lang, "reviewer.label.matrixCell", Map.of("n", 1, "net", "+280")) + " |\n"
-                + "| " + caseRenderer.marketState("UNSURE", lang) + empty
-                + " | " + prompts.get(lang, "reviewer.label.matrixCell", Map.of("n", 1, "net", "-400")) + empty + empty + " |\n"
-                + prompts.get(lang, "reviewer.label.caseGroup", Map.of("ending", ending(CaseFileBuilder.Ending.GAVE_BACK, lang),
-                "n", 1, "wins", 0, "net", "-400")) + "\n"
-                + lost
-                + prompts.get(lang, "reviewer.label.caseGroup", Map.of("ending", ending(CaseFileBuilder.Ending.OTHER, lang),
-                "n", 1, "wins", 1, "net", "+280")) + "\n"
                 + won
+                + lost
                 + prompts.get(lang, "reviewer.label.caseReplaySummary") + "\n"
                 + playStats.replayLines(List.of(winner, loser), lang);
         String market = prompts.get(lang, "reviewer.label.marketHeader") + "\n"
                 + prompts.get(lang, "reviewer.label.marketRow", Map.of("symbol", "BTCUSDT", "open", "99800", "close", "100300",
                         "low", "99500", "lowAt", "10-09 03:00", "high", "103800", "highAt", "10-09 14:00", "range", "4.32")) + "\n";
-        String ledger = prompts.get(lang, "reviewer.label.ledgerHeader", Map.of("n", 1)) + "\n"
+        String ledger = prompts.get(lang, "reviewer.label.ledgerHeader", Map.of("n", 1, "g", 0, "u", 1)) + "\n"
                 + prompts.get(lang, "reviewer.label.ledgerRow", Map.ofEntries(
                         Map.entry("id", 1), Map.entry("kind", prompts.get(lang, "trader.label.ledgerKind.hypothesis")),
                         Map.entry("slot", prompts.get(lang, "reviewer.op.slot.entry")), Map.entry("dir", prompts.get(lang, "reviewer.op.dir.opportunity")),
@@ -198,10 +184,5 @@ class ReviewContractRealRunTest {
     /** 一档止损宽度的重放结局；未决没有 r */
     private static CaseFileBuilder.WidthOutcome width(String width, CaseFileBuilder.Outcome outcome, String r) {
         return new CaseFileBuilder.WidthOutcome(new BigDecimal(width), outcome, r == null ? null : new BigDecimal(r));
-    }
-
-    /** 结局的叫法 */
-    private String ending(CaseFileBuilder.Ending ending, AgentLang lang) {
-        return prompts.get(lang, "reviewer.label.ending." + ending.name().toLowerCase(Locale.ROOT));
     }
 }

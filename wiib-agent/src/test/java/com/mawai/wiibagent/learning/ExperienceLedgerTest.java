@@ -4,12 +4,14 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.mapper.AiTraderExperienceGroupMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -57,7 +59,8 @@ class ExperienceLedgerTest {
 
     @BeforeAll
     static void initTableInfoCache() {
-        for (Class<?> c : List.of(AiTraderExperience.class, AiTraderExperienceTrade.class, AiTrader.class)) {
+        for (Class<?> c : List.of(AiTraderExperience.class, AiTraderExperienceTrade.class, AiTraderExperienceGroup.class,
+                AiTrader.class)) {
             TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), c);
         }
     }
@@ -73,9 +76,11 @@ class ExperienceLedgerTest {
 
     private final AiTraderExperienceMapper expMapper = mock(AiTraderExperienceMapper.class);
     private final AiTraderExperienceTradeMapper tradeMapper = mock(AiTraderExperienceTradeMapper.class);
+    private final AiTraderExperienceGroupMapper groupMapper = mock(AiTraderExperienceGroupMapper.class);
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
-    private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper, traderMapper, planStore, new PromptCatalog());
+    private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper, groupMapper, traderMapper, planStore,
+            new PromptCatalog());
 
     // ==================== 归类 ====================
 
@@ -278,6 +283,211 @@ class ExperienceLedgerTest {
         assertThat(updateSets()).anyMatch(s -> s.contains("status=") && s.contains("retire_reason="));
     }
 
+    // ==================== 大类：建类 / 归入 / 改名 / 移出 / 删除类 ====================
+
+    /**
+     * 建类：列的条目都合格就建（重复的只算一次），挂在这篇复盘上；原来在别的大类里的改绑过来，那个大类空了就删掉；
+     * 列的条目里有已转正的，大类直接算规律、从这篇另起一段，但不算自己按账转正的
+     */
+    @Test
+    void newGroupFilesEntriesAndDeletesTheGroupItEmptied() {
+        AiTraderExperienceGroup old = group(30L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperience moved = member(1L, 30L, DIR_RESTRICTION);
+        AiTraderExperience loose = exp(2L, KIND_RULE, DIR_RESTRICTION, "BREAKOUT");
+        when(expMapper.selectById(1L)).thenReturn(moved);
+        when(expMapper.selectById(2L)).thenReturn(loose);
+        when(groupMapper.selectById(30L)).thenReturn(old);
+        when(groupMapper.insert(any(AiTraderExperienceGroup.class))).thenAnswer(inv -> {
+            ((AiTraderExperienceGroup) inv.getArgument(0)).setId(40L);
+            return 1;
+        });
+
+        ExperienceLedger.Applied r = ledger.apply(7L, 1, 100L, List.of(
+                new ExperienceLedger.NewGroup("低 ADX 时不市价追空", List.of(1L, 2L, 1L))), AgentLang.ZH, TRADES);
+
+        assertThat(r.applied()).isEqualTo(1);
+        ArgumentCaptor<AiTraderExperienceGroup> cap = ArgumentCaptor.forClass(AiTraderExperienceGroup.class);
+        verify(groupMapper).insert(cap.capture());
+        AiTraderExperienceGroup g = cap.getValue();
+        assertThat(g).extracting(AiTraderExperienceGroup::getName, AiTraderExperienceGroup::getKind,
+                        AiTraderExperienceGroup::getPromoted, AiTraderExperienceGroup::getDirection,
+                        AiTraderExperienceGroup::getSegmentReviewId, AiTraderExperienceGroup::getCreatedReviewId,
+                        AiTraderExperienceGroup::getStatus)
+                .containsExactly("低 ADX 时不市价追空", KIND_RULE, false, DIR_RESTRICTION, 100L, 100L, STATUS_ACTIVE);
+        assertThat(List.of(moved, loose)).allMatch(e -> e.getGroupId() == 40L);
+        assertThat(updateSets()).filteredOn(s -> s.contains("group_id=")).hasSize(2);
+        // 30 号里一条都不剩了
+        verify(groupMapper).deleteById(30L);
+    }
+
+    /**
+     * 建类、归入整行不认：方向不一样、执行缺口和假设混放、列了发现、条目挂在退役大类下面、一条都没列、没写类名；
+     * 归入的大类已退役、是上一局的、和条目不是同一类
+     */
+    @Test
+    void groupLinesAreDroppedWhenAnyEntryDoesNotFit() {
+        AiTraderExperience restriction = exp(1L, KIND_HYPOTHESIS, DIR_RESTRICTION, null);
+        AiTraderExperience opportunity = exp(2L, KIND_HYPOTHESIS, DIR_OPPORTUNITY, null);
+        AiTraderExperience gap = exp(3L, KIND_GAP, DIR_RESTRICTION, null);
+        AiTraderExperience finding = exp(4L, KIND_FINDING, DIR_RESTRICTION, null);
+        AiTraderExperience orphan = member(5L, 31L, DIR_RESTRICTION);
+        AiTraderExperienceGroup retired = group(31L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        retired.setStatus(STATUS_RETIRED);
+        AiTraderExperienceGroup gaps = group(32L, KIND_GAP, DIR_RESTRICTION);
+        AiTraderExperienceGroup lastRound = group(33L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        lastRound.setRoundNo(0);
+        for (AiTraderExperience e : List.of(restriction, opportunity, gap, finding, orphan)) {
+            when(expMapper.selectById(e.getId())).thenReturn(e);
+        }
+        for (AiTraderExperienceGroup g : List.of(retired, gaps, lastRound)) {
+            when(groupMapper.selectById(g.getId())).thenReturn(g);
+        }
+
+        ExperienceLedger.Applied r = ledger.apply(7L, 1, 100L, List.of(
+                new ExperienceLedger.NewGroup("x", List.of(1L, 2L)),
+                new ExperienceLedger.NewGroup("x", List.of(1L, 3L)),
+                new ExperienceLedger.NewGroup("x", List.of(1L, 4L)),
+                new ExperienceLedger.NewGroup("x", List.of(1L, 5L)),
+                new ExperienceLedger.NewGroup("x", List.of()),
+                new ExperienceLedger.NewGroup(" ", List.of(1L)),
+                new ExperienceLedger.MoveToGroup(31L, List.of(1L)),
+                new ExperienceLedger.MoveToGroup(33L, List.of(1L)),
+                new ExperienceLedger.MoveToGroup(32L, List.of(1L))), AgentLang.ZH, TRADES);
+
+        assertThat(r.applied()).isZero();
+        assertThat(r.dropped()).isEqualTo(9);
+        verify(groupMapper, never()).insert(any(AiTraderExperienceGroup.class));
+        assertThat(updateSets()).isEmpty();
+    }
+
+    /** 归入：条目换到已有的大类；归进了已转正的条目，假设大类直接算规律，从这篇另起一段 */
+    @Test
+    void moveToGroupRebindsAndARuleMakesTheGroupARule() {
+        AiTraderExperienceGroup g = group(30L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        AiTraderExperience rule = exp(1L, KIND_RULE, DIR_OPPORTUNITY, "PULLBACK");
+        when(expMapper.selectById(1L)).thenReturn(rule);
+        when(groupMapper.selectById(30L)).thenReturn(g);
+
+        ExperienceLedger.Applied r = ledger.apply(7L, 1, 100L, List.of(
+                new ExperienceLedger.MoveToGroup(30L, List.of(1L))), AgentLang.ZH, TRADES);
+
+        assertThat(r.applied()).isEqualTo(1);
+        assertThat(rule.getGroupId()).isEqualTo(30L);
+        assertThat(g.getKind()).isEqualTo(KIND_RULE);
+        assertThat(g.getSegmentReviewId()).isEqualTo(100L);
+        assertThat(groupUpdateSets()).anyMatch(s -> s.contains("kind=") && s.contains("segment_review_id="));
+    }
+
+    /**
+     * 改名换类名，没写名字的不认；移出让条目退回没归类、闲置从头数，本来就没归类的不认，原来的大类空了就删掉；
+     * 删除类只对没转正、没钉住的现役大类生效；删掉大类里最后一条条目，那条从大类里拿出来，大类也删掉
+     */
+    @Test
+    void renameUngroupAndDeleteLeaveNoEmptyGroups() {
+        AiTraderExperienceGroup renamed = group(30L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperienceGroup emptied = group(31L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperienceGroup rule = group(32L, KIND_RULE, DIR_RESTRICTION);
+        AiTraderExperienceGroup pinned = group(33L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        pinned.setPinned(true);
+        AiTraderExperienceGroup lastOne = group(34L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperience out = member(1L, 31L, DIR_RESTRICTION);
+        out.setIdleReviews(6);
+        AiTraderExperience last = member(2L, 34L, DIR_RESTRICTION);
+        AiTraderExperience loose = exp(3L, KIND_HYPOTHESIS, DIR_RESTRICTION, null);
+        for (AiTraderExperience e : List.of(out, last, loose)) {
+            when(expMapper.selectById(e.getId())).thenReturn(e);
+        }
+        for (AiTraderExperienceGroup g : List.of(renamed, emptied, rule, pinned, lastOne)) {
+            when(groupMapper.selectById(g.getId())).thenReturn(g);
+        }
+
+        ExperienceLedger.Applied r = ledger.apply(7L, 1, 100L, List.of(
+                new ExperienceLedger.RenameGroup(30L, "低 ADX 或缩量时不市价追空"),
+                new ExperienceLedger.RenameGroup(30L, " "),
+                new ExperienceLedger.Ungroup(List.of(1L)),
+                new ExperienceLedger.Ungroup(List.of(3L)),
+                new ExperienceLedger.DeleteGroup(32L, "规律删不了"),
+                new ExperienceLedger.DeleteGroup(33L, "钉住的删不了"),
+                new ExperienceLedger.DeleteGroup(30L, "和类35 重复"),
+                new ExperienceLedger.Delete(2L, "条件写错了")), AgentLang.ZH, TRADES);
+
+        assertThat(r.applied()).isEqualTo(4);
+        assertThat(renamed.getName()).isEqualTo("低 ADX 或缩量时不市价追空");
+        assertThat(out.getGroupId()).isNull();
+        assertThat(out.getIdleReviews()).isZero();
+        verify(groupMapper).deleteById(31L);
+        assertThat(List.of(rule, pinned)).allMatch(g -> STATUS_ACTIVE.equals(g.getStatus()));
+        assertThat(renamed.getStatus()).isEqualTo(STATUS_RETIRED);
+        assertThat(renamed.getRetireReason()).isEqualTo("和类35 重复");
+        assertThat(last.getStatus()).isEqualTo(STATUS_RETIRED);
+        assertThat(last.getGroupId()).isNull();
+        verify(groupMapper).deleteById(34L);
+    }
+
+    /** 下面的条目都走了：主人钉住的大类留着，别的删掉 */
+    @Test
+    void emptiedGroupIsDeletedUnlessTheOwnerPinnedIt() {
+        AiTraderExperienceGroup pinned = group(31L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        pinned.setPinned(true);
+        AiTraderExperienceGroup plain = group(32L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        when(expMapper.selectById(1L)).thenReturn(member(1L, 31L, DIR_RESTRICTION));
+        when(expMapper.selectById(2L)).thenReturn(member(2L, 32L, DIR_RESTRICTION));
+        when(groupMapper.selectById(31L)).thenReturn(pinned);
+        when(groupMapper.selectById(32L)).thenReturn(plain);
+
+        ledger.apply(7L, 1, 100L, List.of(new ExperienceLedger.Ungroup(List.of(1L, 2L))), AgentLang.ZH, TRADES);
+
+        verify(groupMapper).deleteById(32L);
+        verify(groupMapper, never()).deleteById(31L);
+    }
+
+    /** 下面有主人钉住的条目，大类也算钉住：复盘删不掉 */
+    @Test
+    void groupHoldingAPinnedEntryCannotBeDeletedByTheReview() {
+        AiTraderExperienceGroup g = group(30L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperience pinned = member(1L, 30L, DIR_RESTRICTION);
+        pinned.setPinned(true);
+        when(groupMapper.selectById(30L)).thenReturn(g);
+        when(expMapper.selectList(any())).thenReturn(List.of(pinned));
+
+        ExperienceLedger.Applied r = ledger.apply(7L, 1, 100L, List.of(
+                new ExperienceLedger.DeleteGroup(30L, "重复")), AgentLang.ZH, TRADES);
+
+        assertThat(r.dropped()).isEqualTo(1);
+        assertThat(g.getStatus()).isEqualTo(STATUS_ACTIVE);
+    }
+
+    /**
+     * 只因为归进了规律才算规律的大类，那条规律移出去、剩下的没有规律了，就退回假设、从这篇另起一段；
+     * 自己按账转正过的大类不退
+     */
+    @Test
+    void groupThatOnlyBorrowedARuleFallsBackWhenTheRuleLeaves() {
+        AiTraderExperienceGroup borrowed = group(30L, KIND_RULE, DIR_RESTRICTION);
+        AiTraderExperienceGroup earned = group(31L, KIND_RULE, DIR_RESTRICTION);
+        earned.setPromoted(true);
+        AiTraderExperience rule1 = exp(1L, KIND_RULE, DIR_RESTRICTION, null);
+        rule1.setGroupId(30L);
+        AiTraderExperience rule3 = exp(3L, KIND_RULE, DIR_RESTRICTION, null);
+        rule3.setGroupId(31L);
+        when(expMapper.selectById(1L)).thenReturn(rule1);
+        when(expMapper.selectById(3L)).thenReturn(rule3);
+        when(groupMapper.selectById(30L)).thenReturn(borrowed);
+        when(groupMapper.selectById(31L)).thenReturn(earned);
+        // 先是开头读现役，再依次是两个大类剩下的条目
+        when(expMapper.selectList(any())).thenReturn(List.of(),
+                List.of(member(2L, 30L, DIR_RESTRICTION)), List.of(member(4L, 31L, DIR_RESTRICTION)));
+
+        ledger.apply(7L, 1, 100L, List.of(
+                new ExperienceLedger.Ungroup(List.of(1L)),
+                new ExperienceLedger.Ungroup(List.of(3L))), AgentLang.ZH, TRADES);
+
+        assertThat(borrowed.getKind()).isEqualTo(KIND_HYPOTHESIS);
+        assertThat(borrowed.getSegmentReviewId()).isEqualTo(100L);
+        assertThat(earned.getKind()).isEqualTo(KIND_RULE);
+        assertThat(rule1.getKind()).isEqualTo(KIND_RULE);
+    }
+
     // ==================== 结账 ====================
 
     /**
@@ -310,8 +520,8 @@ class ExperienceLedgerTest {
 
         List<ExperienceLedger.Change> changes = ledger.settle(7L, 1, 100L, true, AgentLang.ZH);
 
-        assertThat(changes).extracting(ExperienceLedger.Change::kind, c -> c.entry().getId())
-                .containsExactly(tuple(ExperienceLedger.ChangeKind.PROMOTED, 1L), tuple(ExperienceLedger.ChangeKind.PROMOTED, 2L));
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.PROMOTED, "#1"), tuple(ExperienceLedger.ChangeKind.PROMOTED, "#2"));
         assertThat(changes.getFirst().tally().segmentUnder()).isEqualTo(5);
         assertThat(opportunity.getKind()).isEqualTo(KIND_RULE);
         assertThat(opportunity.getSegmentNo()).isEqualTo(1);
@@ -344,8 +554,8 @@ class ExperienceLedgerTest {
 
         List<ExperienceLedger.Change> changes = ledger.settle(7L, 1, 100L, true, AgentLang.ZH);
 
-        assertThat(changes).extracting(ExperienceLedger.Change::kind, c -> c.entry().getId())
-                .containsExactly(tuple(ExperienceLedger.ChangeKind.DEMOTED, 1L));
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.DEMOTED, "#1"));
         assertThat(falling.getKind()).isEqualTo(KIND_HYPOTHESIS);
         assertThat(falling.getSegmentNo()).isEqualTo(2);
         assertThat(List.of(pinned, few, holding)).allMatch(e -> KIND_RULE.equals(e.getKind()));
@@ -436,8 +646,8 @@ class ExperienceLedgerTest {
         assertThat(guard.getIdleReviews()).isEqualTo(9);
         assertThat(guardBroken.getIdleReviews()).isZero();
         assertThat(restrictionHyp.getStatus()).isEqualTo(STATUS_RETIRED);
-        assertThat(changes).extracting(ExperienceLedger.Change::kind, c -> c.entry().getId())
-                .containsExactly(tuple(ExperienceLedger.ChangeKind.RETIRED, 4L), tuple(ExperienceLedger.ChangeKind.RETIRED, 11L));
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.RETIRED, "#4"), tuple(ExperienceLedger.ChangeKind.RETIRED, "#11"));
         // 按列写：清零四条、加一两条、退役两条
         assertThat(updateSets()).hasSize(8);
     }
@@ -455,6 +665,130 @@ class ExperienceLedgerTest {
         assertThat(e.getStatus()).isEqualTo(STATUS_ACTIVE);
         assertThat(updateSets()).isEmpty();
         verify(tradeMapper, never()).selectList(any());
+    }
+
+    /**
+     * 大类结账：下面任何一条本篇有新单子，就按大类转正那份账判——够 5 笔、3 个平仓日、合计站在它这边，各条新增时自带的不算；
+     * 转正后从这篇另起一段，结账结果写类编号和类名。归进大类的条目自己不判转正、不数闲置
+     */
+    @Test
+    void groupPromotesOnItsCountableTallyWhileItsEntriesSkipTheirOwn() {
+        AiTraderExperienceGroup g = group(30L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperience a = member(1L, 30L, DIR_RESTRICTION);
+        a.setCreatedReviewId(80L);
+        a.setIdleReviews(9);
+        AiTraderExperience b = member(2L, 30L, DIR_RESTRICTION);
+        b.setIdleReviews(9);
+        when(groupMapper.selectList(any())).thenReturn(List.of(g));
+        when(expMapper.selectList(any())).thenReturn(List.of(a, b));
+        when(tradeMapper.selectList(any())).thenReturn(List.of(
+                // a 新增时自带的那笔不算
+                at(row(1L, 41L, MARK_UNDER, "-50.00", 9, 0), 80L),
+                row(1L, 42L, MARK_UNDER, "-10.00", 10, 0),
+                row(2L, 43L, MARK_UNDER, "-10.00", 11, 0),
+                row(2L, 44L, MARK_UNDER, "5.00", 12, 0),
+                row(1L, 45L, MARK_UNDER, "-10.00", 12, 0),
+                now(row(2L, 46L, MARK_UNDER, "-1.00", 12, 0))));
+
+        List<ExperienceLedger.Change> changes = ledger.settle(7L, 1, 100L, true, AgentLang.ZH);
+
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref, ExperienceLedger.Change::text)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.PROMOTED, "类30", "g30"));
+        assertThat(changes.getFirst().tally().segmentUnder()).isEqualTo(5);
+        assertThat(changes.getFirst().tally().under()).isEqualTo(6);
+        assertThat(g.getKind()).isEqualTo(KIND_RULE);
+        assertThat(g.getPromoted()).isTrue();
+        assertThat(g.getSegmentReviewId()).isEqualTo(100L);
+        assertThat(List.of(a, b)).allMatch(e -> KIND_HYPOTHESIS.equals(e.getKind()) && e.getIdleReviews() == 9);
+        assertThat(updateSets()).isEmpty();
+    }
+
+    /**
+     * 大类的闲置：下面有一条本篇有新单子就清零；都没有就加一，满 10 篇大类退役；
+     * 钉住的（大类自己钉住或下面有钉住的条目）、本篇建的、已转正的限制型不加一
+     */
+    @Test
+    void groupIdleResetsCountsUpAndRetiresAtTen() {
+        AiTraderExperienceGroup busy = group(30L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        busy.setIdleReviews(4);
+        AiTraderExperienceGroup dormant = group(31L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        dormant.setIdleReviews(9);
+        AiTraderExperienceGroup pinned = group(32L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        pinned.setPinned(true);
+        pinned.setIdleReviews(9);
+        AiTraderExperienceGroup fresh = group(33L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        fresh.setCreatedReviewId(100L);
+        AiTraderExperienceGroup guard = group(34L, KIND_RULE, DIR_RESTRICTION);
+        guard.setIdleReviews(9);
+        AiTraderExperienceGroup holdsPinned = group(35L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        holdsPinned.setIdleReviews(9);
+        AiTraderExperience pinnedMember = member(6L, 35L, DIR_OPPORTUNITY);
+        pinnedMember.setPinned(true);
+        when(groupMapper.selectList(any())).thenReturn(List.of(busy, dormant, pinned, fresh, guard, holdsPinned));
+        when(expMapper.selectList(any())).thenReturn(List.of(member(1L, 30L, DIR_OPPORTUNITY), member(2L, 31L, DIR_OPPORTUNITY),
+                member(3L, 32L, DIR_OPPORTUNITY), member(4L, 33L, DIR_OPPORTUNITY), member(5L, 34L, DIR_RESTRICTION),
+                pinnedMember));
+        when(tradeMapper.selectList(any())).thenReturn(List.of(now(row(1L, 41L, MARK_UNDER, "10.00", 10, 0))));
+
+        List<ExperienceLedger.Change> changes = ledger.settle(7L, 1, 100L, true, AgentLang.ZH);
+
+        assertThat(busy.getIdleReviews()).isZero();
+        assertThat(dormant.getStatus()).isEqualTo(STATUS_RETIRED);
+        assertThat(dormant.getRetireReason()).isEqualTo("连续 10 篇复盘名下没有新单子，代码退役");
+        assertThat(pinned.getIdleReviews()).isEqualTo(9);
+        assertThat(fresh.getIdleReviews()).isZero();
+        assertThat(guard.getStatus()).isEqualTo(STATUS_ACTIVE);
+        assertThat(holdsPinned.getStatus()).isEqualTo(STATUS_ACTIVE);
+        assertThat(holdsPinned.getIdleReviews()).isEqualTo(9);
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.RETIRED, "类31"));
+    }
+
+    /**
+     * 大类降级：合起来那份当前段满 5 笔、合计反过来就降回假设、另起一段，下面原本是规律的条目一起降回假设，
+     * 之后复盘再把它归一次也带不回规律；下面有钉住的条目就不降
+     */
+    @Test
+    void groupDemotionTakesItsRulesDownUnlessAnEntryIsPinned() {
+        AiTraderExperienceGroup g = group(30L, KIND_RULE, DIR_OPPORTUNITY);
+        g.setPromoted(true);
+        g.setSegmentReviewId(90L);
+        AiTraderExperienceGroup guarded = group(31L, KIND_RULE, DIR_OPPORTUNITY);
+        guarded.setPromoted(true);
+        guarded.setSegmentReviewId(90L);
+        AiTraderExperience rule = member(1L, 30L, DIR_OPPORTUNITY);
+        rule.setKind(KIND_RULE);
+        AiTraderExperience hyp = member(2L, 30L, DIR_OPPORTUNITY);
+        AiTraderExperience pinned = member(3L, 31L, DIR_OPPORTUNITY);
+        pinned.setPinned(true);
+        AiTraderExperience other = member(4L, 31L, DIR_OPPORTUNITY);
+        when(groupMapper.selectList(any())).thenReturn(List.of(g, guarded));
+        when(expMapper.selectList(any())).thenReturn(List.of(rule, hyp, pinned, other));
+        when(tradeMapper.selectList(any())).thenReturn(List.of(
+                at(row(1L, 51L, MARK_UNDER, "-10.00", 10, 0), 95L), at(row(1L, 52L, MARK_UNDER, "-10.00", 11, 0), 95L),
+                at(row(2L, 53L, MARK_UNDER, "-10.00", 12, 0), 95L), at(row(2L, 54L, MARK_UNDER, "-10.00", 12, 0), 95L),
+                now(row(2L, 55L, MARK_UNDER, "-10.00", 12, 0)),
+                at(row(3L, 61L, MARK_UNDER, "-10.00", 10, 0), 95L), at(row(3L, 62L, MARK_UNDER, "-10.00", 11, 0), 95L),
+                at(row(4L, 63L, MARK_UNDER, "-10.00", 12, 0), 95L), at(row(4L, 64L, MARK_UNDER, "-10.00", 12, 0), 95L),
+                now(row(4L, 65L, MARK_UNDER, "-10.00", 12, 0))));
+
+        List<ExperienceLedger.Change> changes = ledger.settle(7L, 1, 100L, true, AgentLang.ZH);
+
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.DEMOTED, "类30"));
+        assertThat(g).extracting(AiTraderExperienceGroup::getKind, AiTraderExperienceGroup::getPromoted,
+                AiTraderExperienceGroup::getSegmentReviewId).containsExactly(KIND_HYPOTHESIS, false, 100L);
+        assertThat(rule.getKind()).isEqualTo(KIND_HYPOTHESIS);
+        assertThat(rule.getSegmentNo()).isEqualTo(1);
+        assertThat(hyp.getSegmentNo()).isZero();
+        assertThat(guarded.getKind()).isEqualTo(KIND_RULE);
+
+        // 复盘下一篇写「归入 类30 ｜ #1」（#1 本来就在里面）
+        when(expMapper.selectById(1L)).thenReturn(rule);
+        when(groupMapper.selectById(30L)).thenReturn(g);
+        ledger.apply(7L, 1, 101L, List.of(new ExperienceLedger.MoveToGroup(30L, List.of(1L))), AgentLang.ZH, TRADES);
+
+        assertThat(g.getKind()).isEqualTo(KIND_HYPOTHESIS);
     }
 
     // ==================== 账 ====================
@@ -511,6 +845,43 @@ class ExperienceLedgerTest {
 
         assertThat(t.under()).isEqualTo(1);
         assertThat(t.net()).isEqualByComparingTo("10");
+    }
+
+    /**
+     * 大类的账：下面现役条目名下的单子合起来，同一笔挂在两条下面只算一次；转正那份只算能转正的格子、
+     * 去掉各条新增时自带的（记它的复盘就是建这条的那篇）、只算大类当前段的（这一段从复盘 95 之后算）；不在大类里的、主人标了不算数的不算
+     */
+    @Test
+    void groupTallyAddsUpItsEntriesCountingEachTradeOnce() {
+        AiTraderExperienceGroup g = group(30L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        g.setSegmentReviewId(95L);
+        AiTraderExperience a = member(1L, 30L, DIR_RESTRICTION);
+        a.setCreatedReviewId(96L);
+        AiTraderExperience b = member(2L, 30L, DIR_RESTRICTION);
+        AiTraderExperience legacy = member(3L, 30L, DIR_RESTRICTION);
+        legacy.setSlot(AiTraderExperience.SLOT_FAIL_DEF);
+        AiTraderExperience outside = exp(4L, KIND_HYPOTHESIS, DIR_RESTRICTION, null);
+        when(tradeMapper.selectList(any())).thenReturn(List.of(
+                at(row(1L, 41L, MARK_UNDER, "-10.00", 10, 0), 96L),
+                at(row(1L, 42L, MARK_UNDER, "-20.00", 11, 0), 97L),
+                at(row(2L, 42L, MARK_UNDER, "-20.00", 11, 0), 98L),
+                at(row(2L, 43L, MARK_UNDER, "5.00", 12, 0), 90L),
+                at(row(3L, 44L, MARK_UNDER, "-7.00", 12, 0), 99L),
+                at(row(2L, 45L, MARK_UNDER, "-3.00", 13, 0), 99L),
+                at(row(4L, 46L, MARK_UNDER, "-9.00", 13, 0), 99L)));
+        when(planStore.stalePositionIds(7L)).thenReturn(Set.of(45L));
+
+        ExperienceLedger.Tally t = ledger.groupTallies(List.of(g), List.of(a, b, legacy, outside)).get(30L);
+
+        // 合起来是 41、42、43、44 四笔
+        assertThat(t.under()).isEqualTo(4);
+        assertThat(t.losses()).isEqualTo(3);
+        assertThat(t.net()).isEqualByComparingTo("-32.00");
+        assertThat(t.days()).isEqualTo(3);
+        // 转正那份只剩 42
+        assertThat(t.segmentUnder()).isEqualTo(1);
+        assertThat(t.segmentNet()).isEqualByComparingTo("-20.00");
+        assertThat(t.segmentDays()).isEqualTo(1);
     }
 
     /** 金额：两位小数（四舍五入），零和正数带 + */
@@ -578,6 +949,40 @@ class ExperienceLedgerTest {
         assertThat(ledger.render(7L, 1, AgentLang.EN)).isNull();
     }
 
+    /**
+     * 转正的大类一行（类编号、合起来的账，同一笔只算一次）下面缩进列它的全部条目（各自的账，没写类型的写通用）；
+     * 没转正的大类和它的条目都不出现；没归类的照旧按单子类型分组，排在大类后面
+     */
+    @Test
+    void renderShowsRuleGroupsWithEveryEntryBeforeTheSingles() {
+        AiTraderExperienceGroup shownGroup = group(30L, KIND_RULE, DIR_RESTRICTION);
+        shownGroup.setName("低 ADX 时不市价追空");
+        AiTraderExperienceGroup hidden = group(31L, KIND_HYPOTHESIS, DIR_OPPORTUNITY);
+        AiTraderExperience a = member(1L, 30L, DIR_RESTRICTION);
+        a.setText("1h ADX 低于 20 → 不市价追空");
+        AiTraderExperience b = member(2L, 30L, DIR_RESTRICTION);
+        b.setPlayType(null);
+        b.setText("15m 缩量收破支撑 → 等下一根放量再空");
+        AiTraderExperience c = member(3L, 31L, DIR_OPPORTUNITY);
+        AiTraderExperience single = exp(4L, KIND_RULE, DIR_OPPORTUNITY, "PULLBACK");
+        single.setText("回踩不破再挂多");
+        when(groupMapper.selectList(any())).thenReturn(List.of(shownGroup, hidden));
+        when(expMapper.selectList(any())).thenReturn(List.of(a, b, c, single));
+        when(tradeMapper.selectList(any())).thenReturn(List.of(
+                row(1L, 11L, MARK_UNDER, "-30.00", 10, 0), row(2L, 11L, MARK_UNDER, "-30.00", 10, 0),
+                row(2L, 12L, MARK_UNDER, "-5.50", 11, 0), row(3L, 13L, MARK_UNDER, "6.00", 11, 0),
+                row(4L, 14L, MARK_UNDER, "8.00", 11, 0)));
+
+        assertThat(ledger.render(7L, 1, AgentLang.ZH)).isEqualTo("""
+                【经验账本】
+                类30 规律·限制型 ｜ 低 ADX 时不市价追空 ｜ 违反 2 笔，赚 0 亏 2，合计 -35.50 USDT
+                  #1 BREAKOUT ｜ 1h ADX 低于 20 → 不市价追空 ｜ 违反 1 笔，合计 -30.00 USDT
+                  #2 通用 ｜ 15m 缩量收破支撑 → 等下一根放量再空 ｜ 违反 2 笔，合计 -35.50 USDT
+                〔PULLBACK〕
+                #4 规律·机会型 ｜ 回踩不破再挂多 ｜ 照做 1 笔，赚 1 亏 0，合计 +8.00 USDT
+                """);
+    }
+
     /** writeMemory：渲染文本按列写 ai_trader.memory；账本空了而 memory 是旧渲染文本时写 null 清空 */
     @Test
     void writeMemoryWritesRenderedTextByColumn() {
@@ -603,17 +1008,29 @@ class ExperienceLedgerTest {
     // ==================== 开新局 / 清理 / 主人操作 ====================
 
     /**
-     * 开新局带入：条目复制到新局，种类、段号、钉住、状态、退役原因、引用计数照搬，来源指回旧行，闲置清零、不挂复盘行；
-     * 名下单子行复制到新条目上，主人标了不算数的不带
+     * 开新局带入：大类和条目都复制到新局，种类、段号、钉住、状态、退役原因、引用计数、建它的复盘照搬（新增时自带的单子靠它认），
+     * 条目的来源指回旧行、挂到复制出来的大类上，闲置清零；名下单子行复制到新条目上，主人标了不算数的不带
      */
     @Test
-    void carryOverCopiesEntriesWithTheirTradesExceptStaleOnes() {
+    void carryOverCopiesGroupsAndEntriesWithTheirTradesExceptStaleOnes() {
+        AiTraderExperienceGroup group = group(30L, KIND_RULE, DIR_EXECUTION);
+        group.setSegmentReviewId(85L);
+        group.setIdleReviews(4);
+        group.setCreatedReviewId(70L);
+        group.setPromoted(true);
+        when(groupMapper.selectList(any())).thenReturn(List.of(group));
+        when(groupMapper.insert(any(AiTraderExperienceGroup.class))).thenAnswer(inv -> {
+            ((AiTraderExperienceGroup) inv.getArgument(0)).setId(60L);
+            return 1;
+        });
         AiTraderExperience rule = exp(5L, KIND_RULE, DIR_EXECUTION, "PULLBACK");
         rule.setSegmentNo(1);
         rule.setIdleReviews(6);
         rule.setPinned(true);
         rule.setCitedOpen(3);
         rule.setCitedHold(1);
+        rule.setCreatedReviewId(80L);
+        rule.setGroupId(30L);
         AiTraderExperience gone = exp(6L, KIND_HYPOTHESIS, DIR_OPPORTUNITY, "BREAKOUT");
         gone.setStatus(STATUS_RETIRED);
         gone.setRetireReason("连续 10 篇复盘名下没有新单子，代码退役");
@@ -640,11 +1057,20 @@ class ExperienceLedgerTest {
         assertThat(c.getPinned()).isTrue();
         assertThat(c.getCitedOpen()).isEqualTo(3);
         assertThat(c.getSourceId()).isEqualTo(5L);
-        assertThat(c.getCreatedReviewId()).isNull();
+        assertThat(c.getCreatedReviewId()).isEqualTo(80L);
+        assertThat(c.getGroupId()).isEqualTo(60L);
         AiTraderExperience r = copy.getAllValues().get(1);
         assertThat(r.getStatus()).isEqualTo(STATUS_RETIRED);
         assertThat(r.getRetireReason()).isEqualTo("连续 10 篇复盘名下没有新单子，代码退役");
         assertThat(r.getSourceId()).isEqualTo(6L);
+        assertThat(r.getGroupId()).isNull();
+        ArgumentCaptor<AiTraderExperienceGroup> g = ArgumentCaptor.forClass(AiTraderExperienceGroup.class);
+        verify(groupMapper).insert(g.capture());
+        assertThat(g.getValue()).extracting(AiTraderExperienceGroup::getRoundNo, AiTraderExperienceGroup::getKind,
+                        AiTraderExperienceGroup::getPromoted, AiTraderExperienceGroup::getSegmentReviewId,
+                        AiTraderExperienceGroup::getIdleReviews, AiTraderExperienceGroup::getCreatedReviewId,
+                        AiTraderExperienceGroup::getName)
+                .containsExactly(2, KIND_RULE, true, 85L, 0, 70L, "g30");
         ArgumentCaptor<AiTraderExperienceTrade> rows = ArgumentCaptor.forClass(AiTraderExperienceTrade.class);
         verify(tradeMapper).insertIgnore(rows.capture());
         assertThat(rows.getValue().getExperienceId()).isEqualTo(50L);
@@ -652,9 +1078,9 @@ class ExperienceLedgerTest {
         assertThat(rows.getValue().getSegmentNo()).isEqualTo(1);
     }
 
-    /** 清旧局：条目与它们名下的单子一起删；没东西可删就一条 delete 都不发 */
+    /** 清旧局：大类、条目与条目名下的单子一起删；没有条目就不发删条目和单子的 delete */
     @Test
-    void purgeDeletesEntriesWithTheirTrades() {
+    void purgeDeletesGroupsAndEntriesWithTheirTrades() {
         when(expMapper.selectList(any())).thenReturn(List.of(
                 exp(5L, KIND_RULE, DIR_EXECUTION, "PULLBACK"),
                 exp(6L, KIND_FINDING, DIR_EXECUTION, null)));
@@ -663,10 +1089,12 @@ class ExperienceLedgerTest {
 
         verify(tradeMapper).delete(any());
         verify(expMapper).deleteByIds(List.of(5L, 6L));
+        verify(groupMapper).delete(any());
 
         when(expMapper.selectList(any())).thenReturn(List.of());
         ledger.purgeAll(8L);
         verify(expMapper, never()).deleteByIds(List.of());
+        verify(groupMapper, times(2)).delete(any());
     }
 
     /** 主人复活：回到现役，闲置清零 */
@@ -678,6 +1106,56 @@ class ExperienceLedgerTest {
 
         assertThat(ledger.revive(7L, 5L)).isTrue();
         assertThat(updateSets()).anyMatch(s -> s.contains("status=") && s.contains("idle_reviews="));
+    }
+
+    /** 主人停用一条：从大类里拿出来，大类还剩条目就留着；退役大类下面一条都不剩的不能恢复 */
+    @Test
+    void retiringAnEntryTakesItOutOfItsGroup() {
+        AiTraderExperience e = member(5L, 31L, DIR_RESTRICTION);
+        AiTraderExperienceGroup g = group(31L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperienceGroup gone = group(32L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        gone.setStatus(STATUS_RETIRED);
+        when(expMapper.selectById(5L)).thenReturn(e);
+        when(groupMapper.selectById(31L)).thenReturn(g);
+        when(groupMapper.selectById(32L)).thenReturn(gone);
+        // 31 号还剩 #6
+        when(expMapper.selectList(any())).thenReturn(List.of(member(6L, 31L, DIR_RESTRICTION)));
+
+        assertThat(ledger.retireByOwner(7L, 5L, "主人手动停用")).isTrue();
+
+        assertThat(e.getGroupId()).isNull();
+        assertThat(updateSets()).anyMatch(s -> s.contains("status=") && s.contains("group_id="));
+        verify(groupMapper, never()).deleteById(any(Long.class));
+
+        when(expMapper.selectList(any())).thenReturn(List.of());
+        assertThat(ledger.reviveGroup(7L, 32L)).isFalse();
+    }
+
+    /**
+     * 主人删大类只拆类：现役大类下面的条目退回没归类、闲置从头数；退役大类下面随它失效的条目退役，理由照大类的。
+     * 条目和名下单子都不删
+     */
+    @Test
+    void ownerDeletingAGroupOnlyTakesItApart() {
+        AiTraderExperienceGroup live = group(30L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        AiTraderExperienceGroup gone = group(31L, KIND_HYPOTHESIS, DIR_RESTRICTION);
+        gone.setStatus(STATUS_RETIRED);
+        gone.setRetireReason("和类30 重复");
+        when(groupMapper.selectById(30L)).thenReturn(live);
+        when(groupMapper.selectById(31L)).thenReturn(gone);
+        when(expMapper.selectList(any())).thenReturn(List.of(member(1L, 30L, DIR_RESTRICTION)),
+                List.of(member(2L, 31L, DIR_RESTRICTION)));
+
+        assertThat(ledger.deleteGroup(7L, 30L)).isTrue();
+        assertThat(ledger.deleteGroup(7L, 31L)).isTrue();
+
+        List<String> sets = updateSets();
+        assertThat(sets.get(0)).contains("group_id=").contains("idle_reviews=").doesNotContain("status=");
+        assertThat(sets.get(1)).contains("group_id=").contains("status=").contains("retire_reason=");
+        verify(groupMapper).deleteById(30L);
+        verify(groupMapper).deleteById(31L);
+        verify(expMapper, never()).deleteById(any(Long.class));
+        verify(tradeMapper, never()).delete(any());
     }
 
     @Test
@@ -701,6 +1179,43 @@ class ExperienceLedgerTest {
         ArgumentCaptor<LambdaUpdateWrapper<AiTraderExperience>> cap = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
         verify(expMapper, atLeast(0)).update(isNull(), cap.capture());
         return cap.getAllValues().stream().map(LambdaUpdateWrapper::getSqlSet).toList();
+    }
+
+    /** 到目前为止发给 groupMapper 的按列更新，每条取 set 子句 */
+    private List<String> groupUpdateSets() {
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<LambdaUpdateWrapper<AiTraderExperienceGroup>> cap = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
+        verify(groupMapper, atLeast(0)).update(isNull(), cap.capture());
+        return cap.getAllValues().stream().map(LambdaUpdateWrapper::getSqlSet).toList();
+    }
+
+    /** 一个现役大类，类名 g + 编号，没自己按账转正过 */
+    private static AiTraderExperienceGroup group(long id, String kind, String direction) {
+        AiTraderExperienceGroup g = new AiTraderExperienceGroup();
+        g.setId(id);
+        g.setTraderId(7L);
+        g.setRoundNo(1);
+        g.setName("g" + id);
+        g.setKind(kind);
+        g.setPromoted(false);
+        g.setDirection(direction);
+        g.setStatus(STATUS_ACTIVE);
+        g.setIdleReviews(0);
+        g.setPinned(false);
+        return g;
+    }
+
+    /** 挂在大类下面的一条假设 */
+    private static AiTraderExperience member(long id, long groupId, String direction) {
+        AiTraderExperience e = exp(id, KIND_HYPOTHESIS, direction, "BREAKOUT");
+        e.setGroupId(groupId);
+        return e;
+    }
+
+    /** 改成某篇复盘记的 */
+    private static AiTraderExperienceTrade at(AiTraderExperienceTrade r, long reviewId) {
+        r.setReviewId(reviewId);
+        return r;
     }
 
     private static ExperienceLedger.Mark mark(String mark, long positionId) {

@@ -10,7 +10,6 @@ import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
-import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.toolkit.BeijingTime;
@@ -19,6 +18,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -53,8 +53,8 @@ import static com.mawai.wiibagent.learning.CaseFileRenderer.signed;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 统一复盘的素材组装（纯代码）：战绩表、本局论点战绩、本批单子（开头一张行情判断 × 结局的表，每笔事实表加它的单笔复盘正文，
- * 按结局分组）、本期行情、盯盘布防、经验账本。事实裁定归代码、模型只解读。
+ * 统一复盘的素材组装（纯代码）：战绩表、本局论点战绩、本批单子（按平仓先后，每笔事实表加它的单笔复盘正文；分组由复盘模型自己定）、
+ * 本期行情、盯盘布防、经验账本。事实裁定归代码、模型只解读。
  * <p>
  * 本批单子：有成功的单笔复盘、还没进过统一复盘、主人没忽略、平仓不晚于窗口右端的单子。
  * 行情、盯盘布防、撤掉的限价档、战绩表的权益看窗口 (fromMs, toMs]，窗口由 {@link ReviewRunner} 定，右端在 24 小时之前。
@@ -180,7 +180,8 @@ public class ReviewMaterialAssembler {
                 .sorted(Comparator.comparing(FuturesPositionDTO::getUpdatedAt))
                 .limit(MAX_BATCH)
                 .map(p -> caseFiles.build(p, planByPosition.get(p.getId()))).toList();
-        List<AiTraderExperience> active = ledger.active(trader.getId(), trader.getRoundNo());
+        ExperienceLedger.Live live = ledger.live(trader.getId(), trader.getRoundNo());
+        List<AiTraderExperience> active = live.entries();
         Map<Long, List<ExperienceLedger.Classify>> lines = new LinkedHashMap<>();
         Map<Long, Set<Long>> gaps = new LinkedHashMap<>();
         for (CaseFileBuilder.TradeCase c : cases) {
@@ -203,7 +204,7 @@ public class ReviewMaterialAssembler {
                         heldOutside(plans, fetched, held, inBatch, fromMs, toMs), lang),
                 marketBlock(trader, fromMs, toMs, lang),
                 watchBlock(trader, plans, fromMs, toMs, lang),
-                ledgerBlock(trader, active, ExperienceLedger.mergeDebriefs(lines, active), cases, lang),
+                ledgerBlock(trader, live, ExperienceLedger.mergeDebriefs(lines, active), cases, lang),
                 periodTrades(trader, cases),
                 lines, gaps, active,
                 cases.stream().map(c -> c.plan().getId()).toList());
@@ -345,7 +346,7 @@ public class ReviewMaterialAssembler {
     // ==================== 本批单子 ====================
 
     /**
-     * 开头一张开仓时写的行情判断 × 结局的表，再按结局分组，每笔是事实表加它的单笔复盘正文（标着平仓后多久做的），
+     * 本批单子按平仓先后列出，代码不分组（分组由复盘模型自己定）；每笔是事实表加它的单笔复盘正文（标着平仓后多久做的），
      * 复盘之后才新增的条目列在正文下面；末尾是本批重放汇总、窗口里没成交就撤掉的限价档、窗口里持有过但不在本批的仓位
      */
     private String casesBlock(List<CaseFileBuilder.TradeCase> cases, Map<Long, AiTraderDecision> debriefs,
@@ -355,24 +356,17 @@ public class ReviewMaterialAssembler {
                 Map.of("guide", caseRenderer.guide(lang)))).append('\n');
         if (cases.isEmpty()) {
             sb.append(prompts.get(lang, "reviewer.label.casesNone")).append('\n');
-        } else {
-            sb.append(marketByEnding(cases, lang));
         }
-        for (CaseFileBuilder.EndingGroup g : CaseFileBuilder.groups(cases)) {
-            sb.append(prompts.get(lang, "reviewer.label.caseGroup", Map.of(
-                    "ending", endingName(g.ending(), lang),
-                    "n", g.trades().size(), "wins", g.wins(), "net", signed(g.net().setScale(0, RoundingMode.HALF_UP))))).append('\n');
-            for (CaseFileBuilder.TradeCase c : g.trades()) {
-                AiTraderDecision d = debriefs.get(c.pos().getId());
-                sb.append(caseRenderer.render(c, lang));
-                sb.append(prompts.get(lang, "reviewer.label.caseDebrief", Map.of("after", CaseFileRenderer.humanize(prompts,
-                        d.getWakeTime() - TradePairing.msOf(c.pos().getUpdatedAt()), lang)))).append('\n');
-                parser.debriefBody(d.getReasoning()).lines().forEach(line -> sb.append("    ").append(line).append('\n'));
-                Set<Long> gap = gaps.get(c.pos().getId());
-                if (gap != null) {
-                    sb.append(prompts.get(lang, "reviewer.label.caseGap", Map.of("ids", gap.stream().map(id -> "#" + id)
-                            .collect(Collectors.joining(prompts.get(lang, "reviewer.label.listSep")))))).append('\n');
-                }
+        for (CaseFileBuilder.TradeCase c : cases) {
+            AiTraderDecision d = debriefs.get(c.pos().getId());
+            sb.append(caseRenderer.render(c, lang));
+            sb.append(prompts.get(lang, "reviewer.label.caseDebrief", Map.of("after", CaseFileRenderer.humanize(prompts,
+                    d.getWakeTime() - TradePairing.msOf(c.pos().getUpdatedAt()), lang)))).append('\n');
+            parser.debriefBody(d.getReasoning()).lines().forEach(line -> sb.append("    ").append(line).append('\n'));
+            Set<Long> gap = gaps.get(c.pos().getId());
+            if (gap != null) {
+                sb.append(prompts.get(lang, "reviewer.label.caseGap", Map.of("ids", gap.stream().map(id -> "#" + id)
+                        .collect(Collectors.joining(prompts.get(lang, "reviewer.label.listSep")))))).append('\n');
             }
         }
         List<CaseFileBuilder.Replay> replays = cases.stream()
@@ -408,42 +402,6 @@ public class ReviewMaterialAssembler {
                     "entry", entryPrice(h.plan(), h.pos(), lang),
                     "state", prompts.get(lang, h.closedInWindow() ? "reviewer.label.heldClosed" : "reviewer.label.heldOpen"))))
                     .append('\n');
-        }
-        return sb.toString();
-    }
-
-    /** 结局的叫法 */
-    private String endingName(CaseFileBuilder.Ending ending, AgentLang lang) {
-        return prompts.get(lang, "reviewer.label.ending." + ending.name().toLowerCase(Locale.ROOT));
-    }
-
-    /**
-     * 开仓时写的行情判断 × 结局的表：行是本批出现过的行情判断（单边、震荡、说不准、老计划没写），列是四种结局，
-     * 格子是笔数和净额，没有单子的格子写"—"
-     */
-    private String marketByEnding(List<CaseFileBuilder.TradeCase> cases, AgentLang lang) {
-        String none = prompts.get(lang, "reviewer.label.none");
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.matrixHeader")).append('\n')
-                .append("| ").append(prompts.get(lang, "reviewer.label.matrixCorner"));
-        for (CaseFileBuilder.Ending ending : CaseFileBuilder.Ending.values()) {
-            sb.append(" | ").append(endingName(ending, lang));
-        }
-        sb.append(" |\n|---").append("|---".repeat(CaseFileBuilder.Ending.values().length)).append("|\n");
-        List<String> states = new ArrayList<>(TradeGuard.MARKET_STATES);
-        states.add(null);
-        for (String state : states) {
-            List<CaseFileBuilder.TradeCase> row = cases.stream()
-                    .filter(c -> Objects.equals(c.plan().getMarketState(), state)).toList();
-            if (row.isEmpty()) {
-                continue;
-            }
-            sb.append("| ").append(caseRenderer.marketState(state, lang));
-            for (CaseFileBuilder.Ending ending : CaseFileBuilder.Ending.values()) {
-                List<CaseFileBuilder.TradeCase> cell = row.stream().filter(c -> c.ending() == ending).toList();
-                sb.append(" | ").append(cell.isEmpty() ? none : prompts.get(lang, "reviewer.label.matrixCell", Map.of(
-                        "n", cell.size(), "net", signed(CaseFileBuilder.net(cell).setScale(0, RoundingMode.HALF_UP)))));
-            }
-            sb.append(" |\n");
         }
         return sb.toString();
     }
@@ -756,12 +714,20 @@ public class ReviewMaterialAssembler {
 
     // ==================== 经验账本 ====================
 
-    private String ledgerBlock(AiTrader t, List<AiTraderExperience> active, List<ExperienceLedger.Classify> classifies,
+    /**
+     * 账本块：大类一行（合起来的账和转正算的账）下面缩进列它的条目，再是没归类的条目；每条下面是本批归到它那里的单子。
+     * 主人钉住、下面空了的大类也列出来（可以再归进去）。末尾是已记录的发现、退役名单（条目和大类，大类下面列着随它失效的条目）
+     */
+    private String ledgerBlock(AiTrader t, ExperienceLedger.Live live, List<ExperienceLedger.Classify> classifies,
                                List<CaseFileBuilder.TradeCase> cases, AgentLang lang) {
-        List<AiTraderExperience> entries = active.stream()
-                .filter(e -> !AiTraderExperience.KIND_FINDING.equals(e.getKind())).toList();
+        List<AiTraderExperience> entries = live.lessons();
+        List<AiTraderExperienceGroup> groups = live.groups();
+        Map<Long, List<AiTraderExperience>> members = new LinkedHashMap<>();
+        entries.stream().filter(e -> e.getGroupId() != null)
+                .forEach(e -> members.computeIfAbsent(e.getGroupId(), k -> new ArrayList<>()).add(e));
+        List<AiTraderExperience> singles = entries.stream().filter(e -> e.getGroupId() == null).toList();
         StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.ledgerHeader",
-                Map.of("n", entries.size()))).append('\n');
+                Map.of("n", entries.size(), "g", members.size(), "u", singles.size()))).append('\n');
         if (entries.isEmpty()) {
             sb.append(prompts.get(lang, "reviewer.label.ledgerEmpty")).append('\n');
         }
@@ -770,22 +736,34 @@ public class ReviewMaterialAssembler {
         Map<Long, CaseFileBuilder.TradeCase> caseByPosition = cases.stream()
                 .collect(Collectors.toMap(c -> c.pos().getId(), c -> c));
         Map<Long, ExperienceLedger.Tally> tallies = ledger.tallies(entries);
-        for (AiTraderExperience e : entries) {
-            sb.append(prompts.get(lang, "reviewer.label.ledgerRow", Map.of(
-                    "id", e.getId(),
-                    "kind", prompts.get(lang, "trader.label.ledgerKind." + e.getKind().toLowerCase(Locale.ROOT)),
-                    "slot", prompts.get(lang, "reviewer.op.slot." + ExperienceLedger.slotKey(e.getSlot())),
-                    "dir", prompts.get(lang, "reviewer.op.dir." + e.getDirection().toLowerCase(Locale.ROOT)),
-                    "play", e.getPlayType() == null ? prompts.get(lang, "reviewer.op.general") : e.getPlayType(),
-                    "text", e.getText(),
-                    "tally", tallyText(e, tallies.get(e.getId()), lang),
-                    "evidence", nullSafe(e.getEvidence())))).append('\n');
+        Map<Long, ExperienceLedger.Tally> groupTallies = ledger.groupTallies(groups, entries);
+        for (AiTraderExperienceGroup g : groups) {
+            List<AiTraderExperience> list = members.getOrDefault(g.getId(), List.of());
+            sb.append(prompts.get(lang, "reviewer.label.ledgerGroupRow", Map.of(
+                    "ref", ExperienceLedger.groupRef(prompts, g.getId(), lang),
+                    "kind", prompts.get(lang, "trader.label.ledgerKind." + g.getKind().toLowerCase(Locale.ROOT)),
+                    "dir", prompts.get(lang, "reviewer.op.dir." + g.getDirection().toLowerCase(Locale.ROOT)),
+                    "name", g.getName(),
+                    "tally", groupTallyText(g, groupTallies.get(g.getId()), lang)))).append('\n');
+            for (AiTraderExperience e : list) {
+                sb.append("  ").append(entryRow(e, memberTallyText(e, tallies.get(e.getId()), lang), lang)).append('\n');
+                List<ExperienceLedger.Mark> marks = sorted.get(e.getId());
+                if (marks != null) {
+                    sb.append("  ").append(sortedLine(marks, caseByPosition, lang)).append('\n');
+                }
+            }
+        }
+        if (!groups.isEmpty() && !singles.isEmpty()) {
+            sb.append(prompts.get(lang, "reviewer.label.ledgerUngrouped")).append('\n');
+        }
+        for (AiTraderExperience e : singles) {
+            sb.append(entryRow(e, tallyText(e, tallies.get(e.getId()), lang), lang)).append('\n');
             List<ExperienceLedger.Mark> marks = sorted.get(e.getId());
             if (marks != null) {
                 sb.append(sortedLine(marks, caseByPosition, lang)).append('\n');
             }
         }
-        List<AiTraderExperience> findings = active.stream()
+        List<AiTraderExperience> findings = live.entries().stream()
                 .filter(e -> AiTraderExperience.KIND_FINDING.equals(e.getKind())).toList();
         if (!findings.isEmpty()) {
             sb.append(prompts.get(lang, "reviewer.label.findingsHeader")).append('\n');
@@ -795,14 +773,40 @@ public class ReviewMaterialAssembler {
             }
         }
         List<AiTraderExperience> retired = ledger.retired(t.getId(), t.getRoundNo());
-        if (!retired.isEmpty()) {
+        List<AiTraderExperienceGroup> retiredGroups = ledger.retiredGroups(t.getId(), t.getRoundNo());
+        if (!retired.isEmpty() || !retiredGroups.isEmpty()) {
             sb.append(prompts.get(lang, "reviewer.label.retiredHeader")).append('\n');
             for (AiTraderExperience r : retired) {
                 sb.append(prompts.get(lang, "reviewer.label.retiredRow", Map.of(
                         "id", r.getId(), "text", r.getText(), "reason", nullSafe(r.getRetireReason())))).append('\n');
             }
+            // 随大类失效的条目自己还是现役状态，列在大类下面
+            Map<Long, List<AiTraderExperience>> gone = ledger.members(retiredGroups.stream().map(AiTraderExperienceGroup::getId).toList())
+                    .stream().collect(Collectors.groupingBy(AiTraderExperience::getGroupId, LinkedHashMap::new, Collectors.toList()));
+            for (AiTraderExperienceGroup g : retiredGroups) {
+                sb.append(prompts.get(lang, "reviewer.label.retiredGroupRow", Map.of(
+                        "ref", ExperienceLedger.groupRef(prompts, g.getId(), lang), "name", g.getName(),
+                        "reason", nullSafe(g.getRetireReason())))).append('\n');
+                for (AiTraderExperience e : gone.getOrDefault(g.getId(), List.of())) {
+                    sb.append(prompts.get(lang, "reviewer.label.retiredMemberRow", Map.of(
+                            "id", e.getId(), "text", e.getText()))).append('\n');
+                }
+            }
         }
         return sb.toString();
+    }
+
+    /** 一条经验的行：编号、种类、格子、方向、单子类型、正文、账、证据 */
+    private String entryRow(AiTraderExperience e, String tally, AgentLang lang) {
+        return prompts.get(lang, "reviewer.label.ledgerRow", Map.of(
+                "id", e.getId(),
+                "kind", prompts.get(lang, "trader.label.ledgerKind." + e.getKind().toLowerCase(Locale.ROOT)),
+                "slot", prompts.get(lang, "reviewer.op.slot." + ExperienceLedger.slotKey(e.getSlot())),
+                "dir", prompts.get(lang, "reviewer.op.dir." + e.getDirection().toLowerCase(Locale.ROOT)),
+                "play", e.getPlayType() == null ? prompts.get(lang, "reviewer.op.general") : e.getPlayType(),
+                "text", e.getText(),
+                "tally", tally,
+                "evidence", nullSafe(e.getEvidence())));
     }
 
     /** 条目行下面那一行：本批单笔复盘归到它这里的单子，按标记分开（名下、引用不符、守、破） */
@@ -830,6 +834,39 @@ public class ReviewMaterialAssembler {
             return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of("kept", t.kept(), "broken", t.broken()));
         }
         return prompts.get(lang, "reviewer.label.ledgerTally", Map.of(
+                "n", t.under(),
+                "wins", t.wins(),
+                "losses", t.losses(),
+                "net", ExperienceLedger.money(t.net()),
+                "days", t.days(),
+                "segN", t.segmentUnder(),
+                "segNet", ExperienceLedger.money(t.segmentNet()),
+                "segDays", t.segmentDays(),
+                "miscited", t.miscited() > 0
+                        ? prompts.get(lang, "reviewer.label.ledgerTallyMiscited", Map.of("m", t.miscited())) : ""));
+    }
+
+    /** 大类下面一条的账：执行缺口是守几次破几次；其余只给名下累计（转正、降级看大类，没有自己的段） */
+    private String memberTallyText(AiTraderExperience e, ExperienceLedger.Tally t, AgentLang lang) {
+        if (AiTraderExperience.KIND_GAP.equals(e.getKind())) {
+            return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of("kept", t.kept(), "broken", t.broken()));
+        }
+        return prompts.get(lang, "reviewer.label.ledgerMemberTally", Map.of(
+                "n", t.under(),
+                "wins", t.wins(),
+                "losses", t.losses(),
+                "net", ExperienceLedger.money(t.net()),
+                "days", t.days(),
+                "miscited", t.miscited() > 0
+                        ? prompts.get(lang, "reviewer.label.ledgerTallyMiscited", Map.of("m", t.miscited())) : ""));
+    }
+
+    /** 大类的账：执行缺口类是合起来守几次破几次；其余是合起来的名下累计，加上转正算的那份 */
+    private String groupTallyText(AiTraderExperienceGroup g, ExperienceLedger.Tally t, AgentLang lang) {
+        if (AiTraderExperience.KIND_GAP.equals(g.getKind())) {
+            return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of("kept", t.kept(), "broken", t.broken()));
+        }
+        return prompts.get(lang, "reviewer.label.ledgerGroupTally", Map.of(
                 "n", t.under(),
                 "wins", t.wins(),
                 "losses", t.losses(),

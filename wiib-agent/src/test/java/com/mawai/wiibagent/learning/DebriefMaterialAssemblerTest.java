@@ -13,6 +13,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
+import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
@@ -62,6 +63,11 @@ class DebriefMaterialAssemblerTest {
     private final DebriefMaterialAssembler assembler = new DebriefMaterialAssembler(decisionMapper, prompts,
             new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts), ledger,
             new DecisionText(prompts), tradeRecords);
+
+    {
+        // 没单独桩的测试，账本是空的
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(), List.of()));
+    }
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -420,10 +426,11 @@ class DebriefMaterialAssemblerTest {
     @Test
     void ledgerBlockListsActiveEntriesAndWhatTheOpeningRoundCited() {
         when(decisionMapper.selectList(any())).thenReturn(List.of());
-        when(ledger.active(7L, 1)).thenReturn(List.of(
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(
                 exp(62L, AiTraderExperience.KIND_RULE, AiTraderExperience.SLOT_ENTRY, AiTraderExperience.DIR_RESTRICTION, "PULLBACK", "破位不挂内侧限价"),
                 exp(61L, AiTraderExperience.KIND_GAP, AiTraderExperience.SLOT_EXEC, AiTraderExperience.DIR_EXECUTION, null, "止损不小于缓冲"),
-                exp(5L, AiTraderExperience.KIND_FINDING, AiTraderExperience.SLOT_RISK, AiTraderExperience.DIR_EXECUTION, null, "指令第六条少赚")));
+                exp(5L, AiTraderExperience.KIND_FINDING, AiTraderExperience.SLOT_RISK, AiTraderExperience.DIR_EXECUTION, null, "指令第六条少赚")),
+                List.of()));
         AiTraderDecision open = row(901L, OPENED, AiTraderDecision.KIND_TRADE,
                 "[{\"tool\":\"open_position\",\"args\":{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"},\"status\":\"ok\"}]",
                 "求证\n" + prompts.get(AgentLang.ZH, "trader.mark.conclusion")
@@ -440,6 +447,28 @@ class DebriefMaterialAssemblerTest {
         when(tradeRecords.openDecisions(any(), any())).thenReturn(Map.of());
         assertThat(assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).ledgerBlock())
                 .endsWith("开仓那轮的结论没有引用账本条目\n");
+    }
+
+    /** 有大类时：类编号和类名作小标题，下面列它的条目，没归类的排在后面另起小标题；归类照旧逐条写 */
+    @Test
+    void ledgerBlockListsEntriesUnderTheirGroups() {
+        when(decisionMapper.selectList(any())).thenReturn(List.of());
+        AiTraderExperience a = exp(11L, AiTraderExperience.KIND_HYPOTHESIS, AiTraderExperience.SLOT_ENTRY,
+                AiTraderExperience.DIR_RESTRICTION, "BREAKOUT", "1h ADX 低于 20 不市价追空");
+        a.setGroupId(30L);
+        AiTraderExperience single = exp(62L, AiTraderExperience.KIND_RULE, AiTraderExperience.SLOT_ENTRY,
+                AiTraderExperience.DIR_RESTRICTION, "PULLBACK", "破位不挂内侧限价");
+        AiTraderExperienceGroup g = new AiTraderExperienceGroup();
+        g.setId(30L);
+        g.setName("低 ADX 时不市价追空");
+        when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(a, single), List.of(g)));
+
+        assertThat(assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).ledgerBlock()).startsWith(
+                "【经验账本】（现役 2 条；归类时用 #编号）\n"
+                        + "〔类30 低 ADX 时不市价追空〕\n"
+                        + "#11 假设 入场条件 限制型 BREAKOUT ｜ 1h ADX 低于 20 不市价追空\n"
+                        + "〔没归类〕\n"
+                        + "#62 规律 入场条件 限制型 PULLBACK ｜ 破位不挂内侧限价\n");
     }
 
     /** 事实表块：块头带读法，下面是这笔的事实表；账本空着也照说 */

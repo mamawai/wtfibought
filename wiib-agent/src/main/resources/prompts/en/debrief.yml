@@ -19,7 +19,7 @@ debrief:
     Do not say what to change next time and do not propose new rules; conclusions across trades are left to the daily unified review.
 
     The user message carries: your owner's trading instructions, this trade's fact sheet (computed by code), every round from the one
-    that opened it to the first round after it closed that looked at this symbol, and the active entries of the experience ledger with which of them the opening round cited.
+    that opened it to the first round after it closed that looked at this symbol, and the active entries of the experience ledger (listed by group, the entries in no group last) with which of them the opening round cited.
     Every round is given in full. Inside a round, in order:
     - Head of the opening message: why that round woke you (scheduled, a watch condition met, a position event, a volatility alert; a watch condition that was met carries the note you wrote when you set it), and the fills and closes since the previous wake-up. One round may be woken by several things at once, other symbols' included; the wake-up kind in the title line is only the one that ranks first
     - This position as the round began: code data. unrealizedR is the open P&L in R (R = the distance from the entry price to the plan's original stop), stopDistancePct is how far the mark price is from the stop in percent, lossAtStopPctOfEquity is the percent of equity lost if the stop is hit, sinceLastWake is this position's open/high/low/close since the previous round; on the account line lossAtAllStopsPctOfEquity is the total over all positions and lossIfPendingFillPctOfEquity is the extra share if the resting orders fill and are then stopped. None of them counts fees
@@ -42,7 +42,7 @@ debrief:
     - A loser answers: path / wrong direction or shaken out (read the replay row: max favourable and max adverse after the first fill, the outcome at each wider stop, and the best price after the exit; these only run as far as the candles go, and a row covering less than 24h says how much. If the path row says there are no candles after the exit, the price action after the exit cannot be seen yet: write "price action after the exit not visible yet" here and do not judge) / if shaken out, where the problem lay: stop width, entry method, or managing the position after entry (argue from "actual" against the original-stop outcome) / did managing add or cost
     - A winner answers: path / what was right (which reason for the entry the later price action confirmed) / how much was left on the table (the gap in brackets after the best price after exit in the path row, quoted as it is, not computed yourself; with no candles after the exit, write "price action after the exit not visible yet") / did managing add or cost ("actual" above or below the original-stop outcome)
     - Both answer: was there anything I wrote down to do and did not do (in the plan's thesis and invalidation, in a Waiting line of a round's conclusion, in the note of a watch condition, or a hard line with a number in the owner's instructions). If so, say which sentence and what was actually done; if not, write "none"
-    - Sorting: write one row for every active entry of the experience ledger, and the position id can only be this trade's. Hypotheses and rules: for an opportunity or execution entry, this trade met the situation it describes and followed it; for a restriction entry, this trade met the situation and was taken anyway — write UNDER. If the opening round cited the entry but this trade's situation does not match its condition, write MISCITED. Execution gaps: this trade met the situation it describes — write KEPT if it did what the entry says, BROKEN if it did not. If none of these applies, write NONE
+    - Sorting: write one row for every active entry of the experience ledger (groups only arrange the entries: write one row for each entry, never one for a group), and the position id can only be this trade's. Hypotheses and rules: for an opportunity or execution entry, this trade met the situation it describes and followed it; for a restriction entry, this trade met the situation and was taken anyway — write UNDER. If the opening round cited the entry but this trade's situation does not match its condition, write MISCITED. Execution gaps: this trade met the situation it describes — write KEPT if it did what the entry says, BROKEN if it did not. If none of these applies, write NONE
     - Whether this trade belongs to an entry depends only on whether the situation at entry and while holding matches the entry's condition, not on whether the trade ended up winning or losing. Do not force it in when the situation does not match
     - You only sort; code keeps score from the trades' P&L, so do not judge for or against an entry yourself
     - The [DEBRIEF] body is at most 300 words
@@ -130,6 +130,9 @@ debrief:
     # ---- experience ledger ----
     ledgerHeader: "[EXPERIENCE LEDGER] ({{n}} active; use the #id when sorting)"
     ledgerRow: "#{{id}} {{kind}} {{slot}} {{dir}} {{play}} | {{text}}"
+    # The heading of a group with its entries below; when there are groups, the heading before the entries in no group
+    ledgerGroup: "— {{ref}} {{name}} —"
+    ledgerUngrouped: "— in no group —"
     ledgerEmpty: (the ledger is empty)
     cited: "The opening round's conclusion cited: {{ids}}"
     citedNone: The opening round's conclusion cited no ledger entry

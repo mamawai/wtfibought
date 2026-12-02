@@ -146,8 +146,8 @@ class ReviewRunnerTest {
     private static final String OUTPUT = """
             【本期复盘】
             战绩：起始权益 10000.00 → 期末权益 9800.00，期间收益率 -2.00%
-            没到过 +0.5R（2 笔，1 胜，净 -300）
-            病因：赢的那笔是限价等回踩，亏的那笔是市价追
+            分组：回踩 1h EMA20 进场 ｜ 42
+            分析：赢的那笔是限价等回踩，亏的那笔是市价追
             机会：没错过
             【经验更新】
             #9 名下 42 ｜ 止损放在 1.2 个 ATR
@@ -187,7 +187,7 @@ class ReviewRunnerTest {
         assertThat(d.getWakeTime()).isEqualTo(BOUNDARY);
         assertThat(d.getIntervalCode()).isEqualTo("1d");
         // 正文 + 更新表整篇存进 REVIEW 行，公开上时间线
-        assertThat(d.getReasoning()).contains("病因").contains("新增 PULLBACK");
+        assertThat(d.getReasoning()).contains("分析：").contains("新增 PULLBACK");
         assertThat(d.getEquity()).isNull();
         assertThat(d.getError()).isNull();
         assertThat(d.getModelCalls()).isEqualTo(1);
@@ -260,8 +260,8 @@ class ReviewRunnerTest {
         ExperienceLedger.Tally tally = new ExperienceLedger.Tally(6, 4, 2, new BigDecimal("40.00"), 4,
                 5, new BigDecimal("31.00"), 3, 0, 0, 0);
         when(ledger.settle(anyLong(), anyInt(), anyLong(), anyBoolean(), any())).thenReturn(List.of(
-                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.PROMOTED, entry(5L, "破位后挂限价等反抽"), tally),
-                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.RETIRED, entry(6L, "量比大于 2 才追"), tally)));
+                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.PROMOTED, "#5", "破位后挂限价等反抽", tally),
+                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.RETIRED, "类6", "量比大于 2 才追", tally)));
 
         runner.review(trader(), BOUNDARY);
 
@@ -272,11 +272,11 @@ class ReviewRunnerTest {
         assertThat(up.getAllValues().getFirst().getSqlSet()).contains("memory_after");
         assertThat(up.getAllValues().getLast().getSqlSet()).contains("reasoning");
         assertThat(up.getAllValues().getLast().getParamNameValuePairs().values()).anySatisfy(v -> assertThat(v.toString())
-                .contains("病因")
+                .contains("分析：")
                 .endsWith("""
                         【代码记账】下面这些是代码按名下单子的账做的：
                         - #5 转为规律（当前段名下 5 笔，3 个平仓日，合计 +31.00）：破位后挂限价等反抽
-                        - #6 退役（连续 10 篇复盘名下没有新单子）：量比大于 2 才追"""));
+                        - 类6 退役（连续 10 篇复盘名下没有新单子）：量比大于 2 才追"""));
     }
 
     @Test
@@ -293,7 +293,9 @@ class ReviewRunnerTest {
         verify(model).call(prompt.capture());
         String all = allText(prompt.getValue());
         // 身份：跨单子，不逐笔重做
-        assertThat(all).contains("写给明天").contains("你不再逐笔分析").contains("你写每一类的病因").contains("不要逐笔重做");
+        assertThat(all).contains("写给明天").contains("你不再逐笔分析").contains("自己给本批单子分组").contains("不要逐笔重做");
+        // 分组由模型自己定：按开仓前看得到的共同点分、不按事后赚亏分，附一段写法示意
+        assertThat(all).contains("不按事后赚亏分").contains("分组：顺着 4h 方向，在 1h 回踩均线时挂限价进场 ｜ 1201、1207");
         // 事实纪律：数字只许引用、不复述指令、不继承旧教训；归类只补单笔复盘之后才新增的条目；新增只收三个格子
         assertThat(all).contains("只许原样复述")
                 .contains("主人指令里的规定不能当假设写进账本").contains("上期的教训不许重抄")
@@ -303,9 +305,11 @@ class ReviewRunnerTest {
                 .contains("但要等之后的复盘又有新单子记进它名下才会转正");
         assertThat(prompts.get(AgentLang.EN, "reviewer.system"))
                 .contains("Write no other #<id> sorting rows")
-                .contains("it is only promoted once a later review puts new trades under it");
+                .contains("it is only promoted once a later review puts new trades under it")
+                .contains("not by whether they won or lost afterwards");
         // 输出契约：编号归类行只有补归类那一种
-        assertThat(all).contains("【本期复盘】").contains("【经验更新】").contains("病因：…")
+        assertThat(all).contains("【本期复盘】").contains("【经验更新】")
+                .contains("分组：<一句话写清这几笔开仓前共同的情形或做法> ｜ <仓位编号，顿号隔开>").contains("分析：…")
                 .contains("新增 <单子类型代码或 通用>").contains("#<编号> <名下|守|破> <仓位编号>");
         // 窗口行、五块素材、主人指令在场，指令排在素材前
         assertThat(all).contains("复盘窗口").contains("现在是 ");
@@ -446,13 +450,6 @@ class ReviewRunnerTest {
         assertThat(trace.path("prompt").path("instruction").asString()).contains("【本批单子】");
         assertThat(trace.path("calls").size()).isZero();
         verify(ledger, never()).writeMemory(any(), any());
-    }
-
-    private static AiTraderExperience entry(long id, String text) {
-        AiTraderExperience e = new AiTraderExperience();
-        e.setId(id);
-        e.setText(text);
-        return e;
     }
 
     private static AiTraderExperience active(long id, String kind) {

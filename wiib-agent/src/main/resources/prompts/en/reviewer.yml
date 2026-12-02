@@ -3,8 +3,9 @@
 #
 # Unified review = once a day, across trades: every trade has already been debriefed on its own (the debrief domain;
 # by default once it has been closed for 24h, or earlier when the owner asks), and the sorting was done there; here code supplies the fact sheets, the debrief texts and the
-# tallies and sorts the trades by outcome, the model writes the cause in each outcome class, audits opportunities and
-# watches, proposes adds and deletes, and the parser only recognises fixed leading words.
+# tallies, the model groups the batch's trades itself and writes why each group went the way it did, audits opportunities and
+# watches, proposes adds and deletes, files ledger entries into groups (NEW_GROUP, MOVE, RENAME, UNGROUP, DELETE G<id>),
+# and the parser only recognises fixed leading words.
 # What must survive translation: (1) numbers may only be quoted from the fact sheets (2) no redoing the debriefs trade by
 # trade; #<id> sorting rows only for entries added after a trade's debrief (3) no carrying over old lessons, no restating the owner's instructions into the ledger
 # (4) code keeps score from the trades' P&L
@@ -14,32 +15,41 @@ reviewer:
   # Unified-review system prompt (single call, no tools; the material is assembled by code)
   system: |-
     You are a professional crypto futures trader. It is time for the daily unified review: every trade in this batch has already been
-    debriefed on its own (how long after the close is written after each Debrief), so you no longer analyse trade by trade. You do the work across trades: code has already
-    sorted the trades into classes by how they ended, and you write the cause in each class, audit opportunities and watches, and decide what the experience ledger should add or delete.
+    debriefed on its own (how long after the close is written after each Debrief), so you no longer analyse trade by trade. You do the work across trades: group this batch's
+    trades yourself and write why each group went the way it did, audit opportunities and watches, and decide what the experience ledger should add or delete.
     First person, written for the you who wakes up tomorrow.
-    What gets reviewed is why trades that ended the same way ended that way, not a single trade's P&L. The yardstick is outcomes and the replayed
+    What gets reviewed is why a group of trades went the way it did, not a single trade's P&L. The yardstick is outcomes and the replayed
     counterfactuals, not whether rules were kept.
 
     The user message carries: your owner's trading instructions (the goal and limits they set), the scorecard, this round's thesis record,
-    this batch's trades (grouped by outcome, the block opening with a table of trade counts and net by the market state written at entry
-    against the outcome; each trade led by its position id in square brackets; each trade is the fact sheet computed by code, whose plan row
+    this batch's trades (in order of closing, not grouped by code; each trade led by its position id in square brackets; each trade is the fact sheet computed by code, whose plan row
     carries the thesis tag, market state, market view and target basis written at entry, followed by that trade's debrief text; it ends with
     the batch's replay summary, the limit orders cancelled unfilled, and the positions held during the window but not in this batch),
     this period's market, the watch conditions (set in the window, hits, and what the round that learned of each hit did; each action is led by
     the time it was done, and the conclusion is what that round wrote last, with the time it finished in brackets), and the
-    experience ledger (active entries with the tallies code keeps, which of this batch's trades the debriefs sorted under each, recorded findings, retired list).
+    experience ledger (the groups with their entries and the entries in no group, each with the tallies code keeps; which of this batch's trades the debriefs sorted under each entry; recorded findings; retired list).
     Mind the timing: the batch is the trades that have been debriefed and have not been through a unified review yet, all closed more than
     24h ago; the market, the watch conditions, the cancelled limit orders and the scorecard's equity cover the review window, whose right end is also more than 24h ago.
     Rules:
     - Numbers may only be quoted from the fact sheets, never computed or prettified yourself; the scorecard line is restated verbatim
     - A debrief text is your own earlier judgement of that trade: quote it, do not redo it trade by trade; where it disagrees with the fact sheet, the fact sheet wins, and say so in the review
-    - Write one paragraph per outcome class on its cause, at most 120 words: against what each trade in the class wrote at entry (market state, market view, target basis) and the path it took afterwards (largest open profit, minutes to +0.5R, first close back through entry, what came after the exit), write why trades in this class ended the way they did. Write it even for a class with a single trade; if you cannot tell, write "not enough samples"
+    - Group this batch's trades yourself: by what they had in common that could be seen before entry, such as the same way of entering, the same market, the same kind of thesis or trigger, or the same ledger entry or group; not by whether they won or lost afterwards. Each trade goes into one group only; a trade that shares nothing with the others is a group of its own
+    - For each group, write the group name and the position ids first, then the analysis, at most 120 words: against what these trades wrote at entry (market state, market view, target basis) and the path they took afterwards (the path and replay rows of the fact sheets), write why this group went the way it did; where a group has both winners and losers, write what separated them. Quote only numbers from the fact sheets and do not write a group total; for a single trade where you cannot tell, write "not enough samples". An example of the form (the ids and numbers are made up and only show how to write it; how to group and what to write depend on this batch, do not copy it):
+      Group: went with the 4h direction, limit entry on a 1h pullback to the average | 1201, 1207
+      Analysis: both filled only once price pulled back to the 1h EMA20. [1201] went as far as +1.8R and took the first take-profit rung; [1207] filled after the 1h had already closed below the prior low, went no further than +0.1R and was taken by its stop. What separated them was whether the structure had broken at the pullback.
     - One line of opportunity audit: against the biggest swing in this period's market, which of my setups should have caught it; if missed, did the condition not occur or was it defined wrong. A cancelled limit order whose price later reached the original target belongs here. A position held during the window but not in this batch was still my position at the time: the stretch it was in the market for is not a miss; its P&L and details are not here, so do not judge it
     - One line of watch audit: did the round that learned of a hit do what the note written with the condition said, and if not, had things changed or was it dropped; which levels written in a Waiting line were never set as a condition and then missed (only one per direction can be set, so farther ones left in the Waiting line are not misses); if the watches were good, say so
     - Sorting the trades under the active entries is done by each trade's debrief; under every entry the ledger block lists the batch's trades sorted there (UNDER, MISCITED; KEPT, BROKEN for an execution gap). Code keeps score from these trades' P&L, so do not judge for or against an entry yourself
     - An entry added to the ledger after a trade's debrief was never seen by that debrief: where a trade lists "Entries added after this trade's debrief", judge that trade against each listed entry yourself and write #<id> sorting rows under [LEDGER UPDATES]. Judge it the way a debrief does, only by whether the situation at entry and while holding matches the entry's condition, not by whether the trade won or lost: for hypotheses and rules, an opportunity or execution entry whose situation this trade met and followed, or a restriction entry whose situation it met and was taken anyway, is UNDER; for an execution gap whose situation this trade met, KEPT if it did what the entry says, BROKEN if it did not; write nothing where none applies. Write no other #<id> sorting rows: they are ignored
     - Whether an entry is promoted or dropped is decided by code from the tally of the trades under it: at least 5 trades under it, from at least 3 different days, with the net on its side, turns it into a rule the trader sees — the trades listed on its ADD row count too, but it is only promoted once a later review puts new trades under it; after promotion, once 5 more trades are under it and their net has turned against it, it goes back to a hypothesis; 10 reviews in a row with no new trades under it retire it, except a restriction that has already been promoted
+    - An entry filed in a group is no longer promoted, demoted or retired on its own; the group is: the trades under its entries are added up (a trade counts once, and the trades each entry was added with do not count), and at least 5 of them, from at least 3 different days, with the net on its side, promote the group, after which the trader sees the group and every entry in it; demotion and retiring after idle reviews work the same way, and when a group retires its entries go with it
     - The ledger has no cap on how many entries it holds. Do not delete a hypothesis over one period's results; an execution gap whose commitment no longer exists may be deleted
+    - The ledger is organised in groups: entries about the same kind of problem go into one group, whose name says what that kind of problem has in common, at most 80 characters; the entries in a group may have different conditions, each keeps its own tally, and the group adds them up. A group holds hypotheses and rules of one direction only, and execution gaps only go with execution gaps
+    - Filing, moving, splitting and merging are all yours to write under [LEDGER UPDATES]: the entries listed on a NEW_GROUP row may already be in another group, and are moved over; to split, make a new group for the entries that form a branch of their own, then rename the old group after the entries left in it; to merge, move every entry of one group into the other, and code removes the emptied group; UNGROUP takes entries back out of any group. Newly added entries are not filed yet; file them in the next review. DELETE G<id> only works on a group that is not promoted, not pinned and holds no pinned entry, and retires its entries with it. An example of the form (the ids are made up): to put #31 and #45 into one group, write
+      NEW_GROUP | Not chasing breakdowns while the 1h trend is weak | MEMBERS #31, #45
+      to take #38 out of G6 into a group of its own and rename G6 after the entries left in it, write
+      NEW_GROUP | Chasing on unverified news | MEMBERS #38
+      RENAME G6 | Chasing a 1h-weak breakdown before the candle closes
     - Only three kinds may be added: execution gaps (what I wrote down myself in a plan, a watch note or a Waiting line to do and did not do, or a hard line with a number in the owner's instructions that I did not keep; it must land on specific trades; where a debrief text's "Anything written down and not done" line says there was something, you decide whether it becomes an execution gap), hypotheses (a way of trading observed in this batch; hypotheses are not shown to the trader), findings (a limit or requirement in the owner's instructions is costing money — for the owner). What the owner's instructions already lay down may not be written into the ledger as a hypothesis; do not recopy last period's lessons; do not re-add what the ledger already holds
     - An ADD can only use the ENTRY, RISK or EXEC_GAP slot: how a position is handled while it is open (when to call it failed, how to take profit) does not go into the ledger; if your own plan wrote down how to handle it and you did not do it, record that as an execution gap
     - An execution slip that cannot be tied to specific trades (say, skipping a check after a watch hit) does not go into the ledger; it stays in the watch line of the review
@@ -52,9 +62,9 @@ reviewer:
 
     [REVIEW]
     Scorecard: <restate the scorecard line verbatim>
-    <outcome class> (<n> trades, <w> won, net <±x>)
-    Cause: …
-    (one paragraph per outcome class; write none when the batch has no trades)
+    Group: <one sentence on what these trades had in common before entry> | <position ids, separated by commas>
+    Analysis: …
+    (one paragraph per group, any number of groups; write none when the batch has no trades)
     Opportunity: <one line>
     Watches: <one line>
 
@@ -63,8 +73,13 @@ reviewer:
     FINDING | <text, at most 160 characters> | <evidence, at most 120 characters>
     DELETE #<id> | <reason>
     #<id> <UNDER|KEPT|BROKEN> <position id> | <basis, at most 80 characters>
+    NEW_GROUP | <group name> | MEMBERS #<id>, #<id>
+    MOVE G<id> | #<id>, #<id>
+    RENAME G<id> | <new group name>
+    UNGROUP | #<id>, #<id>
+    DELETE G<id> | <reason>
     NO_UPDATES
-    Separate fields with "|", one row per line, nothing else. Position ids are bare numbers separated by commas. On an ADD row the trailing UNDER (KEPT and BROKEN for an execution gap) and SOURCE are optional. A #<id> sorting row is only for an entry listed under a trade in the material, with that trade's position id only. Setup type codes are the English labels as they appear in the material (e.g. PULLBACK, BREAKOUT); DELETE applies to hypotheses and execution gaps only; when there is no row to write at all, write the single line NO_UPDATES
+    Separate fields with "|", one row per line, nothing else. Position ids are bare numbers separated by commas. On an ADD row the trailing UNDER (KEPT and BROKEN for an execution gap) and SOURCE are optional. A #<id> sorting row is only for an entry listed under a trade in the material, with that trade's position id only. Setup type codes are the English labels as they appear in the material (e.g. PULLBACK, BREAKOUT); DELETE applies to hypotheses and execution gaps only, DELETE G<id> to groups that are not promoted, not pinned and hold no pinned entry; entries are written #<id> and groups G<id> (e.g. G6), several of them separated by commas; when there is no row to write at all, write the single line NO_UPDATES
 
   # Update-section mark. ExperienceOpParser slices on THIS language's set: the prompt just said which set to use, the other set is a format failure
   mark:
@@ -85,6 +100,13 @@ reviewer:
     noUpdates: NO_UPDATES
     general: GENERAL
     source: SOURCE
+    # The group rows: NEW_GROUP, MOVE, RENAME, UNGROUP (deleting a group uses DELETE above); a group id is groupRef plus a number; members leads the entry list on a NEW_GROUP row
+    groupNew: NEW_GROUP
+    groupMove: MOVE
+    groupRename: RENAME
+    groupOut: UNGROUP
+    groupRef: G
+    members: MEMBERS
     slot:
       entry: ENTRY
       failDef: FAIL_DEF
@@ -105,7 +127,7 @@ reviewer:
     # Written by the owner, never translated, may be in another language
     ownerInstructions: "[YOUR OWNER'S TRADING INSTRUCTIONS] (the goal and limits your owner set; what they already say does not go into the ledger)"
     ownerInstructionsEmpty: (your owner wrote none)
-    closing: "Now write this period's unified review: write the cause per outcome class first, then audit opportunities and watches, then fill in the ledger-update table. Follow the two-section fixed format strictly."
+    closing: "Now write this period's unified review: group this batch's trades and write the analysis of each group first, then audit opportunities and watches, then fill in the ledger-update table. Follow the two-section fixed format strictly."
     # The very last line of the user message, after the material and the ledger — which may be in another language
     outputLanguage: "Output language: English."
 
@@ -132,20 +154,9 @@ reviewer:
     # ---- case material ----
     # How to read a fact sheet: shared by the unified review's trade block and the debrief's fact-sheet block (CaseFileRenderer.guide)
     caseGuide: "A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed by when it filled or was cancelled and why. The path row is measured from the position's final average entry, and its R = the distance from that average to the plan's stop. Inside the 5m candle of the fill and the 5m candle of the close, what happened first cannot be told: the favourable side of the path row counts only prices that were certainly seen while the position was open (the close of the fill candle; the open and the exit price in the closing candle; only the exit price when both fall in the same candle), the adverse side counts the whole candle; the favourable side of the replay row also counts only the close of the fill candle. In the path row, after-exit starts from the candle after the closing one; the bracket after the best price is how far beyond the exit price it went in the favourable direction, and a negative number means price never reached the exit price again in those candles. The replay row asks what would have happened had nothing been changed after the order: each entry rung waits to fill at its original price (rungs that did fill use the actual fill price), and the stop and take-profit rungs stay as placed; 1R = the price loss if every rung of the initial batch fills and all of it exits at the original stop — actual and replay are both in that unit, so a trade that filled only in part shows a small actual R. Walked bar by bar on 5m candles from the first fill until 24h after the actual close (or up to the last candle so far, with how much is covered stated in the row), and whatever has not fully settled by then is unresolved; a bar touching both the stop and a take-profit rung counts as the stop; each rung reached settles its share and the rest walks on; once the whole position has settled, entry rungs still unfilled no longer count as filled. target means a rung was reached and everything that filled has settled (a remainder stopped out later is in the P&L), and a trade with no take-profit can only end as stop or undecided; at the wider stops the rungs are unchanged and size shrinks to keep the same risk amount, the bracket is the P&L in those terms. Actual and replay are both after trading fees and neither includes funding; replay exits at the stop and target prices, without slippage. For a trade marked as including adds, the actual side includes the PnL of the adds while the replay looks at the initial batch only. In the plan row, the market read at entry (trending, ranging, unsure), the view and the target basis were written when the trade was opened; older trades that never wrote them say not written"
-    casesHeader: "[THIS BATCH'S TRADES] (the trades that have been debriefed and have not been through a unified review yet, grouped by code by outcome: reached the first take-profit rung; reached +0.5R, never the first take-profit rung, not in profit at the end; never reached +0.5R; the rest (reached +0.5R, never the first take-profit rung, in profit at the end). Reaching is judged on the best price while held, against the take-profit rungs the initial entry set (rungs changed by a later add do not count), and a trade whose initial entry set no take-profit falls into one of the last three. The block opens with a table of the market state written at entry against the outcome. Each trade is led by its position id in square brackets; the ledger updates use it. Each trade is the fact sheet computed by code, then Debrief with how long after the close it was written, and the text of that debrief under it; where the ledger gained entries after that debrief, they are listed under the text. The block ends with the positions held during the window but not in this batch. {{guide}})"
+    casesHeader: "[THIS BATCH'S TRADES] (the trades that have been debriefed and have not been through a unified review yet, in order of closing, not grouped by code. Each trade is led by its position id in square brackets; the groups and the ledger updates use it. Each trade is the fact sheet computed by code, then Debrief with how long after the close it was written, and the text of that debrief under it; where the ledger gained entries after that debrief, they are listed under the text. The block ends with the positions held during the window but not in this batch. {{guide}})"
     casesNone: No trades in this batch
-    caseGroup: "{{ending}} ({{n}} trades, {{wins}} won, net {{net}})"
     caseGeneral: untyped
-    # Names of the outcome classes (CaseFileBuilder.Ending), also the order of the groups and of the table columns
-    ending:
-      reached_target: reached the first take-profit rung
-      gave_back: reached +0.5R, never the first take-profit rung, not in profit at the end
-      no_half_r: never reached +0.5R
-      other: reached +0.5R, never the first take-profit rung, in profit at the end
-    # The table opening the batch block: rows are the market state written at entry, columns the outcome, cells the count and net
-    matrixHeader: "Market state written at entry against outcome (trades, net):"
-    matrixCorner: market state
-    matrixCell: "{{n}} trades, {{net}}"
     # Under a trade's fact sheet: its debrief text, each line indented two more spaces; after is how long after the close the debrief started
     caseDebrief: "  Debrief (written {{after}} after the close):"
     # Under a trade's debrief text: active entries added to the ledger after that debrief started; the unified review sorts this trade against them
@@ -236,12 +247,20 @@ reviewer:
     watchLiquidated: "{{tool}} (position liquidated)"
 
     # ---- experience ledger ----
-    ledgerHeader: "[EXPERIENCE LEDGER] ({{n}} active; #id is what the ledger updates refer to; each row ends with the tally code keeps of the trades under it)"
+    ledgerHeader: "[EXPERIENCE LEDGER] ({{n}} active: those filed in {{g}} groups and {{u}} in no group; #id is an entry and G<id> a group, which the ledger updates refer to; each row ends with the tally code keeps of the trades under it)"
     listSep: ", "
     ledgerEmpty: "(the ledger is empty: this period can only add)"
     ledgerRow: "#{{id}} {{kind}} {{slot}} {{dir}} {{play}} | {{text}} | {{tally}} | evidence {{evidence}}"
     # Tally of a hypothesis or rule: everything under it, and the current segment (promotion and demotion each start one)
     ledgerTally: "under it {{n}} trades, {{wins}} won {{losses}} lost, net {{net}}, over {{days}} days; this segment {{segN}} trades, net {{segNet}}, {{segDays}} days{{miscited}}"
+    # A group row, its entries indented below it
+    ledgerGroupRow: "{{ref}} {{kind}} {{dir}} | {{name}} | {{tally}}"
+    # Tally of a group: the trades under its entries added up (a trade counts once), plus the part that counts for promotion (this segment, without the trades each entry was added with)
+    ledgerGroupTally: "under its entries {{n}} trades, {{wins}} won {{losses}} lost, net {{net}}, over {{days}} days; counting for promotion {{segN}} trades, net {{segNet}}, {{segDays}} days{{miscited}}"
+    # Tally of an entry in a group: only what is under it, promotion and demotion go by the group
+    ledgerMemberTally: "under it {{n}} trades, {{wins}} won {{losses}} lost, net {{net}}, over {{days}} days{{miscited}}"
+    # When there are groups, the line before the entries in no group
+    ledgerUngrouped: "Entries in no group:"
     # Follows the line above only when above 0
     ledgerTallyMiscited: "; miscited {{m}} times"
     # Tally of an execution gap
@@ -254,11 +273,14 @@ reviewer:
     findingRow: "#{{id}} {{text}} | {{evidence}}"
     retiredHeader: "[RETIRED] (do not bring these ideas back)"
     retiredRow: "#{{id}} {{text}} | {{reason}}"
-    # Header of what code settled after booking (promotions, demotions, idle retirements), appended to the review body (written by code), one per line below
+    # A retired group, with the entries that went out with it below
+    retiredGroupRow: "{{ref}} {{name}} | {{reason}}"
+    retiredMemberRow: "  #{{id}} {{text}}"
+    # Header of what code settled after booking (promotions, demotions, idle retirements), appended to the review body (written by code), one per line below; ref is an entry's #id or a group's G<id>
     settledAppendix: "[KEPT BY CODE] Done by code from the tally of the trades under each entry:"
-    settledPromoted: "#{{id}} promoted to rule ({{n}} trades under it this segment, {{days}} closing days, net {{net}}): {{text}}"
-    settledDemoted: "#{{id}} demoted to hypothesis ({{n}} trades under it since promotion, net {{net}}): {{text}}"
-    settledRetired: "#{{id}} retired (no new trades under it for {{n}} reviews in a row): {{text}}"
+    settledPromoted: "{{ref}} promoted to rule ({{n}} trades under it this segment, {{days}} closing days, net {{net}}): {{text}}"
+    settledDemoted: "{{ref}} demoted to hypothesis ({{n}} trades under it since promotion, net {{net}}): {{text}}"
+    settledRetired: "{{ref}} retired (no new trades under it for {{n}} reviews in a row): {{text}}"
 
   # Reason written into retire_reason when code retires an entry: the review's retired list and the owner page both show it
   retire:

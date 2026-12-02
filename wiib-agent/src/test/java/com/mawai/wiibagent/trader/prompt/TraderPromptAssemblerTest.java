@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.ExperienceLedger;
+import com.mawai.wiibagent.mapper.AiTraderExperienceGroupMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -37,8 +38,8 @@ class TraderPromptAssemblerTest {
     private final PromptCatalog prompts = new PromptCatalog();
     /** 真账本只为认 memory 是不是渲染文本，mapper 和计划仓都是 mock */
     private final TraderPromptAssembler assembler = new TraderPromptAssembler(traderMapper, prompts,
-            new ExperienceLedger(mock(AiTraderExperienceMapper.class), mock(AiTraderExperienceTradeMapper.class), traderMapper,
-                    mock(TraderPlanStore.class), prompts));
+            new ExperienceLedger(mock(AiTraderExperienceMapper.class), mock(AiTraderExperienceTradeMapper.class),
+                    mock(AiTraderExperienceGroupMapper.class), traderMapper, mock(TraderPlanStore.class), prompts));
 
     private AiTrader trader() {
         AiTrader t = new AiTrader();
