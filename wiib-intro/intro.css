@@ -394,7 +394,7 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 .lp-trace .tm { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-muted-foreground); }
 #mount-market { margin-top: 56px; }
 
-/* ===== 章节：只靠留白分节。左边淡色细体大编号（数位带子，进视口滚到位），右边标题和说明 ===== */
+/* ===== 章节：只靠留白分节。左边淡色细体大编号（数位带子，进视口滚到位），右边标题 ===== */
 .sec { padding-top: 128px; }
 .sec-head { display: grid; grid-template-columns: 88px minmax(0, 1fr); column-gap: 24px; margin-bottom: 44px; }
 .sec-no { display: flex; height: 1em; overflow: hidden; font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: -.04em; color: var(--color-faint); }
@@ -402,9 +402,6 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 /* 中文标题只在标点、空格处折行，不把一个词劈成两半 */
 .sec-head h2 { font-size: clamp(28px, 2.7vw, 40px); font-weight: 600; line-height: 1.12; letter-spacing: -.03em; word-break: keep-all; }
 .lead { max-width: 64ch; font-size: 16px; line-height: 1.75; color: var(--color-muted-foreground); text-wrap: pretty; }
-.sec-head .lead { margin-top: 14px; }
-/* 说明后面另起一行的操作提示（手机不挂面板，跟着藏） */
-.hint { display: block; margin-top: 6px; font-size: 13.5px; color: var(--color-faint); }
 
 /* ===== 03 复盘：一条圆点时间线（线多长、填到哪、线头在哪由 intro.js setupTrack 写）+ 下面三块 ===== */
 .trk { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -485,7 +482,7 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 }
 @media (max-width: 900px) {
   /* 手机只放文字：面板、流程图、行情板都不挂 */
-  #mount-dash, #mount-trader, #mount-chat, #mount-alpha, #mount-market, .pc-only { display: none; }
+  #mount-dash, #mount-trader, #mount-chat, #mount-alpha, #mount-market { display: none; }
   .wrap { padding-inline: 20px; }
   /* 顶栏：只留 WIIB. 和几颗图标，前往按钮只剩箭头 */
   .top { height: 56px; gap: 12px; }

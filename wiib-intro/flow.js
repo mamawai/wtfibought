@@ -98,14 +98,14 @@ const PANELS = [
       { id: 'clock', x: 16, y: 16, w: 176, h: 86, tag: 'CLOCK', icon: 'clock',
         title: { zh: 'K 线收盘 · 例行', en: 'Candle close · routine' },
         sub: { zh: '心跳 1h / 4h · 撞上数据公布先等实际值', en: '1h / 4h heartbeat · waits for data prints' },
-        detail: { zh: 'TraderScheduler 拿 5m K 线收盘当唯一时钟，心跳档位只有 1h / 4h：到档位边界发一次例行唤醒，同一边界多币多次触发按边界去重。边界撞上美国 High 级数据公布，先过财经日历等待闸，最多等 30 秒拿到实际值再发，开场白里的日历才带得上刚公布的数。唤醒时段（新加坡时间）外不发；丢的 K 线不补跑——陈旧信号没有意义。到点时有整盘轮在跑就插话进它；只有单币轮在跑不影响，例行照常起一轮整盘轮。', en: 'TraderScheduler uses the 5m candle close as its only clock, and the heartbeat is 1h or 4h: each boundary fires one routine wake, deduped per boundary across symbols. When a boundary lands on a US High-impact release, the econ-calendar gate waits up to 30s for the actual value first, so the opening can carry the fresh print. Nothing fires outside the wake window (Singapore time), and lost candles are never replayed — stale signals are worthless. If a book round is still running at the boundary the routine is interjected into it; single-symbol rounds don’t matter — the routine still starts a book round.' } },
+        detail: { zh: 'trader 的例行唤醒。主人选 1 小时或 4 小时一档，每到这一档的 K 线收盘，就叫醒它看一遍整盘。', en: 'The routine wakeup. The owner picks a 1h or 4h pace, and each time that candle closes the trader wakes up and looks over the whole book.' } },
       { id: 'sentinel', x: 16, y: 114, w: 176, h: 90, tag: 'SENTRY', icon: 'activity',
         title: { zh: '波动警报', en: 'Volatility alert' },
         rows: [
           { id: 'amp', t: { zh: '振幅 > 阈值×灵敏度', en: 'range > thresh × sens' } },
           { id: 'hold', t: { zh: '有仓位才叫 · 一段一次', en: 'holders · once a move' } }
         ],
-        detail: { zh: 'VolatilitySentinel 盯 markPrice tick（约 1 秒一跳）的 5 分钟滚动振幅，超过「币基准阈值 × trader 灵敏度」、并且这个 trader 持有该币仓位或挂单，才发警报。边沿触发：振幅穿上基准线算一段行情开始，回落到基准八成以下才算结束，一段行情每人只报一次。叫醒的是只处理这个币的单币轮（这个币已有一轮在跑就插话进去）。空仓的不惊动，唤醒时段外不叫——它补的是心跳之间的空档，不替代心跳。', en: 'VolatilitySentinel watches the 5-minute rolling range of markPrice ticks (about one a second). It fires only when the range beats the per-symbol threshold × the trader’s sensitivity AND the trader holds a position or order in that symbol. Edge-triggered: crossing the threshold starts a move, falling under 80% of it ends the move, and each trader hears about a move once. It wakes the single-symbol round for that coin, or interjects into it if one is running. Flat traders are never disturbed and nothing fires outside the wake window — it fills the gap between heartbeats, it doesn’t replace them.' } },
+        detail: { zh: '它持有的币突然剧烈波动时叫醒它，让它马上看这个币，不用等下一次例行唤醒。', en: 'Wakes it when a coin it holds suddenly moves hard, so it looks at that coin right away instead of waiting for the next routine wakeup.' } },
       { id: 'watch', x: 16, y: 216, w: 176, h: 106, tag: 'WATCH', icon: 'eye',
         title: { zh: '盯盘条件', en: 'Watch conditions' },
         rows: [
@@ -113,25 +113,25 @@ const PANELS = [
           { id: 'close', t: { zh: '周期收盘站上/跌破', en: 'close above / below' } },
           { id: 'preset', t: { zh: '预案：命中当场减风险', en: 'standing order on hit' } }
         ],
-        detail: { zh: '模型自己用 set_watch 布的条件，命中就叫醒它：价格触及某个价位、某个周期的 K 线收盘站上或跌破某个价位、到了某个时刻。触及和到时刻看 markPrice tick，收盘类在 5m 收盘时按周期边界判；每币向上、向下、到时刻各最多一条，命中一条摘一条。每条带一句备注，醒来时开场白原样带上——给下一轮的自己留话；命中叫醒的是为哪个币布的那个币的单币轮。\n条件还能带一个预案：命中那一刻由代码当场移止损、平掉一部分或全部、撤一张挂单，只减风险、不开仓，时间线记一行「预案执行」；移止损和撤单做完不叫醒，平仓做成了或动作没做成才叫。', en: 'Conditions the model arms per symbol with set_watch; a hit wakes it: price touching a level, a candle of some timeframe closing above or below a level, or a given time. Touch and time are checked on markPrice ticks, closes on the 5m close at each timeframe’s boundary; at most one upward, one downward and one timed per symbol, each disarmed when it fires. Every condition carries a note the opening brings back verbatim — a message to its next self — and a hit wakes the single-symbol round of the coin it was armed for.\nA condition may also carry a standing order: the moment it fires, code moves a stop, closes part or all of a position, or cancels an order — risk-reducing only, never an entry — and the timeline logs a “Standing order” row. A stop move or a cancel does not wake it; a close that went through, or an order that failed, does.' } },
+        detail: { zh: '模型自己设的提醒条件，比如价格到了某个位置、到了某个时间。条件命中就叫醒它；也可以事先写好命中后立刻执行的减仓动作。', en: 'Conditions the model sets for itself, such as a price being reached or a time arriving. A hit wakes it up, and it can also leave an order that cuts risk the moment a condition hits.' } },
       { id: 'event', x: 16, y: 334, w: 176, h: 90, tag: 'EVENT', icon: 'bell',
         title: { zh: '持仓事件', en: 'Position events' },
         rows: [
           { id: 'ev', t: { zh: '止损 · 强平 · 限价成交', en: 'stop · liq · fill' } },
           { id: 'tp', t: { zh: '止盈不叫醒', en: 'take-profit: no wake' } }
         ],
-        detail: { zh: 'sim 在止损、强平、限价单成交的那一刻发事件，叫醒只处理这个币的单币轮：先对账，再决定这个币下一步是重进、观望还是撤掉剩下的挂单。止盈触发不叫醒——分档止盈平掉一部分、仓位还在的记一行，下一轮开场白报。全仓爆仓这种不归某一个币的事叫醒整盘轮。持仓变了不用等到下一次心跳才知道。', en: 'sim emits an event the moment a stop, a liquidation or a limit fill happens, waking the single-symbol round for that coin: reconcile first, then decide whether to re-enter, wait or cancel the remaining orders there. A take-profit does not wake it — a partial target that leaves the position open is logged and reported in the next opening. Something that belongs to no single coin, like a cross-margin liquidation, wakes the book round. A changed position doesn’t wait for the next heartbeat.' } },
+        detail: { zh: '仓位有变化就叫醒它：止损被触发、被强平，或者挂的限价单成交了。止盈成交不叫醒。', en: 'Wakes it when a position changes: a stop is hit, it gets liquidated, or a limit order fills. A take-profit fill does not wake it.' } },
       { id: 'drop', x: 16, y: 436, w: 176, h: 90, tag: 'DRAWDOWN', icon: 'trending-down',
         title: { zh: '权益回落警报', en: 'Equity drawdown alert' },
         rows: [
           { id: 'peak', t: { zh: '从最高点回落到比例', en: 'drop from the peak' } },
           { id: 'book', t: { zh: '叫醒一轮整盘轮', en: 'wakes a book round' } }
         ],
-        detail: { zh: 'EquityDropSentinel：主人设了比例才启用。每根 5m 收盘查一次权益，参照点是上次报警之后到过的最高点；回落到设定比例就叫醒一轮整盘轮，参照点从当时的权益重新记。平台只叫醒，不平仓，也不限制开仓；开场白在第一段问题前面多问一句：你现在持有和挂着的方向，行情是不是已经变了。两次例行之间只有单币轮在跑，没有哪一轮看整个账户，它补的是这一块；被它叫醒的那一轮没跑成的，下一次整盘轮补报。', en: 'EquityDropSentinel only runs once the owner sets a percentage. On every 5m close it checks equity against the highest point reached since the last alert; a drop of that size wakes a book round and the reference resets to the equity at that moment. The platform only wakes it — no forced close, no limit on opening — and the opening first asks whether the market has turned against what it holds and has resting. Between routines only single-symbol rounds may be running and none of them looks at the whole account; this covers that. If the round it woke fails, the next book round reports it.' } },
+        detail: { zh: '账户权益从最高点回落到主人设定的比例时叫醒它，让它重新看一遍所有持仓。平台只负责叫醒，不会替它平仓。', en: 'Wakes it when equity has fallen from its peak by the share the owner set, so it goes over every position again. The platform only wakes it and never closes anything for it.' } },
       { id: 'manual', x: 16, y: 538, w: 176, h: 72, tag: 'MANUAL', icon: 'mouse-pointer-click',
         title: { zh: '手动唤醒', en: 'Manual wake' },
         sub: { zh: '主人点 · 一轮整盘的', en: 'owner clicks · a book round' },
-        detail: { zh: '主人从动作面板（或对话里弹出的表单）手动唤醒，不受唤醒时段限制。手动唤醒是一轮整盘的：已经有整盘轮在跑才拦，单币轮在跑不拦；距下一根 K 线不足 30 秒不让点——面板上显示的拒因就是真点下去会拿到的那句。点播复盘不在这里，走复盘位。', en: 'The owner wakes it from the action panel (or a form pushed into chat), regardless of the wake window. A manual wake is a book round: it is refused only while a book round is running, never because of a single-symbol round, and it is locked within 30s of the next candle — the reason shown on the panel is exactly what a click would get. On-demand reviews are not here; they use the review slot.' } },
+        detail: { zh: '主人自己点一下，立刻叫醒它看一遍整盘。', en: 'The owner clicks, and it wakes at once to look over the whole book.' } },
       // 中间：准入分发 → 提示词 → 循环 → 决策行
       { id: 'sched', x: 224, y: 62, w: 200, h: 146, tag: 'SCHED', icon: 'split',
         title: { zh: '准入分发', en: 'Admission & routing' },
@@ -144,7 +144,7 @@ const PANELS = [
           { lab: { zh: '一轮整盘 + 每个币一轮', en: 'one book round + one per symbol' } },
           { id: 'book', t: { zh: '整盘', en: 'book' } }, { id: 'BTC', t: 'BTC' }, { id: 'ETH', t: 'ETH' }, { id: 'SOL', t: 'SOL' }
         ],
-        detail: { zh: '准入分发都在 TraderScheduler：先判还在运行、在唤醒时段内（新加坡时间，时段外静默跳过，手动不受限），再定交给哪一轮。\n一个 trader 同时可以跑一轮整盘轮（管全部可交易币：例行、手动、权益回落、全仓爆仓）和每个币各一轮单币轮（盯盘命中、波动警报、限价成交、止损或强平，只处理那个币）。一条触发先交给正在处理这个币的单币轮，没有就交给在跑的整盘轮——都是插话：循环每次调模型前取一次，作为一条新消息接在对话末尾；都没有就新起一轮单币轮。那一轮没读到就结束的，触发重新分发，不丢。\n预算截止到下一根 K 线前 5 秒、上限 900 秒，距边界不足 30 秒判「触发过晚」放弃，不算失败。\n几轮动的是同一个账户：账户闸（AccountGate）让下单、平仓、改止损、撤单、布盯盘、预案执行、开头的取账户加对账一次只做一件；SeenAccount 记着每一轮上次看到的每个币的持仓、挂单、盯盘条件，动手前现查比对，变了这次不执行，先把变化告诉它，它重新提交才执行。', en: 'Admission and routing live in TraderScheduler: still running, inside the wake window (Singapore time; silently skipped outside it, manual wakes exempt), then which round gets it.\nA trader can run one book round (all tradable symbols: routine, manual, equity drawdown, a cross-margin liquidation) plus one single-symbol round per coin (watch hits, volatility alerts, limit fills, stops and liquidations for that coin). A trigger goes first to the round already handling that coin, else to the running book round — either way it is an interjection, read before the next model call and appended as a new message — and if neither exists a new single-symbol round starts. A round that ends before reading it hands the trigger back for re-dispatch; nothing is lost.\nThe budget ends 5s before the next candle, capped at 900s; under 30s left is “too late”, dropped without counting as a failure.\nAll rounds touch one account: the AccountGate runs orders, closes, stop moves, cancels, watches, standing orders and each round’s opening reconcile one at a time, and SeenAccount remembers what each round last saw per coin — positions, orders, watches — so if anything changed before it acts, the action is held, the change is reported, and only a resubmission goes through.' } },
+        detail: { zh: '决定这次唤醒要不要放行、交给谁处理：不在唤醒时段就跳过；已经有一轮在跑，就把消息递给它，没有就新开一轮。一个 trader 可以同时跑一轮看整盘的，再加每个币各一轮。', en: 'Decides whether a wakeup goes ahead and who handles it: outside the waking hours it is skipped; if a round is already running the message is passed to it, otherwise a new round starts. One trader can run a round over the whole book plus one round per coin at the same time.' } },
       { id: 'asm', x: 456, y: 62, w: 212, h: 174, tag: 'PROMPT', icon: 'file-text',
         title: { zh: '系统提示词 + 开场白', en: 'System prompt + opening' },
         chips: [
@@ -161,7 +161,7 @@ const PANELS = [
           { id: 'o6', t: { zh: '上轮结论', en: 'conclusions' } },
           { id: 'o7', t: { zh: '主人留言', en: 'owner note' } }
         ],
-        detail: { zh: '每一轮现读现拼，零热更新机制。系统提示词所有轮共用一份：平台规则（只讲事实：环境、工具、规格、护栏、收尾格式）、经验账本里的规律和执行缺口、主人的交易指令——目标、边界、偏好来自主人，打法由模型自己定。\n为什么醒、管哪些币、分几段走都写在开场白里。整盘轮先窄后宽：第一段只念它自己留下的承诺（持仓与挂单的失效条件、每条盯盘离现价多远或还有多久、上一轮的等待行，代码逐条列事实）要它处置；答完追加第二段——各币自上次唤醒以来的开高低收、行情快照、财经日历、论点战绩、最近轨迹——看整盘、布防、收尾。没承诺、没留言、不是被触发叫醒的并成一段；开了联网的走三段，前两段不许开仓。\n单币轮动作在前：只带这个币的事实、一段只给数字的账户概况和一行 BTC 大盘参考。\n主人留言只压在整盘轮开场白末尾。结论按币增量：没写的币由代码带着它最近一次那段进【上一轮结论】。', en: 'Reassembled fresh every round, no hot-reload machinery. One system prompt is shared by every round: platform rules (facts only: environment, tools, specs, guardrails, closing format), the rules and execution gaps from the experience ledger, and the owner’s instructions — goals, limits and preferences come from the owner, how to trade is the model’s call.\nWhy it woke, which symbols it handles and how many parts it runs live in the opening. A book round goes narrow, then wide: part one reads only its own commitments (each position’s and order’s invalidation, how far each watch is from price or how long until it fires, last round’s waiting lines — listed by code) and asks it to deal with them; then part two adds each symbol’s OHLC since its last wake, the market snapshot, econ calendar, play stats and recent rounds for a whole-book look, arming and the close. No commitments, no note and no trigger means one part; with web search on there are three, and the first two may not open.\nA single-symbol round acts first: only that coin’s facts, a numbers-only account summary and one BTC reference line.\nThe owner’s note rides only at the end of a book round’s opening. Conclusions are per-symbol deltas: a coin left out carries its latest section into [Last conclusion].' } },
+        detail: { zh: '每一轮开始前给模型准备的文字：平台规则、经验账本里的规律、主人的交易指令，再加这一轮的开场白，里面写着为什么醒、当前的持仓和行情、上一轮的结论和主人的留言。', en: 'The text prepared for the model before each round: the platform rules, the rules from the experience ledger and the owner’s trading brief, plus this round’s opening, which says why it woke, what it holds, how the market stands, what it concluded last time and any note from the owner.' } },
       { id: 'agent', x: 700, y: 62, w: 200, h: 118, tag: 'REACT', icon: 'cpu',
         title: { zh: 'ReactLoop 决策循环', en: 'ReactLoop' },
         counter: { label: { zh: '模型调用', en: 'model calls' }, max: 12 },
@@ -169,7 +169,7 @@ const PANELS = [
           { id: 'scope', t: { zh: '本轮 · 整盘 / 单币', en: 'scope · book / one symbol' } },
           { id: 'inbox', t: { zh: '调模型前先取插话', en: 'interjections each call' } }
         ],
-        detail: { zh: '一轮 = 一个无状态 ReactLoop 会话（自写的 ReAct 循环），BYOK 模型（主人的 key，AES-GCM 加密存库）。不强制 tool_choice（Opus 5.5 这类模型不收 any / required）：「先读事实、用工具求证」写在开场白里。同一批 tool_call 里的数据工具并发执行，批里有动作工具就整批串行。循环每次调模型前取一次插话，接在对话末尾。单轮模型调用上限 12 次，分两段时第二段多 1 次收尾、最多 13；最后一次能执行工具时贴一句收尾提示。连同单轮 900 秒、连败 5 次自动暂停，停止条件都在模型之外。', en: 'One round = one stateless ReactLoop session (a hand-written ReAct loop) on the owner’s BYOK model (key stored AES-GCM encrypted). tool_choice is never forced (models like Opus 5.5 reject any / required): “read the facts, verify with tools” lives in the opening. Data tools in one batch run in parallel; a batch with any action tool runs serially. Before each model call the loop reads interjections and appends them. Cap of 12 model calls per round, 13 when it runs in two parts; the last tool-capable call gets a wrap-up hint. With the 900s limit and auto-pause after 5 failures, every stop condition lives outside the model.' } },
+        detail: { zh: '模型在这里做决定：先调工具看数据，想清楚了再下单，或者继续观望。一轮最多调用模型 12 次。', en: 'Where the model decides: it calls tools to read the data, thinks it through, then places orders or stays out. A round is capped at 12 model calls.' } },
       { id: 'dec', x: 700, y: 216, w: 200, h: 132, tag: 'OUTPUT', icon: 'scroll-text',
         title: { zh: 'ai_trader_decision', en: 'ai_trader_decision' },
         rows: [
@@ -178,7 +178,7 @@ const PANELS = [
           { id: 'plan2', t: { zh: '计划 → ai_trader_plan', en: 'plans → ai_trader_plan' } }
         ],
         badge: { zh: '全站公开', en: 'Public' },
-        detail: { zh: '推理全文、交易动作、开仓论点与失效条件全部公开上决策时间线；单币轮的决策行记着它只处理的那个币，时间线上标「只处理 ETH」。结论按币增量：每轮只写有变化的币，单币轮只写自己那一段、不写总评；结论里写的账本 #编号由代码计数。计划了结归档不删，是单笔复盘和统一复盘的原料。思考过程另走一条线：逐字吐字和每次工具的入参回执实时推给主人（唤醒现场，几轮同时在跑各推各的），也落库可回看，但只有主人看得到——公开的只到决策正文为止。', en: 'Full reasoning, trade actions, theses and invalidations all go public on the decision timeline; a single-symbol round’s row records its coin and the timeline marks it “ETH only”. Conclusions are per-symbol deltas: each round writes only the coins that changed, and a single-symbol round writes just its own section with no overview; any ledger #id cited there is counted by code. Settled plans are archived, never deleted — raw material for the debrief and the unified review. The process runs on a separate line: token-by-token output and every tool’s arguments and results stream live to the owner (several rounds stream side by side) and are kept for replay, but only the owner sees them — the public part stops at the decision text.' } },
+        detail: { zh: '这一轮的完整记录：模型的思考全文、做了哪些交易动作、当时的权益。全部公开，谁都能在 trader 的页面上看到。', en: 'The full record of the round: everything the model thought, the trades it made and the equity at that moment. All of it is public on the trader’s page.' } },
       // 右列：循环里被调用的
       { id: 'data', x: 944, y: 16, w: 208, h: 250, tag: 'TOOLS', icon: 'database',
         title: { zh: '数据工具 ×12', en: 'Data tools ×12' },
@@ -190,14 +190,14 @@ const PANELS = [
           { id: 'whale', t: 'whale_positions' }, { id: 'cross', t: 'cross_asset_snapshot' },
           { id: 'news', t: 'news_search' }, { id: 'hist', t: 'trade_history' }
         ],
-        detail: { zh: 'K 线 / 结构 / 指标 / 行情快照（多空比、持仓量、主动买卖、资金费、清算、盘口、逐笔成交的原始读数，不打分）/ 期权 IV / 资金费历史 / 盘口深度 / 衍生品序列（持仓量、多空比、主动买卖）/ Hyperliquid 大户持仓 / 跨资产快照（美股指数、美元、美债收益率、VIX、黄金、原油）/ BlockBeats 快讯（可按关键词查历史）/ 自己本局已了结的单子（开仓时写的行情判断、持仓期间最大浮盈几 R、到过几档止盈）。指标可以带最近 48 根的序列。行情数据工具能查任意 Binance USDT 永续，不限于可交易的那几个；同一批调用并发执行。主人开了联网搜索、端点也开了的另挂一个 web_search。中性事实，不带平台观点。', en: 'Candles / structure / indicators / market snapshot (raw readings, no scoring: long-short ratios, open interest, taker flow, funding, liquidations, book, trades) / option IV / funding history / orderbook depth / derivatives series (open interest, long-short ratios, taker flow) / Hyperliquid whale positions / cross-asset snapshot (US indices, the dollar, Treasury yields, VIX, gold, crude) / BlockBeats news (history searchable by keyword) / its own closed trades of the round (the market state written at entry, the largest open profit in R while held, take-profit rungs reached). Indicators can carry a series over the last 48 bars. The market data tools cover any Binance USDT perpetual, not only the tradable symbols, and one batch runs in parallel. A trader whose owner switched web search on, on an endpoint that has it, also gets web_search. Neutral facts, no platform opinions.' } },
+        detail: { zh: '模型用来看行情的 12 个工具：K 线、指标、资金费、盘口深度、大户持仓、快讯等等。这些工具只读数据，不会动账户。', en: 'The 12 tools the model uses to read the market: candles, indicators, funding, order-book depth, whale positions, news and more. They only read data and never touch the account.' } },
       { id: 'guard', x: 944, y: 280, w: 208, h: 90, tag: 'GUARD', icon: 'shield-check',
         title: { zh: 'TradeGuard 硬校验', en: 'TradeGuard' },
         rows: [
           { id: 'spec', t: { zh: '杠杆 · 保证金 · 仓位 · 双开', en: 'lev · margin · hedge' } },
           { id: 'veto', t: { zh: '止损必填 · 越界即拒', en: 'SL required · veto' } }
         ],
-        detail: { zh: '开仓入口一票否决：币种白名单、杠杆区间、保证金占比、同币杠杆一致、单仓模式、禁对冲都来自主人的设定；止损必填且方向要对，止盈可以不设、设了最多分 3 档且每档都在有利一侧，限价偏离现价不超过 5%。越界一律拒绝而不是悄悄截断——平台把数字改小模型不知道，后面的止损计算全是错的。拒因原样返回，还把能用的数量区间算好给它，模型改了就能重试；所有调用（含被拒的）都记入动作轨迹。盯盘条件也在这里过一道：每币向上、向下、到时刻各最多一条，类型要认得、价格类要给正价位，触及类的价位已经被现价越过就拒（布下去会立刻触发）。', en: 'A veto at the open: symbol whitelist, leverage range, margin share, same-symbol leverage, single-position mode and no-hedge all come from the owner; a stop-loss is required and must sit on the right side, a take-profit is optional — up to 3 rungs, each on the profit side — and a limit price may not stray more than 5% from mark. Out-of-range orders are rejected, never silently clamped — a size the model didn’t choose poisons every stop calculation after it. The reason goes back verbatim with the allowed quantity range worked out, so the model can fix and retry; every call, rejected ones included, lands in the action trace. Watch conditions pass here too: at most one upward, one downward and one timed per symbol, a known kind, a positive level for price kinds, and a touch level the price has already crossed is refused (it would fire at once).' } },
+        detail: { zh: '下单前的硬性检查：杠杆、保证金、仓位有没有超出主人设的范围，止损填了没有。不合规就直接拒绝，并把原因告诉模型。', en: 'The hard check before an order: are leverage, margin and position size inside the range the owner set, and is there a stop-loss. Anything out of bounds is rejected, and the model is told why.' } },
       { id: 'trade', x: 944, y: 384, w: 208, h: 202, tag: 'TOOLS', icon: 'wrench',
         title: { zh: '交易工具 ×9', en: 'Trade tools ×9' },
         rows: [
@@ -206,11 +206,11 @@ const PANELS = [
           { id: 'tp', t: 'set_take_profit' }, { id: 'plan', t: 'write_plan' },
           { id: 'cancel', t: 'cancel_order' }, { id: 'watch', t: 'set_watch' }
         ],
-        detail: { zh: '非 Spring bean：每一轮 new 一个，绑定该 trader 的 sim 子账户、币种白名单和账户闸；单币轮的交易和盯盘工具只认自己那个币（对别的币动手被拒并说明原因），查行情的工具不限币。每个写动作在账户闸里排队，动手前和这一轮上次看到的账户比一下，变了先告诉它、它重新提交才执行。开仓要带止损、论点标签、数据引用和失效条件，计划随开仓落库、之后不可改；止盈可以不设，也可以分最多 3 档各平一部分。回执报这笔的往返手续费、止损是几倍 ATR、风险占权益多少，设了止盈的再给扣费后的盈亏比，只报数不评价。止损只许收紧不许放宽；止盈可以往近挪、往远挪或撤掉。write_plan 只给没有计划的持仓补立；set_watch 给一个币布盯盘条件，一次整组替换，条件上可以挂预案。平仓要写一句理由。什么时候退出由模型自己判断，主人的交易指令里有要求的按主人的。', en: 'Not Spring beans: built fresh every round, bound to this trader’s sim sub-account, symbol whitelist and account gate; in a single-symbol round the trade and watch tools accept only that coin (anything else is refused with the reason), while market tools take any symbol. Every write queues at the account gate and is checked against what this round last saw — if the account changed, it is told first and must resubmit. An open carries its stop, thesis tag, data citation and invalidation; the plan is stored with the position and never edited; a take-profit is optional and may be split into up to 3 rungs, each closing part. The receipt reports round-trip fees, the stop in ATR multiples and the share of equity at risk, plus reward-to-risk after fees when a take-profit is set — facts, no verdict. Stops can only be tightened, never loosened; a take-profit may move nearer, farther, or be removed. write_plan only backfills a position that has none; set_watch arms a symbol’s watch conditions, replacing the whole set at once, and a condition may carry a standing order. A close needs a one-line reason. When to exit is the model’s own judgement, within whatever the owner’s instructions require.' } },
+        detail: { zh: '模型用来操作账户的 9 个工具：查账户、开仓、平仓、反手、设止损止盈、写计划、撤单、设盯盘条件。', en: 'The 9 tools the model uses to act on the account: check the account, open, close, reverse, set stop-loss and take-profit, write a plan, cancel an order and set a watch.' } },
       { id: 'sim', x: 944, y: 600, w: 208, h: 72, tag: 'SIM', icon: 'server',
         title: { zh: 'wiib-sim 子账户', en: 'wiib-sim account' },
         sub: { zh: '模拟盘账本 · 唯一事实源', en: 'the ledger of record' },
-        detail: { zh: '真实开平仓落在 wiib-sim 的子账户上，与真人、量化策略走同一套账本规则：真实档位杠杆、真实资金费、自动强平。', en: 'Real opens and closes land on a wiib-sim sub-account under the same ledger rules as humans and quant strategies: real leverage tiers, real funding, automatic liquidation.' } },
+        detail: { zh: 'trader 的模拟账户，所有成交都记在这里。规则和真人用户的模拟盘完全一样：真实的杠杆档位、真实的资金费，保证金不够会强平。', en: 'The trader’s simulated account, where every fill is booked. The rules are exactly those of a human user’s paper account: real leverage tiers, real funding, and liquidation when margin runs out.' } },
       // 下半：复盘两层，从右往左回到提示词
       { id: 'debrief', x: 700, y: 402, w: 200, h: 218, tag: 'DEBRIEF', icon: 'notebook-pen',
         title: { zh: '单笔复盘 agent', en: 'Debrief agent' },
@@ -222,17 +222,17 @@ const PANELS = [
           { id: 'ks', t: 'kline_structure' }, { id: 'na', t: 'news_archive' }
         ],
         stream: 2,
-        detail: { zh: '带只读工具的 ReAct。一笔单子平仓满 24 小时自动做；主人也能在交易卡上点「立即复盘」，平仓那根 5m 收进来就能点，这时事实表只算到复盘那一刻，出场后的走势还看不到就不判方向错还是被洗掉。\n素材代码备好：这一笔的事实表（路径指标、重放）、开仓那轮到平仓后第一轮的各轮决策（全给不截断）、经验账本现役条目。6 个只读工具都能查历史时刻：round_detail、trade_history、klines / indicators / kline_structure（带 endTime）、news_archive。上限 16 次调用、1800 秒。\n纪律：数字只引用事实表和工具回执；分清当时看得到的和之后才发生的；只判这一笔，不提新规矩；归类只看条件对不对得上，不看赚亏。输出【单笔复盘】正文 +【归类】行，落 DEBRIEF 决策行公开，不碰账本。失败的 1 小时、24 小时后重试，不计连败。', en: 'A ReAct loop with read-only tools. It runs once a trade has been closed for 24h; the owner can also hit “Debrief now” on the trade card once the closing 5m candle is in — the fact sheet then stops at that moment, and with the post-exit path still unseen it does not judge wrong direction versus shake-out.\nCode prepares the material: the trade’s fact sheet (path metrics, replay), every round from the entry to the first after the close (in full) and the live ledger entries. Six read-only tools can all look back in time: round_detail, trade_history, klines / indicators / kline_structure (with endTime) and news_archive. Capped at 16 calls and 1800s.\nRules: numbers only from the fact sheet and tool results; separate what could be seen then from what came later; judge this trade only, no new rules; sort by whether the conditions match, never by profit. Output: the [DEBRIEF] body plus [SORTING] rows, published as a DEBRIEF row; the ledger is never touched. Failures retry after 1h and 24h and never count toward the failure streak.' } },
+        detail: { zh: '一笔单子平仓满 24 小时后，由一个 agent 单独复盘这一笔：回到当时的行情里，看这笔是怎么走的、问题出在哪。主人也可以点「立即复盘」提前做。', en: 'Once a trade has been closed for 24 hours, an agent reviews that one trade: it goes back to the market as it was, and works out how the trade played out and where it went wrong. The owner can also tap “Debrief now” to do it sooner.' } },
       { id: 'review', x: 456, y: 402, w: 212, h: 196, tag: 'REVIEW', icon: 'clipboard-list',
         title: { zh: '统一复盘 workflow', en: 'Unified review workflow' },
         sub: { zh: '每天 08:00 · 单次调用 · 无工具', en: 'daily 08:00 · one call · no tools' },
         rows: [
           { id: 'u1', t: { zh: '收做完单笔复盘的 · ≤20 笔', en: 'debriefed trades · ≤20' } },
-          { id: 'u2', t: { zh: '按结局分类 · 每类写病因', en: 'a cause per outcome class' } },
+          { id: 'u2', t: { zh: '自己分组 · 每组写原因', en: 'groups the batch · says why' } },
           { id: 'u3', t: { zh: '没单子 · 静默跳过', en: 'nothing new → skipped' } }
         ],
         stream: 2,
-        detail: { zh: '不是 agent：每天新加坡 08:00 一次（也能点播），单次调用、没有工具。\n素材代码算齐：战绩表、论点战绩、本批单子（做完单笔复盘、还没进过统一复盘的，一篇最多 20 笔，代码按结局分成四类，开头一张开仓时写的行情判断 × 结局的表，每笔事实表 + 单笔复盘正文）、本期行情、盯盘布防、经验账本。窗口整体晚 24 小时，平仓到进账本是 24 到 48 小时；提前做了单笔复盘的也要等窗口盖住它平仓那一刻。\n每个结局类别写一段病因：对着这一类里各笔开仓时写的行情判断、目标依据和事后的路径，写为什么走成这样，看不出写「样本不足」；再审机会和布防。经验更新只提新增、发现、删除。没有可收的单子、窗口内也没开过仓就静默跳过，不烧钱。\n复盘位每个 trader 一个，单笔复盘、统一复盘、点播复盘共用，一次只跑一个，不占唤醒位、不挡唤醒，日线边界对交易只是一根普通边界。', en: 'Not an agent: once a day at 08:00 Singapore time (or on demand), a single call with no tools.\nCode gathers the material: the scorecard, play stats, the batch (debriefed trades not yet in a unified review — up to 20, sorted by code into four outcome classes under a table of the market state written at entry against the outcome, each with its fact sheet and debrief), the period’s market, the watches and the ledger. The window runs 24h behind, so a close reaches the ledger in 24 to 48 hours; a trade debriefed early still waits until the window covers its close.\nEach outcome class gets its cause — why trades that ended that way did, read against the market state and target basis written at entry and the path afterwards, or “not enough samples” — plus an opportunity and a watch audit. Ledger updates only propose adds, findings and deletes. With nothing to collect and no opens in the window it is skipped silently, at no cost.\nEach trader has one review slot shared by debriefs, the unified review and on-demand reviews, one at a time and separate from the wakes, so it never blocks one — for trading, the daily boundary is just another candle.' } },
+        detail: { zh: '每天早上 8 点（新加坡时间）做一次，把已经做完单笔复盘的单子放在一起看：自己分组，写清每组为什么会这样，再更新经验账本。没有新单子就跳过。', en: 'Runs once a day at 08:00 Singapore time and looks at the debriefed trades together: it groups them, writes why each group went the way it did, then updates the experience ledger. With no new trades it is skipped.' } },
       { id: 'ledger', x: 224, y: 402, w: 200, h: 126, tag: 'LEDGER · CODE', icon: 'book-marked',
         title: { zh: '经验账本 · 代码记账', en: 'Experience ledger' },
         rows: [
@@ -241,7 +241,7 @@ const PANELS = [
           { id: 'l3', t: { zh: '转正 · 降级 · 退役', en: 'promote · demote · retire' } },
           { id: 'l4', t: { zh: '渲染 → 下一轮注入', en: 'rendered → next wake' } }
         ],
-        detail: { zh: '落账全在代码：合并本批各笔单笔复盘的【归类】行，按名下单子记钱、笔数、平仓日——模型不给经验投票。\n假设名下满 5 笔、来自至少 3 个不同平仓日、合计站在它这边（限制型看负数）才转成规律；转正后又满 5 笔合计反过来就降回假设；连续 10 篇统一复盘名下没有新单子自动退役（已转正的限制型不算）。上限现役 10 条、同类 3 条、限制型 2 条；新增只收入场条件、风险限制、执行缺口三种。转正、降级、退役的结果追加在复盘正文末尾。\n账本渲染成文本写回 memory，下一轮唤醒注入——注入的只有规律和破满 2 笔的执行缺口。主人可钉住、退役、恢复、删除。', en: 'Booking is all code: it merges the [SORTING] rows of the batch’s debriefs and books money, trade count and close days per entry — the model never votes on lessons.\nA hypothesis becomes a rule with 5 trades under it from at least 3 different close days and the total on its side (negative for restrictions); after promotion, 5 more trades adding up the other way demote it; 10 unified reviews in a row with no new trade retire it (a promoted restriction excepted). Caps: 10 live entries, 3 per kind, 2 restrictions; new entries may only be entry conditions, risk limits or execution gaps. Promotions, demotions and retirements are appended to the review text.\nThe ledger is rendered back into memory and injected into the next wake — only rules, and execution gaps broken at least twice. The owner can pin, retire, restore or delete entries.' } }
+        detail: { zh: 'trader 攒下来的经验。模型只负责把单子归到对应的经验下面，盈亏由代码来记；一条经验被足够多的单子验证之后转成规律，下一轮唤醒时会写进提示词。', en: 'The lessons the trader has built up. The model only files trades under the lessons they belong to, and code keeps the profit and loss; once enough trades back a lesson it becomes a rule and is written into the prompt of the next wakeup.' } }
     ],
     edges: [
       // 六路叫醒共用 x=208 那条竖线，从同一个口进准入
@@ -265,10 +265,6 @@ const PANELS = [
       { id: 'rev-led', from: 'review', to: 'ledger', pts: [[456, 460], [424, 460]] },
       // 账本回注提示词：从两条泳道中间那条空廊道绕上去
       { id: 'led-asm', from: 'ledger', to: 'asm', cls: 'back', pts: [[324, 402], [324, 290], [540, 290], [540, 236]] }
-    ],
-    foot: [
-      { zh: '几轮并行：一轮整盘 + 每个币一轮 · 账户闸一次只做一件 · 复盘有自己的位子，不挡唤醒', en: 'Rounds in parallel: one for the whole book + one per symbol · the account gate does one thing at a time · reviews have their own slot and never block a wake' },
-      { zh: '连败 5 次 → PAUSED · 权益 < 初始 1% → LIQUIDATED', en: '5 straight failures → PAUSED · equity < 1% of seed → LIQUIDATED' }
     ]
   },
   {
@@ -284,7 +280,7 @@ const PANELS = [
       { id: 'user', x: 16, y: 64, w: 150, h: 76, tag: 'USER', icon: 'user',
         title: { zh: '用户提问', en: 'User question' },
         sub: { zh: 'BYOK · SSE 流式', en: 'BYOK · SSE streaming' },
-        detail: { zh: '全员开放的 BYOK 对话：模型和 key 都是用户自己的，按 CHAT_MAIN 绑定取端点，没绑就用默认端点。', en: 'Open to everyone, BYOK: the model and key are the user’s own, resolved via the CHAT_MAIN binding or the default endpoint.' } },
+        detail: { zh: '用户在对话框里提问。用的是用户自己配的模型和 key，回答边生成边显示。', en: 'The user asks in the chat box. It runs on the user’s own model and key, and the answer appears as it is written.' } },
       { id: 'gates', x: 16, y: 174, w: 150, h: 130, tag: 'GATE', icon: 'shield-check',
         title: { zh: '四道准入', en: 'Four gates' },
         rows: [
@@ -293,7 +289,7 @@ const PANELS = [
           { id: 'g3', t: { zh: '用户并发闸 · 2203', en: 'user gate · 2203' } },
           { id: 'g4', t: { zh: '全局闸 10 槽 · 2204', en: 'global ×10 · 2204' } }
         ],
-        detail: { zh: '四道准入全在建流之前：解析端点、按配置指纹取/建叶子（LRU 32，指纹含 userId 做数据隔离）、用户并发闸、全局 10 槽。全过了才建 SSE 流——一旦响应变成 event-stream，再报错前端就拿不到结构化错误码了。', en: 'All four gates run before the stream exists: endpoint resolution, leaf fetch/build by config fingerprint (LRU 32; userId is in the fingerprint for data isolation), the per-user gate, the 10-slot global gate. Only then is the SSE stream created — once the response is an event-stream, errors can no longer carry structured codes.' } },
+        detail: { zh: '开始回答前的四项检查：模型配置能不能用、对话实例有没有准备好、这个用户是不是已经有对话在跑、全站同时在跑的对话是不是满了。任何一项不通过，就直接告诉用户原因。', en: 'Four checks before an answer starts: is the model setup usable, is the chat instance ready, does this user already have a turn running, and is the site-wide limit on running turns reached. If any check fails, the user is told why straight away.' } },
       { id: 'main', x: 226, y: 120, w: 270, h: 308, tag: 'MAIN AGENT', icon: 'zap',
         title: { zh: '主 agent · 深模型', en: 'main agent · deep model' },
         counter: { label: { zh: '模型调用', en: 'model calls' }, max: 8 },
@@ -309,7 +305,7 @@ const PANELS = [
           { id: 'ws', t: { zh: '服务端搜索 · 端点勾选才有', en: 'server search · if the endpoint allows' } }
         ],
         stream: 3,
-        detail: { zh: '一轮只有这一个 agent：深模型 + 25 个工具的 ReactLoop，流式作答——行情 4、指标 3、衍生品序列、财经日历、大户持仓、跨资产、资金流（图上合成 macro ×5）、快讯、trader 只读 6、动作表单 3、行为分析、run_deep_analysis、delegate。\n取什么数它自己定，同一批 tool_call 在虚拟线程上并发、回执按原顺序接回；不强制 tool_choice（Opus 5.5 这类模型不收强制），「先取数再答」写在系统提示词里。用户自己名下的 trader 由它直接查：六个只读工具按 userId 烤死在叶子里——这也是 userId 必须进缓存指纹的原因。一个人最多 3 个 trader，trader_list 列名单，查询能按名字点；没点名、本会话也没记住的，当场弹一张选择卡等用户选，30 秒没选或点了停止就结束这一轮。\nwake / review / note 三个动作只往对话里推表单，按下按钮的是用户，名下有几个时先选是哪个；run_deep_analysis 当场烧钱，走 HITL 闸，批准后转后台子运行；读得多的活用 delegate 派给后台 worker。每次调模型前先把收件箱里到的子运行报告排进上下文。', en: 'The only agent in a turn: a ReactLoop on the deep model with 25 tools, streaming its answer — market 4, indicators 3, derivatives series, econ calendar, whale positions, cross-asset and fund flows (drawn as macro ×5), news, 6 read-only trader tools, 3 action forms, behaviour analysis, run_deep_analysis and delegate.\nIt decides what to fetch; tool calls in one batch run in parallel on virtual threads and their results are paired back in order. tool_choice is never forced (models like Opus 5.5 reject it); “fetch first, then answer” lives in the system prompt. It reads the user’s own traders directly through six read-only tools baked to the userId inside the leaf — which is why userId must be part of the cache fingerprint. A user can have up to 3 traders: trader_list gives the roster and queries can name one; with no name and none remembered for the session, a pick card pops up on the spot, and 30 seconds without a pick, or a stop, ends the turn.\nThe three trader actions merely push a form into the chat (the user presses the button, picking which trader first when there are several); run_deep_analysis burns money at once, so it passes the HITL gate and then runs as a background child run; heavy reading goes to background workers via delegate. Before every model call, the inbox of arrived child-run reports is appended to the context.' } },
+        detail: { zh: '回答问题的主 agent。它自己调工具查行情、指标、宏观数据、快讯和你的 trader，然后作答；耗时长的活交给后台去跑。一轮最多调用模型 8 次。', en: 'The main agent that answers. It calls tools itself for prices, indicators, macro data, news and your trader, then replies, and hands long jobs to the background. A turn is capped at 8 model calls.' } },
       { id: 'cr', x: 556, y: 40, w: 230, h: 150, tag: 'CHILD RUNS', icon: 'layers',
         title: 'ChildRunRegistry',
         rows: [
@@ -317,28 +313,28 @@ const PANELS = [
           { id: 'c2', t: { zh: '轮在跑 → 进收件箱', en: 'turn running → inbox' } },
           { id: 'c3', t: { zh: '没轮 → 落库标 pending', en: 'no turn → stored, pending' } }
         ],
-        detail: { zh: '主 agent 派出去的长活都在这里登记：深研判（批准后）与 delegate 派的 worker 共用一套运行时，区别只在任务书是代码写死还是模型现写。派发前三道检查：用户开关（只管 delegate，深研判是用户点过头的）→ 该用户在跑数不超上限（默认 3，可调到 5）→ 全局 20 个的信号量（子运行在对话名额之外，行情配额得另有一道闸）；拒了把拒因原样回给模型，它自己做。报告回来只有一条规则：会话正挂着一轮就进收件箱，没挂就在会话锁里直接落进上下文并标 pending。超时、失败也回灌一条失败报告，取消的不回灌。', en: 'Every slow job the main agent hands off is registered here: deep analysis (once approved) and delegate workers share one runtime; the only difference is whether the brief is hard-coded or written by the model. Three checks before dispatch: the user’s switch (delegate only — deep analysis was approved on the card) → this user’s running count under the limit (3 by default, up to 5) → a global semaphore of 20 (child runs sit outside the chat slot, so the market-data quota needs its own gate); a refusal goes back to the model verbatim and it does the work itself. One rule for returning reports: if a turn is attached the report goes into its inbox, otherwise it is appended to the context under the session lock and marked pending. Timeouts and failures still deliver a failure report; cancelled runs deliver nothing.' } },
+        detail: { zh: '后台任务的登记处。主 agent 派出去的长任务都在这里排队运行，跑完把报告交回对话。每个用户同时最多跑 3 个。', en: 'The register of background jobs. Long tasks the main agent hands off queue and run here, and each returns a report to the chat when done. A user can have up to 3 running at once.' } },
       { id: 'wr', x: 836, y: 40, w: 170, h: 92, tag: 'WORKER', icon: 'globe',
         title: { zh: 'researcher · 浅模型', en: 'researcher · light model' },
         rows: [
           { id: 'rn', t: 'news_search' },
           { id: 'rw', t: { zh: '联网搜索 · 端点允许时', en: 'web search · if allowed' } }
         ],
-        detail: { zh: '调研员预设：浅模型 + news_search + 服务端搜索许可（看浅模型那条端点）。任务书是它唯一的用户消息，看不到主对话；先调快讯再按需联网，报告先结论后依据、每条事实注明来源。没有 delegate、没有动作工具——深度只有一层。独享账本，用量只打日志不进主轮的账。', en: 'The researcher preset: light model + news_search + the server-search grant (taken from the light-model endpoint). The brief is its only user message; it never sees the main conversation. Flashes first, then the web as needed; the report leads with conclusions and cites a source for every fact. No delegate, no action tools — depth is one level. It has its own usage ledger, logged only, never mixed into the turn’s bill.' } },
+        detail: { zh: '后台的调研员，用的是轻量模型。负责查快讯、联网搜索，然后写一份带来源的报告。', en: 'The background researcher, on a lighter model. It searches the news and the web, then writes a report with its sources.' } },
       { id: 'wa', x: 836, y: 150, w: 170, h: 92, tag: 'WORKER', icon: 'candlestick-chart',
         title: { zh: 'analyst · 浅模型', en: 'analyst · light model' },
         rows: [
           { id: 'am', t: { zh: '行情 ×4 · 指标 ×3', en: 'market 4 · indicators 3' } },
           { id: 'ab', t: { zh: '只读 · 不许再派', en: 'read-only · no delegate' } }
         ],
-        detail: { zh: '行情分析员预设：浅模型 + 行情 4 个 + 指标 3 个（klines / indicators / kline_structure）。按任务书涉及的币和周期逐个取数，不凭记忆给数字；简报先结论后数据、给出失效条件。同样看不到主对话、没有 delegate。', en: 'The analyst preset: light model + 4 market tools + 3 indicator tools (klines / indicators / kline_structure). It fetches symbol by symbol and timeframe by timeframe as the brief requires and never quotes a number from memory; the brief leads with conclusions, backs them with the data and names an invalidation. It too is blind to the main conversation and has no delegate.' } },
+        detail: { zh: '后台的行情分析员，用的是轻量模型。负责取 K 线和指标，写一份行情简报。它只能看数据，不能再派别的任务。', en: 'The background market analyst, on a lighter model. It pulls candles and indicators and writes a short market brief. It can only read data and cannot hand off further tasks.' } },
       { id: 'da', x: 836, y: 260, w: 170, h: 92, tag: 'CHILD', icon: 'scale',
         title: { zh: '深研判子运行', en: 'deep-analysis run' },
         rows: [
           { id: 'd1', t: 'Bull ∥ Bear → Judge' },
           { id: 'd2', t: { zh: '3 次深模型调用', en: '3 deep-model calls' } }
         ],
-        detail: { zh: 'run_deep_analysis 过了 HITL 闸门也不在轮里同步跑：spawn 一个子运行立刻返回 RUNNING，主 agent 先答能答的。子运行里 Bull 与 Bear 在虚拟线程上并行辩论，再由 Judge 裁决，阶段进度挂在过程轨的子运行条目上；裁决作为报告回灌，主 agent 被唤醒补答。', en: 'Even once through the HITL gate, run_deep_analysis doesn’t run inside the turn: it spawns a child run and returns RUNNING at once, and the main agent answers what it can. Inside, Bull and Bear argue in parallel on virtual threads, then the Judge rules; stage progress shows on the child-run entry of the process rail. The verdict comes back as a report and the main agent is woken to follow up.' } },
+        detail: { zh: '深度研判：看多和看空两方各自陈述理由，再由裁判给出结论。一共调用 3 次深模型，在后台跑。', en: 'Deep analysis: a bull and a bear each make their case, then a judge gives the verdict. It takes 3 deep-model calls and runs in the background.' } },
       { id: 'hitl', x: 1016, y: 190, w: 150, h: 186, tag: 'HITL', icon: 'shield-check', hitl: true,
         title: 'run_deep_analysis',
         rows: [
@@ -347,7 +343,7 @@ const PANELS = [
           { id: 'hkey', t: { zh: '键 = 会话+工具+标的', en: 'key = session+tool+symbol' } }
         ],
         btns: { ok: { zh: '确认执行', en: 'Approve' }, no: { zh: '取消', en: 'Dismiss' } },
-        detail: { zh: '闸门不在工具体内，是主 agent 的 ReactLoop 执行工具前先问的一道关（ApprovalGate）：授权键 = sessionId + 工具名 + 归一化标的。卡片上写 ETHUSDT、模型改口要 BTCUSDT 时键不匹配，重新弹卡——判断发生在信息完整的那一层。', en: 'The gate is not inside the tool: the main agent’s ReactLoop asks it before running any tool (ApprovalGate). Approval key = sessionId + tool + normalized symbol. If the card says ETHUSDT and the model switches to BTCUSDT, the key mismatches and a new card pops — the judgment lives at the layer that has full information.' } },
+        detail: { zh: '花钱的操作会先弹出这张确认卡，写明要分析哪个币、要花多少次模型调用。你点了确认才会执行。', en: 'A costly action first brings up this card, which says which coin it will analyse and how many model calls it costs. It runs only after you approve.' } },
       { id: 'hist', x: 226, y: 460, w: 270, h: 108, tag: 'STORE', icon: 'database',
         title: { zh: '会话历史', en: 'Session history' },
         rows: [
@@ -355,7 +351,7 @@ const PANELS = [
           { id: 'cp', t: { zh: '到窗口 90% 主模型整理', en: '90% of window → main-model summary' } },
           { id: 'nx', t: { zh: '下一轮从这里起跑', en: 'the next turn starts here' } }
         ],
-        detail: { zh: '一轮的终态（含整理过的历史）整体覆盖写入 workbench_chat_context，裸 JSON 落库，下一轮从这里起跑。上一轮结束时的上下文用量到了主模型端点窗口（默认 256K）的 90%，下一轮开始前主模型把整段历史整理成一份摘要，只留上一问起的对话原文。', en: 'The turn’s final state — compacted history included — overwrites workbench_chat_context wholesale as plain JSON; the next turn starts from there. Once a turn ends at 90% of the main endpoint’s context window (256K by default), the main model folds the whole history into one summary before the next turn, keeping only the conversation since the last question verbatim.' } },
+        detail: { zh: '这段对话的历史记录，下一次提问从这里接着聊。对话太长时，模型会先把前面的内容整理成一份摘要。', en: 'The history of this conversation, which the next question picks up from. When it grows too long, the model first condenses the earlier part into a summary.' } },
       { id: 'wake', x: 16, y: 444, w: 150, h: 108, tag: 'WAKE', icon: 'activity',
         title: { zh: '唤醒轮 · /wake', en: 'follow-up · /wake' },
         rows: [
@@ -363,7 +359,7 @@ const PANELS = [
           { id: 'w2', t: { zh: '前端本地空闲时发起', en: 'fired when idle' } },
           { id: 'w3', t: { zh: '答案带【补充回答】标头', en: 'answer: [Follow-up]' } }
         ],
-        detail: { zh: '报告落进上下文而没有哪一轮答过，后端就标 pending，随 done 帧与 status 接口一起下发。唤醒由前端发起：本地没有轮在跑、排队消息也发完了，才 POST /wake；不欠就 2208（别的标签页先接走了，或后端重启丢了标记）。唤醒轮不落 user 行，用户侧消息是一条唤醒指令，答案带【补充回答】标头、不给重新生成；其余与普通轮一样收尾。', en: 'When a report lands in the context and no turn has answered it, the backend marks pending and sends it with the done frame and the status endpoint. The client starts the follow-up: only when nothing runs locally and the queue is drained does it POST /wake; if nothing is owed the call gets 2208 (another tab took it, or a restart lost the flag). The follow-up turn stores no user row — its user-side message is a wake instruction — and its answer carries the [Follow-up] header and cannot be regenerated; otherwise it ends like any other turn.' } }
+        detail: { zh: '后台报告回来时如果没有在回答，页面会自动发起一轮补充回答，把报告里的结论告诉你。', en: 'If a background report comes back while nothing is being answered, the page starts a follow-up turn on its own and tells you what the report found.' } }
     ],
     edges: [
       { id: 'u-g', from: 'user', to: 'gates', pts: [[91, 140], [91, 174]] },
@@ -378,10 +374,6 @@ const PANELS = [
       { id: 'h-w', from: 'hist', to: 'wake', cls: 'back', pts: [[226, 510], [166, 510]] },
       { id: 'w-m', from: 'wake', to: 'main', cls: 'back', pts: [[91, 444], [91, 430], [200, 430], [200, 380], [226, 380]] },
       { id: 's-u', from: 'main', to: 'user', cls: 'answer', pts: [[361, 120], [361, 16], [91, 16], [91, 64]] }
-    ],
-    foot: [
-      { zh: '长活不在轮里等：深研判 / 调研 / 行情分析派成后台子运行 · 报告回灌上下文 · 本地空闲时唤醒轮补答', en: 'Slow work never blocks a turn: deep analysis / research / market analysis run as child runs · reports flow back into the context · a follow-up turn answers once the client is idle' },
-      { zh: '主 agent 与每个 worker 各自 ≤8 次调用 · 同批工具并发 · 未吐帧才重订阅 · 不挂兜底模型', en: 'the main agent and each worker count their own ≤8 calls · same-batch tools in parallel · re-subscribe only before the first frame · no fallback model' }
     ]
   },
   {
@@ -402,7 +394,7 @@ const PANELS = [
           { id: 'r2', t: { zh: '可带本轮方向要求', en: 'optional note' } },
           { id: 'r3', t: { zh: '跑完一轮查停止条件', en: 'checks stop rules' } }
         ],
-        detail: { zh: '管理员在挖掘页建 campaign：轮数（默认 10，最多 50）、每轮候选数 K（默认 5，最多 10）、可选的方向要求，还能设幸存者上限和时长。图跑在服务端后台，关页面不停。一轮跑完查停止条件——跑满轮数、幸存者够数、到时间、手动停、连续两轮出错——没到就用同样的设置起下一轮。同一时间只跑一个 campaign，跑着的时候不能刷新数据、跑参照集或复评：各轮共用同一份数据和同一个 holdout 切点。', en: 'An admin starts a campaign on the mining page: rounds (10 by default, up to 50), K candidates per round (5 by default, up to 10), an optional direction note, plus an optional survivor cap and time limit. The graph runs server-side in the background; closing the page does not stop it. After each round the stop rules are checked — rounds done, enough survivors, time up, stopped by hand, two failed rounds in a row — and otherwise the next round starts with the same settings. Only one campaign runs at a time, and while it runs, data refreshes, reference runs and re-evaluations are refused: every round shares one dataset and one holdout cut.' } },
+        detail: { zh: '一次挖掘任务：一共跑几轮、每轮提几条候选因子，可以附带方向要求。它在服务器后台跑，关掉页面也不会停。', en: 'One mining job: how many rounds to run and how many candidate factors per round, with an optional note on direction. It runs on the server in the background and keeps going after you close the page.' } },
       { id: 'mem', x: 16, y: 184, w: 170, h: 148, tag: 'MEMORY', icon: 'database',
         title: { zh: '出题素材', en: 'What it reads' },
         sub: { zh: '都只来自搜索段', en: 'search span only' },
@@ -412,7 +404,7 @@ const PANELS = [
           { id: 'tri', t: { zh: '试过的 · 最近 200 条', en: 'tried · latest 200' } },
           { id: 'fam', t: { zh: '方向提示 · 7 类', en: 'families · 7 hints' } }
         ],
-        detail: { zh: '每轮出题前现读：库里已有的因子（别重复、别换个窗口翻版）、之前几轮复盘写下的经验（最新 20 条）、已经试过的假设和结局（最新 200 条，带没过的门），再加本轮的方向要求和 7 类可选方向（量能、流动性、资金费 carry、溢价/基差、持仓变化、多空比、taker 失衡）。这里的数字全部来自 holdout 之前的搜索段。', en: 'Read fresh before every proposal: the factors already in the library (no repeats, no re-windowed copies), lessons from earlier rounds (latest 20), hypotheses already tried and how they ended (latest 200, with the gates they failed), plus the round’s direction note and 7 suggested families (volume, liquidity, funding carry, premium/basis, open-interest change, long/short ratios, taker imbalance). Every number here comes from the search span before the holdout.' } },
+        detail: { zh: '每轮开始前模型先读的材料：因子库里已有的因子、前几轮总结的经验、已经试过的假设，以及可选的方向提示。', en: 'What the model reads before each round: the factors already in the library, lessons from earlier rounds, hypotheses already tried, and the optional hints on direction.' } },
       { id: 'gen', x: 216, y: 50, w: 210, h: 282, tag: 'GEN AGENT', icon: 'bot',
         title: { zh: '生成角色 · 挖掘 agent', en: 'Generator · mining agent' },
         sub: { zh: '重写时方向锁定 · 每评估一版算一次试验', en: 'direction locked on rewrites · every evaluated version is a trial' },
@@ -424,7 +416,7 @@ const PANELS = [
           { id: 'r', t: { zh: '⑤ 轮后复盘 → 写经验', en: '⑤ reflect → lessons' } }
         ],
         stream: 2,
-        detail: { zh: '一个 LLM 角色干五件事，模型在挖掘页单独配，和评审分开。先读出题素材提 K 条彼此不同的假设；每条假设各走一路、并行跑，写成一条 DSL 表达式，并按假设声明方向（因子越大越强填 1）。硬门没过，带着没过的门和搜索段的关键数字重写，同一假设最多再写两版，方向沿用上一版——它已经看过 IC 了，不能跟着数字翻方向。评审打回，带着评审的理由和改法重写，最多两次。一轮结束再看全部候选写 1~5 条经验。每评估一版都记一次试验。', en: 'One LLM role doing five jobs, on its own model configured apart from the reviewer. It reads the proposal material and proposes K distinct hypotheses; each then runs on its own, in parallel, as one DSL expression with a direction declared from the hypothesis (1 = higher value, stronger coin). When the hard gates fail, it rewrites with the failed gates and the key search-span numbers, at most two more versions, and keeps the direction it declared — it has seen the IC and may not flip to follow it. When the reviewer sends it back, it rewrites with the reviewer’s reason and fix, at most twice. After the round it reads every candidate and writes 1–5 lessons. Every evaluated version counts as a trial.' } },
+        detail: { zh: '提出因子的模型。它先提几条假设，再把每条写成一个公式；检验没通过或者被评审打回，就按反馈重写，各最多两次。每轮结束后它会总结经验。', en: 'The model that proposes factors. It puts forward a few hypotheses and writes each as a formula; when a test fails or the reviewer sends one back, it rewrites from the feedback, up to twice for each. After every round it writes down what it learned.' } },
       { id: 'dsl', x: 466, y: 50, w: 190, h: 112, tag: 'PARSE · CODE', icon: 'file-text',
         title: { zh: 'DSL 解析', en: 'DSL parser' },
         rows: [
@@ -432,7 +424,7 @@ const PANELS = [
           { id: 'cx', t: { zh: '复杂度按不同的数', en: 'distinct-count limits' } },
           { id: 're', t: { zh: '不合法 → 带毛病再要', en: 'invalid → ask again' } }
         ],
-        detail: { zh: '表达式就是 Python 表达式：$列引用面板的列（K 线、成交、资金费、溢价、持仓、多空比……），只放行 + − × ÷ 和 35 个算子（Qlib 风格的时序算子加 3 个截面算子），窗口必须是 1~2016 根的整数字面量。复杂度上限解析时就卡：不同的子式 ≤40、不同的窗口值 ≤6、不同的常量值 ≤6、截面算子 ≤2。按不同的数，同一个东西重复写不多算，拦的是堆参数而不是长公式。不是 JSON、不合法、和这条假设评估过的某版一模一样，都带着毛病再要，三次不行就停。', en: 'An expression is a Python expression: $column reads a panel column (candles, volume, funding, premium, open interest, long/short ratios…), and only + − × ÷ and 35 operators are allowed (Qlib-style time-series operators plus 3 cross-sectional ones); windows must be integer literals from 1 to 2016 bars. Complexity is capped at parse time: ≤40 distinct sub-expressions, ≤6 distinct window values, ≤6 distinct constants, ≤2 cross-sectional operators. Counting distinct values means repeating the same thing costs nothing — the cap stops parameter stuffing, not long formulas. Not JSON, invalid, or identical to a version already evaluated for this hypothesis: it is asked again with the problem attached, three strikes and it stops.' } },
+        detail: { zh: '检查模型写的公式是否合法：只能用规定的数据列和 35 个算子，也不能太复杂。不合法就把问题告诉模型，让它重写。', en: 'Checks that the formula the model wrote is valid: only the allowed data columns and 35 operators, and not too complex. If it is invalid, the model is told what is wrong and asked to write it again.' } },
       { id: 'eval', x: 466, y: 180, w: 190, h: 220, tag: 'GATES · CODE', icon: 'shield-check',
         title: { zh: '硬门 G0–G10', en: 'Hard gates G0–G10' },
         sub: { zh: '只看搜索段 · 代码判，不是模型', en: 'search span only · code, not a model' },
@@ -446,7 +438,7 @@ const PANELS = [
           { id: 'g9', t: { zh: 'G9 交易方案增量', en: 'G9 scheme Sharpe gain' } },
           { id: 'g10', t: { zh: 'G10 方向对上声明', en: 'G10 sign = declared' } }
         ],
-        detail: { zh: '全池几百个币逐币求值，campaign 和手填评估合起来同时最多两条在算。门全部只看搜索段：G0 截断重算查前视；G1 样本量；G2 主档 24h 月度截面 IC ≥0.01、t ≥3，且截尾后顶组减底组 t ≥2；G3 四段至少三段同号、最近一段必须同号；G4 6/12/24h 三档同号；G5 多空腿（头尾 1/5 进场、2/5 才出、按波动分仓）的截面排列检验；G6 和参照集（老效应 + Alpha158）、库、观察区的截面 |ρ| < 0.7；G7 复杂度；G8 抹掉窗口和常量后的结构不和已知重合；G9 加进实盘交易方案后净 Sharpe 至少升 0.1；G10 IC 符号和声明的方向一致。另报一份回归掉老效应和 24h 反转之后还剩多少 IC，当标签不当门。', en: 'Every coin in a pool of hundreds is evaluated; campaign candidates and manual evaluations together run at most two at a time. Every gate reads only the search span: G0 truncate-and-recompute lookahead check; G1 sample size; G2 24h monthly cross-sectional IC ≥ 0.01 with t ≥ 3, plus a trimmed top-minus-bottom spread with t ≥ 2; G3 at least three of four segments agree, the latest one included; G4 the 6/12/24h horizons agree; G5 a cross-sectional permutation test of the long-short leg (enter at the outer fifths, exit past two fifths, vol-sized); G6 cross-sectional |ρ| < 0.7 against the reference set (known effects + Alpha158), the library and the watch list; G7 complexity; G8 the structure with windows and constants masked must be new; G9 adding it to the live trading scheme lifts net Sharpe by at least 0.1; G10 the IC sign matches the declared direction. The IC left after regressing out known effects and 24h reversal is reported as a label, not a gate.' } },
+        detail: { zh: '代码做的一系列统计检验，判断因子是不是真的有效：有没有用到未来数据、样本够不够、预测能力够不够强、不同时间段是否稳定、和已有因子是不是重复等等。全部由代码计算，不由模型判断。', en: 'A series of statistical tests run by code to decide whether a factor really works: does it use future data, is the sample large enough, is it predictive enough, does it hold across periods, does it repeat an existing factor, and so on. Code does all of it, and no model has a say.' } },
       { id: 'rev', x: 706, y: 92, w: 200, h: 196, tag: 'REVIEW AGENT', icon: 'scale',
         title: { zh: '评审角色', en: 'Reviewer' },
         sub: { zh: '过了硬门才出场 · 不对数字投票', en: 'only after the gates · never votes on numbers' },
@@ -458,7 +450,7 @@ const PANELS = [
           { id: 'rv', t: { zh: 'revise → 带理由和改法', en: 'revise → reason + fix' } },
           { id: 'rj', t: { zh: 'reject → 停在这一版', en: 'reject → ends here' } }
         ],
-        detail: { zh: '另一个 LLM 角色，单独配模型，只在硬门全过之后出场。看的是假设、表达式、公式说明、声明的方向和搜索段的数字，看不到 holdout。它不对数字投票，只判三件事：公式算的是不是假设说的东西、声明的方向对不对；这个机制在 15 分钟 K 线、6~24 小时持有期上讲不讲得通；硬门看不见的毛病——常量凑数、老因子换皮、依赖历史很短的列、结果被某个退化项主导。revise 要给理由和具体改法，改法也得写得进复杂度上限；打回两次还不过就按评审拒结案。', en: 'A second LLM role on its own model, called only once every hard gate has passed. It sees the hypothesis, the expression, the formula note, the declared direction and the search-span numbers — never the holdout. It does not vote on the numbers; it judges three things: does the formula compute what the hypothesis says, and is the declared direction right; does the mechanism hold up on 15-minute candles and 6–24h holds; and what the gates cannot see — padded constants, an old factor reskinned, columns with a short history, a result driven by one degenerate term. A revise must give a reason and a concrete fix that fits the complexity limits; sent back twice and still not right, it ends as rejected by review.' } },
+        detail: { zh: '另一个模型，只在因子通过全部检验之后出场。它不评数字好坏，只判断公式是不是真的在算假设说的东西、道理讲不讲得通、是不是旧因子换了个写法。', en: 'A second model that steps in only after a factor has passed every test. It does not judge the numbers; it checks whether the formula really computes what the hypothesis says, whether the reasoning holds, and whether it is an old factor written another way.' } },
       { id: 'batch', x: 216, y: 448, w: 210, h: 124, tag: 'BATCH · CODE', icon: 'layers',
         title: { zh: '同批收尾', en: 'Batch wrap-up' },
         rows: [
@@ -466,7 +458,7 @@ const PANELS = [
           { id: 'dd', t: { zh: '同批查重 · 留增量大的', en: 'dedupe · keep the best G9' } },
           { id: 'tr', t: { zh: '累计试验数', en: 'running trial count' } }
         ],
-        detail: { zh: '一轮里评估过的候选一起做 BH 多重检验：用 G5 的排列 p，门没过重写掉的、被评审改掉的旧版本各按 p=1 占一个名额，没扛住的打回。过了的按 G9 增量排队，结构重合或截面 |ρ| ≥0.7 的只留排在前面那条，留下的再算一次排在别人后面还剩多少增量写给人看。这一轮评估了几版，试验数就加几，只增不减。', en: 'Every candidate evaluated in the round goes through one Benjamini–Hochberg pass on its G5 permutation p; versions replaced by a rewrite or a review fix each hold a slot at p = 1, and whatever fails is rejected. Survivors queue by G9 gain; a shared structure or cross-sectional |ρ| ≥ 0.7 keeps only the one ahead, and each kept one gets its gain recomputed behind the others, written down for the human. The trial count grows by every version evaluated and never goes down.' } },
+        detail: { zh: '一轮结束时把所有候选放在一起再筛一次：修正「试得多了总会碰巧有效」的问题，并去掉彼此太相似的，只留更好的那条。', en: 'At the end of a round all candidates are screened together once more: this corrects for the fact that trying many will turn up some that work by chance, and drops near-duplicates so only the better one stays.' } },
       { id: 'hold', x: 466, y: 448, w: 190, h: 124, tag: 'HOLDOUT', icon: 'key',
         title: { zh: 'holdout 只算一次', en: 'Holdout, once' },
         rows: [
@@ -474,7 +466,7 @@ const PANELS = [
           { id: 'h2', t: { zh: '只给留下的算', en: 'survivors only' } },
           { id: 'h3', t: { zh: '不回喂任何模型', en: 'never fed back to a model' } }
         ],
-        detail: { zh: '数据最近 180 天锁成 holdout：硬门、评审、重写的反馈、复盘看到的数字全部来自它之前。同批收尾后只给留下的候选在 holdout 上算一次截面 IC，结果只写进观察区卡片给人看，不进评审、重写和复盘，也不写进 tried。手填评估同样只在全部门都过了才算。', en: 'The latest 180 days are locked away as the holdout: the gates, the reviewer, rewrite feedback and the reflection all see numbers from before it. After the batch wrap-up, survivors alone get one cross-sectional IC on the holdout; it goes onto the watch-list card for a human and never into review, rewrites, reflection or the tried list. Manual evaluations also compute it only when every gate passes.' } },
+        detail: { zh: '最近 180 天的数据全程锁住，前面的检验、评审和重写都看不到。最后只给留下来的因子在这段数据上算一次，结果只给人看，不反馈给模型。', en: 'The latest 180 days of data stay locked throughout, out of sight of the tests, the reviewer and the rewrites. At the end only the surviving factors are scored on it once, and the result is shown to a human and never fed back to a model.' } },
       { id: 'obs', x: 706, y: 448, w: 200, h: 124, tag: 'WATCH LIST', icon: 'user',
         title: { zh: '观察区 · 人决定入库', en: 'Watch list · a human decides' },
         rows: [
@@ -482,7 +474,7 @@ const PANELS = [
           { id: 'o2', t: { zh: '已进 G6 对比集', en: 'already in the G6 set' } },
           { id: 'o3', t: { zh: '入库 / 丢弃 · 可复评', en: 'approve / drop / re-run' } }
         ],
-        detail: { zh: '过了硬门、评审、同批 BH 和查重的进观察区，这一轮所有候选连同结局记进 tried。观察区里的已经算进 G6 对比集和已知结构，后面几轮换个窗口再交一遍会被 G8 拒、高度相关的被 G6 拒。入不入库由管理员看了搜索段和 holdout 的数字决定，也可以按当前的门把整个观察区复评一遍。', en: 'Whatever clears the gates, the reviewer, the batch BH and the dedupe lands on the watch list, and every candidate of the round goes into the tried list with its outcome. Watch-list entries already count for G6 and as known structures, so a re-windowed copy in a later round fails G8 and a near-duplicate fails G6. A human decides what enters the library after reading the search and holdout numbers, and can re-run the whole watch list under today’s gates.' } },
+        detail: { zh: '通过所有环节的因子先放在这里。管理员看过数据后，决定入库还是丢弃。', en: 'Factors that made it through every stage wait here. An admin looks at the numbers and decides whether to add each one to the library or drop it.' } },
       { id: 'lib', x: 946, y: 448, w: 218, h: 124, tag: 'LIBRARY → TRADER', icon: 'trending-up',
         title: { zh: '因子库 → 因子交易员', en: 'Library → factor trader' },
         rows: [
@@ -490,7 +482,7 @@ const PANELS = [
           { id: 'l2', t: { zh: '资金全给因子组合', en: 'all capital on the factor combo' } },
           { id: 'l3', t: { zh: '每天 UTC 00:15 调仓', en: 'rebalance daily 00:15 UTC' } }
         ],
-        detail: { zh: '入库的因子成了之后所有候选的尺子：G6 冗余对比、G8 已知结构、G9 交易方案的基线，下一轮出题也带着它们。因子交易员用勾选的库因子下单：全部资金做组合腿（各因子先转截面秩再加权，权重的符号跟 24h 截面 IC、大小是它单独做多空腿扣完成本和资金费的净收益，不赚钱的不进组合；多空两头缓冲带选币、按波动分仓），每天 UTC 00:15 整篮子调仓，跑在模拟盘子账户上。', en: 'Library factors become the yardstick for every later candidate — G6 redundancy, G8 known structures, the G9 baseline — and they show up in the next proposals. The factor trader trades the ticked library factors: all of the capital on the combo leg (each factor ranked cross-sectionally and weighted with the sign of its 24h cross-sectional IC and the size of its own long-short leg’s net return after costs and funding, zero if it does not make money; buffered long/short picks, vol-sized), the whole basket rebalanced daily at 00:15 UTC on a paper sub-account.' } }
+        detail: { zh: '入库的因子成为之后新因子的对比基准，同时交给因子交易员使用：它每天按这些因子的组合调一次仓。', en: 'A factor in the library becomes the benchmark later candidates are compared against, and it is handed to the factor trader, which rebalances once a day on the combination of these factors.' } }
     ],
     edges: [
       { id: 'cp-gen', from: 'camp', to: 'gen', pts: [[186, 106], [216, 106]] },
@@ -507,10 +499,6 @@ const PANELS = [
       { id: 'ho-obs', from: 'hold', to: 'obs', pts: [[656, 510], [706, 510]] },
       { id: 'obs-lib', from: 'obs', to: 'lib', pts: [[906, 510], [946, 510]] },
       { id: 'lib-mem', from: 'lib', to: 'mem', cls: 'back', pts: [[1055, 572], [1055, 600], [101, 600], [101, 332]] }
-    ],
-    foot: [
-      { zh: '最近 180 天锁成 holdout：门、评审、重写、复盘都看不到 · 只给过门的算一次给人看', en: 'The latest 180 days are a locked holdout: gates, reviewer, rewrites and reflection never see it · scored once, for survivors, for a human' },
-      { zh: '每评估一版算一次试验 · 同批 BH-FDR · 入不入库只由人点', en: 'every evaluated version is a trial · batch BH-FDR · only a human approves' }
     ]
   }
 ];
@@ -640,9 +628,7 @@ function renderPanel(cfg, mount) {
   view.tlines = el('div', 'trace-box');
   trace.appendChild(view.tlines);
 
-  const foot = el('div', 'panel-foot', cfg.foot.map(f => `<span>${esc(T(f))}</span>`).join(''));
-
-  panel.append(head, wrap, trace, foot);
+  panel.append(head, wrap, trace);
   mount.appendChild(panel);
   applyLayout(view);
   return view;
@@ -1255,14 +1241,14 @@ async function traderScript(c, scene) {
       })(),
       (async () => {
         c.on('review'); c.row('review', 'u1', 'hit', true);
-        c.log('REVIEW', { zh: '素材代码算齐：战绩表 · 论点战绩 · 本批单子（做完单笔复盘的，按类型分组）· 本期行情 · 盯盘布防 · 账本', en: 'material gathered by code: scorecard · play stats · the batch (debriefed trades, grouped by setup) · market · watches · ledger' });
+        c.log('REVIEW', { zh: '素材代码算齐：战绩表 · 论点战绩 · 本批单子（做完单笔复盘的，代码不分组）· 本期行情 · 盯盘布防 · 账本', en: 'material gathered by code: scorecard · play stats · the batch (debriefed trades, not grouped by code) · market · watches · ledger' });
         await c.sleep(1000);
       })()
     ]);
     c.row('review', 'u2', 'hit', true);
     c.log('REVIEW', { zh: '单次调用 · 无工具 · 不是 agent', en: 'one call · no tools · not an agent' });
     await c.sleep(600);
-    await c.type('review', 0, { zh: '【本期复盘】PULLBACK（2 笔，2 胜，净 +486.10）', en: '[REVIEW] PULLBACK (2 trades, 2 won, net +486.10)' });
+    await c.type('review', 0, { zh: '【本期复盘】分组：反弹停在前高下方再进空 ｜ 1184、1186', en: '[REVIEW] Group: short only once the bounce stalls under the prior high | 1184, 1186' });
     await c.type('review', 1, { zh: '【经验更新】新增 PULLBACK 入场条件 机会型', en: '[LEDGER UPDATES] ADD PULLBACK ENTRY OPPORTUNITY' });
     await c.sleep(500);
     await c.pulse('rev-led');

@@ -123,7 +123,7 @@
 .pop .pd p + p { margin-top: 6px; }
 
 /* trace：浅灰圆角块里的日志，等宽 */
-.trace { padding: 16px 20px 0; }
+.trace { padding: 16px 20px 20px; }
 .trace-box { display: flex; flex-direction: column; gap: 2px; min-height: 148px; padding: 12px 14px; border-radius: 14px; background: var(--color-fill); font-family: var(--font-mono); font-size: 11.5px; line-height: 19px; }
 .tline { display: flex; gap: 10px; color: var(--color-muted-foreground); animation: flow-in var(--slow) var(--ease-control); }
 @keyframes flow-in { from { opacity: 0; transform: translateY(3px); } }
@@ -134,11 +134,6 @@
 .tline.warn .tg { color: var(--color-warning); }
 .tline.bad .tg, .tline.bad .tm { color: var(--color-loss); }
 .tline.dim, .tline.dim .tg { color: var(--color-faint); }
-
-/* 底部说明 */
-.panel-foot { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 14px 20px 18px; font-size: 12.5px; line-height: 1.6; color: var(--color-muted-foreground); }
-.panel-foot span { display: inline-flex; align-items: baseline; gap: 8px; }
-.panel-foot span::before { content: ""; flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--color-line2); transform: translateY(-2px); }
 
 /* ===== 窄屏 stepper：节点只留 图标 + 标题 + 状态灯，一行一卡 ===== */
 .panel.step .canvas-wrap { padding: 16px 0; }

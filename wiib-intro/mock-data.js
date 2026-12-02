@@ -255,8 +255,8 @@ Waiting: a 1h close above 3,208 closes it on that candle (#3), no confirmation c
       reasoning: {
         zh: `【本期复盘】
 战绩：本批单子 2 笔：2 胜 0 负（胜率 100%），合计净盈亏 +486.10（已计入手续费与资金费）
-到过第一档止盈（2 笔，2 胜，净 +486.10）
-病因：两笔开仓时都判断为单边，目标依据都是前低。都等反弹停在前高下方、资金费连续为负才进空，没有追跌；1186 在前高下方挂限价进，最大逆向 −0.2R，1184 市价进，最大逆向 −0.6R。
+分组：等反弹停在前高下方、资金费连续为负才进空 ｜ 1184、1186
+分析：两笔开仓时都判断为单边，目标依据都是前低，都没有追跌，都拿到了第一档止盈。差在进场方式：1186 在前高下方挂限价进，最大逆向 −0.2R；1184 市价进，最大逆向 −0.6R。
 机会：本期最大的波段是 ETH 08/31 09:00 到 09/01 05:00 从 3,168 跌到 3,031；1184 拿到前一段，止盈之后反弹没到前高就接着跌，没有能做的反弹，是条件没出现。
 布防：期间布了 3 条，命中 1 条：ETH「15 分钟收盘站回 3,120」08/31 13:15 命中，那轮照备注把止损提到成本，布得好；另两条没碰到。
 
@@ -267,8 +267,8 @@ Waiting: a 1h close above 3,208 closes it on that candle (#3), no confirmation c
 - #5 转为规律（当前段名下 5 笔，3 个平仓日，合计 +968.40）：资金费连续 3 期为负且反弹停在前高下方 → 做空反弹结束，不追跌`,
         en: `[REVIEW]
 Scorecard: This batch: 2 trades, 2 won / 0 lost (win rate 100%), net P&L +486.10 (after fees and funding)
-reached the first take-profit rung (2 trades, 2 won, net +486.10)
-Cause: both were opened with the market judged trending, and both took the prior low as the target basis. Both shorts waited for the bounce to stall below the prior high with funding negative in a row, and neither chased the drop; 1186 went in with a limit under the prior high and saw −0.2R at worst, 1184 went in at market and saw −0.6R.
+Group: shorting only once the bounce stalled below the prior high with funding negative in a row | 1184, 1186
+Analysis: both were opened with the market judged trending and the prior low as the target basis; neither chased the drop, and both reached the first take-profit. They differ in the entry: 1186 went in with a limit under the prior high and saw −0.2R at worst, 1184 went in at market and saw −0.6R.
 Opportunity: the period's biggest swing was ETH 3,168 → 3,031 from 08/31 09:00 to 09/01 05:00; 1184 took the first leg, and after its target no bounce reached the prior high before the next leg down — the condition never appeared.
 Watches: 3 set, 1 hit: ETH "15m close back above 3,120" fired at 08/31 13:15 and that round moved the stop to cost as the note said — well placed; the other two were never touched.
 
