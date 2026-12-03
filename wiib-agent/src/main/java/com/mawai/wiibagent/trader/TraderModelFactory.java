@@ -68,7 +68,7 @@ public class TraderModelFactory {
 
     /**
      * trader 实际用的端点（可能为 null）：选了的那条还在、也归这个用户就用它，否则用户默认端点。
-     * 模型名展示、决策日志记 model 都从这里取
+     * 用 agy 跑的 trader 不用端点，这里给的是它清掉 agy 之后会回到的那条
      */
     public UserLlmEndpoint endpointFor(AiTrader trader) {
         UserLlmEndpoint chosen = trader.getLlmEndpointId() == null ? null
@@ -76,9 +76,21 @@ public class TraderModelFactory {
         return chosen != null ? chosen : endpointService.defaultOf(trader.getUserId());
     }
 
-    /** 这个 trader 联不联网搜索，两道都要过：主人在「我的 Trader」开了，所用端点也开了；端点被删光了（null）算没开 */
+    /**
+     * 这个 trader 联不联网搜索，两道都要过：主人在「我的 Trader」开了，所用端点也开了；端点被删光了（null）算没开。
+     * 用 agy 跑的只看主人的开关：搜索是 agy 自带的，跟端点无关
+     */
     public static boolean webSearchEnabled(AiTrader trader, UserLlmEndpoint endpoint) {
-        return Boolean.TRUE.equals(trader.getWebSearchEnabled()) && endpoint != null && LlmEndpointService.searches(endpoint);
+        return Boolean.TRUE.equals(trader.getWebSearchEnabled())
+                && (trader.getAgyModel() != null || endpoint != null && LlmEndpointService.searches(endpoint));
+    }
+
+    /** 给人看的模型名：用 agy 跑的是 agy 的模型名，否则是所用端点的；端点被删光了（null）给 null */
+    public static String modelName(AiTrader trader, UserLlmEndpoint endpoint) {
+        if (trader.getAgyModel() != null) {
+            return trader.getAgyModel();
+        }
+        return endpoint == null ? null : endpoint.getModel();
     }
 
     public void evict(long traderId) {

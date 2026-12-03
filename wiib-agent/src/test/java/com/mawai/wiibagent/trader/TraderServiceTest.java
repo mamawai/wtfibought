@@ -14,6 +14,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibagent.agy.AgyCli;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.learning.ExperienceLedger;
@@ -34,6 +35,7 @@ import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -66,6 +68,7 @@ class TraderServiceTest {
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final TraderModelFactory modelFactory = mock(TraderModelFactory.class);
     private final LlmEndpointService endpointService = mock(LlmEndpointService.class);
+    private final AgyCli agyCli = mock(AgyCli.class);
     private final BinanceProperties binanceProperties = mock(BinanceProperties.class);
 
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
@@ -82,7 +85,7 @@ class TraderServiceTest {
     private final PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
 
     private final TraderService service = new TraderService(
-            traderMapper, decisionMapper, modelFactory, endpointService,
+            traderMapper, decisionMapper, modelFactory, endpointService, agyCli,
             simTradeClient, binanceProperties, planStore, watchStore, scheduler, reviewScheduler, hub,
             new PromptCatalog(), langResolver, new MessageCatalog(), ledger, new TransactionTemplate(txManager));
 
@@ -124,7 +127,7 @@ class TraderServiceTest {
                                                Integer levMin, Integer levMax,
                                                Boolean multi, Boolean hedge,
                                                Boolean alertEnabled, java.math.BigDecimal alertMult) {
-        return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", customPrompt, null,
+        return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", customPrompt, null, null,
                 levMin, levMax, null, multi, hedge, alertEnabled, alertMult, null, null, null, null, null);
     }
 
@@ -135,9 +138,9 @@ class TraderServiceTest {
         when(endpointService.defaultOf(1L)).thenReturn(null);
 
         String four = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT", "1h",
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
         String three = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT,ETHUSDT,SOLUSDT", "1h",
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
 
         assertThat(four).isEqualTo(new MessageCatalog().get("trader.config.tooManySymbols", Map.of("max", 3)));
         assertThat(three).doesNotContain("最多").contains("模型端点");
@@ -155,7 +158,7 @@ class TraderServiceTest {
 
     /** 只填权益回落警报比例的请求 */
     private static TraderService.UpsertReq dropReq(String pct) {
-        return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, null, null, null, null, null,
+        return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, null, null, null, null, null, null,
                 null, null, pct == null ? null : new java.math.BigDecimal(pct), null, null, null, null);
     }
 
@@ -248,7 +251,7 @@ class TraderServiceTest {
         when(modelFactory.testConnection(chosen)).thenReturn(null);
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        TraderService.CreateResult r = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L,
+        TraderService.CreateResult r = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
                 null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(r.error()).isNull();
@@ -301,7 +304,7 @@ class TraderServiceTest {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
         when(traderMapper.selectList(any())).thenReturn(List.of(named(8L, "Alpha")));
 
-        String err = service.create(1L, new TraderService.UpsertReq(" alpha ", "BTCUSDT", "1h", null, null,
+        String err = service.create(1L, new TraderService.UpsertReq(" alpha ", "BTCUSDT", "1h", null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null)).error();
 
         assertThat(err).isEqualTo(new MessageCatalog().get("trader.config.nameTaken"));
@@ -313,7 +316,7 @@ class TraderServiceTest {
     void wakeWindowBadFormatRejected() {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
 
-        String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null,
+        String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, "21:03-08:30")).error();
 
         assertThat(err).contains("0/5");
@@ -325,7 +328,7 @@ class TraderServiceTest {
     void wakeWindowWithoutAnyBoundaryRejected() {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
 
-        String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "4h", null, null,
+        String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "4h", null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, "21:00-23:00")).error();
 
         assertThat(err).contains("永远不会醒");
@@ -341,7 +344,7 @@ class TraderServiceTest {
         when(modelFactory.testConnection(chosen)).thenReturn(null);
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L,
+        String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
                 null, null, null, null, null, null, null, null, null, null, null, " 21:00-08:30 ")).error();
 
         assertThat(err).isNull();
@@ -361,9 +364,9 @@ class TraderServiceTest {
         when(endpointService.get(1L, 6L)).thenReturn(endpoint(6, "deepseek-chat"));
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L,
+        service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
                 null, null, null, null, null, null, null, null, null, null, true, null));
-        service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 6L,
+        service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 6L, null,
                 null, null, null, null, null, null, null, null, null, null, true, null));
 
         ArgumentCaptor<AiTrader> captor = ArgumentCaptor.forClass(AiTrader.class);
@@ -385,6 +388,133 @@ class TraderServiceTest {
         assertThat(err).contains("连通性测试失败");
         verify(traderMapper, never()).insert(any(AiTrader.class));
         verify(simTradeClient, never()).ensureAccount(any(), any());
+    }
+
+    // ---- 用 agy 跑（只有管理员也就是 1 号设得上，同时只给一只） ----
+
+    /** 只填 agy 模型名和联网开关的请求 */
+    private static TraderService.UpsertReq agyReq(String agyModel, Boolean webSearch) {
+        return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, agyModel,
+                null, null, null, null, null, null, null, null, null, null, webSearch, null);
+    }
+
+    /** agy 列出来的模型，显示名这里用不到 */
+    private static List<AgyCli.Model> listed(String... names) {
+        return Arrays.stream(names).map(name -> new AgyCli.Model(name, name)).toList();
+    }
+
+    /** 不是管理员的设不上：直接拒，不去问 agy，不入库 */
+    @Test
+    void agyRefusedForAnyoneButTheAdmin() throws Exception {
+        when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
+
+        String err = service.create(2L, agyReq("gemini-4-neon-high", null)).error();
+
+        assertThat(err).isEqualTo(new MessageCatalog().get("trader.agy.notAllowed"));
+        verify(agyCli, never()).models();
+        verify(traderMapper, never()).insert(any(AiTrader.class));
+    }
+
+    /** 一个 agy 只给一只 trader：名下已经有一只在用，再建一只、把另一只改过去都拒 */
+    @Test
+    void agyGoesToOneTraderAtATime() throws Exception {
+        AiTrader holder = named(8L, "beta");
+        holder.setAgyModel("gemini-4-neon-high");
+        AiTrader other = named(7L, "小虎");
+        when(traderMapper.selectList(any())).thenReturn(List.of(other, holder));
+        when(traderMapper.selectById(7L)).thenReturn(other);
+        when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
+        String taken = new MessageCatalog().get("trader.agy.taken", Map.of("name", "beta"));
+
+        String created = service.create(1L, new TraderService.UpsertReq("新的", "BTCUSDT", "1h", null, null, "gemini-4-neon-high",
+                null, null, null, null, null, null, null, null, null, null, null, null)).error();
+        String switched = service.updateConfig(1L, 7L, agyReq("gemini-4-neon-high", null));
+
+        assertThat(created).isEqualTo(taken);
+        assertThat(switched).isEqualTo(taken);
+        verify(agyCli, never()).models();
+        verify(traderMapper, never()).insert(any(AiTrader.class));
+        verify(traderMapper, never()).update(any(), any());
+    }
+
+    /** 模型名要在 agy 自己列的里面；agy 问不了（没装、没登录）也存不成，它报的原文带回去 */
+    @Test
+    void agyModelCheckedAgainstWhatAgyLists() throws Exception {
+        when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
+        when(agyCli.models()).thenReturn(listed("gemini-4-neon-high", "gemini-4-hydrogen-low"))
+                .thenThrow(new IOException("Error: Please sign in to view available models."));
+
+        String unknown = service.create(1L, agyReq("gemini-9", null)).error();
+        String signedOut = service.create(1L, agyReq("gemini-4-neon-high", null)).error();
+
+        assertThat(unknown).contains("gemini-9").contains("gemini-4-neon-high, gemini-4-hydrogen-low");
+        assertThat(signedOut).contains("Please sign in");
+        verify(traderMapper, never()).insert(any(AiTrader.class));
+    }
+
+    /** 主人用 agy 建：不要端点、不测端点连通；联网只看主人的开关；行上记模型名，端点那一列空着 */
+    @Test
+    void createOnAgyNeedsNoEndpoint() throws Exception {
+        when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
+        when(agyCli.models()).thenReturn(listed("gemini-4-neon-high"));
+        when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
+
+        String err = service.create(1L, agyReq("gemini-4-neon-high", true)).error();
+
+        assertThat(err).isNull();
+        verify(endpointService, never()).defaultOf(anyLong());
+        verify(modelFactory, never()).testConnection(any());
+        ArgumentCaptor<AiTrader> inserted = ArgumentCaptor.forClass(AiTrader.class);
+        verify(traderMapper).insert(inserted.capture());
+        assertThat(inserted.getValue().getAgyModel()).isEqualTo("gemini-4-neon-high");
+        assertThat(inserted.getValue().getLlmEndpointId()).isNull();
+        assertThat(inserted.getValue().getWebSearchEnabled()).isTrue();
+    }
+
+    /** 一只已经用 agy 跑的 trader，原来选的端点是 5 号 */
+    private AiTrader onAgy() {
+        AiTrader t = named(7L, "小虎");
+        t.setAgyModel("gemini-4-neon-high");
+        t.setLlmEndpointId(5L);
+        when(traderMapper.selectById(7L)).thenReturn(t);
+        when(traderMapper.selectList(any())).thenReturn(List.of(t));
+        when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
+        return t;
+    }
+
+    /** 模型名没换不再去问 agy；端点那一列不动，清掉 agy 还回到原来那条 */
+    @Test
+    void updateConfigOnSameAgyModelLeavesEndpointColumnAlone() throws Exception {
+        onAgy();
+
+        assertThat(service.updateConfig(1L, 7L, agyReq("gemini-4-neon-high", null))).isNull();
+
+        verify(agyCli, never()).models();
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> cap = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(traderMapper).update(isNull(), cap.capture());
+        assertThat(cap.getValue().getSqlSet()).contains("agy_model=").doesNotContain("llm_endpoint_id");
+        assertThat(cap.getValue().getParamNameValuePairs()).containsValue("gemini-4-neon-high");
+    }
+
+    /** 从 agy 换回端点：还是原来那条端点也要重测连通，agy_model 写空 */
+    @Test
+    void updateConfigLeavingAgyRetestsEndpoint() {
+        onAgy();
+        UserLlmEndpoint endpoint = endpoint(5, "deepseek-chat");
+        when(endpointService.get(1L, 5L)).thenReturn(endpoint);
+        when(modelFactory.testConnection(endpoint)).thenReturn(null);
+
+        String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
+                null, null, null, null, null, null, null, null, null, null, null, null));
+
+        assertThat(err).isNull();
+        verify(modelFactory).testConnection(endpoint);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> cap = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(traderMapper).update(isNull(), cap.capture());
+        assertThat(cap.getValue().getSqlSet()).contains("agy_model=").contains("llm_endpoint_id=");
+        assertThat(cap.getValue().getParamNameValuePairs()).containsValue(5L).doesNotContainValue("gemini-4-neon-high");
     }
 
     /**
@@ -654,7 +784,7 @@ class TraderServiceTest {
         when(endpointService.get(1L, 6L)).thenReturn(next);
         when(modelFactory.testConnection(next)).thenReturn(null);
 
-        String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 6L,
+        String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 6L, null,
                 null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(err).isNull();
@@ -673,7 +803,7 @@ class TraderServiceTest {
         when(traderMapper.selectList(any())).thenReturn(List.of(self, named(8L, "Alpha")));
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
 
-        String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("ALPHA", "BTCUSDT", "1h", null, null,
+        String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("ALPHA", "BTCUSDT", "1h", null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(err).isEqualTo(new MessageCatalog().get("trader.config.nameTaken"));

@@ -721,6 +721,7 @@ CREATE TABLE IF NOT EXISTS ai_trader (
     web_search_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     wake_window     VARCHAR(11),
     llm_endpoint_id BIGINT,
+    agy_model       VARCHAR(64),
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -738,9 +739,10 @@ COMMENT ON COLUMN ai_trader.alert_threshold_mult IS '警报灵敏度系数≥1.0
 COMMENT ON COLUMN ai_trader.equity_drop_pct IS '权益回落警报的比例%（1~90），NULL=不启用：每根5m收盘查一次权益，从参照点(equity_peak)回落到这个比例就叫醒一轮整盘的（DRAWDOWN决策行），参照点从那一刻的权益重新记；平台只叫醒，不平仓不限制开仓。休眠时段里不报，参照点也不重新记';
 COMMENT ON COLUMN ai_trader.equity_peak IS '权益回落警报的参照点：上次报警之后权益到过的最高点，没报过警就是启用以来的最高点；没启用、还没查过为NULL，关掉警报和重置开新局时清空';
 COMMENT ON COLUMN ai_trader.equity_peak_at IS '权益到参照点(equity_peak)的时刻ms';
-COMMENT ON COLUMN ai_trader.web_search_enabled IS '主人开关：联网搜索。开了且所用端点也开了联网搜索(user_llm_endpoint.web_search)，唤醒时才挂web_search工具、例行轮和波动警报轮才多问一句要不要搜；保存时所用端点没开搜索的存FALSE';
+COMMENT ON COLUMN ai_trader.web_search_enabled IS '主人开关：联网搜索。开了且所用端点也开了联网搜索(user_llm_endpoint.web_search)，唤醒时才挂web_search工具、例行轮和波动警报轮才多问一句要不要搜；保存时所用端点没开搜索的存FALSE。用agy跑的不看端点，只看这个开关';
 COMMENT ON COLUMN ai_trader.wake_window IS '唤醒时段（新加坡时间，HH:mm-HH:mm，5分钟粒度，两端含，可跨午夜），NULL=全天。例行唤醒、盯盘命中、持仓事件、波动警报、权益回落警报时段外都不叫；手动唤醒不受限；单笔复盘和08:00的统一复盘不看时段。时段外静默不唤醒不写SKIPPED行';
-COMMENT ON COLUMN ai_trader.llm_endpoint_id IS '这个trader用的端点(user_llm_endpoint.id)，NULL=跟随用户默认端点；端点删除时清空';
+COMMENT ON COLUMN ai_trader.llm_endpoint_id IS '这个trader用的端点(user_llm_endpoint.id)，NULL=跟随用户默认端点；端点删除时清空。用agy跑的（agy_model非空）不用它，清掉agy_model就回到它';
+COMMENT ON COLUMN ai_trader.agy_model IS '用agy（谷歌Antigravity的官方命令行）跑时的模型名：agy models列出来的那种，名字里带档位，如gemini-4-neon-high；NULL=照旧走端点。只有管理员（1号用户）的trader设得上，同时只给一只';
 COMMENT ON COLUMN ai_trader.memory IS '经验账本的渲染文本：统一复盘后由代码从ai_trader_experience渲染覆盖写，每次唤醒注入提示词——trader侧只读只注入；账本本体在ai_trader_experience';
 COMMENT ON COLUMN ai_trader.owner_note IS '主人留言：trader动作面板写入，随提示词注入，每注入一次owner_note_rounds减1，减到0连同本列一起清空（注入与递减在TraderPromptAssembler同一处）。与memory的分工：memory是复盘沉淀的长期笔记，本列是主人阶段性交代的一句话';
 COMMENT ON COLUMN ai_trader.owner_note_rounds IS '留言剩余注入轮次，0=无待读留言。1即"念一次就清"，上限24（1h档≈1天）。递减走条件SQL(正文匹配作前置+原子递减)：唤醒读的是调度时刻的快照，以正文匹配保证只递减自己注入的那条';

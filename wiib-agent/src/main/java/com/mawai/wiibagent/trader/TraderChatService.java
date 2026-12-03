@@ -82,7 +82,7 @@ public class TraderChatService {
                     .put("pnlPct", TraderService.pnlPct(traderService.latestEquity(t)))
                     .put("intervalCode", t.getIntervalCode())
                     .put("symbols", t.getSymbols())
-                    .put("model", endpoint == null ? null : endpoint.getModel()));
+                    .put("model", TraderModelFactory.modelName(t, endpoint)));
         }
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
@@ -95,7 +95,7 @@ public class TraderChatService {
      * 唤醒三项与动作面板同源，表单卡上给用户看的就是它们。
      */
     public String overview(AiTrader t, AgentLang lang) {
-        UserLlmEndpoint endpoint = modelFactory.endpointFor(t);   // 模型名从端点库现解析，ai_trader 已没有 model 列
+        UserLlmEndpoint endpoint = modelFactory.endpointFor(t);   // 模型名从端点库现解析，ai_trader 已没有 model 列；用 agy 跑的是 agy_model
         TraderActionService.WakeState wake = actionService.wakeState(t, lang);
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
@@ -107,14 +107,14 @@ public class TraderChatService {
                 .put("initialBalance", TraderService.INITIAL_BALANCE)
                 .put("symbols", t.getSymbols())
                 .put("intervalCode", t.getIntervalCode())
-                .put("model", endpoint == null ? null : endpoint.getModel())
+                .put("model", TraderModelFactory.modelName(t, endpoint))
                 .put("consecutiveFailures", t.getConsecutiveFailures())
                 .put("reviewEnabled", t.getReviewEnabled())
                 .put("learnedRestrictionHold", t.getLearnedRestrictionHold())
                 .put("alertEnabled", t.getAlertEnabled())
                 // 权益回落警报的比例%，null=没启用
                 .put("equityDropPct", t.getEquityDropPct())
-                // 联网搜索真开着没有：主人的开关和端点两道都过才算，跟唤醒时判的是同一处
+                // 联网搜索真开着没有：主人的开关和端点两道都过才算（用 agy 跑的只看主人的开关），跟唤醒时判的是同一处
                 .put("webSearchEnabled", TraderModelFactory.webSearchEnabled(t, endpoint))
                 .put("wakeWindow", t.getWakeWindow() == null
                         ? prompts.get(lang, "chat.traderQuery.wakeWindowAllDay")

@@ -144,6 +144,21 @@ class TraderModelFactoryTest {
         assertThat(factory().roundModel(switchedOn).webSearch()).isFalse();
     }
 
+    /** 用 agy 跑的：给人看的模型名是 agy 的那个；联网只看主人的开关，有没有端点、端点开没开都不管 */
+    @Test
+    void agyTraderShowsAgyModelAndSearchesOnOwnSwitchAlone() {
+        AiTrader onAgy = trader();
+        onAgy.setAgyModel("gemini-4-neon-high");
+        onAgy.setWebSearchEnabled(true);
+        UserLlmEndpoint endpoint = endpoint(1, "openai", "deepseek-chat");
+
+        assertThat(TraderModelFactory.modelName(onAgy, endpoint)).isEqualTo("gemini-4-neon-high");
+        assertThat(TraderModelFactory.webSearchEnabled(onAgy, null)).isTrue();
+        // 走端点的照旧：端点的模型名，端点删光了是 null
+        assertThat(TraderModelFactory.modelName(trader(), endpoint)).isEqualTo("deepseek-chat");
+        assertThat(TraderModelFactory.modelName(trader(), null)).isNull();
+    }
+
     /** 用户把端点删光：抛异常让 runner 的失败处理接管，不能悄悄返回 null 让下游 NPE */
     @Test
     void noEndpointThrows() {

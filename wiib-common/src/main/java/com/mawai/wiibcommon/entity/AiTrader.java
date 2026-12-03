@@ -89,7 +89,7 @@ public class AiTrader {
     /** 权益到参照点的时刻 ms */
     private Long equityPeakAt;
 
-    /** 联网搜索开关：开了且所用端点也开了联网搜索，唤醒时才挂 web_search、才多问一句要不要搜 */
+    /** 联网搜索开关：开了且所用端点也开了联网搜索，唤醒时才挂 web_search、才多问一句要不要搜；用 agy 跑的只看这个开关 */
     private Boolean webSearchEnabled;
 
     /**
@@ -102,6 +102,9 @@ public class AiTrader {
 
     /** 用的端点（user_llm_endpoint.id），null=跟随用户默认端点；解析见 TraderModelFactory.endpointFor */
     private Long llmEndpointId;
+
+    /** 用 agy（谷歌官方的命令行）跑时的模型名，`agy models` 列出来的那种、名字里带档位；null=照旧走端点。只有管理员的 trader 设得上，同时只给一只 */
+    private String agyModel;
 
     /** 当前局 sim 子账户 userId（每局一个独立子账户，重置开新局） */
     private Long simUserId;

@@ -11,6 +11,14 @@ trader:
 
   noEndpoint: No model endpoint available yet - add one under Model config on the AI page first
 
+  # Running on agy: open to the admin only, and to one trader at a time
+  agy:
+    notAllowed: This account cannot run a trader on agy
+    taken: agy is already running "{{name}}" and serves one trader at a time - switch that one back to an endpoint first
+    # {{reason}} is whatever agy itself printed, passed through untranslated
+    unavailable: "agy cannot be used right now: {{reason}}"
+    unknownModel: "agy does not know the model {{model}}. It currently lists: {{models}}"
+
   # Deleting a trader: irreversible, name must match, refused mid-wake
   delete:
     nameMismatch: The name does not match - type this trader's name exactly

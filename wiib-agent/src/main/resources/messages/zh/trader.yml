@@ -11,6 +11,14 @@ trader:
 
   noEndpoint: 还没有可用的模型端点，请先到 AI 页「模型配置」里添加
 
+  # 用 agy 跑：只对管理员开放，而且同时只给一只 trader
+  agy:
+    notAllowed: 这个账号不能用 agy 跑 trader
+    taken: agy 已经给了「{{name}}」，同时只能给一只 trader；要换先把那只改回走端点
+    # {{reason}} 是 agy 自己报的原文，不翻
+    unavailable: "agy 现在用不了：{{reason}}"
+    unknownModel: "agy 不认 {{model}} 这个模型名，它现在认的有：{{models}}"
+
   # 删 trader：不可逆，名字对上才动手，在途唤醒时不许删
   delete:
     nameMismatch: 名字对不上，请原样输入这只 trader 的名字

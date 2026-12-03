@@ -13,6 +13,8 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.i18n.RequestLang;
+import com.mawai.wiibagent.agy.AgyCli;
+import com.mawai.wiibagent.agy.AgyOwner;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.learning.ExperienceLedger;
@@ -34,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -54,6 +57,7 @@ import java.util.stream.Collectors;
  * <p>
  * 模型端点：从用户端点库（AI 页「模型配置」）里选一条记在 llm_endpoint_id，
  * 不选就跟随用户默认端点；唤醒时 {@link TraderModelFactory} 现解析。
+ * 主人（{@link AgyOwner}）名下可以有一只 trader 改成用 agy 跑：模型名记在 agy_model，那时不看端点。
  */
 @Slf4j
 @Service
@@ -77,6 +81,8 @@ public class TraderService {
     private final AiTraderDecisionMapper decisionMapper;
     private final TraderModelFactory modelFactory;
     private final LlmEndpointService endpointService;
+    /** 用 agy 跑时，模型名对不对问 agy 自己 */
+    private final AgyCli agyCli;
     private final SimTradeClient simTradeClient;
     private final BinanceProperties binanceProperties;
     private final TraderPlanStore planStore;
@@ -97,11 +103,12 @@ public class TraderService {
     private final TransactionTemplate transactionTemplate;
 
     /**
-     * llmEndpointId：端点库里的一条；空=跟随用户默认端点。wakeWindow：唤醒时段"HH:mm-HH:mm"（新加坡时间），null=全天。
+     * llmEndpointId：端点库里的一条；空=跟随用户默认端点。agyModel：用 agy 跑时的模型名，空=走端点；只有主人设得上，设了就不看 llmEndpointId。
+     * wakeWindow：唤醒时段"HH:mm-HH:mm"（新加坡时间），null=全天。
      * webSearchEnabled：联网搜索开关，所用端点没开联网搜索的存 false。equityDropPct：权益回落警报的比例%，null=不启用
      */
     public record UpsertReq(String name, String symbols, String intervalCode, String customPrompt,
-                            Long llmEndpointId,
+                            Long llmEndpointId, String agyModel,
                             Integer leverageMin, Integer leverageMax, BigDecimal marginPctMax,
                             Boolean allowMultiPosition, Boolean allowHedge,
                             Boolean alertEnabled, BigDecimal alertThresholdMult, BigDecimal equityDropPct,
@@ -134,7 +141,7 @@ public class TraderService {
     }
 
     /**
-     * 创建：数量→校验→重名→选端点→连通性测试→入库。
+     * 创建：数量→校验→重名→选模型（端点测连通，agy 核对模型名）→入库。
      * 入库是一个事务：先插行（PAUSED，sim 账户空着）拿 id，按 id 开 sim 子账户，再回写 sim_user_id；
      * 开账户失败整个回滚不留行，没提交前调度器和竞技场都看不到它。
      */
@@ -150,17 +157,13 @@ public class TraderService {
         if (nameTaken(mine, req.name(), null)) {
             return new CreateResult(messages.get("trader.config.nameTaken"), null);
         }
-        UserLlmEndpoint endpoint = pickEndpoint(userId, req.llmEndpointId());
-        if (endpoint == null) {
-            return new CreateResult(messages.get("trader.noEndpoint"), null);
-        }
-        String connErr = modelFactory.testConnection(endpoint);
-        if (connErr != null) {
-            return new CreateResult(messages.get("trader.connectFailed", Map.of("reason", connErr)), null);
+        ModelChoice model = chooseModel(userId, req, null, mine);
+        if (model.error() != null) {
+            return new CreateResult(model.error(), null);
         }
         AiTrader t = new AiTrader();
         t.setUserId(userId);
-        applyConfig(t, req, endpoint);
+        applyConfig(t, req, model);
         t.setStatus(AiTrader.STATUS_PAUSED);
         t.setRoundNo(1);
         t.setConsecutiveFailures(0);
@@ -171,11 +174,15 @@ public class TraderService {
                     .eq(AiTrader::getId, t.getId())
                     .set(AiTrader::getSimUserId, simUserId));
         });
-        log.info("[Trader] 创建 traderId={} userId={} model={}", t.getId(), userId, endpoint.getModel());
+        log.info("[Trader] 创建 traderId={} userId={} model={}", t.getId(), userId,
+                TraderModelFactory.modelName(t, model.endpoint()));
         return new CreateResult(null, t.getId());
     }
 
-    /** 改配置：换了端点（含"跟随默认"与显式之间切换到不同端点）就重测连通并逐出模型缓存。 */
+    /**
+     * 改配置：换了端点（含"跟随默认"与显式之间切换到不同端点）就重测连通并逐出模型缓存；
+     * 换了 agy 的模型名就重新核对。
+     */
     public String updateConfig(long userId, long traderId, UpsertReq req) {
         AiTrader t = owned(userId, traderId);
         if (t == null) {
@@ -185,23 +192,16 @@ public class TraderService {
         if (err != null) {
             return err;
         }
-        if (nameTaken(listMine(userId), req.name(), t.getId())) {
+        List<AiTrader> mine = listMine(userId);
+        if (nameTaken(mine, req.name(), t.getId())) {
             return messages.get("trader.config.nameTaken");
         }
-        UserLlmEndpoint endpoint = pickEndpoint(userId, req.llmEndpointId());
-        if (endpoint == null) {
-            return messages.get("trader.noEndpoint");
-        }
-        UserLlmEndpoint current = modelFactory.endpointFor(t);
-        boolean modelChanged = current == null || !current.getId().equals(endpoint.getId());
-        if (modelChanged) {
-            String connErr = modelFactory.testConnection(endpoint);
-            if (connErr != null) {
-                return messages.get("trader.connectFailed", Map.of("reason", connErr));
-            }
+        ModelChoice model = chooseModel(userId, req, t, mine);
+        if (model.error() != null) {
+            return model.error();
         }
         AiTrader probe = new AiTrader();
-        applyConfig(probe, req, endpoint);
+        applyConfig(probe, req, model);
         // 列级更新只写配置字段：整行 updateById 会把唤醒回路并发写的 status/连败计数盖回快照旧值
         // （连通性测试要出网数秒，窗口不小）——与 runner 侧"状态回写列级更新"是同一条铁律的两半
         LambdaUpdateWrapper<AiTrader> upd = new LambdaUpdateWrapper<AiTrader>()
@@ -222,8 +222,12 @@ public class TraderService {
                 .set(AiTrader::getLearnedRestrictionHold, probe.getLearnedRestrictionHold())
                 .set(AiTrader::getWebSearchEnabled, probe.getWebSearchEnabled())
                 .set(AiTrader::getWakeWindow, probe.getWakeWindow())
-                .set(AiTrader::getLlmEndpointId, probe.getLlmEndpointId())
+                .set(AiTrader::getAgyModel, probe.getAgyModel())
                 .set(AiTrader::getUpdatedAt, LocalDateTime.now());
+        // 用 agy 跑的不动端点那一列：清掉 agy 就回到原来那条
+        if (probe.getAgyModel() == null) {
+            upd.set(AiTrader::getLlmEndpointId, probe.getLlmEndpointId());
+        }
         // 关掉权益回落警报，参照点一起清：再开的时候从那时的权益记起
         if (probe.getEquityDropPct() == null) {
             upd.set(AiTrader::getEquityPeak, null).set(AiTrader::getEquityPeakAt, null);
@@ -232,6 +236,67 @@ public class TraderService {
         return null;
     }
 
+    /** 这次保存选定的模型：用 agy 跑的是 agyModel（endpoint 为 null），走端点的是 endpoint（agyModel 为 null）；error 非空=没选成 */
+    private record ModelChoice(String error, String agyModel, UserLlmEndpoint endpoint) {
+        static ModelChoice rejected(String error) {
+            return new ModelChoice(error, null, null);
+        }
+    }
+
+    /**
+     * 定这次保存用哪个模型，换了才验：端点发一条最小请求测连通，agy 的模型名拿 agy 自己列的核对。
+     * 用 agy 跑只有主人能选，而且名下同时只能有一只。
+     *
+     * @param current 改配置时是它现在的样子，创建传 null
+     * @param mine    这个用户名下全部 trader
+     */
+    private ModelChoice chooseModel(long userId, UpsertReq req, AiTrader current, List<AiTrader> mine) {
+        String agyModel = req.agyModel();
+        if (agyModel != null) {
+            if (!AgyOwner.is(userId)) {
+                return ModelChoice.rejected(messages.get("trader.agy.notAllowed"));
+            }
+            // 一个 agy 只给一只 trader：别的 trader 已经在用就不给
+            AiTrader holder = mine.stream()
+                    .filter(o -> o.getAgyModel() != null && (current == null || !o.getId().equals(current.getId())))
+                    .findFirst().orElse(null);
+            if (holder != null) {
+                return ModelChoice.rejected(messages.get("trader.agy.taken", Map.of("name", holder.getName())));
+            }
+            if (current == null || !agyModel.equals(current.getAgyModel())) {
+                String err = agyModelError(agyModel);
+                if (err != null) {
+                    return ModelChoice.rejected(err);
+                }
+            }
+            return new ModelChoice(null, agyModel, null);
+        }
+        UserLlmEndpoint endpoint = pickEndpoint(userId, req.llmEndpointId());
+        if (endpoint == null) {
+            return ModelChoice.rejected(messages.get("trader.noEndpoint"));
+        }
+        // 原来用 agy 跑的，换回端点也算换了
+        UserLlmEndpoint was = current == null || current.getAgyModel() != null ? null : modelFactory.endpointFor(current);
+        if (was == null || !was.getId().equals(endpoint.getId())) {
+            String connErr = modelFactory.testConnection(endpoint);
+            if (connErr != null) {
+                return ModelChoice.rejected(messages.get("trader.connectFailed", Map.of("reason", connErr)));
+            }
+        }
+        return new ModelChoice(null, null, endpoint);
+    }
+
+    /** agy 认不认这个模型名：认返回 null；不认、或者问不了（没装、没登录）返回给主人看的原因 */
+    private String agyModelError(String model) {
+        List<String> known;
+        try {
+            known = agyCli.models().stream().map(AgyCli.Model::name).toList();
+        } catch (IOException e) {
+            return messages.get("trader.agy.unavailable", Map.of("reason", e.getMessage()));
+        }
+        return known.contains(model) ? null
+                : messages.get("trader.agy.unknownModel", Map.of("model", model, "models", String.join(", ", known)));
+    }
 
     /** 显式选的端点必须是自己的；不选（null）= 跟随默认。两头都拿不到端点 → null */
     private UserLlmEndpoint pickEndpoint(long userId, Long endpointId) {
@@ -671,11 +736,12 @@ public class TraderService {
         return null;
     }
 
-    /** @param endpoint 这次保存选定的端点 */
-    private static void applyConfig(AiTrader t, UpsertReq req, UserLlmEndpoint endpoint) {
+    /** @param model 这次保存选定的模型 */
+    private static void applyConfig(AiTrader t, UpsertReq req, ModelChoice model) {
         t.setName(req.name().trim());
-        // 显式选的存 id，跟随默认存 null
-        t.setLlmEndpointId(req.llmEndpointId());
+        t.setAgyModel(model.agyModel());
+        // 显式选的存 id，跟随默认存 null；用 agy 跑的不收这一项
+        t.setLlmEndpointId(model.agyModel() == null ? req.llmEndpointId() : null);
         t.setSymbols(String.join(",", parseSymbols(req.symbols())));
         t.setIntervalCode(req.intervalCode());
         t.setCustomPrompt(req.customPrompt());
@@ -690,8 +756,9 @@ public class TraderService {
         t.setEquityDropPct(req.equityDropPct());
         t.setReviewEnabled(!Boolean.FALSE.equals(req.reviewEnabled()));
         t.setLearnedRestrictionHold(Boolean.TRUE.equals(req.learnedRestrictionHold()));
-        // 端点没开联网搜索的，这个开关开不了
-        t.setWebSearchEnabled(Boolean.TRUE.equals(req.webSearchEnabled()) && LlmEndpointService.searches(endpoint));
+        // 端点没开联网搜索的，这个开关开不了；用 agy 跑的搜索是 agy 自带的，只看主人开没开
+        t.setWebSearchEnabled(Boolean.TRUE.equals(req.webSearchEnabled())
+                && (model.agyModel() != null || LlmEndpointService.searches(model.endpoint())));
         // 存归一化文本（validate 已 parse 过），全天存 null
         WakeWindow window = WakeWindow.parse(req.wakeWindow());
         t.setWakeWindow(window == null ? null : window.text());

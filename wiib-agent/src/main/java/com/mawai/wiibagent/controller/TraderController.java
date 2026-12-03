@@ -1,7 +1,9 @@
 package com.mawai.wiibagent.controller;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.mawai.wiibagent.agy.AgyCli;
 import com.mawai.wiibcommon.annotation.CurrentUserId;
+import com.mawai.wiibcommon.annotation.RequireAdmin;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.dto.PositionHistoryDTO;
@@ -46,6 +48,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -79,6 +82,7 @@ public class TraderController {
 
     private final TraderService traderService;
     private final TraderModelFactory modelFactory;
+    private final AgyCli agyCli;
     private final SimTradeClient simTradeClient;
     private final TraderPromptAssembler promptAssembler;
     private final LlmEndpointService endpointService;
@@ -94,20 +98,22 @@ public class TraderController {
     // ========== 我的 trader ==========
 
     /**
-     * 公开视图：任何登录用户可见的字段（model 是它当前用的端点的模型名，现解析）。key/baseUrl/自定义提示词绝不进公开视图。
+     * 公开视图：任何登录用户可见的字段（model 是它当前用的端点的模型名，现解析；用 agy 跑的是 agy 的模型名）。key/baseUrl/自定义提示词绝不进公开视图。
+     * viaAgy=这只是用 agy + MCP 跑的，页面上据此标出来。
      * wakeWindow 进公开视图：观众要看得懂"1h 档为什么半天不出一条决策"，null=全天
      */
-    public record TraderPublicView(long id, String name, String model, String status, String pausedReason,
+    public record TraderPublicView(long id, String name, String model, boolean viaAgy, String status, String pausedReason,
                                    String symbols, String intervalCode, int roundNo,
                                    BigDecimal equity, BigDecimal pnlPct, boolean mine, String wakeWindow) {
     }
 
     /**
-     * 主人视图：公开视图 + 配置回显。llmEndpointId=这个 trader 选的端点，null=跟随默认端点；wakeWindow null=全天；
+     * 主人视图：公开视图 + 配置回显。llmEndpointId=这个 trader 选的端点，null=跟随默认端点；
+     * agyModel=用 agy 跑时的模型名，null=走端点；wakeWindow null=全天；
      * learnedRestrictionHold=账本里限制型规律能否作为观望理由；webSearchEnabled=联网搜索开关，端点也开了才真搜；
      * equityDropPct=权益回落警报的比例%，null=没启用
      */
-    public record TraderOwnerView(TraderPublicView pub, Long llmEndpointId,
+    public record TraderOwnerView(TraderPublicView pub, Long llmEndpointId, String agyModel,
                                   String customPrompt,
                                   TraderSpec spec, boolean alertEnabled, BigDecimal alertThresholdMult,
                                   BigDecimal equityDropPct,
@@ -137,7 +143,7 @@ public class TraderController {
 
     private TraderOwnerView ownerView(AiTrader t, long userId) {
         return new TraderOwnerView(publicView(t, userId, modelName(t)),
-                t.getLlmEndpointId(),
+                t.getLlmEndpointId(), t.getAgyModel(),
                 t.getCustomPrompt(), TraderSpec.of(t),
                 !Boolean.FALSE.equals(t.getAlertEnabled()),
                 t.getAlertThresholdMult() == null ? BigDecimal.ONE : t.getAlertThresholdMult(),
@@ -179,21 +185,36 @@ public class TraderController {
         return Result.ok(promptAssembler.defaultInstructions(userLangResolver.of(userId)));
     }
 
-    /** llmEndpointId：端点库里的一条，空=跟随用户默认端点；equityDropPct：权益回落警报的比例%，空=不启用 */
+    /**
+     * llmEndpointId：端点库里的一条，空=跟随用户默认端点；agyModel：用 agy 跑时的模型名，空=走端点，只有主人设得上；
+     * equityDropPct：权益回落警报的比例%，空=不启用
+     */
     public record UpsertRequest(String name, String symbols, String intervalCode, String customPrompt,
-                                Long llmEndpointId, TraderSpec spec,
+                                Long llmEndpointId, String agyModel, TraderSpec spec,
                                 Boolean alertEnabled, BigDecimal alertThresholdMult, BigDecimal equityDropPct,
                                 Boolean reviewEnabled, Boolean learnedRestrictionHold,
                                 Boolean webSearchEnabled, String wakeWindow) {
         TraderService.UpsertReq toReq() {
             TraderSpec s = spec;
             return new TraderService.UpsertReq(name, symbols, intervalCode, customPrompt,
-                    llmEndpointId,
+                    llmEndpointId, agyModel,
                     s == null ? null : s.leverageMin(), s == null ? null : s.leverageMax(),
                     s == null ? null : s.marginPctMax(),
                     s == null ? null : s.allowMultiPosition(), s == null ? null : s.allowHedge(),
                     alertEnabled, alertThresholdMult, equityDropPct, reviewEnabled, learnedRestrictionHold,
                     webSearchEnabled, wakeWindow);
+        }
+    }
+
+    /** 给主人的配置表单选模型用：打开表单时现问一次，不定时去问 */
+    @RequireAdmin
+    @GetMapping("/agy/models")
+    @Operation(summary = "agy 现在认的模型（仅管理员；现跑一次 agy models，名字里自带思考档位）")
+    public Result<List<AgyCli.Model>> agyModels() {
+        try {
+            return Result.ok(agyCli.models());
+        } catch (IOException e) {
+            return Result.fail(messages.get("trader.agy.unavailable", Map.of("reason", e.getMessage())));
         }
     }
 
@@ -470,7 +491,7 @@ public class TraderController {
         // 模型名按 trader 批量解析，不在循环里逐个查
         Map<Long, UserLlmEndpoint> endpoints = endpointService.resolveForTraders(all);
         return Result.ok(all.stream()
-                .map(t -> publicView(t, viewer, endpoints.containsKey(t.getId()) ? endpoints.get(t.getId()).getModel() : null))
+                .map(t -> publicView(t, viewer, TraderModelFactory.modelName(t, endpoints.get(t.getId()))))
                 .sorted((a, b) -> b.pnlPct().compareTo(a.pnlPct()))
                 .toList());
     }
@@ -633,15 +654,14 @@ public class TraderController {
         return StpUtil.isLogin() ? StpUtil.getLoginIdAsLong() : -1L;
     }
 
-    /** 单个 trader 当前端点的模型名；用户把端点删光了给 null（前端显示"未配置"） */
+    /** 单个 trader 的模型名：用 agy 跑的是 agy 的模型名，否则是当前端点的；用户把端点删光了给 null（前端显示"未配置"） */
     private String modelName(AiTrader t) {
-        UserLlmEndpoint e = modelFactory.endpointFor(t);
-        return e == null ? null : e.getModel();
+        return TraderModelFactory.modelName(t, modelFactory.endpointFor(t));
     }
 
     private TraderPublicView publicView(AiTrader t, long viewerUserId, String model) {
         BigDecimal equity = traderService.latestEquity(t);
-        return new TraderPublicView(t.getId(), t.getName(), model, t.getStatus(), t.getPausedReason(),
+        return new TraderPublicView(t.getId(), t.getName(), model, t.getAgyModel() != null, t.getStatus(), t.getPausedReason(),
                 t.getSymbols(), t.getIntervalCode(), t.getRoundNo(),
                 equity.setScale(2, RoundingMode.HALF_UP), TraderService.pnlPct(equity),
                 t.getUserId() == viewerUserId, t.getWakeWindow());
