@@ -201,6 +201,8 @@
   /* ---- 模型 ---- */
   .p-mt .ep{max-width:480px}
   .p-mt .ep .sel > button{height:46px;border-radius:12px;font-size:15px}
+  /* 管理员才有的那排：走端点还是交给 agy */
+  .p-mt .runby{margin-bottom:14px}
 
   /* ---- 交易指令 ---- */
   .p-mt .prow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}

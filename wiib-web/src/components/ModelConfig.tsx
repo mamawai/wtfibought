@@ -35,7 +35,10 @@ function usagesOf(e: LlmEndpointView, bindings: LlmBindings, traders: TraderOwne
   };
   hit(bindings.CHAT_MAIN, i18n.t('ai:model.usageChat'), true);
   hit(bindings.CHAT_LIGHT, i18n.t('ai:model.usageChatLight'), false);   // 轻模型不绑=复用主模型，不算落到默认
-  for (const tr of traders) hit(tr.llmEndpointId, i18n.t('ai:model.usageTrader', { name: tr.pub.name }), true);
+  // 用 agy 跑的 trader 不用端点，不算在哪条名下
+  for (const tr of traders) {
+    if (tr.agyModel == null) hit(tr.llmEndpointId, i18n.t('ai:model.usageTrader', { name: tr.pub.name }), true);
+  }
   if (e.isDefault) out.push({ label: i18n.t('ai:model.coach'), viaDefault: true });
   return out;
 }
@@ -284,11 +287,15 @@ export function ModelConfig() {
                   <div key={tr.pub.id}>
                     <div className="k">
                       <b>{t('model.usageTrader', { name: tr.pub.name })}</b>
-                      <span>{t('model.traderHint')}</span>
+                      <span>{tr.agyModel != null ? t('model.traderAgyHint') : t('model.traderHint')}</span>
                     </div>
                     <div className="v">
-                      {used ? `${used.name} · ${used.model}` : t('model.noEndpoint')}
-                      {tr.llmEndpointId == null && used ? t('model.viaDefault') : ''}
+                      {tr.agyModel != null ? `agy & MCP · ${tr.agyModel}` : (
+                        <>
+                          {used ? `${used.name} · ${used.model}` : t('model.noEndpoint')}
+                          {tr.llmEndpointId == null && used ? t('model.viaDefault') : ''}
+                        </>
+                      )}
                       {' '}<Link to={`/my-trader/${tr.pub.id}`} className="linkb whitespace-nowrap">{t('model.editInMyTrader')}</Link>
                     </div>
                   </div>

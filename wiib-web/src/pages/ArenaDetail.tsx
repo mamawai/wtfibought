@@ -8,6 +8,7 @@ import { DatePicker } from '../components/ui/date-picker';
 import { Seg } from '../components/ui/seg';
 import { Tabs } from '../components/ui/tabs';
 import { Markdown } from '../components/Markdown';
+import { AgyTag } from '../components/arena/AgyTag';
 import { DecisionCard } from '../components/arena/DecisionCard';
 import { EquityCurve, type CurveEvent } from '../components/arena/EquityCurve';
 import { HeartbeatStrip } from '../components/arena/HeartbeatStrip';
@@ -411,6 +412,7 @@ export function ArenaDetail() {
             <b>{tr?.name ?? '…'}</b>
             {tr && st && <span className={cn('tag', st.tone)}><i className={cn(tr.status === 'RUNNING' && 'live')} />{t(st.labelKey)}</span>}
             {tr?.mine && <span className="tag new">{t('arena.mine')}</span>}
+            {tr?.viaAgy && <AgyTag />}
           </div>
           {tr && (
             <div className="meta">

@@ -8,6 +8,7 @@
     "short": "Short",
     "equity": "Equity",
     "noModel": "No model configured",
+    "agyMcpTip": "This trader is run by agy: the model lives in agy, and the trading and data tools reach it over MCP",
     "trader": "Trader",
     "backToArena": "Back to arena",
     "manualWake": "Manual wake-up",
@@ -571,7 +572,14 @@
       "hint": "Every wake and every review (debriefs and the unified review) burns this endpoint's key; switching endpoints tests the connection when you save.",
       "search": "Web search",
       "searchDesc": "On: it gets a web_search tool and every wake-up runs in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches. The three parts run even when nothing is searched, so there are usually more model requests than with this off; each search sends one more model request",
-      "searchNeedEndpoint": "The selected endpoint doesn't have web search on, so this can't be turned on; tick web search for it under Model config first"
+      "searchNeedEndpoint": "The selected endpoint doesn't have web search on, so this can't be turned on; tick web search for it under Model config first",
+      "runBy": "Run by",
+      "byEndpoint": "Model endpoint",
+      "agyModel": "agy model",
+      "agyPick": "Pick a model",
+      "agyLoading": "Asking agy for its model list…",
+      "agyHint": "Every wake-up, debrief and unified review of this trader is run by agy on the server, with the trading and data tools reaching it over MCP. It uses no model endpoint and burns no endpoint key. Each entry is a model plus a thinking level; changing it is checked with agy on save. Only one trader can use it at a time.",
+      "agySearchDesc": "On: it can use agy's built-in web search, and every wake-up runs in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches. The three parts run even when nothing is searched, so there are usually more model requests than with this off. The live view and the trace show what it searched for, not what the search returned"
     },
     "prompt": {
       "desc": "The goal, limits and preferences you give it, with the rest left to its own judgement; the position spec, guardrails and closing format are enforced by the system",
@@ -600,6 +608,7 @@
       "dirty_other": "{{count}} unsaved changes",
       "notCreated": "Not created yet",
       "createSub": "Creating tests the model endpoint first, then opens and funds the account with 10,000U",
+      "createSubAgy": "Creating checks the model with agy first, then opens and funds the account with 10,000U",
       "discard": "Discard changes"
     },
     "err": {
@@ -607,7 +616,8 @@
       "coins": "Pick at least 1 coin",
       "sameTime": "Wake hours start and end are the same",
       "noBeat": "Not a single beat within the hours",
-      "margin": "Margin cap is at most {{max}}%"
+      "margin": "Margin cap is at most {{max}}%",
+      "agyModel": "agy & MCP is selected but no model is picked yet"
     }
   },
   "wb": {
@@ -746,6 +756,7 @@
       "news_search": "Recent market news flashes, full text; it can also search the local archive by keyword and time window (up to 7 days back).",
       "cross_asset_snapshot": "Latest quotes and moves of US indices and index futures, the dollar index, the 10Y yield, VIX, gold and crude.",
       "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
+      "search_web": "One web search, using agy's built-in search. Only there when web search is switched on in the Model section above; the live view and the trace show what it searched for, not what the search returned.",
       "trade_history": "This round's closed trades: each with the market read written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet and debrief."
     }
   },
@@ -991,6 +1002,7 @@
     "editInMyTrader": "Change it in My Trader",
     "noTrader": "No AI trader yet — pick one when you <0>create</0> it",
     "traderHint": "Every wake-up and every review of this trader burns this one",
+    "traderAgyHint": "Run by agy on the server, no endpoint involved",
     "coach": "Review coach",
     "coachValue": "Chosen in the backtest console before each round, defaults to the default endpoint",
     "coachHint": "AI chart hints during a manual review and the post-settlement assessment",

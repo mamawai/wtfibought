@@ -23,6 +23,8 @@ const TOOL_KEY: Record<string, string> = {
   orderbook_depth: 'tool.orderbookDepth', option_iv: 'tool.optionIv', news_search: 'tool.newsSearch',
   derivatives_history: 'tool.derivativesHistory', whale_positions: 'tool.whalePositions',
   cross_asset_snapshot: 'tool.crossAssetSnapshot', web_search: 'tool.webSearch',
+  // 用 agy 跑的 trader，联网搜索是 agy 自带的这个
+  search_web: 'tool.webSearch',
   // 不是模型调的工具：预案命中后平台执行的那一下，时间线上按一条动作显示
   preset: 'tool.preset',
   // 查历史用的三个：trade_history 唤醒和单笔复盘都挂，另两个只在单笔复盘
@@ -253,6 +255,7 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
     case 'news_search':
       return [g('keyword'), g('hours') && `${g('hours')}h`].filter(Boolean).join(' · ');
     case 'web_search':
+    case 'search_web':
       return g('query');
     case 'cross_asset_snapshot':
       return '';

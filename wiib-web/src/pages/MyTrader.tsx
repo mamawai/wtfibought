@@ -6,6 +6,7 @@ import {
   Plus, RotateCcw, Sparkles, Trash2, TriangleAlert, Zap,
 } from 'lucide-react';
 import { llmEndpointApi, traderApi } from '../api';
+import { AgyTag } from '../components/arena/AgyTag';
 import { CoinStage } from '../components/arena/CoinStage';
 import { ExperienceLedgerSection } from '../components/arena/ExperienceLedgerSection';
 import { HeartbeatStrip } from '../components/arena/HeartbeatStrip';
@@ -23,11 +24,13 @@ import { LlmEndpointSelect } from '../components/LlmEndpointSelect';
 import { Stepper } from '../components/Stepper';
 import { SureButton } from '../components/SureButton';
 import { Seg } from '../components/ui/seg';
+import { Select } from '../components/ui/select';
 import { useToast } from '../components/ui/use-toast';
 import { COIN_MAP } from '../lib/coinConfig';
 import { cn, fmtNum } from '../lib/utils';
+import { ADMIN_USER_ID, useUserStore } from '../stores/userStore';
 import type {
-  LlmEndpointView, TraderActionPanel, TraderActionResult, TraderOwnerView, TraderSpec, TraderUpsertRequest,
+  AgyModel, LlmEndpointView, TraderActionPanel, TraderActionResult, TraderOwnerView, TraderSpec, TraderUpsertRequest,
 } from '../types';
 import '../components/arena/traderHead.css';
 import './MyTrader.css';
@@ -65,7 +68,7 @@ const DEFAULT_SPEC: TraderSpec = {
 // 默认心跳 1h
 const EMPTY_FORM: TraderUpsertRequest = {
   name: '', symbols: 'BTCUSDT', intervalCode: '1h', customPrompt: '',
-  llmEndpointId: null,
+  llmEndpointId: null, agyModel: null,
   spec: DEFAULT_SPEC, alertEnabled: true, alertThresholdMult: 1, equityDropPct: null, reviewEnabled: true,
   learnedRestrictionHold: false,
   webSearchEnabled: false,
@@ -75,7 +78,7 @@ const EMPTY_FORM: TraderUpsertRequest = {
 function formOf(v: TraderOwnerView): TraderUpsertRequest {
   return {
     name: v.pub.name, symbols: v.pub.symbols, intervalCode: v.pub.intervalCode,
-    customPrompt: v.customPrompt ?? '', llmEndpointId: v.llmEndpointId,
+    customPrompt: v.customPrompt ?? '', llmEndpointId: v.llmEndpointId, agyModel: v.agyModel,
     spec: v.spec,
     alertEnabled: v.alertEnabled, alertThresholdMult: v.alertThresholdMult,
     equityDropPct: v.equityDropPct,
@@ -93,7 +96,7 @@ const SECTIONS: { id: string; keys: (keyof TraderUpsertRequest)[] }[] = [
   { id: 'beat', keys: ['intervalCode', 'wakeWindow'] },
   { id: 'spec', keys: ['spec'] },
   { id: 'alert', keys: ['alertEnabled', 'alertThresholdMult', 'equityDropPct', 'reviewEnabled', 'learnedRestrictionHold'] },
-  { id: 'model', keys: ['llmEndpointId', 'webSearchEnabled'] },
+  { id: 'model', keys: ['llmEndpointId', 'agyModel', 'webSearchEnabled'] },
   { id: 'prompt', keys: ['customPrompt'] },
 ];
 
@@ -217,8 +220,25 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
   // 关掉时段前的那组起止，再打开还是它
   const [lastWin, setLastWin] = useState<WakeWin>(DEFAULT_WIN);
   const nameRef = useRef<HTMLInputElement>(null);
+  // 只有管理员看得到"用 agy 跑"那个选项，后端也只认他
+  const isAdmin = useUserStore(s => s.user)?.id === ADMIN_USER_ID;
+  // agy 认的模型，没取到是 null；取不到（没装、没登录）时 agyError 是它报的原因
+  const [agyModels, setAgyModels] = useState<AgyModel[] | null>(null);
+  const [agyError, setAgyError] = useState<string | null>(null);
+  // agyModel 不是 null 就是选了用 agy 跑；空串是选了但还没挑模型
+  const onAgy = form.agyModel != null;
 
   useEffect(() => { llmEndpointApi.list().then(setEndpoints).catch(() => setEndpoints([])); }, []);
+
+  // 选了用 agy 跑才去问它认哪些模型：切到这一项时问一次，不定时问
+  useEffect(() => {
+    if (!isAdmin || !onAgy) return;
+    let alive = true;
+    traderApi.agyModels()
+      .then(l => { if (alive) { setAgyModels(l); setAgyError(null); } })
+      .catch(e => { if (alive) setAgyError((e as Error).message); });
+    return () => { alive = false; };
+  }, [isAdmin, onAgy]);
 
   /** 只刷状态（运行与否、上次唤醒、留言），表单里没存的改动不动 */
   const refreshOwner = useCallback(() => {
@@ -328,6 +348,11 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
   // 表单里选的那条端点（没选就是默认端点）开没开联网搜索；没开的话联网搜索开关点不动
   const endpointSearch = (endpoints.find(e => e.id === form.llmEndpointId)
     ?? endpoints.find(e => e.isDefault) ?? endpoints[0])?.webSearch ?? false;
+  // 下拉里的模型：存着的那个不在清单里（清单还没到、或 agy 那边下掉了）也摆出来
+  const agyOptions = [
+    ...(form.agyModel && !agyModels?.some(m => m.name === form.agyModel) ? [{ value: form.agyModel, label: form.agyModel }] : []),
+    ...(agyModels ?? []).map(m => ({ value: m.name, label: m.label })),
+  ];
 
   const dirty = SECTIONS.filter(s => s.keys.some(k => !same(form[k], base[k])));
 
@@ -347,6 +372,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
     if (win && win.from === win.to) return ['beat', t('my.err.sameTime')];
     if (win && perDay === 0) return ['beat', t('my.err.noBeat')];
     if (form.spec.marginPctMax > MARGIN_MAX) return ['spec', t('my.err.margin', { max: MARGIN_MAX })];
+    if (form.agyModel === '') return ['model', t('my.err.agyModel')];
     return null;
   };
   const save = () => {
@@ -432,6 +458,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
             {st
               ? <span className={cn('tag', st.tone)}><i className={cn(running && 'live')} />{t(st.labelKey)}</span>
               : <span className="tag">{t('my.hero.notCreated')}</span>}
+            {mine?.pub.viaAgy && <AgyTag />}
           </div>
           <div className="meta">
             {exists ? [
@@ -662,23 +689,50 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
 
           <section id={secId('model')} className="msec" data-tour="byok">
             <SecHead no="05" title={t('my.idx.model')}>
-              <Link to="/ai" className="linkb d">{t('cfg.manageEndpoints')}</Link>
+              {!onAgy && <Link to="/ai" className="linkb d">{t('cfg.manageEndpoints')}</Link>}
             </SecHead>
-            <LlmEndpointSelect endpoints={endpoints} value={form.llmEndpointId} onChange={id => set({ llmEndpointId: id })} className="ep" />
-            <p className="hint">{t('my.model.hint')}</p>
-            {/* 端点列表到手了才摆这个开关：没到手时分不清端点开没开搜索 */}
-            {endpoints.length > 0 && (
-              <div className="swg">
-                <SwitchRow checked={endpointSearch && form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
-                           disabled={!endpointSearch} title={t('my.model.search')}
-                           desc={endpointSearch ? t('my.model.searchDesc') : t('my.model.searchNeedEndpoint')} />
-              </div>
+            {/* 只有管理员有这一排：走端点库里的端点，还是交给服务器上的 agy 跑。切回 agy 时回到存着的那个模型 */}
+            {isAdmin && (
+              <Seg className="runby" label={t('my.model.runBy')} value={onAgy ? 'agy' : 'endpoint'}
+                   onChange={v => set({ agyModel: v === 'agy' ? (base.agyModel ?? '') : null })}
+                   options={[{ value: 'endpoint', label: t('my.model.byEndpoint') }, { value: 'agy', label: 'agy & MCP' }]} />
+            )}
+            {onAgy ? (
+              <>
+                {agyError ? (
+                  <div className="note w"><TriangleAlert className="ic" /><div>{agyError}</div></div>
+                ) : (
+                  <div className="ep">
+                    <Select className="wide" label={t('my.model.agyModel')} value={form.agyModel ?? ''} options={agyOptions}
+                            placeholder={agyModels ? t('my.model.agyPick') : t('my.model.agyLoading')}
+                            onChange={v => set({ agyModel: v })} />
+                  </div>
+                )}
+                <p className="hint">{t('my.model.agyHint')}</p>
+                <div className="swg">
+                  <SwitchRow checked={form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
+                             title={t('my.model.search')} desc={t('my.model.agySearchDesc')} />
+                </div>
+              </>
+            ) : (
+              <>
+                <LlmEndpointSelect endpoints={endpoints} value={form.llmEndpointId} onChange={id => set({ llmEndpointId: id })} className="ep" />
+                <p className="hint">{t('my.model.hint')}</p>
+                {/* 端点列表到手了才摆这个开关：没到手时分不清端点开没开搜索 */}
+                {endpoints.length > 0 && (
+                  <div className="swg">
+                    <SwitchRow checked={endpointSearch && form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
+                               disabled={!endpointSearch} title={t('my.model.search')}
+                               desc={endpointSearch ? t('my.model.searchDesc') : t('my.model.searchNeedEndpoint')} />
+                  </div>
+                )}
+              </>
             )}
           </section>
 
           <PromptSection form={form} set={set} defaultInstructions={defaultInstructions} traderId={traderId} />
 
-          <Toolbox />
+          <Toolbox agy={onAgy} />
 
           {/* 删掉后回 /my-trader：剩下的第一个，一个不剩就新建 */}
           {exists && (
@@ -694,7 +748,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
       <div className={cn('msave', (!exists || dirty.length > 0 || tour) && 'on')} role="status" data-tour="save">
         <div className="t">
           <b>{exists ? t('my.save.dirty', { count: dirty.length }) : t('my.save.notCreated')}</b>
-          <span>{exists ? dirty.map(d => t(`my.idx.${d.id}`)).join(' · ') : t('my.save.createSub')}</span>
+          <span>{exists ? dirty.map(d => t(`my.idx.${d.id}`)).join(' · ') : t(onAgy ? 'my.save.createSubAgy' : 'my.save.createSub')}</span>
         </div>
         {exists && (
           <button type="button" className="btn plain" disabled={dirty.length === 0 || busy != null} onClick={() => setForm(base)}>
@@ -818,12 +872,13 @@ function PromptSection({ form, set, defaultInstructions, traderId }: {
 }
 
 /** 工具箱：它每次醒来拿到的全部工具，默认收着 */
-function Toolbox() {
+function Toolbox({ agy }: { agy: boolean }) {
   const { t } = useTranslation('ai');
   const [open, setOpen] = useState(false);
   const groups = [
     { key: 'trade', tools: TRADE_TOOLS },
-    { key: 'data', tools: DATA_TOOLS },
+    // 用 agy 跑的，联网搜索是 agy 自带的那个
+    { key: 'data', tools: agy ? DATA_TOOLS.map(id => id === 'web_search' ? 'search_web' : id) : DATA_TOOLS },
   ] as const;
   return (
     <section id={secId('tools')} className="msec">

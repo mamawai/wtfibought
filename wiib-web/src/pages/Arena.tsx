@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Bot, CloudOff, RefreshCw } from 'lucide-react';
 import { traderApi } from '../api';
+import { AgyTag } from '../components/arena/AgyTag';
 import { PnlPct } from '../components/arena/PnlPct';
 import { STATUS_META } from '../components/arena/traderStatus';
 import { cn, fmtNum, spinIcon } from '../lib/utils';
@@ -128,7 +129,7 @@ function ArenaRow({ tr, rank }: { tr: TraderPublicView; rank: number }) {
     <Link to={`/arena/${tr.id}`} className={cn('arow', rank <= 3 && 'top3', tr.status === 'LIQUIDATED' && 'out')}>
       <span className="rk nf">{rank}</span>
       <span className="nm">
-        <b><span>{tr.name}</span>{tr.mine && <span className="tag new">{t('arena.mine')}</span>}</b>
+        <b><span>{tr.name}</span>{tr.mine && <span className="tag new">{t('arena.mine')}</span>}{tr.viaAgy && <AgyTag />}</b>
         <small><i className={st.tone} />R{tr.roundNo} · {t(st.shortKey)}</small>
       </span>
       <span className={cn('md', !tr.model && 'mute')}>{tr.model ?? t('term.noModel')}</span>

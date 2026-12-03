@@ -815,8 +815,10 @@ export interface StrategySignalState {
 export interface TraderPublicView {
   id: number;
   name: string;
-  /** 它当前用的端点的模型名（现解析）；主人把端点删光了为 null */
+  /** 它当前用的端点的模型名（现解析）；主人把端点删光了为 null。用 agy 跑的是 agy 的模型名 */
   model: string | null;
+  /** 这只是用 agy + MCP 跑的：页面上标出来 */
+  viaAgy: boolean;
   status: 'PAUSED' | 'RUNNING' | 'LIQUIDATED';
   pausedReason: string | null;
   symbols: string;
@@ -834,6 +836,8 @@ export interface TraderOwnerView {
   pub: TraderPublicView;
   /** 这个 trader 选的端点 id，null=跟随默认端点 */
   llmEndpointId: number | null;
+  /** 用 agy 跑时的模型名，null=走端点 */
+  agyModel: string | null;
   customPrompt: string | null;
   spec: TraderSpec;
   /** 波动哨兵警报开关 */
@@ -846,10 +850,16 @@ export interface TraderOwnerView {
   reviewEnabled: boolean;
   /** 经验账本里限制型规律能否作为观望理由；false=只供参考 */
   learnedRestrictionHold: boolean;
-  /** 联网搜索开关：开了且所用端点也开了联网搜索，它醒来才有 web_search、才多问一句要不要搜 */
+  /** 联网搜索开关：开了且所用端点也开了联网搜索，它醒来才有 web_search、才多问一句要不要搜；用 agy 跑的只看这个开关 */
   webSearchEnabled: boolean;
   /** 唤醒时段 "HH:mm-HH:mm"，null=全天 */
   wakeWindow: string | null;
+}
+
+/** agy 认的一个模型：name 是存下来的那个名字（自带思考档位），label 是给人看的 */
+export interface AgyModel {
+  name: string;
+  label: string;
 }
 
 /** 经验账本一条。复盘把单子归到它名下，代码按单子记账、自动转正降级退役；RETIRED 的留在退役名单不注入 */
@@ -1255,6 +1265,8 @@ export interface TraderUpsertRequest {
   customPrompt: string | null;
   /** 端点库里的一条（AI 页模型配置维护），null=跟随用户默认端点 */
   llmEndpointId: number | null;
+  /** 用 agy 跑时的模型名，null=走端点。只有管理员设得上，同时只给一只 trader */
+  agyModel: string | null;
   spec: TraderSpec;
   alertEnabled: boolean;
   alertThresholdMult: number;
@@ -1262,7 +1274,7 @@ export interface TraderUpsertRequest {
   equityDropPct: number | null;
   reviewEnabled: boolean;
   learnedRestrictionHold: boolean;
-  /** 联网搜索开关；所选端点没开联网搜索的，后端存 false */
+  /** 联网搜索开关；所选端点没开联网搜索的，后端存 false（用 agy 跑的不看端点） */
   webSearchEnabled: boolean;
   /** 唤醒时段 "HH:mm-HH:mm"（新加坡时间），null=全天 */
   wakeWindow: string | null;

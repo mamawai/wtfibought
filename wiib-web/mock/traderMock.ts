@@ -24,26 +24,37 @@ const now = () => Date.now();
 
 const TRADERS = [
   {
-    id: 1, name: 'Kairos', model: 'claude-opus-5', status: 'RUNNING', pausedReason: null,
+    id: 1, name: 'Kairos', model: 'claude-opus-5', viaAgy: false, status: 'RUNNING', pausedReason: null,
     symbols: 'BTCUSDT,ETHUSDT,SOLUSDT', intervalCode: '4h', roundNo: 3,
     equity: 11842.36, pnlPct: 18.42, mine: true, wakeWindow: null,
   },
   {
-    id: 2, name: 'Nomad', model: 'gpt-5', status: 'RUNNING', pausedReason: null,
+    id: 2, name: 'Nomad', model: 'gpt-5', viaAgy: false, status: 'RUNNING', pausedReason: null,
     symbols: 'BTCUSDT,ETHUSDT', intervalCode: '1h', roundNo: 5,
     equity: 10613.0, pnlPct: 6.13, mine: false, wakeWindow: '08:00-23:00',
   },
   {
-    id: 3, name: 'Basilisk', model: 'gemini-3-pro', status: 'PAUSED',
-    pausedReason: '连续 3 轮端点报错，已自动暂停',
+    // 用 agy 跑的那一只
+    id: 3, name: 'Basilisk', model: 'gemini-4-neon-high', viaAgy: true, status: 'PAUSED',
+    pausedReason: 'agy 登录失效，请到服务器上重新登录后再启动',
     symbols: 'SOLUSDT', intervalCode: '15m', roundNo: 2,
     equity: 9572.0, pnlPct: -4.28, mine: true, wakeWindow: null,
   },
   {
-    id: 4, name: 'Icarus', model: null, status: 'LIQUIDATED', pausedReason: '爆仓，等待下一局注资',
+    id: 4, name: 'Icarus', model: null, viaAgy: false, status: 'LIQUIDATED', pausedReason: '爆仓，等待下一局注资',
     symbols: 'BTCUSDT,DOGEUSDT', intervalCode: '5m', roundNo: 8,
     equity: 0, pnlPct: -100, mine: false, wakeWindow: null,
   },
+];
+
+/** agy 认的模型（一项是模型加思考档位），只给管理员的配置表单用 */
+const AGY_MODELS = [
+  { name: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+  { name: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
+  { name: 'gemini-4-neon-low', label: 'Gemini 4 Neon (Low)' },
+  { name: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
+  { name: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
+  { name: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
 ];
 
 // ==================== 详情页：持仓 / 挂单 / 计划 / 笔记 ====================
@@ -1199,7 +1210,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (path === '/api/ai/trader/mine') {
           return ok(res, TRADERS.filter(tr => tr.mine).sort((a, b) => a.id - b.id).map(tr => ({
             pub: tr,
-            llmEndpointId: tr.id === 1 ? 12 : null, customPrompt: null,
+            llmEndpointId: tr.id === 1 ? 12 : null, agyModel: tr.viaAgy ? tr.model : null, customPrompt: null,
             spec: { leverageMin: 2, leverageMax: 10, marginPctMax: 25, allowMultiPosition: true, allowHedge: false },
             alertEnabled: true, alertThresholdMult: 1,
             reviewEnabled: true, wakeWindow: tr.wakeWindow,
@@ -1221,6 +1232,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (path === '/api/ai/llm-endpoints/bindings') return ok(res, { CHAT_MAIN: 12, CHAT_LIGHT: 13 });
         if (/^\/api\/ai\/trader\/\d+\/experiences$/.test(path)) return ok(res, { groups: EXPERIENCE_GROUPS, entries: EXPERIENCES });
         if (path === '/api/ai/trader/default-instructions') return ok(res, DEFAULT_INSTRUCTIONS);
+        if (path === '/api/ai/trader/agy/models') return ok(res, AGY_MODELS);
         if (path === '/api/ai/trader/prompt-template') return ok(res, SYSTEM_PROMPT);
         if (path === '/api/ai/workbench/prefs') return ok(res, { subAgentsEnabled: true, subAgentLimit: 2, maxLimit: 4 });
         if (path === '/api/user/lang') return ok(res, 'zh');
