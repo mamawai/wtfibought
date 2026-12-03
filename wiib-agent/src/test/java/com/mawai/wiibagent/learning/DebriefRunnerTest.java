@@ -3,6 +3,10 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.mawai.wiibagent.agy.AgyLaunch;
+import com.mawai.wiibagent.agy.AgyRunner;
+import com.mawai.wiibagent.agy.FakeAgy;
+import com.mawai.wiibagent.agy.RealAgy;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
@@ -27,9 +31,12 @@ import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
@@ -41,10 +48,12 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,14 +92,21 @@ class DebriefRunnerTest {
     private final RunningDebriefs running = new RunningDebriefs();
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
 
-    private final DebriefRunner runner = new DebriefRunner(assembler,
-            new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
-                    new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
-            mock(IndicatorToolkit.class),
-            new NewsToolkit(mock(NewsCache.class), new NewsFlashLocalizer(mock(NewsEventMapper.class))),
-            new LocalizedToolCallbacks(prompts),
-            modelFactory, decisionMapper, planMapper, simTradeClient, prompts, langResolver, new ExperienceOpParser(prompts),
-            running, planStore, new BoundedRuns());
+    /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
+    private final FakeAgy agy = new FakeAgy();
+    private final DebriefRunner runner = runnerOn(agy.runner(new BoundedRuns()));
+
+    /** 同一套依赖建一个 runner，只有 agy 是谁不一样：假的，或者真跑时真的 */
+    private DebriefRunner runnerOn(AgyRunner agyRunner) {
+        return new DebriefRunner(assembler,
+                new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
+                        new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
+                mock(IndicatorToolkit.class),
+                new NewsToolkit(mock(NewsCache.class), new NewsFlashLocalizer(mock(NewsEventMapper.class))),
+                new LocalizedToolCallbacks(prompts),
+                modelFactory, decisionMapper, planMapper, simTradeClient, prompts, langResolver, new ExperienceOpParser(prompts),
+                running, planStore, new BoundedRuns(), agyRunner);
+    }
 
     {
         when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
@@ -364,6 +380,97 @@ class DebriefRunnerTest {
         AiTraderDecision d = inserted();
         assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
         assertThat(d.getError()).contains("超时");
+    }
+
+    // ==================== 配了 agy 的 trader：会话由 agy 跑 ====================
+
+    private static AiTrader agyTrader(String model) {
+        AiTrader t = trader();
+        t.setAgyModel(model);
+        return t;
+    }
+
+    /** 不建 BYOK 模型；系统提示词后面接一句工具名的说明，工具经 MCP 给它；落的行和 BYOK 那条路一个样 */
+    @Test
+    void agy跑的单笔复盘_工具经MCP给它_落OK行带轨迹和用量() {
+        agy.turn(t -> t.model("先看看之前的单子").tool("trade_history", "{}").reply(OUTPUT));
+
+        runner.debrief(agyTrader("gemini-4-neon-high"), due());
+
+        verify(modelFactory, never()).modelFor(any());
+        AgyLaunch launch = agy.launch();
+        assertThat(launch.model()).isEqualTo("gemini-4-neon-high");
+        assertThat(launch.workspace().toString().replace('\\', '/')).endsWith("t7/review");
+        // 单笔复盘没有联网：自带的搜索不给，说明里也不提
+        assertThat(launch.builtinTools()).isEmpty();
+        assertThat(launch.systemPrompt()).startsWith(prompts.get(AgentLang.ZH, "debrief.system"))
+                .endsWith(prompts.get(AgentLang.ZH, "agy.toolNote")).doesNotContain("search_web");
+        assertThat(launch.run().toolDefinitions()).extracting(definition -> definition.name()).contains("round_detail", "trade_history");
+        assertThat(agy.stdin()).singleElement().asString().contains("复盘对象：仓位 [42] BTCUSDT LONG").contains("【这笔单子的事实表】");
+        AiTraderDecision d = inserted();
+        assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(d.getPositionId()).isEqualTo(42L);
+        assertThat(d.getReasoning()).startsWith("【单笔复盘】").contains("#75 名下 42");
+        assertThat(d.getToolCalls()).isEqualTo(1);
+        assertThat(d.getActionsJson()).contains("\"tool\":\"trade_history\"");
+        assertThat(d.getModelCalls()).isEqualTo(2);
+        assertThat(d.getPromptTokens()).isEqualTo(2 * (FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS));
+        assertThat(d.getTraceJson()).contains("\"kind\":\"DEBRIEF\"").contains("先看看之前的单子")
+                .contains("\"name\":\"trade_history\"").contains("\"status\":\"OK\"");
+    }
+
+    /** agy 没跑成：ERROR 行写的是 agy 那边的原因，过后照常重试 */
+    @Test
+    void agy没跑成_ERROR行带它给的原因() {
+        agy.turn(t -> t.fail("resource exhausted"));
+
+        runner.debrief(agyTrader("gemini-4-neon-high"), due());
+
+        AiTraderDecision d = inserted();
+        assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
+        assertThat(d.getError()).isEqualTo(prompts.get(AgentLang.ZH, "agy.error.failed", Map.of("reason", "resource exhausted")));
+    }
+
+    /**
+     * 真跑验收（默认跳过，只在服务器上跑，跑法见 AgyRunnerRealRunTest）：真的 agy 带着单笔复盘的系统提示词和那几个工具跑一笔，
+     * 产出按两段格式写、【归类】认得出来。素材是手写的一小份，工具后面是空的，模型查不到东西；判得准不准不在这里看
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
+    void 真的agy跑一笔单笔复盘(@TempDir Path workspaces) throws Exception {
+        when(assembler.assemble(any(), any(), any(), any())).thenReturn(new DebriefMaterialAssembler.DebriefMaterial(
+                """
+                        【这笔单子的事实表】
+                        - [42] BTCUSDT LONG 10x：12-01 13:10 限价 100000 成交 0.01，计划止损 99000，没设止盈
+                        - 12-01 14:00 止损触发，平仓价 99000，已实现盈亏 -10.4（含手续费）
+                        - 首档成交后最大顺向 +0.35%（100350），最大逆向 -1.00%（99000，就是止损）
+                        - 重放：止损原样 -1R；止损放宽 0.5 倍（98500）会活下来，24 小时后在 101200
+                        - 出场后 24 小时：最高 101800（12-01 21:00），最低 98600（12-01 14:20），收在 101200
+                        """,
+                """
+                        【各轮决策】
+                        - #901 12-01 13:00 例行唤醒：论点＝1h 上行趋势里回踩 20 均线做多；失效条件＝1h 收盘跌破 99200；
+                          动作 open_position 限价 100000、止损 99000（最近摆动低点 99050 下方一点）
+                        - #902 12-01 14:00 持仓事件（止损成交）：确认止损已触发，未再开仓；结论＝等 1h 收盘重新站上 100000 再看
+                        """,
+                """
+                        【经验账本】
+                        #75 规律｜机会型｜1h 上行趋势里回踩 20 均线，挂限价做多
+                        #61 假设｜执行型｜止损放在最近摆动低点外侧至少 0.3 个 ATR，不贴着低点放
+                        开仓那轮引用了：#75
+                        """, 2));
+        try (RealAgy real = new RealAgy(workspaces)) {
+            AiTraderDecision d = runnerOn(real.runner()).debriefRow(agyTrader("gemini-4-hydrogen-low"), due());
+
+            LoggerFactory.getLogger(DebriefRunnerTest.class).info(
+                    "[AgyRealRun] 单笔复盘 status={} error={} 模型调用={} 工具={} prompt={} completion={} cached={}\n{}",
+                    d.getStatus(), d.getError(), d.getModelCalls(), d.getActionsJson(), d.getPromptTokens(),
+                    d.getCompletionTokens(), d.getCachedTokens(), d.getReasoning());
+            assertThat(d.getError()).isNull();
+            assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+            assertThat(d.getReasoning()).contains("【单笔复盘】", "【归类】", "#75", "#61");
+            assertThat(d.getModelCalls()).isPositive();
+        }
     }
 
     // ==================== 哪一笔到期 ====================

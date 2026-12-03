@@ -8,6 +8,9 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
+import com.mawai.wiibagent.agy.AgyRun;
+import com.mawai.wiibagent.agy.AgyRunner;
+import com.mawai.wiibagent.agy.RealAgy;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
@@ -46,8 +49,11 @@ import com.mawai.wiibquant.market.service.MarketDataService;
 import com.mawai.wiibquant.market.service.NewsCache;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.context.ApplicationEventPublisher;
@@ -55,10 +61,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -92,7 +101,7 @@ class TraderToolI18nTest {
             new WhaleToolkit(mock(WhaleQueryService.class)),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             new CrossAssetToolkit(mock(CrossAssetService.class)),
-            debriefToolkit, new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns());
+            debriefToolkit, new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns(), mock(AgyRunner.class));
 
     /** 只做反射扫描的壳：工具方法一个都不会被调起来，依赖给 null 即可 */
     private final TradeTools tradeTools = new TradeTools(
@@ -193,5 +202,42 @@ class TraderToolI18nTest {
                 + ",\"marketState\":\"RANGING\",\"marketView\":\"back and forth in a range\"}");
         if (entries.equals("[]")) assertThat(result).contains("REJECTED");
         else assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
+    }
+
+    /**
+     * 真跑验收（默认跳过，只在服务器上跑，跑法见 AgyRunnerRealRunTest）：唤醒真正挂的那批工具的定义，加上真的系统提示词，
+     * 真的 agy 收得下。工具定义里有它不认的写法的话，这一下就报错
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
+    void 真的agy收得下唤醒的工具定义和系统提示词(@TempDir Path workspaces) throws Exception {
+        AiTrader t = new AiTrader();
+        t.setId(7L);
+        t.setUserId(1L);
+        t.setSymbols("BTCUSDT");
+        t.setIntervalCode("1h");
+        t.setAgyModel("gemini-4-hydrogen-low");
+        String system = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class))
+                .assemble(t, AgentLang.ZH);
+        List<ToolCallback> tools = runner.wakeTools(t, AgentLang.ZH, tradeTools, null);
+        try (RealAgy agy = new RealAgy(workspaces)) {
+            AgyRunner.Round round = agy.runner().open(new AgyRunner.Job(t.getUserId(), "t7/board", t.getAgyModel(), system, false, tools,
+                    new AgyRun.Budget(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"),
+                            prompts.get(AgentLang.ZH, "llm.callLimit.lastCall")),
+                    prompts.get(AgentLang.ZH, "agy.builtinResult")), mock(AgyRunner.Trace.class), List::of);
+            List<String> replies;
+            AgyRunner.Tally tally;
+            try {
+                replies = round.run("real wake tools", "这是一次联通检查，不是真实唤醒：不要调用任何工具。只回答两件事："
+                                + "你能用的工具里名字以 mcp_wiib_ 开头的一共有几个；任选三个报出名字。",
+                        (reply, exhausted) -> Optional.empty(), System.currentTimeMillis() + 240_000, Duration.ofSeconds(30));
+            } finally {
+                tally = round.close(Duration.ofSeconds(30));
+            }
+            LoggerFactory.getLogger(TraderToolI18nTest.class).info("[AgyRealRun] 唤醒工具 {} 个，系统提示词 {} 字，回复={} prompt={}",
+                    tools.size(), system.length(), replies, tally.usage().promptTokens());
+            assertThat(replies).singleElement().asString().contains("mcp_wiib_");
+            assertThat(tally.usage().promptTokens()).isPositive();
+        }
     }
 }

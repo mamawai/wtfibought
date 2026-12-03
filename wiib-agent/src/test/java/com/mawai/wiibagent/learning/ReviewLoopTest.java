@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
@@ -98,7 +99,7 @@ class ReviewLoopTest {
                     mock(TraderWatchStore.class), new DecisionText(prompts), new ExperienceOpParser(prompts),
                     mock(TradeRecordService.class)),
             modelFactory, decisionMapper, prompts, langResolver, ledger, new ExperienceOpParser(prompts), planStore,
-            new BoundedRuns());
+            new BoundedRuns(), mock(AgyRunner.class));
 
     {
         when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);

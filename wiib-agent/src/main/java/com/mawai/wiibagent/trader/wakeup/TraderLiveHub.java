@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
+import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.llm.SseChannel;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.Intake;
@@ -141,8 +142,9 @@ public class TraderLiveHub implements Intake {
      * 一次唤醒的现场句柄。每个方法：轨迹变更拿帧 → 发该 trader 的订阅者。
      * 方法全同步：帧序与订阅者中途接入的回放互斥。
      * 同一个 trader 可以有几轮同时在跑，每帧都带上是哪一轮的（run），订阅者按它分开。
+     * agy 跑的那一轮也往这里记（{@link AgyRunner.Trace}），帧是同一套。
      */
-    public final class Run {
+    public final class Run implements AgyRunner.Trace {
         /** 这一轮在现场流里的编号 */
         private final String id = UUID.randomUUID().toString();
         private final WakeTrace trace;
@@ -161,28 +163,34 @@ public class TraderLiveHub implements Intake {
             emit(() -> trace.prompt(system, instruction));
         }
 
+        @Override
         public synchronized void callStart() {
             emit(trace::callStart);
         }
 
         /** 下一段开场白追加进了历史 */
+        @Override
         public synchronized void stage(String instruction) {
             emit(() -> trace.stage(instruction));
         }
 
+        @Override
         public synchronized void token(String text) {
             emit(() -> trace.token(text));
         }
 
+        @Override
         public synchronized void callEnd(String text, List<AssistantMessage.ToolCall> toolCalls) {
             emit(() -> trace.callEnd(text, toolCalls));
         }
 
+        @Override
         public synchronized void toolResult(String id, String name, String responseData) {
             emit(() -> trace.toolResult(id, name, responseData));
         }
 
         /** 保险丝补的占位回执：这次调用没执行 */
+        @Override
         public synchronized void toolSkipped(String id, String name, String responseData) {
             emit(() -> trace.toolSkipped(id, name, responseData));
         }

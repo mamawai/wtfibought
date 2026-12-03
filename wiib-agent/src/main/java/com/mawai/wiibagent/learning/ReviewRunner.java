@@ -1,6 +1,8 @@
 package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.mawai.wiibagent.agy.AgyFailure;
+import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
@@ -31,7 +33,7 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * 统一复盘回路：代码备料（战绩 / 论点战绩 / 本批单子的事实表和单笔复盘正文 / 行情 / 布防 / 账本）
- * → 一次模型调用写跨单子的分析 + 经验更新表（新增、发现、删除）
+ * → 一次模型调用写跨单子的分析 + 经验更新表（新增、发现、删除；主人的 trader 配了 agy 的，这一次交给 agy 跑，不带工具）
  * → 落账（{@link ExperienceLedger}：各笔单笔复盘的归类行和这篇补的合并后按仓位编号记到经验名下，连同本篇的新增、发现、删除）
  * → 给本批单子盖上这篇复盘的编号 → 代码结账（转正、降级、闲置退役）→ 账本渲染写回 ai_trader.memory。
  * REVIEW 决策行公开上时间线：正文 + 更新表 + 代码记账段；memory_after 存账本渲染快照；
@@ -77,6 +79,8 @@ public class ReviewRunner {
     private final TraderPlanStore planStore;
     /** 限时跑模型调用：到点或关停叫停 */
     private final BoundedRuns runs;
+    /** 主人的 trader 配了 agy 时，这次调用交给它 */
+    private final AgyRunner agy;
 
     /** 时限注入点：测试把它调短 */
     int timeoutSeconds = REVIEW_TIMEOUT_SECONDS;
@@ -119,10 +123,10 @@ public class ReviewRunner {
                 log.info("[Review] 无新交易素材跳过 traderId={} boundary={}", trader.getId(), boundaryMs);
                 return;
             }
-            UsageTrackingChatModel model = new UsageTrackingChatModel(modelFactory.modelFor(trader));
             ReviewMaterialAssembler.ReviewMaterial material = assembler.assemble(trader, fromMs, toMs, lang);
-            String output = call(model, prompts.get(lang, "reviewer.system"),
-                    userPrompt(trader, material, fromMs, toMs, boundaryMs, lang), d, trace, deadline);
+            String system = prompts.get(lang, "reviewer.system");
+            String user = userPrompt(trader, material, fromMs, toMs, boundaryMs, lang);
+            String output = call(trader, system, user, d, trace, deadline);
             if (output == null || output.isBlank()) {
                 d.setStatus(AiTraderDecision.STATUS_ERROR);
                 d.setError(prompts.get(lang, "reviewer.error.emptyOutput"));
@@ -168,6 +172,7 @@ public class ReviewRunner {
             String msg = t instanceof BoundedRuns.CutException ? prompts.get(lang, "reviewer.error.interrupted")
                     : t instanceof TimeoutException
                     ? prompts.get(lang, "reviewer.error.timeout", Map.of("seconds", timeoutSeconds))
+                    : AgyFailure.in(t) instanceof AgyFailure agyFailure ? agyFailure.describe(prompts, lang)
                     : LlmErrorMessages.classify(t, prompts, lang);
             if (d.getId() != null) {
                 // 复盘行已落、账本已记：出在后面的结账或渲染，不改写成 ERROR
@@ -229,8 +234,12 @@ public class ReviewRunner {
     }
 
     /** 限时跑到截止时刻为止；用量落 finally——超时作废的调用 token 也真烧了。提示词和输出记进 trace */
-    private String call(UsageTrackingChatModel model, String system, String user, AiTraderDecision d,
+    private String call(AiTrader trader, String system, String user, AiTraderDecision d,
                         WakeTrace trace, long deadline) throws Exception {
+        if (trader.getAgyModel() != null) {
+            return callOnAgy(trader, system, user, d, trace, deadline);
+        }
+        UsageTrackingChatModel model = new UsageTrackingChatModel(modelFactory.modelFor(trader));
         LlmClient client = LlmClient.builder().model(model).systemPrompt(system).build();
         trace.prompt(system, user);
         try {
@@ -245,6 +254,30 @@ public class ReviewRunner {
         } finally {
             UsageTrackingChatModel.UsageSnapshot usage = model.snapshot();
             d.setModelCalls(usage.modelCalls());
+            d.setPromptTokens(usage.promptTokens());
+            d.setCompletionTokens(usage.completionTokens());
+            d.setTotalTokens(usage.totalTokens());
+            d.setCachedTokens(usage.cachedTokens());
+        }
+    }
+
+    /**
+     * 同一次调用换成由 agy 跑（主人的 trader 配了 agy 时）：不带工具，系统提示词加一段素材进去，一段正文出来。
+     * 用量照样落 finally，提示词和输出照样记进 trace
+     */
+    private String callOnAgy(AiTrader trader, String system, String user, AiTraderDecision d, WakeTrace trace,
+                             long deadline) throws Exception {
+        AgyRunner.Meter usage = new AgyRunner.Meter();
+        trace.prompt(system, user);
+        trace.callStart();
+        try {
+            // 和单笔复盘共用一个工作目录：两种复盘共用一个复盘位，不会同时跑
+            String text = agy.ask(trader.getUserId(), "t" + trader.getId() + "/review", trader.getAgyModel(), system, user,
+                    usage, "review traderId=" + d.getTraderId(), deadline);
+            trace.callEnd(text, List.of());
+            return text;
+        } finally {
+            d.setModelCalls(usage.calls());
             d.setPromptTokens(usage.promptTokens());
             d.setCompletionTokens(usage.completionTokens());
             d.setTotalTokens(usage.totalTokens());

@@ -1,6 +1,9 @@
 package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.mawai.wiibagent.agy.AgyFailure;
+import com.mawai.wiibagent.agy.AgyRun;
+import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
@@ -33,6 +36,7 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -41,6 +45,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -50,6 +55,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 单笔复盘：一笔单子平仓满 24 小时后自动做，主人也可以提前点（{@link #manualDue}）；一个带工具的 ReAct 会话只判这一笔，落一行 DEBRIEF。
+ * 主人的 trader 配了 agy 的，这个会话交给 agy 跑，别的都一样。
  * 代码备开场素材（{@link DebriefMaterialAssembler}），模型用只读工具查当时的情况，输出【单笔复盘】正文和【归类】行。
  * 这里不写账本：归类行留在正文里，统一复盘时由代码合并落账。
  * <p>
@@ -87,6 +93,8 @@ public class DebriefRunner {
     private final TraderPlanStore planStore;
     /** 限时跑会话：到点或关停叫停 */
     private final BoundedRuns runs;
+    /** 主人的 trader 配了 agy 时，会话交给它跑 */
+    private final AgyRunner agy;
 
     /** 总时长注入点：测试把它调短 */
     int timeoutSeconds = TIMEOUT_SECONDS;
@@ -297,6 +305,7 @@ public class DebriefRunner {
             d.setError(t instanceof BoundedRuns.CutException ? prompts.get(lang, "debrief.error.interrupted")
                     : t instanceof TimeoutException
                     ? prompts.get(lang, "debrief.error.timeout", Map.of("seconds", timeoutSeconds))
+                    : AgyFailure.in(t) instanceof AgyFailure agyFailure ? agyFailure.describe(prompts, lang)
                     : LlmErrorMessages.classify(t, prompts, lang));
             if (t instanceof BoundedRuns.CutException) {
                 log.info("[Debrief] 服务关停，单笔复盘提前收尾 traderId={} positionId={}", trader.getId(), pos.getId());
@@ -310,19 +319,88 @@ public class DebriefRunner {
         return d;
     }
 
+    /** 单笔复盘挂的工具，只挂能查历史时刻的：轮次详情、历史单子、带 endTime 的 K 线三件套、带起止时刻的快讯存档 */
+    List<ToolCallback> tools(AiTrader trader, AgentLang lang) {
+        return localizedTools.of(lang, debriefToolkit.roundDetailFor(trader), debriefToolkit.tradeHistoryFor(trader, lang),
+                indicatorToolkit, newsToolkit.archiveFor(lang));
+    }
+
+    /** 轨迹接上 agy 那头报过来的过程 */
+    private record Traced(WakeTrace trace) implements AgyRunner.Trace {
+
+        @Override
+        public void callStart() {
+            trace.callStart();
+        }
+
+        @Override
+        public void stage(String instruction) {
+            trace.stage(instruction);
+        }
+
+        @Override
+        public void token(String text) {
+            trace.token(text);
+        }
+
+        @Override
+        public void callEnd(String text, List<AssistantMessage.ToolCall> toolCalls) {
+            trace.callEnd(text, toolCalls);
+        }
+
+        @Override
+        public void toolResult(String id, String name, String result) {
+            trace.toolResult(id, name, result);
+        }
+
+        @Override
+        public void toolSkipped(String id, String name, String result) {
+            trace.toolSkipped(id, name, result);
+        }
+    }
+
+    /**
+     * 同一个会话换成由 agy 跑（主人的 trader 配了 agy 时）：工具经 MCP 给它，只有一段，过程照样记进轨迹。
+     * 返回它最后答的全文。工具都是只读的，叫停之后不等在途的
+     */
+    private String runOnAgy(AiTrader trader, String system, String user, AgentLang lang, AiTraderDecision d,
+                            WakeTrace trace, long deadline) throws Exception {
+        // 工具在 agy 那里的名字带前缀，接在系统提示词后面交代一句
+        String systemPrompt = system + "\n\n" + prompts.get(lang, "agy.toolNote");
+        // 和统一复盘共用一个工作目录：两种复盘共用一个复盘位，不会同时跑
+        AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), "t" + trader.getId() + "/review",
+                trader.getAgyModel(), systemPrompt, false, tools(trader, lang),
+                new AgyRun.Budget(MAX_MODEL_CALLS, prompts.get(lang, "llm.callLimit.notExecuted"),
+                        prompts.get(lang, "llm.callLimit.lastCall")),
+                prompts.get(lang, "agy.builtinResult")), new Traced(trace), List::of);
+        trace.prompt(systemPrompt, user);
+        try {
+            return round.run("debrief traderId=" + trader.getId() + " positionId=" + d.getPositionId(), user,
+                    (reply, exhausted) -> Optional.empty(), deadline, Duration.ZERO).getLast();
+        } finally {
+            AgyRunner.Tally tally = round.close(Duration.ZERO);
+            d.setActionsJson(MAPPER.writeValueAsString(tally.toolCalls()));
+            d.setToolCalls(tally.toolCalls().size());
+            d.setModelCalls(tally.modelCalls());
+            d.setPromptTokens(tally.usage().promptTokens());
+            d.setCompletionTokens(tally.usage().completionTokens());
+            d.setTotalTokens(tally.usage().totalTokens());
+            d.setCachedTokens(tally.usage().cachedTokens());
+        }
+    }
+
     /**
      * 限时跑一个 ReAct 会话，返回最后一条有正文的回复，没有返回 null。
      * 工具调用和用量落在 finally：超时作废的那次，调过的工具和烧掉的 token 也是真的
      */
     private String run(AiTrader trader, String system, String user, AgentLang lang, AiTraderDecision d,
                        WakeTrace trace, long deadline) throws Exception {
+        if (trader.getAgyModel() != null) {
+            return runOnAgy(trader, system, user, lang, d, trace, deadline);
+        }
         UsageTrackingChatModel model = new UsageTrackingChatModel(modelFactory.modelFor(trader));
         ToolCallTraceHook calls = new ToolCallTraceHook();
-        // 只挂能查历史时刻的：轮次详情、历史单子、带 endTime 的 K 线三件套、带起止时刻的快讯存档
-        LlmClient client = LlmClient.builder().model(model).systemPrompt(system)
-                .tools(localizedTools.of(lang, debriefToolkit.roundDetailFor(trader), debriefToolkit.tradeHistoryFor(trader, lang),
-                        indicatorToolkit, newsToolkit.archiveFor(lang)))
-                .build();
+        LlmClient client = LlmClient.builder().model(model).systemPrompt(system).tools(tools(trader, lang)).build();
         String notExecuted = prompts.get(lang, "llm.callLimit.notExecuted");
         ReactLoop loop = ReactLoop.builder().client(client)
                 .limiter(new ModelCallLimiter(MAX_MODEL_CALLS, notExecuted, prompts.get(lang, "llm.callLimit.lastCall")))

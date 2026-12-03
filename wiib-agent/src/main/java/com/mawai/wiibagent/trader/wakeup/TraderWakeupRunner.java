@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
+import com.mawai.wiibagent.agy.AgyFailure;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
@@ -42,16 +43,17 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 唤醒回路：一次唤醒 = 一个无状态 ReactLoop 会话（BYOK 模型 + 数据工具 + 绑定子账户的交易工具），
- * 决策全文 + 动作轨迹 + 权益落 ai_trader_decision。
+ * 决策全文 + 动作轨迹 + 权益落 ai_trader_decision。主人的 trader 配了 agy 的，这个会话的循环交给 agy 跑，别的都一样。
  * 这里只管一轮的生命周期：算预算、判爆仓、落决策行、记成败；备料在 {@link WakeBriefing}，
  * 走法和每段开场白在 {@link WakeFlows}，挂工具跑循环在 {@link WakeSession}。
  * 整盘轮（例行、手动、不归某一个币的触发）管全部可交易币，单币轮只处理把它叫醒的那个币。
- * 失败语义：连续 5 次失败自动 PAUSED（key 无效是永久错误，不等连败当场停；服务关停提前收尾的不计）；权益跌破初始 1% 判 LIQUIDATED 终局。
+ * 失败语义：连续 5 次失败自动 PAUSED（key 无效、agy 登录失效或模型名不认是永久错误，不等连败当场停；服务关停提前收尾的不计）；权益跌破初始 1% 判 LIQUIDATED 终局。
  */
 @Slf4j
 @Component
@@ -217,7 +219,8 @@ public class TraderWakeupRunner {
             watchStore.markWoken(prepared.watchHits());
             unreported.clear(trader.getId(), prepared.reportedEvents());
         } catch (Exception e) {
-            boolean keyInvalid = false;
+            // 不等连败、当场暂停时写的原因（key 无效、agy 登录失效这类得主人去处理的）；不是这类为 null
+            String pauseNow = null;
             // 服务关停叫停的这一轮：不计连败
             boolean cut = e instanceof BoundedRuns.CutException;
             String msg;
@@ -227,9 +230,13 @@ public class TraderWakeupRunner {
                 msg = prompts.get(lang, "trader.error.wakeTimeout", Map.of("seconds", budgetSeconds));
             } else if (e instanceof SimTradeClient.SimBizException) {
                 msg = SimTradeClient.describe(e, messages, lang);
+            } else if (AgyFailure.in(e) instanceof AgyFailure agy) {
+                // agy 没跑成：不退回端点，照唤醒失败算
+                msg = agy.describe(prompts, lang);
+                pauseNow = agy.needsOwner() ? msg : null;
             } else {
-                keyInvalid = LlmErrorMessages.unauthorized(e);
                 msg = LlmErrorMessages.classify(e, prompts, lang);
+                pauseNow = LlmErrorMessages.unauthorized(e) ? prompts.get(lang, "trader.error.keyInvalid") : null;
             }
             if (cut) {
                 log.info("[Trader] 服务关停，这一轮提前收尾 traderId={} wakeTime={}", trader.getId(), wakeTime);
@@ -255,7 +262,7 @@ public class TraderWakeupRunner {
                 run.end(decision.getId());
             }
             if (!cut) {
-                recordFailure(trader, msg, lang, keyInvalid);
+                recordFailure(trader, msg, lang, pauseNow);
             }
         }
     }
@@ -267,11 +274,11 @@ public class TraderWakeupRunner {
                               List<WakeTrigger> taken, long deadline, AiTraderDecision decision, AgentLang lang,
                               TraderLiveHub.Run run) throws Exception {
         WakeFlows.Brief brief = prepared.brief();
-        // 模型和本轮是否联网按同一次查到的端点定；联网决定工具列表和走法
-        TraderModelFactory.RoundModel picked = modelFactory.roundModel(trader);
-        // 用量统计装饰器 每轮新建
-        UsageTrackingChatModel model = new UsageTrackingChatModel(picked.model());
-        boolean webSearch = picked.webSearch();
+        // 配了 agy 的由 agy 跑循环，不建模型，联网只看主人的开关
+        boolean onAgy = trader.getAgyModel() != null;
+        // 走端点的：模型和本轮是否联网按同一次查到的端点定。联网决定工具列表和走法
+        TraderModelFactory.RoundModel picked = onAgy ? null : modelFactory.roundModel(trader);
+        boolean webSearch = onAgy ? TraderModelFactory.webSearchEnabled(trader, null) : picked.webSearch();
         // system 提示词：平台模板 + 经验账本 + 自定义指令 + 固定收尾格式 + 输出语言
         String prompt = promptAssembler.assemble(trader, lang);
         // 这一轮怎么走在这里定一次，开场白、后面几段、能不能开仓、正文取哪几段都问它
@@ -281,12 +288,16 @@ public class TraderWakeupRunner {
         tradeTools.seeOpening(ledger.positions(), ledger.pendingOrders(), prepared.armed(), ledger.lastActionNo());
         // 整盘的联网轮前两段不许开仓，中途这个币来了触发才放开，插话里要说一声
         boolean unlocks = !brief.scope().single() && webSearch;
-        WakeSession.Outcome outcome = session.run(model, webSearch, prompt, flow, trader, tradeTools, lang, deadline, decision, run,
-                () -> {
-                    WakeRound.Arrivals arrivals = round.take();
-                    taken.addAll(arrivals.triggers());
-                    return interject(trader, arrivals, flow, tradeTools, prepared.watchHits(), unlocks, lang);
-                });
+        Supplier<List<Message>> inbox = () -> {
+            WakeRound.Arrivals arrivals = round.take();
+            taken.addAll(arrivals.triggers());
+            return interject(trader, arrivals, flow, tradeTools, prepared.watchHits(), unlocks, lang);
+        };
+        WakeSession.Outcome outcome = onAgy
+                ? session.runOnAgy(webSearch, prompt, flow, trader, tradeTools, lang, deadline, decision, run, inbox)
+                // 用量统计装饰器每轮新建
+                : session.run(new UsageTrackingChatModel(picked.model()), webSearch, prompt, flow, trader, tradeTools, lang,
+                        deadline, decision, run, inbox);
         if (outcome.modelCalls() >= MAX_MODEL_CALLS) {
             // 保险丝收束不算失败（已有动作真实生效），但必须留痕——否则时间线上像正常决策
             decision.setError(prompts.get(lang, "trader.error.callLimit", Map.of("limit", MAX_MODEL_CALLS)));
@@ -410,35 +421,36 @@ public class TraderWakeupRunner {
         log.info("[Trader] 爆仓终局 traderId={} round={}", trader.getId(), trader.getRoundNo());
     }
 
-    private void recordFailure(AiTrader trader, String lastError, AgentLang lang, boolean keyInvalid) {
-        int failures = (trader.getConsecutiveFailures() == null ? 0 : trader.getConsecutiveFailures()) + 1;
-        LambdaUpdateWrapper<AiTrader> update = new LambdaUpdateWrapper<AiTrader>()
-                .eq(AiTrader::getId, trader.getId())
-                .set(AiTrader::getConsecutiveFailures, failures)
-                .set(AiTrader::getUpdatedAt, LocalDateTime.now());
-        // key 无效是永久错误：再攒够连败也只是原样重炸几轮，白烧调度还让用户多等几个周期。
+    /** @param pauseNow 当场暂停时写的原因；不是永久错误为 null，照常攒连败 */
+    private void recordFailure(AiTrader trader, String lastError, AgentLang lang, String pauseNow) {
+        int failures = traderMapper.addFailure(trader.getId());
+        String reason;
+        // key 无效、agy 登录失效或模型名不认是永久错误：再攒够连败也只是原样重炸几轮，白烧调度还让用户多等几个周期。
         // 能修的人只有用户自己，所以立刻停、把原因写成他看得懂的话
-        if (keyInvalid) {
-            update.set(AiTrader::getStatus, AiTrader.STATUS_PAUSED)
-                    .set(AiTrader::getPausedReason, prompts.get(lang, "trader.error.keyInvalid"));
-            log.warn("[Trader] key 失效自动暂停 traderId={}", trader.getId());
+        if (pauseNow != null) {
+            reason = pauseNow;
+            log.warn("[Trader] 永久错误自动暂停 traderId={} reason={}", trader.getId(), pauseNow);
         } else if (failures >= MAX_CONSECUTIVE_FAILURES) {
             // 原因嵌在暂停提示那一句里显示在 trader 卡片上，留 150 字够说清是什么错
-            update.set(AiTrader::getStatus, AiTrader.STATUS_PAUSED)
-                    .set(AiTrader::getPausedReason, prompts.get(lang, "trader.error.consecutiveFailures",
-                            Map.of("n", failures, "error",
-                                    lastError.length() > 150 ? lastError.substring(0, 150) : lastError)));
+            reason = prompts.get(lang, "trader.error.consecutiveFailures", Map.of("n", failures, "error",
+                    lastError.length() > 150 ? lastError.substring(0, 150) : lastError));
             log.warn("[Trader] 连败自动暂停 traderId={} failures={}", trader.getId(), failures);
+        } else {
+            return;
         }
-        traderMapper.update(null, update);
+        traderMapper.update(null, new LambdaUpdateWrapper<AiTrader>()
+                .eq(AiTrader::getId, trader.getId())
+                .set(AiTrader::getStatus, AiTrader.STATUS_PAUSED)
+                .set(AiTrader::getPausedReason, reason)
+                .set(AiTrader::getUpdatedAt, LocalDateTime.now()));
     }
 
+    /** 连败数清零。认库里的数：手里这份是调度时读的，这期间别的轮可能刚记过一败 */
     private void clearFailures(AiTrader trader) {
-        if (trader.getConsecutiveFailures() != null && trader.getConsecutiveFailures() > 0) {
-            traderMapper.update(null, new LambdaUpdateWrapper<AiTrader>()
-                    .eq(AiTrader::getId, trader.getId())
-                    .set(AiTrader::getConsecutiveFailures, 0)
-                    .set(AiTrader::getUpdatedAt, LocalDateTime.now()));
-        }
+        traderMapper.update(null, new LambdaUpdateWrapper<AiTrader>()
+                .eq(AiTrader::getId, trader.getId())
+                .gt(AiTrader::getConsecutiveFailures, 0)
+                .set(AiTrader::getConsecutiveFailures, 0)
+                .set(AiTrader::getUpdatedAt, LocalDateTime.now()));
     }
 }

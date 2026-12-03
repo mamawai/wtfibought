@@ -3,6 +3,10 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.mawai.wiibagent.agy.AgyLaunch;
+import com.mawai.wiibagent.agy.AgyRunner;
+import com.mawai.wiibagent.agy.FakeAgy;
+import com.mawai.wiibagent.agy.RealAgy;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
@@ -17,7 +21,10 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
@@ -29,6 +36,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -74,8 +82,15 @@ class ReviewRunnerTest {
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
 
-    private final ReviewRunner runner = new ReviewRunner(assembler, modelFactory,
-            decisionMapper, prompts, langResolver, ledger, new ExperienceOpParser(prompts), planStore, new BoundedRuns());
+    /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
+    private final FakeAgy agy = new FakeAgy();
+    private final ReviewRunner runner = runnerOn(agy.runner(new BoundedRuns()));
+
+    /** 同一套依赖建一个 runner，只有 agy 是谁不一样：假的，或者真跑时真的 */
+    private ReviewRunner runnerOn(AgyRunner agyRunner) {
+        return new ReviewRunner(assembler, modelFactory, decisionMapper, prompts, langResolver, ledger,
+                new ExperienceOpParser(prompts), planStore, new BoundedRuns(), agyRunner);
+    }
 
     /** 单笔复盘写的归类：42 号在 #1 名下 */
     private static final List<ExperienceLedger.Classify> CLASSIFIES = List.of(
@@ -450,6 +465,104 @@ class ReviewRunnerTest {
         assertThat(trace.path("prompt").path("instruction").asString()).contains("【本批单子】");
         assertThat(trace.path("calls").size()).isZero();
         verify(ledger, never()).writeMemory(any(), any());
+    }
+
+    // ==================== 配了 agy 的 trader：这一次调用由 agy 跑 ====================
+
+    private AiTrader agyTrader(String model) {
+        AiTrader t = trader();
+        t.setAgyModel(model);
+        return t;
+    }
+
+    /** 不建 BYOK 模型；系统提示词原样、不带任何工具、不接 MCP；产出照旧解析落账，行上有用量和轨迹 */
+    @Test
+    void agy跑的统一复盘_不带工具_产出照旧解析落账() {
+        stubMaterial();
+        agy.turn(t -> t.reply(OUTPUT));
+
+        runner.review(agyTrader("gemini-4-neon-high"), BOUNDARY);
+
+        verify(modelFactory, never()).modelFor(any());
+        AgyLaunch launch = agy.launch();
+        assertThat(launch.model()).isEqualTo("gemini-4-neon-high");
+        assertThat(launch.workspace().toString().replace('\\', '/')).endsWith("t7/review");
+        assertThat(launch.systemPrompt()).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.system"));
+        assertThat(launch.run()).isNull();
+        assertThat(launch.builtinTools()).isEmpty();
+        assertThat(agy.stdin()).singleElement().asString().contains("【本批单子】").contains("【经验账本】");
+        ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
+        verify(decisionMapper).insert(dec.capture());
+        AiTraderDecision d = dec.getValue();
+        assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(d.getReasoning()).contains("分析：").contains("新增 PULLBACK");
+        assertThat(d.getModelCalls()).isEqualTo(1);
+        assertThat(d.getPromptTokens()).isEqualTo(FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS);
+        JsonNode trace = MAPPER.readTree(d.getTraceJson());
+        assertThat(trace.path("prompt").path("system").asString()).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.system"));
+        assertThat(trace.path("calls").size()).isEqualTo(1);
+        assertThat(trace.path("calls").get(0).path("text").asString()).isEqualTo(OUTPUT);
+        verify(ledger).apply(eq(7L), eq(1), eq(900L), any(), eq(AgentLang.ZH), eq(TRADES));
+        verify(planStore).markReviewed(List.of(101L), 900L);
+        verify(ledger).writeMemory(any(), eq(AgentLang.ZH));
+    }
+
+    /** agy 没跑成：ERROR 行写它那边的原因，账本不动，本批单子下次还在 */
+    @Test
+    void agy没跑成_ERROR行带它给的原因_账本不动() {
+        stubMaterial();
+        agy.stderr("Authentication required. Please visit the URL to log in:").turn(t -> t.fail("authentication failed or timed out"));
+
+        runner.review(agyTrader("gemini-4-neon-high"), BOUNDARY);
+
+        ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
+        verify(decisionMapper).insert(dec.capture());
+        assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
+        assertThat(dec.getValue().getError()).isEqualTo(prompts.get(AgentLang.ZH, "agy.error.login"));
+        verify(ledger, never()).apply(anyLong(), anyInt(), any(), any(), any(), any());
+        verify(planStore, never()).markReviewed(any(), anyLong());
+    }
+
+    /**
+     * 真跑验收（默认跳过，只在服务器上跑，跑法见 AgyRunnerRealRunTest）：真的 agy 带着统一复盘的系统提示词，喂一份手写的小素材，
+     * 不带工具写一篇。产出按两段格式写、【经验更新】认得出来。写得好不好不在这里看
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
+    void 真的agy写一篇统一复盘(@TempDir Path workspaces) throws Exception {
+        when(assembler.lastReview(7L, 1)).thenReturn(null);
+        when(assembler.hasNewMaterial(any(), anyLong(), anyLong())).thenReturn(true);
+        when(assembler.assemble(any(), anyLong(), anyLong(), any())).thenReturn(new ReviewMaterialAssembler.ReviewMaterial(
+                "【战绩表】起始权益 10000.00 → 期末权益 9979.20，期间收益率 -0.21%\n",
+                "————— 本局论点战绩 —————\nPULLBACK：2笔 0胜2负 盈亏合计-20.8 USDT\n",
+                """
+                        【本批单子】
+                        PULLBACK（2 笔，0 胜，净 -20.8）
+                        - [42] BTCUSDT LONG 10x：12-01 13:10 限价 100000 成交，止损 99000（最近摆动低点 99050 下方一点），14:00 止损触发，净 -10.4。
+                          重放：止损放宽 0.5 倍（98500）会活下来，24 小时后在 101200。单笔复盘：被洗掉，问题在止损贴着摆动低点。归类：#75 名下
+                        - [43] BTCUSDT LONG 10x：12-02 09:20 限价 101500 成交，止损 100600（最近摆动低点 100640 下方一点），10:05 止损触发，净 -10.4。
+                          重放：止损放宽 0.5 倍（100150）会活下来，24 小时后在 102900。单笔复盘：被洗掉，问题在止损贴着摆动低点。归类：#75 名下
+                        """,
+                "【本期行情】\n- BTCUSDT 99800 → 102900，低到高 4.3%\n",
+                "【盯盘布防】\n- 期间布防 0 条（—）；命中 0 条；复盘时仍在盯 0 条\n",
+                "【经验账本】（现役 1 条）\n#75 规律 入场条件 机会型 PULLBACK ｜ 1h 上行趋势里回踩 20 均线 → 挂限价多 ｜ 名下 6 笔 ｜ 证据 x\n",
+                Map.of(42L, new ExperienceLedger.PeriodTrade(new BigDecimal("-10.40"), LocalDate.of(2026, 12, 1), null, null),
+                        43L, new ExperienceLedger.PeriodTrade(new BigDecimal("-10.40"), LocalDate.of(2026, 12, 2), null, null)),
+                Map.of(), Map.of(), List.of(active(75L, AiTraderExperience.KIND_RULE)), List.of(101L, 102L)));
+        try (RealAgy real = new RealAgy(workspaces)) {
+            runnerOn(real.runner()).review(agyTrader("gemini-4-hydrogen-low"), BOUNDARY);
+
+            ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
+            verify(decisionMapper).insert(dec.capture());
+            AiTraderDecision d = dec.getValue();
+            LoggerFactory.getLogger(ReviewRunnerTest.class).info(
+                    "[AgyRealRun] 统一复盘 status={} error={} 模型调用={} prompt={} completion={}\n{}",
+                    d.getStatus(), d.getError(), d.getModelCalls(), d.getPromptTokens(), d.getCompletionTokens(), d.getReasoning());
+            assertThat(d.getError()).isNull();
+            assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+            assertThat(d.getReasoning()).contains("【本期复盘】", "【经验更新】");
+            assertThat(d.getModelCalls()).isPositive();
+        }
     }
 
     private static AiTraderExperience active(long id, String kind) {

@@ -51,6 +51,11 @@ public class TraderPromptAssembler {
         // 平台模板只讲事实，永远注入；经验账本是数据不是指令，也永远注入
         sb.append(platformTemplate(lang, trader.getIntervalCode(), trader.getSymbols(),
                 TraderRiskConfig.of(trader), window == null ? null : window.text()));
+        // 由 agy 跑的：工具在它那里的名字带前缀，联网搜索是它自带的那个，紧跟模板交代一句
+        if (trader.getAgyModel() != null) {
+            sb.append("\n\n").append(prompts.get(lang, "agy.toolNote")).append('\n')
+                    .append(prompts.get(lang, "agy.searchNote")).append('\n');
+        }
 
         if (trader.getMemory() != null && !trader.getMemory().isBlank()) {
             sb.append('\n').append(prompts.get(lang, "trader.label.memory")).append('\n');

@@ -40,6 +40,8 @@ import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.learning.ExperienceLedger;
+import com.mawai.wiibagent.agy.AgyLaunch;
+import com.mawai.wiibagent.agy.FakeAgy;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.SearchEvent;
 import com.mawai.wiibagent.llm.ResponsesChatModel;
@@ -190,6 +192,8 @@ class TraderWakeupLoopTest {
             wakeObservation, promptAssembler, mock(EconCalendarAssembler.class));
     /** 关停提前收尾那几条用例要叫停它 */
     private final BoundedRuns runs = new BoundedRuns();
+    /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
+    private final FakeAgy agy = new FakeAgy();
     private final WakeSession session = new WakeSession(
             new IndicatorToolkit(new KlineFetcher(binanceRestClient, 60_000)),
             new MarketToolkit(mock(MarketDataService.class)),
@@ -198,7 +202,7 @@ class TraderWakeupLoopTest {
             mock(CrossAssetToolkit.class),
             new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
                     new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
-            new LocalizedToolCallbacks(prompts), prompts, runs);
+            new LocalizedToolCallbacks(prompts), prompts, runs, agy.runner(runs));
 
     private final TraderWakeupRunner runner = new TraderWakeupRunner(
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
@@ -958,10 +962,9 @@ class TraderWakeupLoopTest {
     void modelFailureRecordsErrorAndPausesAfterFifthConsecutive() {
         stubHealthyAccount();
         when(modelFactory.roundModel(any())).thenThrow(new IllegalStateException("上游401"));
-        AiTrader t = trader();
-        t.setConsecutiveFailures(4); // 本次是第5败
+        when(traderMapper.addFailure(anyLong())).thenReturn(5); // 本次是第5败
 
-        wake(t, 1785171600000L);
+        wake(trader(), 1785171600000L);
 
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
@@ -1040,7 +1043,7 @@ class TraderWakeupLoopTest {
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
         assertThat(dec.getValue().getReasoning()).contains("本轮 HOLD");
         assertThat(dec.getValue().getEquity()).isEqualByComparingTo("10000"); // 刷新前的快照
-        verify(traderMapper, never()).update(any(), any()); // 没有 recordFailure，连败不涨
+        verify(traderMapper, never()).addFailure(anyLong()); // 连败不涨
     }
 
     /** 失败的轮落库前也重取一次权益：这一行的权益是落库那一刻的，曲线按落库时刻排才对得上 */
@@ -1080,10 +1083,8 @@ class TraderWakeupLoopTest {
             return 1;
         });
         when(traderMapper.update(any(), any())).thenThrow(new RuntimeException("连接池耗尽"));
-        AiTrader t = trader();
-        t.setConsecutiveFailures(2); // >0 才会真走 clearFailures 的列级更新
 
-        assertThatCode(() -> wake(t, 1785171600000L)).doesNotThrowAnyException();
+        assertThatCode(() -> wake(trader(), 1785171600000L)).doesNotThrowAnyException();
 
         verify(decisionMapper, times(1)).insert(any(AiTraderDecision.class));
     }
@@ -2095,7 +2096,6 @@ class TraderWakeupLoopTest {
         ChatModel model = modelClosingThenHanging(secondCall);
         modelIs(model);
         AiTrader trader = trader();
-        trader.setConsecutiveFailures(4); // 要是记了连败，这次就是第 5 败、当场暂停
 
         Thread wake = Thread.startVirtualThread(() -> runner.doWake(trader, round(trader, null), 1785171600000L, 600,
                 TraderWakeupRunner.baseDecision(trader, 1785171600000L), List.of(), AgentLang.ZH));
@@ -2111,8 +2111,7 @@ class TraderWakeupLoopTest {
         JsonNode action = MAPPER.readTree(dec.getValue().getActionsJson()).get(0);
         assertThat(action.path("tool").asString()).isEqualTo("close_position");
         assertThat(action.path("status").asString()).isEqualTo("ok");
-        verify(traderMapper, never()).update(any(), argThat(w -> w != null
-                && ((LambdaUpdateWrapper<AiTrader>) w).getSqlSet().contains("consecutive_failures")));
+        verify(traderMapper, never()).addFailure(anyLong());
     }
 
     /** 服务关停时等手上的活：这一轮在等待时间内自己跑完，不叫停，照常落 OK */
@@ -2385,5 +2384,237 @@ class TraderWakeupLoopTest {
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getReasoning()).contains("[本轮结论]");
         assertThat(dec.getValue().getError()).contains("上限");
+    }
+
+    // ========== 配了 agy 的 trader：循环由 agy 跑，别的都是同一套 ==========
+
+    /** 主人（管理员，1 号）的 trader，配了 agy */
+    private AiTrader agyTrader(boolean webSearch) {
+        AiTrader t = trader();
+        t.setUserId(1L);
+        t.setAgyModel("gemini-4-neon-high");
+        t.setWebSearchEnabled(webSearch);
+        return t;
+    }
+
+    private AiTraderDecision savedDecision() {
+        ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
+        verify(decisionMapper).insert(saved.capture());
+        return saved.getValue();
+    }
+
+    /** 不建 BYOK 模型；系统提示词、模型名、工作目录、工具交给 agy；过程照样进现场，动作和用量照样落决策行 */
+    @Test
+    void agy跑的一轮_工具经MCP给它_现场和决策行照常() {
+        stubHealthyAccount();
+        agy.turn(t -> t.model("").tool("get_account", "{}").reply("持仓符合计划，本轮 HOLD。"));
+        Frames owner = new Frames();
+        hub.subscribeTrader(7L, owner);
+
+        wake(agyTrader(false), 1785171600000L);
+
+        verify(modelFactory, never()).roundModel(any());
+        AgyLaunch launch = agy.launch();
+        assertThat(launch.model()).isEqualTo("gemini-4-neon-high");
+        assertThat(launch.workspace().toString().replace('\\', '/')).endsWith("t7/board");
+        // 没开联网：自带的搜索不给；我们的 web_search 也不挂
+        assertThat(launch.builtinTools()).isEmpty();
+        assertThat(launch.run().toolDefinitions()).extracting(d -> d.name())
+                .contains("get_account", "open_position", "klines").doesNotContain("web_search");
+        assertThat(launch.systemPrompt()).contains(prompts.get(AgentLang.ZH, "agy.toolNote"));
+        assertThat(agy.stdin()).singleElement().asString().contains("行情快照");
+        AiTraderDecision saved = savedDecision();
+        assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(saved.getReasoning()).isEqualTo("持仓符合计划，本轮 HOLD。");
+        assertThat(saved.getModelCalls()).isEqualTo(2);
+        assertThat(saved.getPromptTokens()).isEqualTo(2 * (FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS));
+        assertThat(saved.getCachedTokens()).isEqualTo(2 * FakeAgy.CACHE_READ_TOKENS);
+        assertThat(saved.getTotalTokens()).isEqualTo(saved.getPromptTokens() + 2 * FakeAgy.OUTPUT_TOKENS);
+        JsonNode actions = MAPPER.readTree(saved.getActionsJson());
+        assertThat(actions).hasSize(1);
+        assertThat(actions.get(0).path("tool").asString()).isEqualTo("get_account");
+        assertThat(owner.events).containsSubsequence("run_start", "prompt", "model_start", "model_end", "tool_result",
+                "model_start", "token", "model_end", "run_end");
+    }
+
+    /** 四种走法在 agy 上都是一段答完递下一段，递的就是走法给的那几句；正文只留最后一段还是各段都留，也跟走法走 */
+    @ParameterizedTest
+    @ValueSource(strings = {"SINGLE", "TWO_STAGE", "SEARCH", "COIN"})
+    void agy跑的各种走法_一段答完递下一段(String flow) {
+        if (flow.equals("TWO_STAGE")) {
+            stubHeldPosition();
+        } else {
+            stubHealthyAccount();
+        }
+        AiTrader t = agyTrader(flow.equals("SEARCH"));
+        int stages = switch (flow) {
+            case "SINGLE" -> 1;
+            case "SEARCH" -> 3;
+            default -> 2;
+        };
+        for (int i = 1; i <= stages; i++) {
+            String reply = "第" + i + "段答完";
+            agy.turn(turn -> turn.reply(reply));
+        }
+        long at = 1785171600000L;
+
+        if (flow.equals("COIN")) {
+            wakeTriggered(t, List.of(new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"), AlertTrigger.DOWN, at)));
+        } else {
+            wake(t, at);
+        }
+
+        assertThat(agy.stdin()).hasSize(stages);
+        Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"));
+        switch (flow) {
+            case "TWO_STAGE" -> assertThat(agy.stdin().get(1)).startsWith("第二段。").contains("行情快照");
+            case "SEARCH" -> {
+                assertThat(agy.launch().builtinTools()).containsExactly("search_web");
+                assertThat(agy.stdin().get(1)).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchQuestion"));
+                assertThat(agy.stdin().get(2)).contains(prompts.get(AgentLang.ZH, "trader.wake.routineScope"));
+            }
+            case "COIN" -> {
+                assertThat(agy.launch().workspace().toString().replace('\\', '/')).endsWith("t7/BTCUSDT");
+                assertThat(agy.stdin().get(1)).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.single.closing", coin));
+            }
+            default -> {
+            }
+        }
+        AiTraderDecision saved = savedDecision();
+        assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(saved.getReasoning()).isEqualTo(switch (flow) {
+            case "SINGLE" -> "第1段答完";
+            case "SEARCH" -> "第3段答完";
+            default -> "第1段答完\n\n第2段答完";
+        });
+        JsonNode stageFrames = MAPPER.readTree(saved.getTraceJson()).get("stages");
+        assertThat(stageFrames == null ? 0 : stageFrames.size()).isEqualTo(stages - 1);
+    }
+
+    /** 只剩最后一次调用时回执末尾贴提示；到了上限再要工具，回未执行、现场标成没执行；决策行留痕 */
+    @Test
+    void agy跑到调用上限_回执贴提示_再要的工具不执行() {
+        stubHealthyAccount();
+        int limit = TraderWakeupRunner.MAX_MODEL_CALLS;
+        agy.turn(t -> {
+            for (int i = 1; i <= limit; i++) {
+                t.model("").tool("get_account", "{}");
+            }
+            t.reply("不查了。[本轮结论]\n[BTCUSDT]\n判断：观望\n动作：无\n等待：无");
+        });
+
+        wake(agyTrader(false), 1785171600000L);
+
+        assertThat(agy.toolResults().get(limit - 3)).doesNotContain(prompts.get(AgentLang.ZH, "llm.callLimit.lastCall"));
+        assertThat(agy.toolResults().get(limit - 2)).endsWith(prompts.get(AgentLang.ZH, "llm.callLimit.lastCall"));
+        assertThat(agy.toolResults().get(limit - 1)).isEqualTo(prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"));
+        AiTraderDecision saved = savedDecision();
+        assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(saved.getError()).contains("上限");
+        assertThat(saved.getModelCalls()).isEqualTo(limit + 1);
+        JsonNode calls = MAPPER.readTree(saved.getTraceJson()).get("calls");
+        assertThat(calls.get(limit - 1).path("results").get(0).path("status").asString()).isEqualTo("not_attempted");
+    }
+
+    /** 预算在第一段用尽：递给它的第二段换成只许收尾那版 */
+    @Test
+    void agy跑的第一段把预算用尽_第二段只让收尾() {
+        stubHeldPosition();
+        int limit = TraderWakeupRunner.MAX_MODEL_CALLS;
+        agy.turn(t -> {
+            for (int i = 1; i < limit - 1; i++) {
+                t.model("").tool("get_account", "{}");
+            }
+            t.reply("第一段：该查的都查了。");
+        }).turn(t -> t.reply("[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：无"));
+
+        wake(agyTrader(false), 1785171600000L);
+
+        assertThat(agy.stdin().get(1)).contains("预算已用完").contains("set_watch 也不行");
+        assertThat(savedDecision().getReasoning()).contains("[本轮结论]");
+    }
+
+    /** 一轮进行中这个币来了触发：下一次调模型前经钩子插进对话，并且当场放开这个币的开仓 */
+    @Test
+    void agy跑的一轮中途来了触发_插进对话并放开这个币的开仓() {
+        stubHealthyAccount();
+        String openArgs = """
+                {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
+                 "stopLossPrice":95000,"playType":"BREAKOUT","signalsUsed":"突破前高",
+                 "invalidationCondition":"1h收盘跌破95000","marketState":"TRENDING","marketView":"1h 沿均线上行"}""";
+        AiTrader t = agyTrader(true);
+        WakeRound round = round(t, null);
+        AlertTrigger alert = new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"),
+                AlertTrigger.UP, 1785171600000L + 60_000L);
+        // 第一次调模型期间警报到了；还在第一段就开仓
+        agy.turn(turn -> turn.model("").then(() -> round.offer(alert)).tool("get_account", "{}")
+                        .model("").tool("open_position", openArgs).reply("事实核查完成，已按警报开多。"))
+                .turn(turn -> turn.reply("不需要联网。"))
+                .turn(turn -> turn.reply("[本轮结论]\n[BTCUSDT]\n判断：突破\n动作：开多\n等待：无"));
+        when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
+
+        runner.wake(t, 1785171600000L, round);
+
+        assertThat(agy.injected()).singleElement().asString().contains("你这一轮进行中，又发生了一件事")
+                .contains("行情波动警报").contains("BTCUSDT 的开仓、加仓、反手现在就可以做");
+        verify(simTradeClient).openPosition(eq(99L), any());
+        assertThat(round.take().isEmpty()).isTrue();
+        assertThat(MAPPER.readTree(savedDecision().getTraceJson()).get("stages")).hasSize(3);
+    }
+
+    /** 到点那一刻平仓还在等 sim：进程杀掉，等这次平仓做完再收动作轨迹，它的结果收得进来 */
+    @Test
+    void agy跑的一轮超时_在途的交易做完才收动作() {
+        stubHealthyAccount();
+        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(crossPosition("2000", "0")));
+        // 到点之后 sim 才回
+        when(simTradeClient.closePosition(eq(99L), any())).thenAnswer(inv -> {
+            Thread.sleep(3_000);
+            return filledReceipt();
+        });
+        agy.turn(t -> t.model("").toolInBackground("close_position", "{\"positionId\":349,\"quantity\":0.1,\"reason\":\"到目标位\"}").hang());
+        AiTrader trader = agyTrader(false);
+
+        runner.doWake(trader, round(trader, null), 1785171600000L, 2, TraderWakeupRunner.baseDecision(trader, 1785171600000L),
+                List.of(), AgentLang.ZH);
+
+        AiTraderDecision saved = savedDecision();
+        assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
+        assertThat(saved.getError()).isEqualTo(prompts.get(AgentLang.ZH, "trader.error.wakeTimeout", Map.of("seconds", 2L)));
+        JsonNode action = MAPPER.readTree(saved.getActionsJson()).get(0);
+        assertThat(action.path("tool").asString()).isEqualTo("close_position");
+        assertThat(action.path("status").asString()).isEqualTo("ok");
+    }
+
+    /** agy 登录失效：再跑多少轮都一样，第一败就暂停，原因写的是去重新登录 */
+    @Test
+    void agy登录失效_第一败就暂停() {
+        stubHealthyAccount();
+        agy.stderr("Authentication required. Please visit the URL to log in:").turn(t -> t.fail("authentication failed or timed out"));
+
+        wake(agyTrader(false), 1785171600000L);
+
+        String reason = prompts.get(AgentLang.ZH, "agy.error.login");
+        assertThat(savedDecision().getError()).isEqualTo(reason);
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> u = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
+        verify(traderMapper).update(any(), u.capture());
+        assertThat(u.getValue().getParamNameValuePairs().values()).contains(AiTrader.STATUS_PAUSED, reason);
+    }
+
+    /** agy 别的失败：不退回端点，照唤醒失败记一次连败，不当场暂停；决策行带它给的那句原因 */
+    @Test
+    void agy别的失败_记连败不暂停() {
+        stubHealthyAccount();
+        agy.turn(t -> t.fail("resource exhausted"));
+
+        wake(agyTrader(false), 1785171600000L);
+
+        AiTraderDecision saved = savedDecision();
+        assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
+        assertThat(saved.getError()).isEqualTo(prompts.get(AgentLang.ZH, "agy.error.failed", Map.of("reason", "resource exhausted")));
+        verify(modelFactory, never()).roundModel(any());
+        verify(traderMapper).addFailure(anyLong());
+        verify(traderMapper, never()).update(any(), any());
     }
 }
