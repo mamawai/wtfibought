@@ -35,6 +35,10 @@ public class AgyCli {
     /** 问模型清单最多等这么久，实测正常不到 2 秒 */
     private static final int MODELS_TIMEOUT_SECONDS = 15;
 
+    /** 历史会话留最近这么久的，再早的清掉 */
+    private static final String CONVERSATIONS_KEPT = "3d";
+    private static final int CLEAN_TIMEOUT_SECONDS = 60;
+
     private final String binary;
     /** 本进程在本机的地址，agy 的 MCP 和钩子打回这里 */
     private final String baseUrl;
@@ -78,21 +82,39 @@ public class AgyCli {
      */
     public List<Model> models() throws IOException {
         Process process = agy(List.of("models")).redirectErrorStream(true).start();
-        // 它不读输入，关掉
-        process.getOutputStream().close();
-        try {
-            process.onExit().orTimeout(MODELS_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
-        } catch (CompletionException _) {
-            // 到点还没退（连不上谷歌时会一直停在取清单那一步）：杀掉
-            process.destroyForcibly();
-            throw new IOException("no reply in " + MODELS_TIMEOUT_SECONDS + "s");
-        }
+        // 连不上谷歌时它会一直停在取清单那一步
+        awaitExit(process, MODELS_TIMEOUT_SECONDS);
         // 清单只有一千多字节，装得进管道，退出之后再读不会卡住它
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (process.exitValue() != 0) {
             throw new IOException(output.strip());
         }
         return parseModels(output);
+    }
+
+    /**
+     * 清掉 agy 自己存的、几天前的历史会话（官方的 `agy conversations clean`）。每轮都是新会话，不清只增不减。
+     * 只动它数据目录里的会话记录，不碰登录状态。
+     */
+    void cleanConversations() throws IOException {
+        Process process = agy(List.of("conversations", "clean", "--older-than", CONVERSATIONS_KEPT, "--yes"))
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        awaitExit(process, CLEAN_TIMEOUT_SECONDS);
+        if (process.exitValue() != 0) {
+            throw new IOException("exit " + process.exitValue());
+        }
+    }
+
+    /** 等一条一问一答的 agy 命令退出；到点还没退就杀掉、抛出去 */
+    private static void awaitExit(Process process, int seconds) throws IOException {
+        // 这类命令不读输入，关掉
+        process.getOutputStream().close();
+        try {
+            process.onExit().orTimeout(seconds, TimeUnit.SECONDS).join();
+        } catch (CompletionException _) {
+            process.destroyForcibly();
+            throw new IOException("no reply in " + seconds + "s");
+        }
     }
 
     /** 一行一个：模型名、制表符、给人看的名字。别的行（开头那句 Fetching available models...）不是 */
