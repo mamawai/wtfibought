@@ -156,7 +156,10 @@ for s in "${svcs[@]}"; do
   cp "$REL/wiib-$s/Dockerfile" "$ctx/Dockerfile"
   mkdir "$ctx/target"
   cp "$REL/$s.jar" "$ctx/target/$s.jar"
-  docker build -t "wiib-$s:$hash" "$ctx"
+  build_args=()
+  # .env 里写了 WIIB_AGY_INSTALL=true 才往 agent 镜像里装 agy，默认不装
+  [[ $s == agent ]] && build_args+=(--build-arg "INSTALL_AGY=$(env_value WIIB_AGY_INSTALL)")
+  docker build "${build_args[@]}" -t "wiib-$s:$hash" "$ctx"
   rm -rf "$ctx"
 done
 

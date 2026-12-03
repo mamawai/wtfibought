@@ -62,7 +62,9 @@ x-agent: &agent
   <<: *svc-base
   # 等手上的活最多 60s + 提前收尾后再等 35s + Web 容器优雅关停最多 30s + 销毁余量
   stop_grace_period: 150s
-  mem_limit: 6144m
+  # JVM 约 5g（堆 4g + 堆外）。装了 agy 的在 .env 里把 AGENT_MEM_LIMIT 调大，给 agy 进程留量：
+  # 一个峰值约 240m，整盘轮、单币轮、复盘会同时各起一个
+  mem_limit: ${AGENT_MEM_LIMIT:-6144m}
   mem_reservation: 2g
   cpus: "3"
 
@@ -137,6 +139,7 @@ services:
     container_name: wiib-agent-a
     volumes:
       - ./dumps/agent-a:/dumps
+      - wiib-agy-home:/root/.gemini
     environment:
       TZ: ${TZ:-Asia/Singapore}
       WIIB_SLOT: a
@@ -149,11 +152,18 @@ services:
     container_name: wiib-agent-b
     volumes:
       - ./dumps/agent-b:/dumps
+      - wiib-agy-home:/root/.gemini
     environment:
       TZ: ${TZ:-Asia/Singapore}
       WIIB_SLOT: b
       WIIB_VERSION: ${AGENT_B_TAG:-local}
       SIM_INTERNAL_BASE_URL: http://wiib-sim:8080
+
+volumes:
+  # agy 的数据目录：登录状态和它自己存的历史会话。两个槽位共用一份，登录一次、容器重建不丢。
+  # 只有 agy 自己读写，我们的代码不读也不拷。没装 agy 的用不到，是个空卷
+  wiib-agy-home:
+    name: wiib-agy-home
 
 networks:
   default:

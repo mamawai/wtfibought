@@ -5,6 +5,18 @@ FROM eclipse-temurin:25.0.5_8-jdk-alpine
 
 WORKDIR /app
 RUN mkdir -p /dumps
+
+# agy（谷歌 Antigravity 的官方命令行）默认不装。要让管理员的 trader 用 agy & MCP 跑的才装：
+# 打镜像时加 --build-arg INSTALL_AGY=true（线上是在 .env 里写 WIIB_AGY_INSTALL=true，部署脚本会带上）。
+# 装的是官方安装脚本给的原版，不改它。脚本是 bash 写的；curl 运行时也要用（agy 每次调模型前靠它打回本进程）。
+# 脚本装的是当时的最新版，没有钉版本的办法；这一层有缓存就不会重装，版本打在构建日志里
+ARG INSTALL_AGY=false
+RUN if [ "$INSTALL_AGY" = "true" ]; then \
+        apk add --no-cache bash curl \
+        && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
+        && agy --version; \
+    fi
+
 COPY target/*.jar app.jar
 EXPOSE 8082
 
