@@ -1,0 +1,23 @@
+# agy 域词表（中文）。目录 zh 即语言码，PromptCatalog 扫 prompts/<语言>/<域>.yml 自动装配。
+#
+# trader 由 agy（谷歌官方命令行）带着我们的工具跑时才用到的那几句。
+agy:
+
+  # 拼进系统提示词（唤醒紧跟平台模板，单笔复盘接在末尾）：工具在 agy 里叫什么。只讲事实
+  toolNote: |-
+    运行环境补充（工具名以这里为准）：
+    - 上面列的工具，在你这里名字前面都多一个 mcp_wiib_（比如 klines 是 mcp_wiib_klines）。是同一批工具，参数和回执不变。
+    - manage_task、list_resources、read_resource 是运行环境自带的，和账户、行情无关。
+
+  # 唤醒时接在上面那段后面：联网搜索是哪一个。单笔复盘没有联网，不带这句
+  searchNote: "- 联网搜索在这里是自带的 search_web，开启联网时才有；上面和各段消息里说的 web_search 指的就是它。它直接返回搜到的内容，和 web_search 一样，搜索本身不占模型调用预算。"
+
+  # agy 自带的工具做完时记进过程的那一句（现场和轨迹里看到的）：它的结果只给模型，平台拿不到
+  builtinResult: （agy 自带的工具，结果只交给了模型，这里没有留存）
+
+  # 落库文案：写进决策行的 error 和 trader 的暂停原因，公开展示，按 trader 主人的语言
+  error:
+    login: agy 登录失效，请到服务器上重新登录后再启动
+    model: agy 不认这只 trader 配的模型了，请到配置里重选后再启动
+    # {{reason}} 是 agy 自己给的一句短原因
+    failed: "agy 这一轮没跑成（{{reason}}）"

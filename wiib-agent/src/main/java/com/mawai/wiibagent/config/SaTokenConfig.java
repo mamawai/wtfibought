@@ -10,7 +10,8 @@ import java.util.List;
 /**
  * Sa-Token 配置：白名单制，放行清单之外的接口一律需要登录。
  * 本进程自己不签发登录（token 由 sim 签发，两进程共享同一份 Redis）。
- * 放行的是 swagger/error 这些静态门面、/internal/**（走 InternalApiFilter 的 token 校验）和下面几个游客只读的 GET。
+ * 放行的是 swagger/error 这些静态门面、/internal/**（走 InternalApiFilter 的 token 校验）、
+ * /agy/**（本机的 agy 进程打进来的，自己认本轮令牌，见 AgyRuns）和下面几个游客只读的 GET。
  */
 @Configuration
 public class SaTokenConfig extends BaseSaTokenConfig {
@@ -23,6 +24,7 @@ public class SaTokenConfig extends BaseSaTokenConfig {
     protected List<String> getExcludePaths() {
         List<String> paths = new ArrayList<>(getDefaultExcludePaths());
         paths.add("/internal/**");
+        paths.add("/agy/**");
         return paths;
     }
 

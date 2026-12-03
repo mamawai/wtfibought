@@ -1,0 +1,26 @@
+# agy domain catalog (English). Directory `en` is the language code;
+# PromptCatalog globs prompts/<lang>/<domain>.yml.
+#
+# The few lines only used when a trader is run by agy (Google's official CLI) with our tools.
+agy:
+
+  # Spliced into the system prompt (right after the platform template for a wake-up, at the end for a
+  # debrief): what the tools are called inside agy. Facts only
+  toolNote: |-
+    Runtime notes (tool names here take precedence):
+    - Every tool listed above carries the prefix mcp_wiib_ in this runtime (klines is mcp_wiib_klines). They are the same tools; arguments and receipts are unchanged.
+    - manage_task, list_resources and read_resource come with the runtime and have nothing to do with the account or the market.
+
+  # Follows the block above on a wake-up: which tool is web search. A debrief has no web search and omits it
+  searchNote: "- Web search here is the built-in search_web, present only when web search is enabled; wherever the text above or a stage message says web_search, it means this one. It returns what it found directly and, like web_search, the search itself does not count against the model-call budget."
+
+  # Recorded in the process view when a built-in agy tool finishes: its result goes to the model only, the platform never sees it
+  builtinResult: "(Built-in agy tool: its result went to the model only and is not kept here)"
+
+  # Persisted wording: written to a decision row's error and to the trader's paused reason, shown
+  # publicly, in the trader owner's language
+  error:
+    login: The agy login has expired - sign in again on the server, then start it again
+    model: agy no longer knows the model this trader is set to - pick another one in the config, then start it again
+    # {{reason}} is the short reason agy itself gave
+    failed: "agy could not finish this round ({{reason}})"

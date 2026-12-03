@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 public class RequireAdminAspect {
 
     /** 管理员固定为 userId=1（全站唯一管理员/平台所有者账号） */
-    private static final long ADMIN_USER_ID = 1L;
+    public static final long ADMIN_USER_ID = 1L;
 
     @Around("@within(com.mawai.wiibcommon.annotation.RequireAdmin) "
             + "|| @annotation(com.mawai.wiibcommon.annotation.RequireAdmin)")
