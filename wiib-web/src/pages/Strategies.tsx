@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloudOff, RefreshCw } from 'lucide-react';
 import { strategyAccountApi } from '../api';
-import { useUserStore } from '../stores/userStore';
+import { ADMIN_USER_ID, useUserStore } from '../stores/userStore';
 import { useToast } from '../components/ui/use-toast';
 import { Pager } from '../components/ui/pager';
 import { Seg } from '../components/ui/seg';
@@ -14,7 +14,6 @@ import type { FuturesPosition, StrategyAccountView, StrategyClosedPosition, Stra
 import { strategyDisplay } from '../lib/strategyCatalog';
 import './Strategies.css';
 
-const ADMIN_USER_ID = 1;
 const REFRESH_MS = 60_000;
 const TRADE_PAGE_SIZE = 8;
 

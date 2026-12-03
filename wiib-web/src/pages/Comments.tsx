@@ -3,7 +3,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Ban, ChevronLeft, LogIn, MessageCircle, Pencil, RefreshCw, Reply, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import { commentApi } from '../api';
-import { useUserStore } from '../stores/userStore';
+import { ADMIN_USER_ID, useUserStore } from '../stores/userStore';
 import { Avatar } from '../components/Avatar';
 import { EmptyState } from '../components/EmptyState';
 import { SureButton } from '../components/SureButton';
@@ -14,7 +14,6 @@ import i18n from '../i18n';
 import type { CommentItem } from '../types';
 import './Comments.css';
 
-const ADMIN_USER_ID = 1;
 const MAX_LEN = 500;
 const ROOT_PAGE_SIZE = 20;
 const CHILD_PAGE_SIZE = 10;

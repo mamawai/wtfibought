@@ -4,6 +4,9 @@ import type { User } from '../types';
 import { ApiError, authApi } from '../api';
 import { reconnectWithIdentity } from '../hooks/stompClient';
 
+/** 管理员是 1 号用户，跟后端 RequireAdminAspect 认的是同一个 */
+export const ADMIN_USER_ID = 1;
+
 interface UserState {
   user: User | null;
   token: string | null;

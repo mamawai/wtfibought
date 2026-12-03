@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
 import { Pencil, Plus, RefreshCw } from 'lucide-react';
-import { useUserStore } from '../stores/userStore';
+import { ADMIN_USER_ID, useUserStore } from '../stores/userStore';
 import { adminApi } from '../api';
 import type { AiKeyConfig, AiKeyView, AiModelAssignment, InviteCode } from '../types';
 import { useToast } from '../components/ui/use-toast';
@@ -110,7 +110,7 @@ export function Admin() {
 
   // 进页拉一遍；放进 then 里调，effect 里不直接写状态
   useEffect(() => {
-    if (user?.id === 1) {
+    if (user?.id === ADMIN_USER_ID) {
       void Promise.resolve().then(reload).catch(() => toast(i18n.t('common:loadFailed'), 'error'));
     }
   }, [user, reload, toast]);
