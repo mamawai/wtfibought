@@ -311,13 +311,20 @@ public final class ReactLoop {
         return ToolResponseMessage.builder().responses(responses).build();
     }
 
-    /** 单个工具调用，执行期间 {@link #TOOL_CALL_ID} 是这次调用的 id；工具名对不上就回执报错并列出可用工具 */
     private String callTool(AssistantMessage.ToolCall toolCall, ToolContext context) {
-        ToolCallback callback = toolsByName.get(toolCall.name());
+        return callTool(toolsByName, toolCall.name(), toolCall.id(), toolCall.arguments(), context);
+    }
+
+    /**
+     * 单个工具调用，执行期间 {@link #TOOL_CALL_ID} 是这次调用的 id；工具名对不上就回执报错并列出可用工具。
+     * agy 跑的那一轮，工具调用是经 MCP 一次一次进来的，也从这里走
+     */
+    public static String callTool(Map<String, ToolCallback> tools, String name, String callId, String arguments,
+                                  ToolContext context) {
+        ToolCallback callback = tools.get(name);
         return callback == null
-                ? "ERROR: unknown tool \"" + toolCall.name() + "\", available tools: "
-                        + String.join(", ", toolsByName.keySet())
-                : ScopedValue.where(TOOL_CALL_ID, toolCall.id()).call(() -> callback.call(toolCall.arguments(), context));
+                ? "ERROR: unknown tool \"" + name + "\", available tools: " + String.join(", ", tools.keySet())
+                : ScopedValue.where(TOOL_CALL_ID, callId).call(() -> callback.call(arguments, context));
     }
 
     /**
