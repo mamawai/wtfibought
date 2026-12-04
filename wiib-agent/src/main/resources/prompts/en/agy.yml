@@ -14,6 +14,10 @@ agy:
   # Follows the block above on a wake-up: which tool is web search. A debrief has no web search and omits it
   searchNote: "- Web search here is the built-in search_web, present only when web search is enabled; wherever the text above or a stage message says web_search, it means this one. It returns what it found directly and, like web_search, the search itself does not count against the model-call budget."
 
+  # When a debrief's material does not fit in one message and is sent as several, every message but the
+  # last ends with this line
+  moreToCome: "(The material comes in {{total}} parts; this is part {{no}} and more follows. Do not analyse it or call any tool yet: reply only 'Received' and wait until the last part has arrived.)"
+
   # Recorded in the process view when a built-in agy tool finishes: its result goes to the model only, the platform never sees it
   builtinResult: "(Built-in agy tool: its result went to the model only and is not kept here)"
 

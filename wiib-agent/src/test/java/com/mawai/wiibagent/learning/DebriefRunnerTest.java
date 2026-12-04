@@ -111,7 +111,7 @@ class DebriefRunnerTest {
     {
         when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
         when(assembler.assemble(any(), any(), any(), any())).thenReturn(new DebriefMaterialAssembler.DebriefMaterial(
-                "【这笔单子的事实表】\n- [42] BTCUSDT LONG …\n", "【各轮决策】\n- #901 …\n", "【经验账本】\n#75 规律 …\n", 2));
+                "【这笔单子的事实表】\n- [42] BTCUSDT LONG …\n", List.of("【各轮决策】\n- #901 …\n"), "【经验账本】\n#75 规律 …\n", 2));
     }
 
     private static final String OUTPUT = """
@@ -221,8 +221,8 @@ class DebriefRunnerTest {
     @ParameterizedTest
     @CsvSource({"180000,3分钟", "18000000,5小时", "90000000,25小时"})
     void subjectSaysHowLongAgoItClosed(long sinceMs, String since) {
-        String user = runner.userPrompt(trader(), pos(42L, NOW - sinceMs),
-                new DebriefMaterialAssembler.DebriefMaterial("", "", "", 0), NOW, AgentLang.ZH);
+        String user = String.join("", runner.userParts(trader(), pos(42L, NOW - sinceMs),
+                new DebriefMaterialAssembler.DebriefMaterial("", List.of(""), "", 0), NOW, AgentLang.ZH));
 
         assertThat(user).contains(" 平仓，到现在过了 " + since + "；现在是 ");
     }
@@ -333,7 +333,7 @@ class DebriefRunnerTest {
         assertThat(d.getReasoning()).contains("75：名下");
 
         when(assembler.assemble(any(), any(), any(), any())).thenReturn(new DebriefMaterialAssembler.DebriefMaterial(
-                "【这笔单子的事实表】\n", "【各轮决策】\n", "【经验账本】\n（账本为空）\n", 0));
+                "【这笔单子的事实表】\n", List.of("【各轮决策】\n"), "【经验账本】\n（账本为空）\n", 0));
         when(model.call(any(Prompt.class))).thenReturn(reply(new AssistantMessage("【单笔复盘】\n路径：……\n【归类】")));
 
         assertThat(runner.debriefRow(trader(), due()).getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
@@ -419,6 +419,42 @@ class DebriefRunnerTest {
                 .contains("\"name\":\"trade_history\"").contains("\"status\":\"OK\"");
     }
 
+    /** 一轮 6 万多字节的素材 */
+    private static String round(int no) {
+        return "\n════ 第 " + no + "/4 轮 ════\n" + "x".repeat(60_000) + "\n";
+    }
+
+    /**
+     * 素材一条消息装不下：只在整块之间分成几条先后发，哪一轮都不拆开，前面几条末尾交代还没发完；
+     * 它对前面几条的应答不占复盘本身的 16 次调用；后发的那几条也记进轨迹
+     */
+    @Test
+    void agy跑的单笔复盘_素材太长按整块分几条发_前面的应答不占调用次数() {
+        // 开头加前两轮装得进一条，第三轮装不下，整轮挪到下一条
+        when(assembler.assemble(any(), any(), any(), any())).thenReturn(new DebriefMaterialAssembler.DebriefMaterial(
+                "【这笔单子的事实表】\n", List.of("【各轮决策】\n", round(1), round(2), round(3), round(4)),
+                "【经验账本】\n#75 规律 …\n", 2));
+        agy.turn(t -> t.reply("收到"));
+        agy.turn(t -> {
+            // 复盘本身用满 16 次：前 15 次各调一个工具，第 16 次给结论
+            for (int i = 1; i < DebriefRunner.MAX_MODEL_CALLS; i++) {
+                t.model("").tool("trade_history", "{}");
+            }
+            t.reply(OUTPUT);
+        });
+
+        AiTraderDecision d = runner.debriefRow(agyTrader("gemini-4-neon-high"), due());
+
+        String more = "\n" + prompts.get(AgentLang.ZH, "agy.moreToCome", Map.of("no", 1, "total", 2));
+        assertThat(agy.stdin()).hasSize(2);
+        assertThat(agy.stdin().get(0)).startsWith("复盘对象：仓位 [42] BTCUSDT LONG")
+                .endsWith("【各轮决策】\n" + round(1) + round(2) + more);
+        assertThat(agy.stdin().get(1)).startsWith(round(3) + round(4) + "\n【经验账本】").endsWith("输出语言：中文。");
+        assertThat(d.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(agy.toolResults()).doesNotContain(prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"));
+        assertThat(d.getTraceJson()).contains("\"stages\":[{\"n\":2,");
+    }
+
     /** agy 没跑成：ERROR 行写的是 agy 那边的原因，过后照常重试 */
     @Test
     void agy没跑成_ERROR行带它给的原因() {
@@ -447,12 +483,12 @@ class DebriefRunnerTest {
                         - 重放：止损原样 -1R；止损放宽 0.5 倍（98500）会活下来，24 小时后在 101200
                         - 出场后 24 小时：最高 101800（12-01 21:00），最低 98600（12-01 14:20），收在 101200
                         """,
-                """
+                List.of("""
                         【各轮决策】
                         - #901 12-01 13:00 例行唤醒：论点＝1h 上行趋势里回踩 20 均线做多；失效条件＝1h 收盘跌破 99200；
                           动作 open_position 限价 100000、止损 99000（最近摆动低点 99050 下方一点）
                         - #902 12-01 14:00 持仓事件（止损成交）：确认止损已触发，未再开仓；结论＝等 1h 收盘重新站上 100000 再看
-                        """,
+                        """),
                 """
                         【经验账本】
                         #75 规律｜机会型｜1h 上行趋势里回踩 20 均线，挂限价做多

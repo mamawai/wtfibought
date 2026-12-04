@@ -86,7 +86,7 @@ class DebriefRealRunTest {
         for (DebriefRunner.Due due : dues) {
             long positionId = due.position().getId();
             // 有过程轨迹的轮，素材里有开场白那一段：取全文时得点名要过程轨迹那一列
-            assertThat(assembler.assemble(trader, due.position(), due.plan(), AgentLang.ZH).roundsBlock())
+            assertThat(String.join("", assembler.assemble(trader, due.position(), due.plan(), AgentLang.ZH).roundsParts()))
                     .as("仓位 %s 的各轮带开场白", positionId)
                     .contains(prompts.get(AgentLang.ZH, "debrief.label.roundOpening"));
             AiTraderDecision d = runner.debriefRow(trader, due);

@@ -7,8 +7,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -27,6 +29,8 @@ public class AgyRunner {
     private static final String AGENT = "wiib-trader";
     /** agy 自带的联网搜索 */
     private static final String SEARCH_TOOL = "search_web";
+    /** 一条消息最多装多少字节。agy 把单条消息里超过约 19 万字节的部分从尾部截掉，这里留了余量 */
+    public static final int MESSAGE_BYTES = 160_000;
 
     private final AgyRuns runs;
     private final AgySession session;
@@ -174,6 +178,30 @@ public class AgyRunner {
         };
         return bounded.run(label, stop -> session.run(launch, question, reply -> Optional.empty(), listener, stop),
                 deadline, Duration.ZERO).getLast();
+    }
+
+    /**
+     * 把一块块内容按顺序装进一条条消息：这一条装不下下一块就另起一条，哪一块都不拆开。
+     * 各条接起来就是原来的全文
+     *
+     * @param maxBytes 一条最多多少字节（UTF-8）
+     */
+    public static List<String> messages(List<String> parts, int maxBytes) {
+        List<String> messages = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int size = 0;
+        for (String part : parts) {
+            int bytes = part.getBytes(StandardCharsets.UTF_8).length;
+            if (size > 0 && size + bytes > maxBytes) {
+                messages.add(current.toString());
+                current.setLength(0);
+                size = 0;
+            }
+            current.append(part);
+            size += bytes;
+        }
+        messages.add(current.toString());
+        return messages;
     }
 
     /** 在跑的一轮。agy 那头打过来的事（HTTP 线程）和它 stdout 吐的过程（会话线程）都汇到这里，记进现场 */

@@ -194,7 +194,7 @@ class DebriefMaterialAssemblerTest {
         AiTraderDecision afterClose = row(910L, CLOSED + M5, AiTraderDecision.KIND_EVENT, null, "已止损");
         stored(afterClose, open, afterClose);
 
-        String rounds = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock();
+        String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).startsWith("【各轮决策】（这笔从开仓那轮到平仓后第一个看过这个币的那一轮；");
         assertThat(rounds).contains("\n════ 第 1/2 轮 ｜ 决策 #901 ｜ " + BeijingTime.shortFormat(OPENED) + " ｜ 盯盘触发 ════\n"
@@ -246,7 +246,7 @@ class DebriefMaterialAssemblerTest {
         afterClose.setTraceJson(trace(opening("新一根 K线已收盘。", "{\"equity\":900,\"positions\":[]}", ""), "[]", "空仓"));
         stored(afterClose, rejected, stopped, afterClose);
 
-        String rounds = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock();
+        String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).contains("〔这一轮对这笔单子做的动作〕\n"
                 + "- open_position(rejected) 参数：{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"}\n  没做成的原因：保证金不够\n"
@@ -290,7 +290,7 @@ class DebriefMaterialAssemblerTest {
                 row(907L, OPENED + H + M5, AiTraderDecision.KIND_PRESET,
                         "[{\"tool\":\"preset\",\"args\":{\"positionId\":77},\"status\":\"ok\",\"result\":\"平了\"}]", "别的仓位的预案"));
 
-        String rounds = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock();
+        String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).doesNotContain("#907");
         assertThat(rounds).contains("════ 第 1/4 轮 ｜ 决策 #901 ｜ " + BeijingTime.shortFormat(OPENED) + " ｜ 例行唤醒/ERROR ════\n"
@@ -363,7 +363,7 @@ class DebriefMaterialAssemblerTest {
         single.setSymbol("BTCUSDT");
         stored(null, book, single);
 
-        String rounds = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock();
+        String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         String singleTitle = "════ 第 1/2 轮 ｜ 决策 #902 ｜ " + BeijingTime.shortFormat(singleStart) + "–"
                 + BeijingTime.shortFormat(singleStart + 300_000L) + " ｜ 剧烈波动 ｜ 只处理 BTCUSDT ｜ 和第 2 轮同时在跑 ════\n";
@@ -391,7 +391,7 @@ class DebriefMaterialAssemblerTest {
         early.setSymbol("BTCUSDT");
         stored(null, early, row(901L, OPENED, AiTraderDecision.KIND_TRADE, null, null));
 
-        String rounds = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock();
+        String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).contains("决策 #900").contains("〔这一轮对这笔单子做的动作〕\n- " + BeijingTime.shortSeconds(OPENED + 120_000L)
                 + " set_stop_loss 参数：{\"positionId\":42,\"stopLossPrice\":99000}\n").doesNotContain("open_position(rejected)");
@@ -408,7 +408,7 @@ class DebriefMaterialAssemblerTest {
         AiTraderDecision nextHour = ran(row(912L, CLOSED + H, AiTraderDecision.KIND_TRADE, null, null), CLOSED + H, M5);
         stored(nextHour, open, gated, nextHour);
 
-        String rounds = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock();
+        String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).contains("决策 #911").doesNotContain("决策 #912");
         assertThat(rounds.indexOf("平仓（止损带走）")).isLessThan(rounds.indexOf("决策 #911"));
@@ -418,8 +418,29 @@ class DebriefMaterialAssemblerTest {
         single.setSymbol("BTCUSDT");
         stored(lateRoutine, open, lateRoutine, single);
 
-        assertThat(assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsBlock())
+        assertThat(String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts()))
                 .contains("决策 #914").doesNotContain("决策 #913");
+    }
+
+    /** 各轮决策交出来是切好的整块：第一条是块头，后面一轮一条；平仓标记跟着它后面那一轮，后面没有轮了就跟着最后一轮 */
+    @Test
+    void roundsComeAsWholePartsOnePerRound() {
+        AiTraderDecision open = row(901L, OPENED, AiTraderDecision.KIND_TRADE, null, "开了");
+        AiTraderDecision afterClose = row(910L, CLOSED + M5, AiTraderDecision.KIND_EVENT, null, "已止损");
+        stored(afterClose, open, afterClose);
+        String closedMark = "\n———— " + BeijingTime.shortFormat(CLOSED) + " 平仓（止损带走）————\n";
+
+        List<String> parts = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts();
+
+        assertThat(parts).hasSize(3);
+        assertThat(parts.get(0)).startsWith("【各轮决策】").endsWith("）\n").doesNotContain("════");
+        assertThat(parts.get(1)).startsWith("\n════ 第 1/2 轮 ｜ 决策 #901 ").doesNotContain("平仓（");
+        assertThat(parts.get(2)).startsWith(closedMark + "\n════ 第 2/2 轮 ｜ 决策 #910 ");
+
+        stored(null, open);
+
+        assertThat(assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts()).hasSize(2)
+                .last().asString().startsWith("\n════ 第 1/1 轮 ｜ 决策 #901 ").endsWith(closedMark);
     }
 
     /** 账本块：现役条目一条一行，发现不列；开仓那轮该币那一段引用的编号单独一行，总评和别的币那段里的不算 */
@@ -480,7 +501,7 @@ class DebriefMaterialAssemblerTest {
 
         assertThat(m.factsBlock()).startsWith("【这笔单子的事实表】（代码算的事实。方括号里是仓位编号，归类里用它。目标写成")
                 .contains("\n- [42] BTCUSDT LONG ");
-        assertThat(m.roundsBlock()).contains("（这段时间没有唤醒记录）");
+        assertThat(m.roundsParts()).singleElement().asString().contains("（这段时间没有唤醒记录）");
         assertThat(m.ledgerBlock()).contains("（账本为空）");
     }
 

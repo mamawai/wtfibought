@@ -134,6 +134,16 @@ class AgyRunnerTest {
         assertThat(usage.promptTokens()).isEqualTo(FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS);
     }
 
+    /** 一块块装进一条条消息：按字节算，这一条装不下下一块就另起一条，哪一块都不拆开 */
+    @Test
+    void 整块装进消息_装不下另起一条_不拆任何一块() {
+        // 「中」占 3 个字节：按字数这四块才 7 个字，按字节是 13，上限 10 得分两条
+        List<String> parts = List.of("ab", "中中", "中", "cd");
+
+        assertThat(AgyRunner.messages(parts, 10)).containsExactly("ab中中", "中cd");
+        assertThat(AgyRunner.messages(parts, 13)).containsExactly("ab中中中cd");
+    }
+
     @Test
     void 自带的搜索只在许了联网时给_调了记进轨迹_结果用那句说明顶上() throws Exception {
         agy.turn(t -> t.model("").search("btc etf").reply("搜完了"));

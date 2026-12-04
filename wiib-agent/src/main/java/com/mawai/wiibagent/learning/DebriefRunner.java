@@ -40,8 +40,10 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +57,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 单笔复盘：一笔单子平仓满 24 小时后自动做，主人也可以提前点（{@link #manualDue}）；一个带工具的 ReAct 会话只判这一笔，落一行 DEBRIEF。
- * 主人的 trader 配了 agy 的，这个会话交给 agy 跑，别的都一样。
+ * 主人的 trader 配了 agy 的，这个会话交给 agy 跑，别的都一样；素材一条消息装不下时分几条先后发给它。
  * 代码备开场素材（{@link DebriefMaterialAssembler}），模型用只读工具查当时的情况，输出【单笔复盘】正文和【归类】行。
  * 这里不写账本：归类行留在正文里，统一复盘时由代码合并落账。
  * <p>
@@ -282,7 +284,7 @@ public class DebriefRunner {
         WakeTrace trace = new WakeTrace(trader.getId(), AiTraderDecision.KIND_DEBRIEF, null, start, timeoutSeconds, null, 0, 0);
         try {
             DebriefMaterialAssembler.DebriefMaterial material = assembler.assemble(trader, pos, due.plan(), lang);
-            String output = run(trader, prompts.get(lang, "debrief.system"), userPrompt(trader, pos, material, start, lang),
+            String output = run(trader, prompts.get(lang, "debrief.system"), userParts(trader, pos, material, start, lang),
                     lang, d, trace, start + timeoutSeconds * 1000L);
             if (output == null) {
                 d.setStatus(AiTraderDecision.STATUS_ERROR);
@@ -360,23 +362,32 @@ public class DebriefRunner {
     }
 
     /**
-     * 同一个会话换成由 agy 跑（主人的 trader 配了 agy 时）：工具经 MCP 给它，只有一段，过程照样记进轨迹。
+     * 同一个会话换成由 agy 跑（主人的 trader 配了 agy 时）：工具经 MCP 给它，过程照样记进轨迹。
+     * 用户消息一条装不下就分几条先后发，只在整块之间分；前面几条末尾交代一句还没发完，它答一句就发下一条。
      * 返回它最后答的全文。工具都是只读的，叫停之后不等在途的
      */
-    private String runOnAgy(AiTrader trader, String system, String user, AgentLang lang, AiTraderDecision d,
+    private String runOnAgy(AiTrader trader, String system, List<String> userParts, AgentLang lang, AiTraderDecision d,
                             WakeTrace trace, long deadline) throws Exception {
         // 工具在 agy 那里的名字带前缀，接在系统提示词后面交代一句
         String systemPrompt = system + "\n\n" + prompts.get(lang, "agy.toolNote");
-        // 和统一复盘共用一个工作目录：两种复盘共用一个复盘位，不会同时跑
+        List<String> messages = AgyRunner.messages(userParts, AgyRunner.MESSAGE_BYTES);
+        for (int i = 0; i < messages.size() - 1; i++) {
+            messages.set(i, messages.get(i) + "\n"
+                    + prompts.get(lang, "agy.moreToCome", Map.of("no", i + 1, "total", messages.size())));
+        }
+        Iterator<String> rest = messages.subList(1, messages.size()).iterator();
+        // 和统一复盘共用一个工作目录：两种复盘共用一个复盘位，不会同时跑。
+        // 前面每条它各答一次，这几次不占复盘本身的调用次数
         AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), "t" + trader.getId() + "/review",
                 trader.getAgyModel(), systemPrompt, false, tools(trader, lang),
-                new AgyRun.Budget(MAX_MODEL_CALLS, prompts.get(lang, "llm.callLimit.notExecuted"),
+                new AgyRun.Budget(MAX_MODEL_CALLS + messages.size() - 1, prompts.get(lang, "llm.callLimit.notExecuted"),
                         prompts.get(lang, "llm.callLimit.lastCall")),
                 prompts.get(lang, "agy.builtinResult")), new Traced(trace), List::of);
-        trace.prompt(systemPrompt, user);
+        trace.prompt(systemPrompt, messages.getFirst());
         try {
-            return round.run("debrief traderId=" + trader.getId() + " positionId=" + d.getPositionId(), user,
-                    (reply, exhausted) -> Optional.empty(), deadline, Duration.ZERO).getLast();
+            return round.run("debrief traderId=" + trader.getId() + " positionId=" + d.getPositionId(), messages.getFirst(),
+                    (reply, exhausted) -> rest.hasNext() ? Optional.of(rest.next()) : Optional.empty(),
+                    deadline, Duration.ZERO).getLast();
         } finally {
             AgyRunner.Tally tally = round.close(Duration.ZERO);
             d.setActionsJson(MAPPER.writeValueAsString(tally.toolCalls()));
@@ -393,11 +404,12 @@ public class DebriefRunner {
      * 限时跑一个 ReAct 会话，返回最后一条有正文的回复，没有返回 null。
      * 工具调用和用量落在 finally：超时作废的那次，调过的工具和烧掉的 token 也是真的
      */
-    private String run(AiTrader trader, String system, String user, AgentLang lang, AiTraderDecision d,
+    private String run(AiTrader trader, String system, List<String> userParts, AgentLang lang, AiTraderDecision d,
                        WakeTrace trace, long deadline) throws Exception {
         if (trader.getAgyModel() != null) {
-            return runOnAgy(trader, system, user, lang, d, trace, deadline);
+            return runOnAgy(trader, system, userParts, lang, d, trace, deadline);
         }
+        String user = String.join("", userParts);
         UsageTrackingChatModel model = new UsageTrackingChatModel(modelFactory.modelFor(trader));
         ToolCallTraceHook calls = new ToolCallTraceHook();
         LlmClient client = LlmClient.builder().model(model).systemPrompt(system).tools(tools(trader, lang)).build();
@@ -452,27 +464,36 @@ public class DebriefRunner {
         }
     }
 
-    /** 单笔复盘的用户消息：复盘对象（带平仓后过了多久） + 主人指令 + 事实表 + 各轮决策 + 账本 + 收尾 */
-    String userPrompt(AiTrader trader, FuturesPositionDTO pos, DebriefMaterialAssembler.DebriefMaterial m,
-                      long nowMs, AgentLang lang) {
+    /**
+     * 单笔复盘的用户消息：复盘对象（带平仓后过了多久） + 主人指令 + 事实表 + 各轮决策 + 账本 + 收尾。
+     * 给出来是切好的整块，接起来就是全文：开头到各轮决策的块头是一块，每一轮一块，账本到收尾是一块
+     */
+    List<String> userParts(AiTrader trader, FuturesPositionDTO pos, DebriefMaterialAssembler.DebriefMaterial m,
+                           long nowMs, AgentLang lang) {
         long closeMs = TradePairing.msOf(pos.getUpdatedAt());
-        StringBuilder sb = new StringBuilder();
-        sb.append(prompts.get(lang, "debrief.label.subject", Map.of(
+        List<String> rounds = m.roundsParts();
+        StringBuilder head = new StringBuilder();
+        head.append(prompts.get(lang, "debrief.label.subject", Map.of(
                 "id", pos.getId(), "symbol", pos.getSymbol(), "side", pos.getSide(),
                 "opened", BeijingTime.format(TradePairing.msOf(pos.getCreatedAt())),
                 "closed", BeijingTime.format(closeMs),
                 "since", CaseFileRenderer.humanize(prompts, nowMs - closeMs, lang),
                 "now", BeijingTime.format(nowMs)))).append("\n\n");
         // 主人亲笔原样注入不翻译
-        sb.append(prompts.get(lang, "debrief.label.ownerInstructions")).append('\n');
-        sb.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()
+        head.append(prompts.get(lang, "debrief.label.ownerInstructions")).append('\n');
+        head.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()
                 ? prompts.get(lang, "debrief.label.ownerInstructionsEmpty") : trader.getCustomPrompt()).append("\n\n");
-        sb.append(m.factsBlock()).append('\n');
-        sb.append(m.roundsBlock()).append('\n');
-        sb.append(m.ledgerBlock()).append('\n');
-        sb.append(prompts.get(lang, "debrief.label.closing"));
+        head.append(m.factsBlock()).append('\n');
+        head.append(rounds.getFirst());
+        StringBuilder tail = new StringBuilder("\n");
+        tail.append(m.ledgerBlock()).append('\n');
+        tail.append(prompts.get(lang, "debrief.label.closing"));
         // 输出语言硬收尾：用户消息最末一行，排在素材与账本之后——它们可能是另一门语言
-        sb.append('\n').append(prompts.get(lang, "debrief.label.outputLanguage"));
-        return sb.toString();
+        tail.append('\n').append(prompts.get(lang, "debrief.label.outputLanguage"));
+        List<String> parts = new ArrayList<>();
+        parts.add(head.toString());
+        parts.addAll(rounds.subList(1, rounds.size()));
+        parts.add(tail.toString());
+        return parts;
     }
 }

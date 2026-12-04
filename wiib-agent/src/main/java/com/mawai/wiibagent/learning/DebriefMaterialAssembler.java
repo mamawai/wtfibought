@@ -66,8 +66,11 @@ public class DebriefMaterialAssembler {
     private final DecisionText decisionText;
     private final TradeRecordService tradeRecords;
 
-    /** 三块素材文本，加账本块里列了几条现役条目（归类段至少要认出一行，就看它是不是 0） */
-    public record DebriefMaterial(String factsBlock, String roundsBlock, String ledgerBlock, int ledgerEntries) {
+    /**
+     * 三块素材，加账本块里列了几条现役条目（归类段至少要认出一行，就看它是不是 0）。
+     * 各轮决策那一块是切好的整块，接起来就是整块的原文：第一条是块头，后面一轮一条
+     */
+    public record DebriefMaterial(String factsBlock, List<String> roundsParts, String ledgerBlock, int ledgerEntries) {
     }
 
     /** 一轮里和这笔单子有关的动作：对这笔单子做的（改仓位、挂单、止损止盈），和给这个币布的盯盘 */
@@ -101,14 +104,15 @@ public class DebriefMaterialAssembler {
         return new DebriefMaterial(
                 prompts.get(lang, "debrief.label.factsHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n"
                         + caseRenderer.render(caseFiles.build(pos, plan), lang),
-                roundsBlock(trader, pos, plan, lang),
+                roundsParts(trader, pos, plan, lang),
                 ledgerBlock(trader, pos, plan, entries, live.groups(), lang),
                 entries.size());
     }
 
     // ==================== 各轮决策 ====================
 
-    private String roundsBlock(AiTrader t, FuturesPositionDTO pos, AiTraderPlan plan, AgentLang lang) {
+    /** 各轮决策切成整块：第一条是块头，后面一轮一条。平仓标记跟着它后面那一轮，后面没有轮了就跟着最后一轮 */
+    private List<String> roundsParts(AiTrader t, FuturesPositionDTO pos, AiTraderPlan plan, AgentLang lang) {
         long closeMs = TradePairing.msOf(pos.getUpdatedAt());
         // 这笔的起点：计划立案那一轮、仓位开仓时刻里早的那个。续立计划的立案时刻是对账那一轮，仓位可能在那之前就成交了
         long from = Math.min(plan.getOpenedWakeTime(), TradePairing.msOf(pos.getCreatedAt()));
@@ -124,21 +128,24 @@ public class DebriefMaterialAssembler {
                 acted.put(d.getId(), a);
             }
         }
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "debrief.label.roundsHeader")).append('\n');
+        String header = prompts.get(lang, "debrief.label.roundsHeader") + "\n";
         if (rows.isEmpty()) {
-            return sb.append(prompts.get(lang, "debrief.label.roundsNone")).append('\n').toString();
+            return List.of(header + prompts.get(lang, "debrief.label.roundsNone") + "\n");
         }
         // 几轮可以同时在跑：按实际开始的先后排
         rows.sort(Comparator.comparingLong((AiTraderDecision d) -> Span.of(d).from()).thenComparing(AiTraderDecision::getId));
         List<Span> spans = rows.stream().map(Span::of).toList();
-        String closedMark = prompts.get(lang, "debrief.label.closedMark", Map.of(
-                "time", BeijingTime.shortFormat(closeMs), "manner", TradePairing.closeManner(prompts, pos, lang)));
+        String closedMark = "\n" + prompts.get(lang, "debrief.label.closedMark", Map.of(
+                "time", BeijingTime.shortFormat(closeMs), "manner", TradePairing.closeManner(prompts, pos, lang))) + "\n";
+        List<String> parts = new ArrayList<>();
+        parts.add(header);
         boolean closed = false;
         for (int i = 0; i < rows.size(); i++) {
             AiTraderDecision d = rows.get(i);
             Span span = spans.get(i);
+            StringBuilder sb = new StringBuilder();
             if (!closed && span.from() > closeMs) {
-                sb.append('\n').append(closedMark).append('\n');
+                sb.append(closedMark);
                 closed = true;
             }
             // 和它的时段有交集的那几轮，编号从 1 起
@@ -149,13 +156,13 @@ public class DebriefMaterialAssembler {
                 }
             }
             // 正文和过程轨迹很大，一轮一轮取
-            sb.append('\n').append(round(full(d.getId()), span, i + 1, rows.size(), overlaps,
-                    acted.get(d.getId()), pos, planOrders, closeMs, lang));
+            parts.add(sb.append('\n').append(round(full(d.getId()), span, i + 1, rows.size(), overlaps,
+                    acted.get(d.getId()), pos, planOrders, closeMs, lang)).toString());
         }
         if (!closed) {
-            sb.append('\n').append(closedMark).append('\n');
+            parts.set(parts.size() - 1, parts.getLast() + closedMark);
         }
-        return sb.toString();
+        return parts;
     }
 
     /**
