@@ -10,6 +10,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -204,13 +205,28 @@ public final class WakeTrace {
         return addResult(id, name, plainText(responseData), TradeActions.NOT_ATTEMPTED);
     }
 
+    /** 回执记到发起这次工具调用的那次模型调用上 */
     private Frame addResult(String id, String name, String text, String status) {
-        Call call = calls.getLast();
+        Call call = callOf(id);
         String preview = !WebSearchTool.NAME.equals(name) && text.length() > PREVIEW_CHARS
                 ? text.substring(0, PREVIEW_CHARS) : text;
         ToolResult result = new ToolResult(id, name, status, preview);
         call.results.add(result);
         return toolResultFrame(call, result);
+    }
+
+    /**
+     * 哪一次模型调用发起的这个工具调用，从后往前找；没记过这个调用就算最后一次的。
+     * 多半就是最后一次；agy 自带工具做完的消息会晚到，那时可能已经开了下一次
+     */
+    private Call callOf(String toolCallId) {
+        for (Call call : calls.reversed()) {
+            // 有的网关不给调用 id，两边都是 null
+            if (call.toolCalls.stream().anyMatch(tc -> Objects.equals(tc.id(), toolCallId))) {
+                return call;
+            }
+        }
+        return calls.getLast();
     }
 
     /**

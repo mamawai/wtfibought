@@ -150,6 +150,23 @@ class WakeTraceTest {
                 .path("preview").asString()).isEqualTo(result);
     }
 
+    /** agy 自带工具做完的消息晚到，那时已经开了下一次调用：回执还是记在发起它的那一次上，帧里的 call 也是那一次 */
+    @Test
+    void 晚到的回执记在发起它的那次调用上() {
+        WakeTrace t = trace();
+        t.callStart();
+        t.callEnd("搜一下", List.of(call("agy-step-3", "search_web", "{\"query\":\"公告\"}")));
+        t.callStart();
+        t.token("搜到了");
+
+        WakeTrace.Frame late = t.toolResult("agy-step-3", "search_web", "结果只交给了模型");
+
+        assertThat(late.data().path("call").asInt()).isEqualTo(1);
+        JsonNode calls = MAPPER.readTree(t.toJson()).get("calls");
+        assertThat(calls.get(0).get("results")).hasSize(1);
+        assertThat(calls.get(1).get("results")).isEmpty();
+    }
+
     @Test
     void 收尾丢掉末尾没正文也没toolCalls的空call() {
         // 保险丝跳 END：占位回执之后又起了一个 call
