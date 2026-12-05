@@ -41,7 +41,7 @@ public class MarketDataService {
     private static final long BAR_MS = Duration.ofMinutes(5).toMillis();
     /** 资金费 8 小时结算一次：费率、下次结算时间都在这个边界上换 */
     private static final long FUNDING_MS = Duration.ofHours(8).toMillis();
-    /** 盘口只认这么新的：WS 快照超龄就回 REST，REST 那份也只存这么久 */
+    /** 盘口只认这么新的：feed 归并的那份超龄就当没有 */
     private static final long DEPTH_FRESH_MS = 2_000L;
 
     /** 资金费历史的兜底上限：8 小时结算一次，同一周期内这个值本就没变过；超了就是跨周期的错数 */
@@ -60,7 +60,7 @@ public class MarketDataService {
      * <p>
      * 整装快照给 32：一条里装着各周期 K 线原文加全套特征，是这里最占地方的东西，
      * 而白名单统共几个币，32 够覆盖它们再加上临时问到的。
-     * rawCache 给 256：每个 symbol 三条（funding / premium / depth）加衍生品序列每个周期 4 条，值是几 KB 的 JSON，可以宽松些。
+     * rawCache 给 256：每个 symbol 两条（funding / premium）加衍生品序列每个周期 4 条，值是几 KB 的 JSON，可以宽松些。
      */
     private static final int MAX_ASSEMBLY_ENTRIES = 32;
     private static final int MAX_RAW_ENTRIES = 256;
@@ -86,7 +86,7 @@ public class MarketDataService {
     /** 在途采集：TTL 过期瞬间多个线程同时 miss，只放一个去真采集，其余等它的结果 */
     private final Map<String, CompletableFuture<MarketAssembly>> inFlight = new ConcurrentHashMap<>();
 
-    /** 裸 REST 结果的缓存：资金费历史/盘口这类"工具直取"的数据，与整装快照分开老化。at 是写入时刻，兜底年龄按它算 */
+    /** 裸 REST 结果的缓存：资金费历史这类"工具直取"的数据，与整装快照分开老化。at 是写入时刻，兜底年龄按它算 */
     private record Cached(String value, long at, long expireAt) {}
 
     private final Map<String, Cached> rawCache = Collections.synchronizedMap(
@@ -210,20 +210,13 @@ public class MarketDataService {
     }
 
     /**
-     * 合约盘口深度。优先 WS 快照，断流才回退 REST；失败返回 null。
-     * 返回的是原始档位（WS 为 top20），截到工具描述承诺的档数由工具层做。
+     * 合约盘口：feed 按几个价格单位归并好的买卖盘，
+     * {@code {"since":毫秒,"bid":买一价,"ask":卖一价,"ladders":[{"step":"0.1","b":[[价,量],...],"a":[[价,量],...]},...]}}，单位从小到大。
+     * 只有 feed 订阅的合约币有。这个币超过 2 秒没来新帧（feed 的深度流断着，或这个币停推了）返回 null，
+     * 旧盘口不顶：agent 拿它挂限价单，BTC 一分钟就能走 0.1~0.3%
      */
     public String orderbook(String symbol) {
-        String normalized = QuantConstants.normalizeSymbolLenient(symbol);
-        // WS depth20@100ms 比 REST 新鲜三个数量级且不吃 Binance 配额，优先用它；
-        // 字段名 feed 侧已统一成 bids/asks，与 REST 同构（见 DepthStreamHandler）
-        String ws = depthStreamCache.getFreshDepth(normalized, DEPTH_FRESH_MS);
-        if (ws != null) {
-            return ws;
-        }
-        // 盘口只存 2s、一点过期数据都不兜（maxStale=0）：agent 拿它挂限价单，BTC 一分钟就能走 0.1~0.3%，宁可报不可用
-        return rawCached("depth:" + normalized, DEPTH_FRESH_MS, 0, 0,
-                () -> binanceRestClient.getFuturesOrderbook(normalized, 10));
+        return depthStreamCache.getFreshLadders(QuantConstants.normalizeSymbolLenient(symbol), DEPTH_FRESH_MS);
     }
 
     /**

@@ -23,7 +23,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 市场状态工具：实时快照 / 期权IV 走 MarketDataService 共享组装缓存；
- * 盘口深度优先取 WS 快照，断流才回退 REST 缓存（老化粒度独立于快照）。
+ * 盘口读 feed 按价格单位归并好的那份，超过 2 秒没更新就报不可用。
  *
  * <p>本类所有取数一律经 MarketDataService，自己不直连 REST——ReAct 循环里工具会被反复调，
  * 裸奔的真请求既吃配额又绕开熔断兜底。算钱的路径（下单量/结算价）另有直调
@@ -32,9 +32,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 @Component
 @RequiredArgsConstructor
 public class MarketToolkit {
-
-    /** orderbook_depth 的 tool description 承诺 top10，输出前按这个档数截齐 */
-    private static final int DEPTH_LEVELS = 10;
 
     private final MarketDataService dataService;
 
@@ -135,33 +132,67 @@ public class MarketToolkit {
     }
 
     @Tool(name = "orderbook_depth")
-    public String orderbookDepth(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol) {
+    public String orderbookDepth(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
+                                 @ToolParam(required = false, description = """
+                                         Price step the book is merged by: one of the steps the reply lists for the symbol
+                                         (its tick size times 1, 10, 100, 1000). Default: the step that keeps 3 significant
+                                         digits of the price, e.g. 100 for a price in the tens of thousands""")
+                                 BigDecimal step) {
         String raw = dataService.orderbook(symbol);
         if (raw == null) {
             return errorJson("orderbook unavailable");
         }
-        try {
-            JsonNode book = MAPPER.readTree(raw);
-            ObjectNode out = MAPPER.createObjectNode();
-            out.put("available", true);
-            // 数据源档数不定（WS 快照是 top20，REST 兜底是 top10），这里统一截到工具描述承诺的 10 档
-            out.set("bids", topLevels(book.get("bids")));
-            out.set("asks", topLevels(book.get("asks")));
-            return MAPPER.writeValueAsString(out);
-        } catch (Exception e) {
-            return errorJson("orderbook unavailable: " + e.getMessage());
+        JsonNode book = MAPPER.readTree(raw);
+        JsonNode ladders = book.get("ladders");
+        BigDecimal bestBid = book.get("bid").decimalValue();
+        BigDecimal bestAsk = book.get("ask").decimalValue();
+        List<BigDecimal> steps = new ArrayList<>();
+        ladders.forEach(ladder -> steps.add(stepOf(ladder)));
+        JsonNode ladder = step == null ? defaultLadder(ladders, bestBid) : ladderAt(ladders, step);
+        if (ladder == null) {
+            return errorJson("step " + step.toPlainString() + " not available for " + symbol + ", available: "
+                    + steps.stream().map(BigDecimal::toPlainString).toList());
         }
+        ObjectNode out = MAPPER.createObjectNode();
+        out.put("available", true);
+        out.put("bestBid", bestBid);
+        out.put("bestAsk", bestAsk);
+        out.put("step", stepOf(ladder));
+        ArrayNode available = out.putArray("steps");
+        steps.forEach(available::add);
+        out.set("bids", ladder.get("b"));
+        out.set("asks", ladder.get("a"));
+        // 20 档以外是 feed 从这个时刻起一档档攒的；还没开始攒就没有这一项
+        long farSince = book.get("since").asLong();
+        if (farSince > 0) {
+            out.put("farLevelsSince", BeijingTime.format(farSince));
+        }
+        return MAPPER.writeValueAsString(out);
     }
 
-    private static JsonNode topLevels(JsonNode levels) {
-        if (levels == null || levels.size() <= DEPTH_LEVELS) {
-            return levels;
+    private static BigDecimal stepOf(JsonNode ladder) {
+        return new BigDecimal(ladder.get("step").asString());
+    }
+
+    /** 没点名价格单位时用哪份：让价格留 3 位有效数字的那个单位（几万的币是 100，几百的是 1）；没有正好的，取比它小的里最大的 */
+    private static JsonNode defaultLadder(JsonNode ladders, BigDecimal price) {
+        BigDecimal target = BigDecimal.ONE.scaleByPowerOfTen(price.precision() - price.scale() - 3);
+        JsonNode picked = ladders.get(0);
+        for (JsonNode ladder : ladders) {
+            if (stepOf(ladder).compareTo(target) <= 0) {
+                picked = ladder;
+            }
         }
-        ArrayNode top = MAPPER.createArrayNode();
-        for (int i = 0; i < DEPTH_LEVELS; i++) {
-            top.add(levels.get(i));
+        return picked;
+    }
+
+    private static JsonNode ladderAt(JsonNode ladders, BigDecimal step) {
+        for (JsonNode ladder : ladders) {
+            if (stepOf(ladder).compareTo(step) == 0) {
+                return ladder;
+            }
         }
-        return top;
+        return null;
     }
 
     private static String errorJson(String reason) {

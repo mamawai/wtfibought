@@ -1,6 +1,7 @@
 package com.mawai.wiibfeed.book;
 
 import com.mawai.wiibcommon.broadcast.MarketBroadcaster;
+import com.mawai.wiibcommon.market.DepthStreamCache;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -11,7 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 全部合约币的本地盘口：depth20 和增量深度两条流往里喂，每半秒把每个币归并好的盘口广播一次，
- * sim 中继到 /topic/depth/{symbol}，交易页的盘口订它。depth20 断着或卡着不推就不发，前端收不到就知道断了。
+ * sim 中继到 /topic/depth/{symbol}，交易页的盘口订它；同一份也存进 Redis，agent 的 orderbook_depth 读它。
+ * depth20 断着或卡着不推就不发也不存，前端收不到就知道断了。存的那份记的是这个币自己最近一帧的时刻，
+ * agent 按它判超龄：别的币还在推、这个币停了，也当没有。
  */
 @Slf4j
 @Component
@@ -22,13 +25,17 @@ public class OrderBooks {
     static final long STALE_MS = 2_000;
 
     private final MarketBroadcaster broadcaster;
+    private final DepthStreamCache depthStreamCache;
     private final Map<String, OrderBook> books = new ConcurrentHashMap<>();
     /** depth20 最近一帧（不分币）收到的时刻 */
     private volatile long topAt;
+    /** 每个币最近一帧 depth20 收到的时刻 */
+    private final Map<String, Long> topAtBySymbol = new ConcurrentHashMap<>();
 
     /** depth20 的一帧（原始报文，b / a 两个数组各 20 档），atMs 是收到它的时刻 */
     public void onTop(String symbol, String raw, long atMs) {
         topAt = atMs;
+        topAtBySymbol.put(symbol, atMs);
         book(symbol).onTop(DepthParse.levels(raw, "\"b\":["), DepthParse.levels(raw, "\"a\":["));
     }
 
@@ -53,7 +60,10 @@ public class OrderBooks {
         if (System.currentTimeMillis() - topAt > STALE_MS) return;
         books.forEach((symbol, book) -> {
             String json = book.snapshot();
-            if (json != null) broadcaster.broadcastDepth(symbol, json);
+            if (json != null) {
+                broadcaster.broadcastDepth(symbol, json);
+                depthStreamCache.onLaddersUpdate(symbol, json, topAtBySymbol.get(symbol));
+            }
         });
     }
 

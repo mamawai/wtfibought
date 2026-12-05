@@ -137,38 +137,74 @@ class MarketToolkitTest {
         assertThat(json).isEqualTo("{\"available\":false,\"reason\":\"funding data unavailable\"}");
     }
 
-    /** 盘口 WS 和 REST 双双落空时同理：挂限价单的 agent 必须明确知道没数据 */
+    /** feed 的盘口超过 2 秒没更新时同理：挂限价单的 agent 必须明确知道没数据 */
     @Test
     void 盘口取数失败返回不可用JSON() {
         when(dataService.orderbook("BTCUSDT")).thenReturn(null);
 
-        String json = toolkit.orderbookDepth("BTCUSDT");
+        String json = toolkit.orderbookDepth("BTCUSDT", null);
 
         assertThat(json).isEqualTo("{\"available\":false,\"reason\":\"orderbook unavailable\"}");
     }
 
-    /** 数据源是 WS 的 top20，工具描述承诺 top10——不截档就是新造一处"描述与实际不符" */
+    /** feed 归并好的 BTC 盘口：最小价位 0.1，四个价格单位；20 档以外从 2026-11-10 12:00（新加坡时间）开始攒 */
+    private static final String BTC_LADDERS = """
+            {"since":1794283200000,"bid":91234.5,"ask":91234.6,"ladders":[
+             {"step":"0.1","b":[[91234.5,1.2],[91234.4,0.5]],"a":[[91234.6,0.8],[91234.7,2]]},
+             {"step":"1","b":[[91234,1.7]],"a":[[91235,2.8]]},
+             {"step":"10","b":[[91230,6.1],[91220,9]],"a":[[91240,7.3]]},
+             {"step":"100","b":[[91200,30.5],[91100,41]],"a":[[91300,28.2],[91400,55]]}]}""";
+
+    /** 没点名价格单位：9 万多的币按 100 归并；最优价、可选的单位、20 档以外从何时开始攒都带上 */
     @Test
-    void 盘口截到前十档() {
-        when(dataService.orderbook("BTCUSDT")).thenReturn(depthWithLevels(20));
+    void 盘口默认按留三位有效数字的单位归并() {
+        when(dataService.orderbook("BTCUSDT")).thenReturn(BTC_LADDERS);
 
-        JsonNode out = MAPPER.readTree(toolkit.orderbookDepth("BTCUSDT"));
-
-        assertThat(out.get("bids")).hasSize(10);
-        assertThat(out.get("asks")).hasSize(10);
-        assertThat(out.get("bids").get(0).path(0).asString(null)).isEqualTo("0"); // 仍是最优档打头
+        assertThat(toolkit.orderbookDepth("BTCUSDT", null)).isEqualTo(
+                "{\"available\":true,\"bestBid\":91234.5,\"bestAsk\":91234.6,\"step\":100,\"steps\":[0.1,1,10,100],"
+                        + "\"bids\":[[91200,30.5],[91100,41]],\"asks\":[[91300,28.2],[91400,55]],"
+                        + "\"farLevelsSince\":\"2026-11-10 12:00\"}");
     }
 
-    private static String depthWithLevels(int levels) {
-        ArrayNode bids = MAPPER.createArrayNode();
-        ArrayNode asks = MAPPER.createArrayNode();
-        for (int i = 0; i < levels; i++) {
-            bids.addArray().add(String.valueOf(i)).add("1");
-            asks.addArray().add(String.valueOf(i)).add("1");
+    /** 点名价格单位就给那一份；不在可选范围里的报出有哪些 */
+    @Test
+    void 盘口可以点名价格单位() {
+        when(dataService.orderbook("BTCUSDT")).thenReturn(BTC_LADDERS);
+
+        JsonNode out = MAPPER.readTree(toolkit.orderbookDepth("BTCUSDT", new BigDecimal("10.0")));
+        assertThat(out.get("step").asInt()).isEqualTo(10);
+        assertThat(out.get("bids").toString()).isEqualTo("[[91230,6.1],[91220,9]]");
+
+        assertThat(toolkit.orderbookDepth("BTCUSDT", new BigDecimal("50"))).isEqualTo(
+                "{\"available\":false,\"reason\":\"step 50 not available for BTCUSDT, available: [0.1, 1, 10, 100]\"}");
+    }
+
+    /** 默认单位跟着价格走：不到 1 块的币是 0.001；价格涨过最大单位管得到的，用最大那个；最小价位都比它粗的，用最小那个 */
+    @Test
+    void 盘口默认单位跟着价格走() {
+        when(dataService.orderbook("XRPUSDT")).thenReturn(ladders("0.5123", "0.5124", "0.0001", "0.001", "0.01", "0.1"));
+        when(dataService.orderbook("BTCUSDT")).thenReturn(ladders("104679.5", "104679.6", "0.1", "1", "10", "100"));
+        when(dataService.orderbook("COARSEUSDT")).thenReturn(ladders("0.52", "0.53", "0.01", "0.1", "1", "10"));
+
+        JsonNode xrp = MAPPER.readTree(toolkit.orderbookDepth("XRPUSDT", null));
+        assertThat(xrp.get("step").decimalValue()).isEqualByComparingTo("0.001");
+        // 还没开始攒 20 档以外的：没有这一项
+        assertThat(xrp.has("farLevelsSince")).isFalse();
+        assertThat(MAPPER.readTree(toolkit.orderbookDepth("BTCUSDT", null)).get("step").asInt()).isEqualTo(100);
+        assertThat(MAPPER.readTree(toolkit.orderbookDepth("COARSEUSDT", null)).get("step").decimalValue())
+                .isEqualByComparingTo("0.01");
+    }
+
+    /** 只用来看选哪个单位的盘口：每个单位买卖各一行，since 是 0 */
+    private static String ladders(String bestBid, String bestAsk, String... steps) {
+        ObjectNode book = MAPPER.createObjectNode().put("since", 0)
+                .put("bid", new BigDecimal(bestBid)).put("ask", new BigDecimal(bestAsk));
+        ArrayNode ladders = book.putArray("ladders");
+        for (String step : steps) {
+            ObjectNode ladder = ladders.addObject().put("step", step);
+            ladder.putArray("b").addArray().add(new BigDecimal(bestBid)).add(1);
+            ladder.putArray("a").addArray().add(new BigDecimal(bestAsk)).add(1);
         }
-        ObjectNode book = MAPPER.createObjectNode();
-        book.set("bids", bids);
-        book.set("asks", asks);
         return MAPPER.writeValueAsString(book);
     }
 }

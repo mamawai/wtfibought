@@ -42,6 +42,8 @@ final class OrderBook {
     private Levels topBids = Levels.EMPTY, topAsks = Levels.EMPTY;
     /** 上一条增量的最后更新号，0 = 还没收过 */
     private long lastU;
+    /** 20 档以外是从什么时候开始攒的（毫秒），0 = 还没开始 */
+    private long diffSince;
     /** 最小价位（乘过 1e8），0 = 还没算出来 */
     private long tick;
 
@@ -68,6 +70,7 @@ final class OrderBook {
             bids.clear();
             asks.clear();
         }
+        if (lastU == 0 || !chained) diffSince = System.currentTimeMillis();
         lastU = u;
         put(bids, b, true);
         put(asks, a, false);
@@ -79,6 +82,7 @@ final class OrderBook {
         bids.clear();
         asks.clear();
         lastU = 0;
+        diffSince = 0;
     }
 
     /** depth20 断了：最优 20 档没了着落，重新连上前不出盘口 */
@@ -88,8 +92,10 @@ final class OrderBook {
     }
 
     /**
-     * 出一份给前端的 JSON：{"ladders":[{"step":"0.1","b":[[价,量],...],"a":[[价,量],...]},...]}，
-     * 单位从小到大，每侧从最优价往外最多 {@link #ROWS} 行。depth20 还没来过或断了返回 null
+     * 出一份 JSON：{"since":毫秒,"bid":买一价,"ask":卖一价,"ladders":[{"step":"0.1","b":[[价,量],...],"a":[[价,量],...]},...]}，
+     * 单位从小到大，每侧从最优价往外最多 {@link #ROWS} 行；since 是 20 档以外从什么时候开始攒的，0 = 还没开始；
+     * bid / ask 是 depth20 里的原价（最小价位是猜的，猜大了时最小单位那份的头一行已经归并过）。
+     * 前端的盘口和 agent 的 orderbook_depth 都用它。depth20 还没来过或断了返回 null
      */
     synchronized String snapshot() {
         if (tick == 0 || topBids.size() == 0 || topAsks.size() == 0) return null;
@@ -97,7 +103,10 @@ final class OrderBook {
         bids.tailMap(keepLimit(true), false).clear();
         asks.tailMap(keepLimit(false), false).clear();
 
-        StringBuilder sb = new StringBuilder(4096).append("{\"ladders\":[");
+        StringBuilder sb = new StringBuilder(4096).append("{\"since\":").append(diffSince)
+                .append(",\"bid\":").append(decimal(topBids.px()[0]))
+                .append(",\"ask\":").append(decimal(topAsks.px()[0]))
+                .append(",\"ladders\":[");
         for (int i = 0; i < STEP_MULTS.length; i++) {
             long step = tick * STEP_MULTS[i];
             if (i > 0) sb.append(',');

@@ -100,6 +100,38 @@ class OrderBookTest {
         assertThat(book.onDiff(30, 40, lv("99.2:8"), lv())).isTrue();
     }
 
+    /** bid / ask 是 depth20 里的原价：相邻档都隔 2 时最小价位猜成 2，最小单位那份的卖一被归并成 102，原价还是 101 */
+    @Test
+    void 买一卖一给原价_不受猜出来的最小价位影响() throws Exception {
+        OrderBook book = new OrderBook();
+        book.onTop(lv("100:1", "98:1", "96:1"), lv("101:1", "103:1", "105:1"));
+
+        JsonNode snapshot = MAPPER.readTree(book.snapshot());
+
+        assertThat(snapshot.path("ladders").get(0).path("step").asString()).isEqualTo("2");
+        assertThat(snapshot.path("ladders").get(0).path("a").get(0).get(0).asInt()).isEqualTo(102);
+        assertThat(snapshot.path("bid").asInt()).isEqualTo(100);
+        assertThat(snapshot.path("ask").asInt()).isEqualTo(101);
+    }
+
+    /** since：20 档以外从什么时候开始攒的。第一条增量来了才有，接得上的不动它，重连清回 0 */
+    @Test
+    void 二十档以外从什么时候开始攒_写在since里() throws Exception {
+        OrderBook book = bookAt100();
+        assertThat(MAPPER.readTree(book.snapshot()).path("since").asLong()).isZero();
+
+        long before = System.currentTimeMillis();
+        book.onDiff(0, 10, lv("99.5:4"), lv());
+        long since = MAPPER.readTree(book.snapshot()).path("since").asLong();
+        assertThat(since).isBetween(before, System.currentTimeMillis());
+
+        book.onDiff(10, 20, lv("99.4:6"), lv());
+        assertThat(MAPPER.readTree(book.snapshot()).path("since").asLong()).isEqualTo(since);
+
+        book.resetDiff();
+        assertThat(MAPPER.readTree(book.snapshot()).path("since").asLong()).isZero();
+    }
+
     @Test
     void 增量重连_从头攒_下一条不管更新号() throws Exception {
         OrderBook book = bookAt100();

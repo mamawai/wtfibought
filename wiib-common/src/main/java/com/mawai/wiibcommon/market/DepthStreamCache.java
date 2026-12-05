@@ -9,6 +9,7 @@ import java.time.Duration;
 
 /**
  * depth20@100ms WS 快照缓存（合约、现货各一份）。比 REST 轮询更新鲜（100ms 级），合约那份供 CollectDataNode 优先使用。
+ * 另有一份 feed 按几个价格单位归并好的合约盘口（每半秒一份），agent 的 orderbook_depth 读它。
  *
  * <p>存储后端为 Redis KV：feed 进程写、agent 进程 {@link #getFreshDepth} 读，
  * 天然跨进程——两边各跑一个实例、共享同一 Redis，无需额外消费者。</p>
@@ -21,6 +22,8 @@ public class DepthStreamCache {
     private static final String KEY_PREFIX = "market:depth:";
     /** 现货单独一份：币名跟合约撞（都叫 BTCUSDT） */
     private static final String SPOT_KEY_PREFIX = "market:spot-depth:";
+    /** 归并好的合约盘口 */
+    private static final String LADDERS_KEY_PREFIX = "market:depth-ladders:";
     // Redis 兜底 TTL（防 symbol 下线后键残留）；真正的新鲜度判定在读侧按收到时刻 + maxAgeMs
     private static final Duration REDIS_TTL = Duration.ofMinutes(5);
 
@@ -34,6 +37,18 @@ public class DepthStreamCache {
     /** 现货 WS depth 回调，存「receivedAt|原始JSON」：现货这条推送不带事件时间 */
     public void onSpotDepthUpdate(String symbol, String rawJson, long receivedAtMs) {
         write(SPOT_KEY_PREFIX, symbol, rawJson, receivedAtMs);
+    }
+
+    /** feed 归并好的合约盘口，存「atMs|JSON」：atMs 是这个币最近一帧 depth20 收到的时刻 */
+    public void onLaddersUpdate(String symbol, String json, long atMs) {
+        write(LADDERS_KEY_PREFIX, symbol, json, atMs);
+    }
+
+    /** 归并好的合约盘口；这个币超过 maxAgeMs 没来新帧（feed 的深度流断着，或这个币停推了）或没有，返回 null */
+    public String getFreshLadders(String symbol, long maxAgeMs) {
+        Snapshot s = read(LADDERS_KEY_PREFIX, symbol);
+        if (s == null || System.currentTimeMillis() - s.atMs() > maxAgeMs) return null;
+        return s.json();
     }
 
     /** 写失败降级，不拖垮 WS 线程 */

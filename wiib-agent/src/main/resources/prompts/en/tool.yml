@@ -92,8 +92,20 @@ tool:
     A positive rate means longs pay shorts, a negative one the reverse.
 
   orderbook_depth: |-
-    Get the top 10 bid/ask levels (price, quantity) of the futures orderbook for a crypto
-    perpetual symbol.
+    The futures order book of a perpetual symbol, merged by one price step: up to 10 rows per
+    side from the best price outward. Only the perpetuals listed on this platform have one; any other
+    symbol comes back unavailable.
+    - bestBid / bestAsk: the unmerged best bid and best ask
+    - step: the price step used; steps: the steps available for this symbol (its tick size times 1, 10,
+      100, 1000). Without step, the one that keeps 3 significant digits of the price is used (100 for a
+      price in the tens of thousands, 1 for a price in the hundreds)
+    - bids / asks: rows of [price, quantity], quantity in coins, summed over the resting orders that fall
+      in the row. A bid row's price is the lower edge of its range, an ask row's the upper edge; the first
+      row of each side only reaches as far as the best price, not a full range
+    - farLevelsSince: orders beyond the best 20 levels are collected from order book updates since this
+      time (UTC+8); an order unchanged since then is not included, so rows far from the best price can
+      show less than is resting there, the more so the more recent this time is. When the field is
+      absent only the best 20 levels are there
 
   klines: |-
     Get raw OHLCV candlesticks for a crypto perpetual symbol from Binance futures.

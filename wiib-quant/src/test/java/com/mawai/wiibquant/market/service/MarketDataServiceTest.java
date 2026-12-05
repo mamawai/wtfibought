@@ -36,7 +36,7 @@ class MarketDataServiceTest {
 
     /** 一根合法 K 线：只为让 data_available=true，不足 30 根所以指标计算会跳过 */
     private static final String ONE_KLINE = "[[1,\"1\",\"2\",\"1\",\"1.5\",\"10\",2,\"15\",5,\"6\"]]";
-    private static final String WS_DEPTH = "{\"bids\":[[\"1\",\"1\"]],\"asks\":[[\"2\",\"1\"]]}";
+    private static final String LADDERS = "{\"since\":0,\"bid\":1,\"ask\":2,\"ladders\":[{\"step\":\"0.1\",\"b\":[[1,1]],\"a\":[[2,1]]}]}";
 
     /** 拨表用的基准时刻。固定值而非 currentTimeMillis：年龄上限的边界用例不该受运行时刻影响 */
     private static final long T0 = 1_700_000_000_000L;
@@ -167,22 +167,18 @@ class MarketDataServiceTest {
         assertThat(results).allMatch(a -> a == first);
     }
 
-    /** 资金费历史和盘口在 ReAct 循环里会被反复调，必须跟快照一样吃 TTL 缓存，不能每次真发请求 */
+    /** 资金费历史在 ReAct 循环里会被反复调，必须跟快照一样吃 TTL 缓存，不能每次真发请求 */
     @Test
-    void 资金费历史与盘口在TTL内复用不重复请求() {
+    void 资金费历史在TTL内复用不重复请求() {
         when(binanceRestClient.getFundingRateHistory("BTCUSDT", 30)).thenReturn("[{\"fundingRate\":\"0.0001\"}]");
-        when(binanceRestClient.getFuturesOrderbook("BTCUSDT", 10)).thenReturn("{\"bids\":[],\"asks\":[]}");
         MarketDataService service = service(60_000);
 
         service.fundingHistory("BTCUSDT");
         service.fundingHistory("btcusdt");
-        service.orderbook("BTCUSDT");
-        service.orderbook(" BTCUSDT ");
 
-        // 归一化后命中同一缓存键，四次调用只应打两个真请求
+        // 归一化后命中同一缓存键，两次调用只应打一个真请求
         verify(binanceRestClient, times(1)).getFundingRateHistory("BTCUSDT", 30);
-        verify(binanceRestClient, times(1)).getFuturesOrderbook("BTCUSDT", 10);
-        // 归一化要是坏了会多出 "btcusdt"/" BTCUSDT " 那几组调用，上面两条 times(1) 照样绿，这条才拦得住
+        // 归一化要是坏了会多出 "btcusdt" 那组调用，上面那条 times(1) 照样绿，这条才拦得住
         verifyNoMoreInteractions(binanceRestClient);
     }
 
@@ -257,15 +253,14 @@ class MarketDataServiceTest {
         assertThat(waiterFailureCause(logs)).isEqualTo(StackOverflowError.class.getName());
     }
 
-    /** 盘口有 WS 快照就绝不打 REST——WS 是 100ms 级且不吃 Binance 配额，REST 只是断流兜底 */
+    /** 盘口读 feed 归并好的那份，只认 2 秒内的；没有就是 null，不去打 REST */
     @Test
-    void 盘口优先用WS快照() {
-        when(depthStreamCache.getFreshDepth("BTCUSDT", 2000)).thenReturn(WS_DEPTH);
+    void 盘口读feed归并好的那份() {
+        when(depthStreamCache.getFreshLadders("BTCUSDT", 2000)).thenReturn(LADDERS);
         MarketDataService service = service(60_000);
 
-        String depth = service.orderbook("btcusdt");
-
-        assertThat(depth).isEqualTo(WS_DEPTH);
+        assertThat(service.orderbook("btcusdt")).isEqualTo(LADDERS);
+        assertThat(service.orderbook("ETHUSDT")).isNull();
         verify(binanceRestClient, never()).getFuturesOrderbook(anyString(), anyInt());
     }
 
@@ -372,9 +367,7 @@ class MarketDataServiceTest {
      * 边界点本身：年龄<b>恰好等于</b>上限时不兜（判据是严格小于）。
      * <p>
      * 单独一条是因为上面那条越线 1ms、下面那条差 1 秒，都够不到这个点——
-     * 把 {@code <} 写成 {@code <=} 时它俩全绿。别指望盘口那条老用例代劳：
-     * 它走真实时钟且 {@code maxStale=0}，两次调用落在同一毫秒、age 恰好为 0 才顺带红的，
-     * 机器慢一点就漏。
+     * 把 {@code <} 写成 {@code <=} 时它俩全绿。
      */
     @Test
     void 资金费缓存年龄恰好等于上限时不再兜() {
@@ -445,37 +438,6 @@ class MarketDataServiceTest {
 
         assertThat(service.fundingHistory("BTCUSDT")).contains("0.0001"); // 8h 内，照兜
         assertThat(service.premiumIndex("BTCUSDT")).isNull();            // 15min 外，不兜
-    }
-
-    /** 盘口反过来：agent 拿它挂限价单，宁可报不可用也不能喂两分钟前的挂单墙 */
-    @Test
-    void 盘口取不到新数据时不兜过期缓存() {
-        when(binanceRestClient.getFuturesOrderbook("BTCUSDT", 10))
-                .thenReturn("{\"bids\":[],\"asks\":[]}")
-                .thenReturn(null);
-        MarketDataService service = service(60_000);
-        service.nowMs = () -> T0;
-
-        service.orderbook("BTCUSDT");
-        service.nowMs = () -> T0 + 3_000L;   // 2s 新鲜期已过，重取失败也不兜
-        String second = service.orderbook("BTCUSDT");
-
-        assertThat(second).isNull();
-    }
-
-    /** REST 兜底的盘口只存 2s，和 WS 快照的新鲜度一个口径；60s 的通用 TTL 对盘口太长 */
-    @Test
-    void 盘口REST兜底只存2秒() {
-        when(binanceRestClient.getFuturesOrderbook("BTCUSDT", 10)).thenReturn("{\"bids\":[],\"asks\":[]}");
-        MarketDataService service = service(60_000);
-        service.nowMs = () -> T0;
-        service.orderbook("BTCUSDT");
-        service.nowMs = () -> T0 + 1_999L;
-        service.orderbook("BTCUSDT");
-        service.nowMs = () -> T0 + 2_000L;
-        service.orderbook("BTCUSDT");
-
-        verify(binanceRestClient, times(2)).getFuturesOrderbook("BTCUSDT", 10);
     }
 
     /** 资金费上下文活不过 8h 结算边界：结算后费率和下次结算时间都换了，TTL 没到也得重取 */
