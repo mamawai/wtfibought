@@ -184,9 +184,9 @@ tool:
   # ---- Derivatives statistics series (shared by the chat main agent and trader wake-ups): how the market_snapshot quantities moved, Binance only ----
   derivatives_history: |-
     Time series of Binance USDT-M perpetual derivatives statistics for a crypto symbol: the last 30
-    points at the given period (1h = the last 30 hours, 4h = 5 days, 1d = 30 days; Binance keeps
-    only 30 days). Binance only, not a cross-exchange total. One row per point, oldest first, time
-    in UTC+8:
+    points at the given period (5m / 15m / 30m / 1h / 2h / 4h / 1d; 5m = the last 2.5 hours, 1h = 30
+    hours, 4h = 5 days, 1d = 30 days; Binance keeps only 30 days). Binance only, not a cross-exchange
+    total. One row per point, oldest first, time in UTC+8:
     - oi: open interest in coins; oiUsd: the same in USD
     - accountLsr: among all accounts holding a position, net-long accounts / net-short accounts
       (a head count, so retail-weighted)

@@ -37,7 +37,7 @@ public class DerivativesToolkit {
     @Tool(name = "derivatives_history")
     public String derivativesHistory(
             @ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
-            @ToolParam(description = "Period per point: 1h / 4h / 1d") String period) {
+            @ToolParam(description = "Period per point: 5m / 15m / 30m / 1h / 2h / 4h / 1d") String period) {
         String sym = QuantConstants.normalizeSymbolLenient(symbol);
         String p = period.strip().toLowerCase(Locale.ROOT);
         TreeMap<Long, ObjectNode> rows = new TreeMap<>();
