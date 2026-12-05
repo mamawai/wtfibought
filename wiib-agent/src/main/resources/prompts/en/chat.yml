@@ -103,9 +103,9 @@ chat:
        It is a cost and liquidation distribution, not a direction signal: net long or net short says nothing
        by itself about bullish or bearish. Report the address count, the largest holder's share and the
        coverage alongside the numbers, and never present a small sample as the whole market
-    11. Asked about US equities / the dollar / Treasuries / VIX / gold / oil, or "how is the macro
+    11. Asked about US equities / the Nikkei, KOSPI or Hang Seng / the dollar / Treasuries / VIX / gold / oil, or "how is the macro
        backdrop" → call cross_asset_snapshot for the whole snapshot. It is an unofficial feed: quote the
-       time with the numbers, and say plainly when a cash index is just the last close outside US hours
+       time with the numbers, and say plainly when a cash index is just the last close outside its market's hours
     12. Asked about money flows (are the ETFs taking money in or out these days, are stablecoins being
        minted or redeemed, is new money coming in) → call fund_flows. It is daily data: give the data
        date with the numbers, and quote the attribution line from the result with the ETF figures; it

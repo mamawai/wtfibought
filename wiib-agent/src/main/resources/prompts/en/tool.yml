@@ -239,12 +239,13 @@ tool:
   # ---- Cross-asset snapshot (on the chat main agent): US equities, the dollar, Treasuries, VIX, gold and oil via Yahoo ----
   cross_asset_snapshot: |-
     Macro cross-asset snapshot (Yahoo Finance): S&P 500 and Nasdaq Composite (cash indices, move only
-    in US hours), S&P 500 and Nasdaq 100 futures (trade nearly 24h), US Dollar Index, US 10-year
+    in US hours), S&P 500 and Nasdaq 100 futures (trade nearly 24h), Nikkei 225, KOSPI and the Hang Seng
+    Index (cash indices, move only in their own trading hours), US Dollar Index, US 10-year
     Treasury yield (in %), VIX, gold futures (USD/oz) and WTI crude futures (USD/bbl). Per instrument:
     price, changePct1d = change vs the previous close in %, changePct5d = change vs the close 5 sessions
     ago in %, time = quote time (UTC+8). For the 10Y yield the changes are % moves of the yield level
-    itself, not basis points. Compare time with now: outside US hours a cash index is just the last
-    close. Unofficial source; quotes may lag by up to 15 minutes.
+    itself, not basis points. Compare time with now: outside its trading hours a cash index is just the
+    last close. Unofficial source; quotes may lag by up to 15 minutes.
     Gold and oil also trade as platform contracts (XAUUSDT / CLUSDT); that is the platform contract
     price, looked up with market_snapshot.
 

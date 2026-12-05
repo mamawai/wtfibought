@@ -18,7 +18,7 @@ import java.util.function.LongSupplier;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 跨资产快照：美股指数与期货、美元指数、十年美债、VIX、黄金、原油的现价和涨跌，Yahoo 取数，整份一起缓存。
+ * 跨资产快照：美股指数与期货、日经、韩国综指、恒生、美元指数、十年美债、VIX、黄金、原油的现价和涨跌，Yahoo 取数，整份一起缓存。
  * TTL 内复用；取新数据一个都没拿到时兜 15 分钟内的旧快照。
  */
 @Slf4j
@@ -35,6 +35,9 @@ public class CrossAssetService {
             new Instrument("^IXIC", "Nasdaq Composite"),
             new Instrument("ES=F", "S&P 500 futures"),
             new Instrument("NQ=F", "Nasdaq 100 futures"),
+            new Instrument("^N225", "Nikkei 225"),
+            new Instrument("^KS11", "KOSPI"),
+            new Instrument("^HSI", "Hang Seng Index"),
             new Instrument("DX-Y.NYB", "US Dollar Index"),
             new Instrument("^TNX", "US 10Y Treasury yield (%)"),
             new Instrument("^VIX", "VIX"),
