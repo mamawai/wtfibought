@@ -130,4 +130,18 @@ public interface NewsEventMapper {
             """)
     List<NewsEventItem> search(@Param("keyword") String keyword, @Param("fromMs") long fromMs,
                                @Param("toMs") long toMs, @Param("limit") int limit);
+
+    /** [fromMs, toMs) 里标题或正文含关键字的快讯一共几条，筛法和 {@link #search} 一样 */
+    @Select("""
+            <script>
+            SELECT count(*)
+              FROM news_event
+             WHERE published_at &gt;= #{fromMs} AND published_at &lt; #{toMs}
+            <if test="keyword != null">
+               AND (title ILIKE '%' || #{keyword} || '%' OR content ILIKE '%' || #{keyword} || '%'
+                 OR title_en ILIKE '%' || #{keyword} || '%' OR content_en ILIKE '%' || #{keyword} || '%')
+            </if>
+            </script>
+            """)
+    int count(@Param("keyword") String keyword, @Param("fromMs") long fromMs, @Param("toMs") long toMs);
 }

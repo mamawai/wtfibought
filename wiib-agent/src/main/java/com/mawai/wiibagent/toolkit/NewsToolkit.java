@@ -33,31 +33,38 @@ public class NewsToolkit {
     static final int MAX_HOURS = 168;
     /** 查存档一次最多给几条 */
     static final int ARCHIVE_LIMIT = 30;
+    /** 只要标题时一次最多给几条 */
+    static final int TITLES_LIMIT = 100;
 
     private final NewsCache newsCache;
     private final NewsFlashLocalizer localizer;
 
     /**
-     * 两个参数都不传：缓存里最新的那批快讯。传了关键字或小时数：查本地存档，
+     * keyword、hours 都不传：缓存里最新的那批快讯。传了关键字或小时数：查本地存档，
      * 往回看 hours 小时（没传按 24，最多 168）里标题或正文含关键字的，最多 30 条。
+     * titlesOnly 为真：只给标题和时刻，最多 100 条
      */
-    public String newsSearch(AgentLang lang, String keyword, Integer hours) {
+    public String newsSearch(AgentLang lang, String keyword, Integer hours, Boolean titlesOnly) {
         boolean hasKeyword = keyword != null && !keyword.isBlank();
-        boolean archive = hasKeyword || hours != null;
-        long now = System.currentTimeMillis();
-        List<LocalizedFlash> flashes = archive
-                ? localizer.search(hasKeyword ? keyword.strip() : null,
-                        now - Math.clamp(hours == null ? DEFAULT_HOURS : hours, 1, MAX_HOURS) * 3_600_000L,
-                        now + 1, ARCHIVE_LIMIT, lang)
-                : localizer.localize(newsCache.getFlashes(), lang);
-        log.info("[NewsTool] news_search 被调用（{}，keyword={} hours={}），快讯 {} 条", lang.code(), keyword, hours, flashes.size());
-        if (flashes.isEmpty() && !archive) {
-            ObjectNode out = MAPPER.createObjectNode();
-            out.put("available", false);
-            out.put("reason", "news feed unavailable");
-            return MAPPER.writeValueAsString(out);
+        boolean titles = Boolean.TRUE.equals(titlesOnly);
+        if (!hasKeyword && hours == null) {
+            List<LocalizedFlash> flashes = localizer.localize(newsCache.getFlashes(), lang);
+            log.info("[NewsTool] news_search 被调用（{}），最新一批快讯 {} 条", lang.code(), flashes.size());
+            if (flashes.isEmpty()) {
+                ObjectNode out = MAPPER.createObjectNode();
+                out.put("available", false);
+                out.put("reason", "news feed unavailable");
+                return MAPPER.writeValueAsString(out);
+            }
+            return reply(flashes.size(), flashes, titles);
         }
-        return rows(flashes);
+        long now = System.currentTimeMillis();
+        Found found = archived(hasKeyword ? keyword.strip() : null,
+                now - Math.clamp(hours == null ? DEFAULT_HOURS : hours, 1, MAX_HOURS) * 3_600_000L, now + 1,
+                titles ? TITLES_LIMIT : ARCHIVE_LIMIT, lang);
+        log.info("[NewsTool] news_search 被调用（{}，keyword={} hours={} titlesOnly={}），共 {} 条，给了 {} 条",
+                lang.code(), keyword, hours, titles, found.matched(), found.flashes().size());
+        return reply(found.matched(), found.flashes(), titles);
     }
 
     /**
@@ -66,23 +73,37 @@ public class NewsToolkit {
      */
     public String newsArchive(AgentLang lang, String from, String to, String keyword) {
         boolean hasKeyword = keyword != null && !keyword.isBlank();
-        List<LocalizedFlash> flashes = localizer.search(hasKeyword ? keyword.strip() : null,
+        Found found = archived(hasKeyword ? keyword.strip() : null,
                 BeijingTime.parse(from), BeijingTime.parse(to), ARCHIVE_LIMIT, lang);
-        log.info("[NewsTool] news_archive 被调用（{}，{} → {} keyword={}），快讯 {} 条", lang.code(), from, to, keyword, flashes.size());
-        return rows(flashes);
+        log.info("[NewsTool] news_archive 被调用（{}，{} → {} keyword={}），共 {} 条，给了 {} 条",
+                lang.code(), from, to, keyword, found.matched(), found.flashes().size());
+        return reply(found.matched(), found.flashes(), false);
     }
 
-    private static String rows(List<LocalizedFlash> flashes) {
-        ArrayNode arr = MAPPER.createArrayNode();
+    /** 存档里查到的：这段时间一共几条，和这次取出来的那几条（新的在前） */
+    private record Found(int matched, List<LocalizedFlash> flashes) {
+    }
+
+    private Found archived(String keyword, long fromMs, long toMs, int limit, AgentLang lang) {
+        List<LocalizedFlash> flashes = localizer.search(keyword, fromMs, toMs, limit, lang);
+        // 没取满就是全部了，不用再数一遍
+        return new Found(flashes.size() < limit ? flashes.size() : localizer.count(keyword, fromMs, toMs), flashes);
+    }
+
+    /** 回包：matched 这段时间一共几条，returned 这次给了几条，flashes 是给的那几条；titlesOnly 时不带正文 */
+    private static String reply(int matched, List<LocalizedFlash> flashes, boolean titlesOnly) {
+        ObjectNode out = MAPPER.createObjectNode();
+        out.put("matched", matched);
+        out.put("returned", flashes.size());
+        ArrayNode arr = out.putArray("flashes");
         for (LocalizedFlash f : flashes) {
-            ObjectNode o = MAPPER.createObjectNode();
-            o.put("title", f.title());
-            o.put("content", f.plain());
-            o.put("source", f.url());
+            ObjectNode o = arr.addObject().put("title", f.title());
+            if (!titlesOnly) {
+                o.put("content", f.plain());
+            }
             o.put("time", f.createTime());
-            arr.add(o);
         }
-        return MAPPER.writeValueAsString(arr);
+        return MAPPER.writeValueAsString(out);
     }
 
     /** 建叶子时取一个绑定语言的工具视图挂上去 */
@@ -106,8 +127,10 @@ public class NewsToolkit {
                 @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH, 解锁, hack)")
                 String keyword,
                 @ToolParam(required = false, description = "Look back this many hours in the archive (1-168; 24 when only a keyword is given)")
-                Integer hours) {
-            return toolkit.newsSearch(lang, keyword, hours);
+                Integer hours,
+                @ToolParam(required = false, description = "true = titles and times only, without bodies; an archive search then returns up to 100 flashes instead of 30")
+                Boolean titlesOnly) {
+            return toolkit.newsSearch(lang, keyword, hours, titlesOnly);
         }
     }
 

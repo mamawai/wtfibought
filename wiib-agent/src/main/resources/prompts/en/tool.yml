@@ -7,11 +7,14 @@ tool:
   # News tool: the language is baked into the instance at graph-build time; this entry is the
   # description only — which language the bodies come in is not the model's choice.
   news_search: |-
-    Important news flashes (title + full body + source + time). A flash is already the complete
+    Important news flashes (title + full body + time). A flash is already the complete
     text — there is no such thing as deep-reading a single one.
-    With no arguments: the latest batch. With keyword (matched in title or body, Chinese and English
-    both searched) or hours (how far back to look, 1-168; 24 when only a keyword is given): search the
-    local archive, newest first, at most 30 flashes.
+    Without keyword and hours: the latest batch. With keyword (matched in title or body, Chinese and
+    English both searched) or hours (how far back to look, 1-168; 24 when only a keyword is given): search
+    the local archive, newest first, at most 30 flashes. titlesOnly=true gives titles and times only,
+    without bodies, and an archive search then returns up to 100.
+    In the reply, matched is how many flashes in the window fit, returned is how many this call gives
+    and flashes holds them; matched larger than returned means the earlier ones were left out.
 
   # Local web_search: sends a separate search-only request
   web_search: |-
@@ -501,7 +504,9 @@ tool:
     entry context, one row each) and its debrief text (debrief; absent if the trade has not been debriefed yet).
 
   news_archive: |-
-    News flashes published in a time range, from the local archive (title + body + source + publication time). from and to are
+    News flashes published in a time range, from the local archive (title + body + publication time). from and to are
     Singapore time yyyy-MM-dd HH:mm, from inclusive and to exclusive; keyword optionally keeps only those whose title or body contains it
-    (Chinese and English both searched). Newest first, at most 30: exactly 30 means earlier ones in the range were left out, so move to earlier and query again.
+    (Chinese and English both searched). Newest first, at most 30.
+    In the reply, matched is how many flashes in the range fit, returned is how many this call gives and flashes holds them;
+    matched larger than returned means the earlier ones were left out, so move to earlier and query again.
     Each flash's publication time is the moment it became visible.

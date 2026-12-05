@@ -80,6 +80,11 @@ public class NewsFlashLocalizer {
         }).toList();
     }
 
+    /** 存档里 [fromMs, toMs) 标题或正文含关键字的快讯一共几条（keyword 为 null 不筛） */
+    public int count(String keyword, long fromMs, long toMs) {
+        return newsEventMapper.count(keyword, fromMs, toMs);
+    }
+
     private static boolean has(String translation) {
         return translation != null && !translation.isBlank();
     }
