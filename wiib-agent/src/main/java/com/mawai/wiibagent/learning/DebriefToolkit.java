@@ -192,8 +192,8 @@ public class DebriefToolkit {
 
     /**
      * 不给仓位编号：本局已了结的单子，新的在前，最多 {@value #LIST_LIMIT} 笔，主人标了不算数的不列；
-     * 每笔带开仓时写的行情判断和看法，和持仓期间的路径事实（{@link CaseFileBuilder#held}，平仓后不变，有缓存），不适用的是 null。
-     * 给仓位编号：那一笔的事实表，和它的单笔复盘正文（还没有就没有这一项）
+     * 每笔带开仓时写的行情判断，和持仓期间的路径事实（{@link CaseFileBuilder#held}，平仓后不变，有缓存），不适用的那一项回包里不出现。
+     * 给仓位编号：那一笔的事实表（开仓时写的行情看法全文在里面），和它的单笔复盘正文（还没有就没有这一项）
      */
     String tradeHistory(AiTrader t, AgentLang lang, Long positionId) {
         List<FuturesPositionDTO> closed = simTradeClient.getClosedPositions(t.getSimUserId(), PlayStatsAssembler.FETCH_LIMIT);
@@ -218,7 +218,6 @@ public class DebriefToolkit {
                         .put("side", p.getSide())
                         .put("playType", plan == null ? null : plan.getPlayType())
                         .put("marketState", plan == null ? null : plan.getMarketState())
-                        .put("marketView", plan == null ? null : plan.getMarketView())
                         .put("opened", BeijingTime.format(TradePairing.msOf(p.getCreatedAt())))
                         .put("closed", BeijingTime.format(TradePairing.msOf(p.getUpdatedAt())))
                         .put("closeManner", TradePairing.closeMannerKey(p))

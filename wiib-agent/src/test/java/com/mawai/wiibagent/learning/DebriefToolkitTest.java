@@ -193,9 +193,9 @@ class DebriefToolkitTest {
 
         String list = toolkit.tradeHistory(trader(), AgentLang.ZH, null);
 
-        // 主人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径
+        // 主人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径，行情看法的全文清单里不带
         assertThat(list).contains("\"positionId\":42").contains("\"playType\":\"BREAKOUT\"")
-                .contains("\"marketState\":\"RANGING\"").contains("\"marketView\":\"99000~101500 来回\"")
+                .contains("\"marketState\":\"RANGING\"").doesNotContain("99000~101500 来回")
                 .contains("\"maxFavorableR\":0.60").contains("\"targetsHit\":0").contains("\"targets\":1")
                 .contains("\"minutesToHalfR\":5")
                 .contains("\"closeManner\":\"stopLoss\"").doesNotContain("ETHUSDT");
@@ -206,7 +206,9 @@ class DebriefToolkitTest {
 
         String one = toolkit.tradeHistory(trader(), AgentLang.ZH, 42L);
 
-        assertThat(one).contains("\"factSheet\":\"- [42] BTCUSDT LONG ").contains("\"debrief\":\"【单笔复盘】");
+        // 点名一笔：事实表里有开仓时写的行情看法全文
+        assertThat(one).contains("\"factSheet\":\"- [42] BTCUSDT LONG ").contains("99000~101500 来回")
+                .contains("\"debrief\":\"【单笔复盘】");
         assertThat(toolkit.tradeHistory(trader(), AgentLang.ZH, 43L)).contains("\"available\":false");
     }
 
