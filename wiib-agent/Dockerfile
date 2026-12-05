@@ -9,10 +9,13 @@ RUN mkdir -p /dumps
 # agy（谷歌 Antigravity 的官方命令行）默认不装。要让管理员的 trader 用 agy & MCP 跑的才装：
 # 打镜像时加 --build-arg INSTALL_AGY=true（线上是在 .env 里写 WIIB_AGY_INSTALL=true，部署脚本会带上）。
 # 装的是官方安装脚本给的原版，不改它。脚本是 bash 写的；curl 运行时也要用（agy 每次调模型前靠它打回本进程）。
-# 脚本装的是当时的最新版，没有钉版本的办法；这一层有缓存就不会重装，版本打在构建日志里
+# 脚本只会装当时的最新版。AGY_VERSION 是部署脚本问来的官方最新版本号，只用来决定这一层重不重装：
+# 和上一次一样就用缓存，换了才重装。不给的话这一层有缓存就一直不重装
 ARG INSTALL_AGY=false
+ARG AGY_VERSION=
 RUN if [ "$INSTALL_AGY" = "true" ]; then \
-        apk add --no-cache bash curl \
+        echo "要装的 agy：${AGY_VERSION:-官方当时的最新版}" \
+        && apk add --no-cache bash curl \
         && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
         && agy --version; \
     fi

@@ -37,6 +37,8 @@ REDIS_SENTINEL_PORT=${REDIS_SENTINEL_PORT:-26379}
 REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
 # 起一个新实例之前至少要有多少可用内存（M）
 MIN_AVAIL_MB=${MIN_AVAIL_MB:-4096}
+# agy 官方的发布清单，官方安装脚本读的就是它，里面有现在的最新版本号。一个平台一份
+AGY_MANIFESTS=${AGY_MANIFESTS:-https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests}
 
 mkdir -p "$ROOT/deploy"
 exec 9>"$ROOT/deploy/deploy.lock"
@@ -150,6 +152,17 @@ done
 log "跑没跑过的数据库迁移"
 migrate "$REL/sql/migrations"
 
+# agy 官方现在的最新版本号。agent 镜像里装 agy 的那一层按它缓存：和上一次打镜像时是同一版就不重装，出了新版才重装
+agy_latest() {
+  local v arch=arm64
+  [[ $(uname -m) =~ ^(x86_64|amd64)$ ]] && arch=amd64
+  # 镜像是 alpine，用 musl 那份清单；取版本号的写法和官方安装脚本一样
+  v=$(curl -fsS -m 20 "$AGY_MANIFESTS/linux_${arch}_musl.json" \
+    | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p') || true
+  [[ -n $v ]] || die "问不到 agy 现在的最新版本，这次不发"
+  printf '%s' "$v"
+}
+
 for s in "${svcs[@]}"; do
   log "打镜像 wiib-$s:$hash"
   ctx=$(mktemp -d)
@@ -158,7 +171,11 @@ for s in "${svcs[@]}"; do
   cp "$REL/$s.jar" "$ctx/target/$s.jar"
   build_args=()
   # .env 里写了 WIIB_AGY_INSTALL=true 才往 agent 镜像里装 agy，默认不装
-  [[ $s == agent ]] && build_args+=(--build-arg "INSTALL_AGY=$(env_value WIIB_AGY_INSTALL)")
+  if [[ $s == agent && $(env_value WIIB_AGY_INSTALL) == true ]]; then
+    agy=$(agy_latest)
+    log "agent 镜像里的 agy 用 $agy"
+    build_args+=(--build-arg INSTALL_AGY=true --build-arg "AGY_VERSION=$agy")
+  fi
   docker build "${build_args[@]}" -t "wiib-$s:$hash" "$ctx"
   rm -rf "$ctx"
 done
