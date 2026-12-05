@@ -152,7 +152,7 @@ tool:
     Binance 没返回的那条线列在 unavailable 里，行里就没有它的字段。
     market_snapshot 只给这几个量的最新一个读数，这里给的是它们怎么变的。
 
-  # ---- 财经日历（chat 主 agent 挂；trader 那边是开场白注入，不走工具）----
+  # ---- 财经日历（chat 主 agent 与 trader 唤醒共用；trader 的开场白里另注入一份）----
   econ_calendar: |-
     美国财经日历：库里 TradingView High 级的美国宏观事件，只有美国，没有别的国家。
     不传 indicator：过去 3 天已公布（带实际值）和未来 7 天即将公布的事件。
@@ -191,7 +191,7 @@ tool:
     拿 time 和 now 比：休市时现货指数就是上次收盘价。非官方来源，报价可能延迟最多 15 分钟。
     黄金、原油平台上也有合约（XAUUSDT / CLUSDT），那是平台合约价，用 market_snapshot 查。
 
-  # ---- 资金流（chat 主 agent 挂）：TFTC 的 BTC 现货 ETF 流入 + DefiLlama 的稳定币市值，日频 ----
+  # ---- 资金流（chat 主 agent 与 trader 唤醒共用）：TFTC 的 BTC 现货 ETF 流入 + DefiLlama 的稳定币市值，日频 ----
   fund_flows: |-
     资金面快照，两段，都是日频数据，金额单位百万美元（Musd）：
     - btcSpotEtf：美国 BTC 现货 ETF（TFTC 整理自发行商披露）。updatedThrough 数据截止的交易日；daily 最近 10 个交易日每天净流入；

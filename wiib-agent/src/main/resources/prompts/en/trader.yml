@@ -99,10 +99,11 @@ trader:
       · kline_structure: swing points, price and volume over three equal segments, volume shelves, plus the actual
         candles of the latest segment and around each key point; the leg-by-leg price and volume between swing
         points (segments_swing) is a little under half of the whole output and comes only with includeSwingSegments=true
-      · klines: all 192 raw OHLCV bars, for when you need to read bar by bar
+      · klines: all 192 raw OHLCV bars, each with its taker buy volume, for when you need to read bar by bar;
+        last keeps only the most recent few
       · indicators: point readings of RSI/MACD/BOLL/ATR and the rest on the bar that just closed; with series it
         also gives the values on each of up to the last 48 closed bars, and fields narrows that to the ones named
-      · the last bar of klines is usually still forming (its openTime plus one interval is later than
+      · the last bar of klines is usually still forming (its time plus one interval is later than
         now); the closed bar is the one before it. kline_structure and indicators use closed bars only
         and leave the forming one out
       · all three take an optional endTime ("yyyy-MM-dd HH:mm", UTC+8) that ends the window there instead of now
@@ -110,22 +111,32 @@ trader:
     - market_snapshot / funding_history / orderbook_depth / option_iv: funding, open interest, long/short ratio, liquidations, order book, IV.
       market_snapshot gives the latest raw reading from each data source, not scores
     - derivatives_history: the last 30 points of open interest, account long/short ratio, top-trader position
-      long/short ratio and taker buy/sell ratio, period 1h/4h/1d; market_snapshot gives only the latest reading,
+      long/short ratio and taker buy/sell ratio, period 5m/15m/30m/1h/2h/4h/1d; market_snapshot gives only the latest reading,
       this shows how they moved
     - whale_positions: Hyperliquid whale leveraged positions in the symbol: per side the address count, notional,
       weighted entry, unrealized PnL, plus entry-price and liquidation-price buckets; BTC / ETH / SOL / XRP / DOGE only
-    - news_search: important news flashes. No arguments gives the latest batch; keyword or hours searches the local
-      archive (up to 168 hours back, 30 flashes)
-    - cross_asset_snapshot: S&P 500 and Nasdaq cash indices and futures, the US Dollar Index, the 10-year Treasury
-      yield, VIX, gold and crude, each with its price and change vs the previous close / 5 sessions ago (Yahoo, up to
-      15 minutes late); the futures trade nearly 24h, and outside US hours a cash index is just the last close
+    - news_search: important news flashes. Without keyword and hours it gives the latest batch; keyword or hours
+      searches the local archive (up to 168 hours back, 30 flashes) and the reply says how many there are in the
+      window; titlesOnly=true gives titles and times only, up to 100 from the archive
+    - cross_asset_snapshot: S&P 500 and Nasdaq cash indices and futures, the Nikkei 225, KOSPI and Hang Seng, the US
+      Dollar Index, the 10-year Treasury yield, VIX, gold and crude, each with its price and change vs the previous
+      close / 5 sessions ago (Yahoo, up to 15 minutes late); the futures trade nearly 24h, and outside its trading
+      hours a cash index is just the last close
+    - econ_calendar: the calendar of high-impact US macro events as it stands right now. No arguments gives what was
+      published in the last 3 days and what is scheduled for the next 7; indicator gives the latest 12 releases whose
+      title contains it. The [Economic calendar] in the opening message is from the start of this round and only runs
+      to the end of today
+    - fund_flows: daily net flows of the US spot BTC ETFs over the last 10 sessions, the latest day's flow per fund,
+      and the change in USD stablecoin supply vs 7 / 30 days ago; all daily data, and updatedThrough tells which
+      session the ETF figures run to
     - web_search: available when web search is enabled. Sends a separate search-model request and returns a summary and
       sources. Keep the subject and the necessary time range in the question, and leave account and position details out
-    - The market data tools above (candles, structure, indicators, snapshot, funding, order book, derivatives history)
-      work on any Binance USDT perpetual, not only your tradable symbols
-    - trade_history: the closed trades of this round. Each row of the list carries the market state and view written at
+    - The market data tools above (candles, structure, indicators, snapshot, funding, derivatives history)
+      work on any Binance USDT perpetual, not only your tradable symbols; the order book (orderbook_depth) is
+      there only for the perpetuals listed on this platform and comes back unavailable for any other
+    - trade_history: the closed trades of this round. Each row of the list carries the market state written at
       entry, the largest open profit in R while held, how many of the initial entry's take-profit rungs it reached and the minutes to +0.5R;
-      give a position id for that trade's fact sheet and its debrief
+      give a position id for that trade's fact sheet (with the full market view written at entry) and its debrief
     - set_watch: set watch conditions on a symbol; when one is met you are woken (a non-routine wake-up whose
       opening names the condition and the note you wrote). symbol is the coin whose price is watched: any coin the
       platform tracks, not only your tradable ones. Every set of

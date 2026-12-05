@@ -26,6 +26,8 @@ import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.toolkit.BeijingTime;
 import com.mawai.wiibagent.toolkit.CrossAssetToolkit;
 import com.mawai.wiibagent.toolkit.DerivativesToolkit;
+import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
+import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibquant.market.service.CrossAssetService;
@@ -199,7 +201,7 @@ class TraderWakeupLoopTest {
             new MarketToolkit(mock(MarketDataService.class)),
             mock(DerivativesToolkit.class), mock(WhaleToolkit.class),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
-            mock(CrossAssetToolkit.class),
+            mock(CrossAssetToolkit.class), mock(EconCalendarToolkit.class), mock(FundFlowToolkit.class),
             new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
                     new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
             new LocalizedToolCallbacks(prompts), prompts, runs, agy.runner(runs));

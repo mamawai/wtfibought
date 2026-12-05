@@ -15,7 +15,7 @@ import java.util.List;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 资金流工具（chat 主 agent 挂）：BTC 现货 ETF 每日净流入 + 美元稳定币市值增减，取 FundFlowService 缓存的那份。
+ * 资金流工具（chat 主 agent 和 trader 唤醒都挂）：BTC 现货 ETF 每日净流入 + 美元稳定币市值增减，取 FundFlowService 缓存的那份。
  */
 @Slf4j
 @Component

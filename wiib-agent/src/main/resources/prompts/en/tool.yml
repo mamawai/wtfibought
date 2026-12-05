@@ -197,7 +197,7 @@ tool:
     A series Binance did not return is listed in `unavailable` and its fields are missing from the
     rows. market_snapshot gives only the latest reading of these; this gives how they moved.
 
-  # ---- Economic calendar (on the chat main agent; the trader gets it injected into its opening message, not as a tool) ----
+  # ---- Economic calendar (shared by the chat main agent and trader wake-ups; the trader also gets one injected into its opening message) ----
   econ_calendar: |-
     US macro economic calendar: TradingView high-impact US events only, no other countries.
     Without indicator: events published in the last 3 days (with actual values) and scheduled in the
@@ -249,7 +249,7 @@ tool:
     Gold and oil also trade as platform contracts (XAUUSDT / CLUSDT); that is the platform contract
     price, looked up with market_snapshot.
 
-  # ---- Money flows (on the chat main agent): TFTC's BTC spot ETF flows + DefiLlama's stablecoin supply, daily ----
+  # ---- Money flows (shared by the chat main agent and trader wake-ups): TFTC's BTC spot ETF flows + DefiLlama's stablecoin supply, daily ----
   fund_flows: |-
     Money-flow snapshot, two parts, both daily data (amounts in millions of USD, "Musd"):
     - btcSpotEtf: US spot Bitcoin ETFs (TFTC, compiled from issuer disclosures). updatedThrough = the

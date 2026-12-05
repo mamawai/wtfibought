@@ -17,6 +17,8 @@ import com.mawai.wiibagent.i18n.PromptI18nAssertions;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.toolkit.CrossAssetToolkit;
 import com.mawai.wiibagent.toolkit.DerivativesToolkit;
+import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
+import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
@@ -43,7 +45,9 @@ import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
+import com.mawai.wiibquant.mapper.EconCalendarMapper;
 import com.mawai.wiibquant.market.service.CrossAssetService;
+import com.mawai.wiibquant.market.service.FundFlowService;
 import com.mawai.wiibquant.market.service.KlineFetcher;
 import com.mawai.wiibquant.market.service.MarketDataService;
 import com.mawai.wiibquant.market.service.NewsCache;
@@ -101,6 +105,7 @@ class TraderToolI18nTest {
             new WhaleToolkit(mock(WhaleQueryService.class)),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             new CrossAssetToolkit(mock(CrossAssetService.class)),
+            new EconCalendarToolkit(mock(EconCalendarMapper.class)), new FundFlowToolkit(mock(FundFlowService.class)),
             debriefToolkit, new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns(), mock(AgyRunner.class));
 
     /** 只做反射扫描的壳：工具方法一个都不会被调起来，依赖给 null 即可 */
@@ -125,6 +130,8 @@ class TraderToolI18nTest {
                         new DerivativesToolkit(mock(MarketDataService.class)),
                         new WhaleToolkit(mock(WhaleQueryService.class)),
                         new CrossAssetToolkit(mock(CrossAssetService.class)),
+                        new EconCalendarToolkit(mock(EconCalendarMapper.class)),
+                        new FundFlowToolkit(mock(FundFlowService.class)),
                         new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class))
                                 .boundTo(AgentLang.EN),
                         debriefToolkit.tradeHistoryFor(trader, AgentLang.EN)))

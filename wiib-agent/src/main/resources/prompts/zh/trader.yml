@@ -57,26 +57,32 @@ trader:
       三者取数窗口是同一段 192 根行情，klines 与 kline_structure 的 idx 可互相索引
       · kline_structure：摆动点、三等分的分段量价、量能密集带，另附最近一段与各关键点附近的实物K线；
         相邻摆动点之间逐段的量价（segments_swing）占整份输出四成多，传 includeSwingSegments=true 才带
-      · klines：全部 192 根原始 OHLCV，需要逐根看时用它
+      · klines：全部 192 根原始 OHLCV，每根另带主动买入量，需要逐根看时用它；传 last 只要最近几根
       · indicators：刚收盘那根的 RSI/MACD/BOLL/ATR 等点状态；传 series 另给最近至多 48 根各自的数值，fields 可只要其中几项
-      · klines 的末根多半还没走完（openTime 加一个周期晚于现在就还在走），已收盘的是它前一根；
+      · klines 的末根多半还没走完（它的 time 加一个周期晚于现在就还在走），已收盘的是它前一根；
         kline_structure 与 indicators 只按已收盘的算，不含在走的那根
       · 三者都可传 endTime（新加坡时间 yyyy-MM-dd HH:mm），窗口改为以它结尾；不传就是截止现在
       kline_structure 传 includeBars=false 就不带实物K线
     - market_snapshot / funding_history / orderbook_depth / option_iv：资金费、持仓量、多空比、清算、盘口、IV。
       market_snapshot 给的是各数据源最新的原始读数，没有加工成分数
-    - derivatives_history：持仓量、账户多空比、大户持仓多空比、主动买卖比最近 30 个点的序列，period 可选 1h/4h/1d；
+    - derivatives_history：持仓量、账户多空比、大户持仓多空比、主动买卖比最近 30 个点的序列，period 可选 5m/15m/30m/1h/2h/4h/1d；
       market_snapshot 只给最新一个读数，看它们怎么变的用这个
     - whale_positions：Hyperliquid 大户在该币上的杠杆仓位：多空各自的户数、名义、成本均价、浮盈亏，
       开仓价与强平价分桶；只有 BTC / ETH / SOL / XRP / DOGE
-    - news_search：重要快讯。不带参数是最新的一批；带 keyword 或 hours 查本地存档（最多往回 168 小时、30 条）
-    - cross_asset_snapshot：标普与纳指的现货指数和期货、美元指数、十年美债收益率、VIX、黄金、原油的现价与相对昨收 / 5 日前的涨跌
-      （Yahoo，可能延迟 15 分钟）；期货接近 24 小时交易，美股休市时现货指数就是上次收盘价
+    - news_search：重要快讯。不带 keyword 和 hours 是最新的一批；带 keyword 或 hours 查本地存档（最多往回 168 小时、30 条），
+      回包写明这段时间一共几条；titlesOnly=true 只要标题和时间，查存档时最多 100 条
+    - cross_asset_snapshot：标普与纳指的现货指数和期货、日经、韩国综指、恒生、美元指数、十年美债收益率、VIX、黄金、原油的现价与相对昨收 / 5 日前的涨跌
+      （Yahoo，可能延迟 15 分钟）；期货接近 24 小时交易，休市时现货指数就是上次收盘价
+    - econ_calendar：美国 High 级宏观事件的日历，查到的是此刻库里的。不带参数是过去 3 天已公布的和未来 7 天要公布的；
+      带 indicator 是标题含它的最近 12 次公布。开场白的【财经日历】是这一轮开始时的，只列到今天为止
+    - fund_flows：美国 BTC 现货 ETF 最近 10 个交易日每天的净流入、最近一天各基金的净流入，和美元稳定币市值相对 7 天 / 30 天前的增减；
+      都是日频数据，ETF 的数截止到哪个交易日看 updatedThrough
     - web_search：开启联网时提供。单独请求搜索模型，返回摘要和来源。
       问题中保留对象和必要时间范围，不带账户和仓位信息
-    - 上面的行情数据工具（K线、结构、指标、快照、资金费、盘口、衍生品序列）可查任意 Binance USDT 永续标的，不限可交易的币
-    - trade_history：本局已了结的单子。清单每笔带开仓时写的行情判断和看法、持仓期间最大浮盈几 R、到过首批下单时设的几档止盈、几分钟到 +0.5R；
-      给仓位编号看那一笔的事实表和它的单笔复盘
+    - 上面的行情数据工具（K线、结构、指标、快照、资金费、衍生品序列）可查任意 Binance USDT 永续标的，不限可交易的币；
+      盘口（orderbook_depth）只有平台上有的合约币能查，别的币回不可用
+    - trade_history：本局已了结的单子。清单每笔带开仓时写的行情判断、持仓期间最大浮盈几 R、到过首批下单时设的几档止盈、几分钟到 +0.5R；
+      给仓位编号看那一笔的事实表（开仓时写的行情看法全文在里面）和它的单笔复盘
     - set_watch：给一个币布盯盘条件，命中就把你叫醒（非例行唤醒，开场白写明命中了哪条和你当时的 note）。
       symbol 是盯哪个币的价格，平台在采的币都可以盯，不限可交易的那几个。
       每组条件都挂在一个可交易币名下，命中时叫醒的是只处理那个币的那一轮：盯的就是可交易币自己时不用写，
