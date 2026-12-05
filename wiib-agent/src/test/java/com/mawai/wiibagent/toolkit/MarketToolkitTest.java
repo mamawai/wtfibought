@@ -7,6 +7,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Map;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -37,23 +39,54 @@ class MarketToolkitTest {
                 .doesNotContain("lsrExtreme").doesNotContain("liquidationPressure").doesNotContain("regime");
     }
 
+    /** 一个到期日四档（现价 65000）：平值 call 和 put、虚值 6% 多的 call 和 put 各一档 */
+    private static String expiryRows(String expiry, double atmIv, double otmCallIv, double otmPutIv) {
+        return String.join(",",
+                "{\"instrument_name\":\"BTC-" + expiry + "-65000-C\",\"mark_iv\":" + atmIv + ",\"underlying_price\":65000}",
+                "{\"instrument_name\":\"BTC-" + expiry + "-65000-P\",\"mark_iv\":" + atmIv + ",\"underlying_price\":65000}",
+                "{\"instrument_name\":\"BTC-" + expiry + "-69000-C\",\"mark_iv\":" + otmCallIv + ",\"underlying_price\":65000}",
+                "{\"instrument_name\":\"BTC-" + expiry + "-61000-P\",\"mark_iv\":" + otmPutIv + ",\"underlying_price\":65000}");
+    }
+
+    /** 按到期日一行行给：交割时刻（新加坡时间）、还剩几天、平值 IV、虚值价差；一天内交割的不出 */
     @Test
-    void optionIvOutputsSummary() {
-        when(dataService.assemble("BTCUSDT")).thenReturn(assemblyWithSnapshot());
+    void optionIvListsEachExpiry() {
+        String book = "{\"result\":[" + String.join(",", expiryRows("22SEP26", 40, 41, 42),
+                expiryRows("23SEP26", 48.04, 50, 60.126), expiryRows("30SEP26", 55, 54, 58)) + "]}";
+        // 09-21 20:00 UTC：22 日 08:00 交割只剩 12 小时，不出；23 日还剩 1.5 天，30 日还剩 8.5 天
+        when(dataService.assemble("BTCUSDT")).thenReturn(
+                TestAssemblies.withOptionBook(52.0, 48.0, book, Instant.parse("2026-09-21T20:00:00Z")));
+
+        JsonNode out = MAPPER.readTree(toolkit.optionIv("BTCUSDT"));
+
+        assertThat(out.get("dvolIndex").asDouble()).isEqualTo(52.0);
+        assertThat(out.has("ivSummary")).isFalse();
+        assertThat(out.get("expiries")).hasSize(2);
+        assertThat(out.get("expiries").get(0).toString()).isEqualTo(
+                "{\"expiry\":\"2026-09-23 16:00\",\"daysToExpiry\":1.5,\"atmIv\":48.0,\"otmSkew\":-10.13}");
+        assertThat(out.get("expiries").get(1).toString()).isEqualTo(
+                "{\"expiry\":\"2026-09-30 16:00\",\"daysToExpiry\":8.5,\"atmIv\":55.0,\"otmSkew\":-4.00}");
+    }
+
+    /** 快照没取到现价：认不出哪档是平值，到期日不出，DVOL 照给，不整个报失败 */
+    @Test
+    void optionIvWithoutLastPriceStillGivesDvol() {
+        String book = "{\"result\":[" + expiryRows("30SEP26", 55, 54, 58) + "]}";
+        when(dataService.assemble("BTCUSDT")).thenReturn(TestAssemblies.withoutLastPrice(52.0, book));
 
         String json = toolkit.optionIv("BTCUSDT");
 
-        assertThat(json).contains("DVOL=52").contains("\"dvolIndex\":52.0");
+        assertThat(json).contains("\"dvolIndex\":52.0").contains("\"expiries\":[]");
     }
 
-    /** SOL/XRP 只有期权簿没有 DVOL：不许出 DVOL=0.0 或 dvolIndex:0 让模型当成读数 */
+    /** SOL/XRP 只有期权簿没有 DVOL：不许出 dvolIndex:0 让模型当成读数；没有期权的币到期日是空的 */
     @Test
     void optionIvWithoutDvolOmitsIt() {
         when(dataService.assemble("SOLUSDT")).thenReturn(TestAssemblies.withIv(0, 78.2));
 
         String json = toolkit.optionIv("SOLUSDT");
 
-        assertThat(json).contains("ATM_IV=78.2").doesNotContain("DVOL").doesNotContain("dvolIndex");
+        assertThat(json).doesNotContain("dvolIndex").contains("\"expiries\":[]");
     }
 
     @Test

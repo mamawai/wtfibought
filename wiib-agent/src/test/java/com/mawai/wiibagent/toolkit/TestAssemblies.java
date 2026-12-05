@@ -25,8 +25,23 @@ final class TestAssemblies {
 
     /** 期权面可调的版本：dvolIndex=0 模拟 SOL/XRP 这类只有期权簿、没有 DVOL 的币 */
     static MarketAssembly withIv(double dvolIndex, double atmIv) {
+        return withOptionBook(dvolIndex, atmIv, null, Instant.now());
+    }
+
+    /** 带期权簿原文的版本：option_iv 按它逐个到期日出读数，assembledAt 定这份数据是什么时候取的；现价是 65000 */
+    static MarketAssembly withOptionBook(double dvolIndex, double atmIv, String optionBook, Instant assembledAt) {
+        return build(new BigDecimal("65000"), dvolIndex, atmIv, optionBook, assembledAt);
+    }
+
+    /** 有期权簿、但快照没取到现价的版本 */
+    static MarketAssembly withoutLastPrice(double dvolIndex, String optionBook) {
+        return build(null, dvolIndex, 0, optionBook, Instant.now());
+    }
+
+    private static MarketAssembly build(BigDecimal lastPrice, double dvolIndex, double atmIv,
+                                        String optionBook, Instant assembledAt) {
         FeatureSnapshot s = new FeatureSnapshot(
-                "BTCUSDT", LocalDateTime.now(), new BigDecimal("65000"),
+                "BTCUSDT", LocalDateTime.now(), lastPrice,
                 null, null, 4.2,
                 72, "Greed", new BigDecimal("350"),
                 dvolIndex, atmIv, -0.05, 0.02, null);
@@ -34,8 +49,9 @@ final class TestAssemblies {
         ObjectNode readings = MAPPER.createObjectNode();
         readings.putObject("accountLongShort").put("ratio", new BigDecimal("1.13"));
         readings.putObject("liquidations").putObject("last30m").put("longUsd", 562).put("shortUsd", 99).put("count", 4);
-        return new MarketAssembly("BTCUSDT", true, Map.of(),
+        return new MarketAssembly("BTCUSDT", true,
+                optionBook == null ? Map.of() : Map.of("option_book_summary", optionBook),
                 Map.of("price_change_map", Map.of("24h", "+2.3%"), "readings", readings),
-                s, Instant.now());
+                s, assembledAt);
     }
 }

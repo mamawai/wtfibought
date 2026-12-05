@@ -279,35 +279,20 @@ public final class BuildFeaturesBuilder {
             double spot = lastPrice.doubleValue();
             if (spot <= 0) return empty;
 
-            // 解析统一走 DeribitOptionBook(日期格式坑见其注释)；
+            // 解析和各到期日的读数统一走 DeribitOptionBook(日期格式坑见其注释)；
             // 一天内交割的不要：临近交割 IV 不稳，每天 08:00 UTC 换到下一个到期日时读数还会突跳。
-            // 再只留合约数足够的到期日，取近月/次近月
-            List<List<DeribitOptionBook.Quote>> groups = DeribitOptionBook.parse(bookSummaryJson)
-                    .expiringAfter(now.plus(Duration.ofDays(1))).values().stream()
-                    .filter(g -> g.size() >= 4)
-                    .toList();
-            if (groups.isEmpty()) return empty;
+            // 取近月/次近月
+            List<DeribitOptionBook.ExpiryIv> expiries = DeribitOptionBook.parse(bookSummaryJson)
+                    .expiryIvs(spot, now.plus(Duration.ofDays(1)));
+            if (expiries.isEmpty()) return empty;
 
-            List<DeribitOptionBook.Quote> nearOptions = groups.getFirst();
-
-            // ATM IV: strike 最接近 spot 的 call
-            double atmIv = DeribitOptionBook.atmCallIv(nearOptions, spot);
-
-            // 25d skew 近似: OTM 5-8% 区间
-            double otmLow = spot * 1.05, otmHigh = spot * 1.08;
-            double otmPutLow = spot * 0.92, otmPutHigh = spot * 0.95;
-            double callIv = nearOptions.stream()
-                    .filter(o -> o.call() && o.strike() >= otmLow && o.strike() <= otmHigh)
-                    .mapToDouble(DeribitOptionBook.Quote::markIv).average().orElse(0);
-            double putIv = nearOptions.stream()
-                    .filter(o -> !o.call() && o.strike() >= otmPutLow && o.strike() <= otmPutHigh)
-                    .mapToDouble(DeribitOptionBook.Quote::markIv).average().orElse(0);
-            double skew25d = (callIv > 0 && putIv > 0) ? callIv - putIv : 0;
+            double atmIv = expiries.getFirst().atmIv();
+            double skew25d = expiries.getFirst().otmSkew();
 
             // term structure slope
             double termSlope = 0;
-            if (groups.size() >= 2) {
-                double farAtmIv = DeribitOptionBook.atmCallIv(groups.get(1), spot);
+            if (expiries.size() >= 2) {
+                double farAtmIv = expiries.get(1).atmIv();
                 if (atmIv > 0 && farAtmIv > 0) {
                     termSlope = farAtmIv - atmIv;
                 }

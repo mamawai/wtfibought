@@ -30,6 +30,8 @@ public final class DeribitOptionBook {
 
     /** Deribit 期权统一在到期日 08:00 UTC 交割 */
     private static final LocalTime EXPIRY_TIME_UTC = LocalTime.of(8, 0);
+    /** 合约数不到这么多的到期日不出读数 */
+    private static final int MIN_QUOTES = 4;
 
     /** 单档报价。call=false 即 put。 */
     public record Quote(double strike, boolean call, double markIv) {}
@@ -108,11 +110,46 @@ public final class DeribitOptionBook {
     public TreeMap<LocalDate, List<Quote>> expiringAfter(Instant cutoff) {
         TreeMap<LocalDate, List<Quote>> out = new TreeMap<>();
         byExpiry.forEach((date, quotes) -> {
-            if (date.atTime(EXPIRY_TIME_UTC).toInstant(ZoneOffset.UTC).isAfter(cutoff)) {
+            if (settlesAt(date).isAfter(cutoff)) {
                 out.put(date, quotes);
             }
         });
         return out;
+    }
+
+    /**
+     * 一个到期日的隐含波动率读数。
+     *
+     * @param settlesAt 交割时刻
+     * @param atmIv     行权价最接近现价的 call 的 IV
+     * @param otmSkew   虚值 5%~8% 的 call IV 均值减虚值 5%~8% 的 put IV 均值（正＝call 更贵）；哪一边没有档位就是 0
+     */
+    public record ExpiryIv(LocalDate expiry, Instant settlesAt, double atmIv, double otmSkew) {
+    }
+
+    /** 交割时刻晚于 cutoff、合约数够的各到期日的读数，近的在前 */
+    public List<ExpiryIv> expiryIvs(double spot, Instant cutoff) {
+        List<ExpiryIv> out = new ArrayList<>();
+        expiringAfter(cutoff).forEach((date, quotes) -> {
+            if (quotes.size() >= MIN_QUOTES) {
+                out.add(new ExpiryIv(date, settlesAt(date), atmCallIv(quotes, spot), otmSkew(quotes, spot)));
+            }
+        });
+        return out;
+    }
+
+    private static Instant settlesAt(LocalDate expiry) {
+        return expiry.atTime(EXPIRY_TIME_UTC).toInstant(ZoneOffset.UTC);
+    }
+
+    private static double otmSkew(Collection<Quote> quotes, double spot) {
+        double callIv = quotes.stream()
+                .filter(q -> q.call() && q.strike() >= spot * 1.05 && q.strike() <= spot * 1.08)
+                .mapToDouble(Quote::markIv).average().orElse(0);
+        double putIv = quotes.stream()
+                .filter(q -> !q.call() && q.strike() >= spot * 0.92 && q.strike() <= spot * 0.95)
+                .mapToDouble(Quote::markIv).average().orElse(0);
+        return callIv > 0 && putIv > 0 ? callIv - putIv : 0;
     }
 
     /** 组内 strike 最接近 spot 的 call 的 mark_iv；无 call 返回 0。 */

@@ -79,11 +79,11 @@ tool:
     Coverage: BTC/ETH have the DVOL index plus ATM IV; SOL/XRP have ATM IV only
     (USDC-settled options, no DVOL); other symbols have no option data.
     - dvolIndex: Deribit's 30-day implied volatility index (annualized %), present only for BTC/ETH
-    - ivSummary: ATM_IV = mark IV of the call nearest the money in the nearest expiry
-      more than a day away, annualized %;
-      25d_skew = avg IV of calls 5-8% OTM minus avg IV of puts 5-8% OTM
-      (positive = calls richer; 0 = not enough strikes to compute);
-      term_slope = ATM IV of the next expiry minus the nearest (positive = further expiry priced higher)
+    - expiries: every expiry more than a day away, nearest first, one row each; empty for a symbol
+      with no options. expiry = settlement time (UTC+8); daysToExpiry = days left until then;
+      atmIv = mark IV of the call nearest the money in that expiry, annualized %;
+      otmSkew = avg IV of calls 5-8% OTM minus avg IV of puts 5-8% OTM (positive = calls richer),
+      picked by moneyness, not 25-delta; the field is absent when there are not enough strikes
 
   funding_history: |-
     Get recent funding rate history (last 30 settlements; the interval is per contract, 8h for

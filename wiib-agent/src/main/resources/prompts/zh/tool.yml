@@ -67,9 +67,11 @@ tool:
     获取标的在 Deribit 的期权隐含波动率上下文。
     覆盖范围：BTC/ETH 有 DVOL 指数与 ATM IV；SOL/XRP 只有 ATM IV（USDC 结算期权，没有 DVOL）；其他币没有期权数据。
     - dvolIndex：Deribit 的 30 天隐含波动率指数（年化 %），只有 BTC/ETH 有这个字段
-    - ivSummary：ATM_IV＝距交割一天以上的最近到期日里，最接近平值的 call 的隐含波动率（年化 %）；
-      25d_skew＝虚值 5%~8% 的 call IV 均值 − 虚值 5%~8% 的 put IV 均值（正＝call 更贵；0＝档位不够算不出）；
-      term_slope＝次近到期日 ATM IV − 最近到期日 ATM IV（正＝远期定价更高）
+    - expiries：距交割一天以上的各到期日，近的在前，一个到期日一行；没有期权的币是空的。
+      expiry 交割时刻（新加坡时间）；daysToExpiry 离交割还有几天；
+      atmIv＝这个到期日里最接近平值的 call 的隐含波动率（年化 %）；
+      otmSkew＝虚值 5%~8% 的 call IV 均值 − 虚值 5%~8% 的 put IV 均值（正＝call 更贵），是按虚值幅度取的档，不是 25 delta；
+      档位不够算不出时没有这个字段
 
   funding_history: |-
     获取永续合约最近的资金费率历史（最近 30 次结算；结算间隔各合约不同，多数 8 小时，也有 4 小时、1 小时的），

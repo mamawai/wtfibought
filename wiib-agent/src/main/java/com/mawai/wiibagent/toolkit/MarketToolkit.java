@@ -1,4 +1,5 @@
 package com.mawai.wiibagent.toolkit;
+import com.mawai.wiibquant.market.service.DeribitOptionBook;
 import com.mawai.wiibquant.market.service.MarketAssembly;
 import com.mawai.wiibquant.market.service.MarketDataService;
 
@@ -10,6 +11,13 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -67,8 +75,29 @@ public class MarketToolkit {
         if (a.snapshot().dvolIndex() > 0) {
             out.put("dvolIndex", a.snapshot().dvolIndex());
         }
-        out.put("ivSummary", a.snapshot().toIvSummary("no data"));
+        // 各到期日的读数，近的在前；一天内交割的不出，没有期权的币是空的
+        Instant now = a.assembledAt();
+        ArrayNode expiries = out.putArray("expiries");
+        // 没取到现价就认不出哪档是平值，到期日不出，DVOL 照给
+        BigDecimal lastPrice = a.snapshot().lastPrice();
+        List<DeribitOptionBook.ExpiryIv> readings = lastPrice == null || lastPrice.signum() <= 0 ? List.of()
+                : DeribitOptionBook.parse((String) a.rawData().get("option_book_summary"))
+                        .expiryIvs(lastPrice.doubleValue(), now.plus(Duration.ofDays(1)));
+        for (DeribitOptionBook.ExpiryIv e : readings) {
+            ObjectNode row = expiries.addObject();
+            row.put("expiry", BeijingTime.format(e.settlesAt().toEpochMilli()));
+            row.put("daysToExpiry", round(Duration.between(now, e.settlesAt()).toMinutes() / 1440.0, 1));
+            row.put("atmIv", round(e.atmIv(), 1));
+            // 虚值档位不够算不出的不出这个字段，0 不是读数
+            if (e.otmSkew() != 0) {
+                row.put("otmSkew", round(e.otmSkew(), 2));
+            }
+        }
         return MAPPER.writeValueAsString(out);
+    }
+
+    private static BigDecimal round(double v, int scale) {
+        return BigDecimal.valueOf(v).setScale(scale, RoundingMode.HALF_UP);
     }
 
     @Tool(name = "funding_history")
