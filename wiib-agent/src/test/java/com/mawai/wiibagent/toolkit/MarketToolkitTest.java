@@ -77,15 +77,18 @@ class MarketToolkitTest {
     /** 熔断期两边都只剩过期缓存时工具仍要能正常作答——这是本次改动要救的那条路，也是三个契约字段的锁 */
     @Test
     void 历史与资金费上下文都在时输出完整() {
-        when(dataService.fundingHistory("BTCUSDT")).thenReturn("[{\"fundingTime\":1,\"fundingRate\":\"0.0001\"}]");
+        // 2025-09-04 16:00 / 2025-09-05 00:00 新加坡时间
+        when(dataService.fundingHistory("BTCUSDT"))
+                .thenReturn("[{\"fundingTime\":1756972800000,\"fundingRate\":\"0.0001\"}]");
         when(dataService.premiumIndex("BTCUSDT"))
-                .thenReturn("{\"nextFundingTime\":2,\"lastFundingRate\":\"0.0002\",\"markPrice\":\"100\"}");
+                .thenReturn("{\"nextFundingTime\":1757001600000,\"lastFundingRate\":\"0.0002\",\"markPrice\":\"100\"}");
 
         String json = toolkit.fundingHistory("BTCUSDT");
 
-        // 三个字段的名字和取值都钉住：数据源刚被换掉，换错了模型是看不出来的
+        // 三个字段的名字和取值都钉住：数据源刚被换掉，换错了模型是看不出来的；时刻给的是新加坡时间
         assertThat(json).contains("\"available\":true")
-                .contains("\"nextFundingTime\":2")
+                .contains("\"time\":\"2025-09-04 16:00\"")
+                .contains("\"nextFundingTime\":\"2025-09-05 00:00\"")
                 .contains("\"lastFundingRate\":\"0.0002\"")
                 .contains("\"markPrice\":\"100\"");
     }

@@ -88,7 +88,7 @@ tool:
   funding_history: |-
     Get recent funding rate history (last 30 settlements; the interval is per contract, 8h for
     most, 4h or 1h for some) plus the next funding time and current mark price for a crypto
-    perpetual symbol. Rates are raw decimals per settlement: 0.0001 = 0.01%.
+    perpetual symbol; times are UTC+8. Rates are raw decimals per settlement: 0.0001 = 0.01%.
     A positive rate means longs pay shorts, a negative one the reverse.
 
   orderbook_depth: |-

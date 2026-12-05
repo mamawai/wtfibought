@@ -615,6 +615,32 @@ class TradeToolsTest {
         assertThat(book.closePosition(5L, 0.01, "到目标位")).doesNotContain("REJECTED");
     }
 
+    /** get_account 里止损、止盈单的挂单时刻是新加坡时间的字符串：仓位上的和挂单上带的一样 */
+    @Test
+    void getAccountShowsProtectionTimesInSingaporeTime() {
+        TradeTools book = roundTools(null, new AccountGate());
+        FuturesPositionDTO position = btcLong("0.01");
+        FuturesStopLoss held = new FuturesStopLoss("s1", new BigDecimal("95000"), new BigDecimal("0.01"));
+        held.setCreatedAt(1794283200000L);
+        position.setStopLosses(List.of(held));
+        FuturesOrderResponse order = new FuturesOrderResponse();
+        order.setOrderId(77L);
+        order.setSymbol("BTCUSDT");
+        FuturesTakeProfit resting = new FuturesTakeProfit("t9", new BigDecimal("110000"), new BigDecimal("0.01"));
+        resting.setCreatedAt(1794283200000L);
+        order.setTakeProfits(List.of(resting));
+        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(position));
+        when(simTradeClient.getBalanceDetail(99L)).thenReturn(Map.of("balance", "10000", "frozenBalance", "0", "equity", "10000"));
+        when(simTradeClient.getPendingOrders(99L, null)).thenReturn(List.of(order));
+
+        JsonNode account = MAPPER.readTree(book.getAccount());
+
+        assertThat(account.get("positions").get(0).get("stopLosses").get(0).get("createdAt").asString())
+                .isEqualTo("2026-11-10 12:00");
+        assertThat(account.get("pendingOrders").get(0).get("takeProfits").get(0).get("createdAt").asString())
+                .isEqualTo("2026-11-10 12:00");
+    }
+
     /** 别的轮只给 BTC 的条件加了预案（价位、备注都没变）：动 BTC 之前照样看得出变了，说明里带着那条预案 */
     @Test
     void presetAddedToAWatchCountsAsAChange() {

@@ -83,7 +83,7 @@ public class MarketToolkit {
             ArrayNode compact = MAPPER.createArrayNode();
             for (JsonNode h : MAPPER.readValue(raw, ArrayNode.class)) {
                 ObjectNode row = MAPPER.createObjectNode();
-                row.put("time", h.hasNonNull("fundingTime") ? h.get("fundingTime").asLong() : null);
+                row.put("time", h.hasNonNull("fundingTime") ? BeijingTime.format(h.get("fundingTime").asLong()) : null);
                 row.put("rate", h.path("fundingRate").asString(null));
                 compact.add(row);
             }
@@ -95,7 +95,8 @@ public class MarketToolkit {
                 return errorJson("funding data unavailable");
             }
             JsonNode premium = MAPPER.readTree(premiumRaw);
-            out.put("nextFundingTime", premium.hasNonNull("nextFundingTime") ? premium.get("nextFundingTime").asLong() : null);
+            out.put("nextFundingTime", premium.hasNonNull("nextFundingTime")
+                    ? BeijingTime.format(premium.get("nextFundingTime").asLong()) : null);
             out.put("lastFundingRate", premium.path("lastFundingRate").asString(null));
             out.put("markPrice", premium.path("markPrice").asString(null));
             return MAPPER.writeValueAsString(out);

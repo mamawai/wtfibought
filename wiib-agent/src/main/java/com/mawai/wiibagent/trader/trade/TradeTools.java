@@ -270,8 +270,8 @@ public class TradeTools {
             row.put("margin", p.getMargin());
             row.put("unrealizedPnl", p.getUnrealizedPnl());
             row.put("liquidationPrice", p.getLiquidationPrice());
-            row.set("stopLosses", MAPPER.valueToTree(p.getStopLosses()));
-            row.set("takeProfits", MAPPER.valueToTree(p.getTakeProfits()));
+            row.set("stopLosses", protections(p.getStopLosses()));
+            row.set("takeProfits", protections(p.getTakeProfits()));
             row.put("lossAtStopPctOfEquity", pctOfEquity(StopOrders.lossAtStops(p), equity));
             ps.add(row);
         }
@@ -281,6 +281,8 @@ public class TradeTools {
         for (int i = 0; i < pending.size(); i++) {
             FuturesOrderResponse order = pending.get(i);
             ObjectNode row = (ObjectNode) orders.get(i);
+            row.set("stopLosses", protections(order.getStopLosses()));
+            row.set("takeProfits", protections(order.getTakeProfits()));
             row.put("lossAtStopPctOfEquity", pctOfEquity(StopOrders.lossAtStops(order), equity));
         }
         out.set("pendingOrders", orders);
@@ -304,6 +306,20 @@ public class TradeTools {
 
     private static BigDecimal decimal(Object v) {
         return v == null ? null : new BigDecimal(String.valueOf(v));
+    }
+
+    /** 仓位或挂单上带的止损、止盈单，挂单时刻换成新加坡时间；一张没带是 null */
+    private static ArrayNode protections(List<?> orders) {
+        if (orders == null) {
+            return null;
+        }
+        ArrayNode rows = MAPPER.valueToTree(orders);
+        rows.forEach(row -> {
+            if (row.hasNonNull("createdAt")) {
+                ((ObjectNode) row).put("createdAt", BeijingTime.format(row.get("createdAt").asLong()));
+            }
+        });
+        return rows;
     }
 
     @Tool(name = "open_position")
