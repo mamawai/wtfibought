@@ -10,7 +10,8 @@ export const TRADE_TOOLS = [
 ] as const;
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
-  'derivatives_history', 'whale_positions', 'news_search', 'cross_asset_snapshot', 'web_search', 'trade_history',
+  'derivatives_history', 'whale_positions', 'news_search', 'cross_asset_snapshot', 'econ_calendar', 'fund_flows',
+  'web_search', 'trade_history',
 ] as const;
 
 /** 工具 id → 词表 key（存 key 不存文案：模块级常量只算一次，切语言不会失效） */
@@ -22,7 +23,8 @@ const TOOL_KEY: Record<string, string> = {
   indicators: 'tool.indicators', market_snapshot: 'tool.marketSnapshot', funding_history: 'tool.fundingHistory',
   orderbook_depth: 'tool.orderbookDepth', option_iv: 'tool.optionIv', news_search: 'tool.newsSearch',
   derivatives_history: 'tool.derivativesHistory', whale_positions: 'tool.whalePositions',
-  cross_asset_snapshot: 'tool.crossAssetSnapshot', web_search: 'tool.webSearch',
+  cross_asset_snapshot: 'tool.crossAssetSnapshot', econ_calendar: 'tool.econCalendar', fund_flows: 'tool.fundFlows',
+  web_search: 'tool.webSearch',
   // 用 agy 跑的 trader，联网搜索是 agy 自带的这个
   search_web: 'tool.webSearch',
   // 不是模型调的工具：预案命中后平台执行的那一下，时间线上按一条动作显示
@@ -237,8 +239,8 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
     case 'klines':
     case 'indicators':
     case 'kline_structure': {
-      // 根数是模型自己加的参数，后端这三个工具都固定取 192 根；给了才拼上
-      const n = g('limit') || g('bars');
+      // klines 的 last 是只要最近几根；limit / bars 是模型自己加的参数，后端不认。给了才拼上
+      const n = g('last') || g('limit') || g('bars');
       return [[g('symbol'), g('interval')].filter(Boolean).join(' '),
         n && i18n.t('ai:live.bars', { count: Number(n) }),
         // indicators 要了最近几根的序列
@@ -249,16 +251,25 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
     case 'market_snapshot':
     case 'option_iv':
     case 'funding_history':
-    case 'orderbook_depth':
-    case 'whale_positions':
       return g('symbol');
+    case 'orderbook_depth':
+      // step 是点名的价格单位，没点就是默认的
+      return [g('symbol'), g('step')].filter(Boolean).join(' · ');
+    case 'whale_positions':
+      // liqRangePct 是强平分桶看现价上下多远
+      return [g('symbol'), g('liqRangePct') && `±${g('liqRangePct')}%`].filter(Boolean).join(' · ');
     case 'news_search':
-      return [g('keyword'), g('hours') && `${g('hours')}h`].filter(Boolean).join(' · ');
+      return [g('keyword'), g('hours') && `${g('hours')}h`,
+        args.titlesOnly === true && i18n.t('ai:live.titlesOnly')].filter(Boolean).join(' · ');
     case 'web_search':
     case 'search_web':
       return g('query');
     case 'cross_asset_snapshot':
+    case 'fund_flows':
       return '';
+    case 'econ_calendar':
+      // 点了指标看它的历次公布，没点是前后几天的日历
+      return g('indicator');
     case 'trade_history':
       // 点了仓位编号看那一笔，没点是清单
       return g('positionId') ? i18n.t('ai:args.position', { id: g('positionId') }) : i18n.t('ai:args.tradeList');

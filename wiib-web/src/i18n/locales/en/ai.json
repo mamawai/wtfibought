@@ -157,6 +157,8 @@
     "derivativesHistory": "Derivatives history",
     "whalePositions": "Whale positions",
     "crossAssetSnapshot": "Cross-asset snapshot",
+    "econCalendar": "Economic calendar",
+    "fundFlows": "Fund flows",
     "webSearch": "Web search"
   },
   "args": {
@@ -197,7 +199,8 @@
     "bars_one": "{{count}} bar",
     "bars_other": "{{count}} bars",
     "series_one": "series of {{count}} bar",
-    "series_other": "series of {{count}} bars"
+    "series_other": "series of {{count}} bars",
+    "titlesOnly": "titles only"
   },
   "plan": {
     "basis": "Basis: {{s}}",
@@ -744,20 +747,22 @@
       "cancel_order": "Cancel one or more pending limit orders.",
       "set_watch": "Watch conditions on one coin: price touches a level, a candle of some period closes above or below it, or a set time arrives. It is woken the moment one is met; at most one upward, one downward and one timed per coin, each fires once. Any coin the platform tracks can be watched, not only the tradable ones. A condition may also carry a standing order: when it fires the platform itself moves a stop, closes part or all of a position, or cancels a pending order — <0>risk-reducing only, never an entry</0>.",
       "get_account": "Balance / positions / pending orders. Already injected every round; normally only called to re-check after its own orders.",
-      "klines": "192 raw OHLCV bars, last one still forming. For bar-by-bar pattern checks or its own swing rules.",
+      "klines": "192 raw OHLCV bars, each with its taker buy volume, last one still forming; it can also ask for just the most recent few. For bar-by-bar pattern checks or its own swing rules.",
       "kline_structure": "Swings, segments, volume-by-price and key levels of the same bars; facts only, no calls. The leg-by-leg detail between swings comes only when it asks for it.",
       "indicators": "MA/EMA · RSI · MACD · BOLL · ATR · KDJ · ADX · OBV · volume ratio, as of the last closed bar; it can also return each value over up to the last 48 closed bars.",
       "market_snapshot": "The latest raw reading from each data source: price change, funding rate, open interest, account and top-trader long/short ratios, taker volume, liquidations over the last 5 / 30 minutes, top-5 book depth, recent trades, fear & greed. No scoring.",
       "funding_history": "Last 30 settlements plus next funding time and mark price.",
-      "orderbook_depth": "Top 10 bid/ask levels — where the walls sit.",
-      "option_iv": "Deribit DVOL and ATM implied volatility.",
+      "orderbook_depth": "The order book merged by a price step, 10 rows per side — where the walls sit; by default the step keeps 3 significant digits of the price (100 for a price in the tens of thousands), or it can name one. Only for the perpetuals listed on this platform.",
+      "option_iv": "Deribit implied volatility: ATM IV and the OTM call-put spread for each expiry, plus DVOL for BTC / ETH; SOL / XRP have no DVOL, other coins have no option data.",
       "derivatives_history": "How Binance perp open interest, account long/short ratio, top-trader positioning and taker buy/sell ratio moved over the last 30 points.",
       "whale_positions": "Hyperliquid on-chain whale positions, entries and liquidation levels, refreshed every 10 minutes; BTC / ETH / SOL / XRP / DOGE only.",
-      "news_search": "Recent market news flashes, full text; it can also search the local archive by keyword and time window (up to 7 days back).",
-      "cross_asset_snapshot": "Latest quotes and moves of US indices and index futures, the dollar index, the 10Y yield, VIX, gold and crude.",
+      "news_search": "Recent market news flashes, full text; it can also search the local archive by keyword and time window (up to 7 days back), titles only when the window is long.",
+      "cross_asset_snapshot": "Latest quotes and moves of US indices and index futures, the Nikkei, KOSPI and Hang Seng, the dollar index, the 10Y yield, VIX, gold and crude.",
+      "econ_calendar": "The calendar of major US macro releases: actual readings from the last 3 days and what is scheduled for the next 7; it can also pull the last 12 releases of one indicator by name.",
+      "fund_flows": "Daily net flows of the US spot BTC ETFs over the last 10 sessions, each fund's flow on the latest day, and the change in USD stablecoin supply vs 7 / 30 days ago; all daily data.",
       "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
       "search_web": "One web search, using agy's built-in search. Only there when web search is switched on in the Model section above; the live view and the trace show what it searched for, not what the search returned.",
-      "trade_history": "This round's closed trades: each with the market read written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet and debrief."
+      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet (with the market view written at entry) and debrief."
     }
   },
   "chat": {
