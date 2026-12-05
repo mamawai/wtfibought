@@ -39,6 +39,8 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * <p>
  * <b>工具失败回给模型，不抛出</b>（{@link FailureAsResult}）：ReactLoop 执行工具不接异常，
  * 抛出去整轮就没了。写工具自己都 catch 了，这层兜的是数据工具（K线首拉失败会原样抛）和参数解析失败。
+ * <p>
+ * <b>回执里的小数在这里统一写短</b>（{@link CompactNumbers}）：各工具照自己的精度出数，不用各自管。
  */
 @Slf4j
 @Component
@@ -109,7 +111,7 @@ public class LocalizedToolCallbacks {
         @Override
         public String call(String toolInput, ToolContext toolContext) {
             try {
-                return inner.call(toolInput, toolContext);
+                return CompactNumbers.in(inner.call(toolInput, toolContext));
             } catch (RuntimeException e) {
                 // 唤醒超时 cancel(true) 打断的是这里的 HTTP：中断必须原样往外抛，吞成结果图会接着调模型
                 if (Thread.currentThread().isInterrupted()) {

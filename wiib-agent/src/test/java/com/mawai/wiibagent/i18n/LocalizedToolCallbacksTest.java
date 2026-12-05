@@ -45,6 +45,15 @@ class LocalizedToolCallbacksTest {
         }
     }
 
+    /** 回一份带长小数的 JSON 的假工具 */
+    static class NumberTools {
+
+        @Tool(name = "numbers_tool")
+        public String numbers() {
+            return "{\"price\":853.53008962,\"volume\":471782.05600000,\"count\":12}";
+        }
+    }
+
     private final PromptCatalog prompts = mock(PromptCatalog.class);
     private final LocalizedToolCallbacks localized = new LocalizedToolCallbacks(prompts);
 
@@ -104,6 +113,14 @@ class LocalizedToolCallbacksTest {
     void 工具按名字排好() {
         assertThat(localized.of(AgentLang.ZH, new DemoTools())).extracting(cb -> cb.getToolDefinition().name())
                 .containsExactly("boom_tool", "echo_tool", "interrupted_tool");
+    }
+
+    /** 工具回的 JSON 出去之前，里面的小数写短；纯文本的回执不动 */
+    @Test
+    void 回执里的小数写短() {
+        assertThat(localized.of(AgentLang.EN, new NumberTools()).getFirst().call("{}"))
+                .isEqualTo("{\"price\":853.53008,\"volume\":471782.05,\"count\":12}");
+        assertThat(callbacks(AgentLang.EN).get("echo_tool").call("{\"text\":\"1.50000000\"}")).contains("echo:1.50000000");
     }
 
     /** ReactLoop 执行工具不接异常：抛出去整轮唤醒作废，所以失败必须变成模型看得懂的结果 */
