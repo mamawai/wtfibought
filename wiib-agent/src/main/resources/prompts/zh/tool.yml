@@ -175,7 +175,8 @@ tool:
       5% 内没有这个字段就不出现
     - hlOpenInterest：Hyperliquid 全市场该币持仓量（美元）；coverage 是池内名义除以它，分两边
     - entryClusters / liqClusters：按开仓价 / 按强平价分桶，每边各给名义最大的 5 桶（bucketWidth 是现价的
-      0.25% / 0.5%，price 是桶下界）。均价会把双峰抹平，看桶才看得出成本分布
+      0.25% / 0.5%，price 是桶下界，distancePct 是它离现价百分之几、负数在现价下方）。均价会把双峰抹平，看桶才看得出成本分布。
+      liqClusters 只在现价上下 liqRangePct% 以内挑（默认 15，可传 1~100，用的值在 rangePct 里）；entryClusters 不限远近
     样本小、鲸鱼主导（看 count、top1Share、coverage），场外对冲看不到。
 
   # ---- 跨资产快照（chat 主 agent 挂）：Yahoo 取的美股、美元、美债、VIX、黄金、原油报价 ----

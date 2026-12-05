@@ -37,8 +37,9 @@ class WhaleToolkitTest {
         String entry = """
                 {"width":195.7,"buckets":[[71000,0,40000000],[75600,20000000,0],[76000,5000000,3000000],
                  [77000,8000000,0],[78900,1000000,30000000],[80000,0,25000000],[80200,0,20000000],[81000,0,1000000]]}""";
+        // 强平桶：40000 那桶名义最大，但离现价将近一半远
         String liq = """
-                {"width":391.5,"buckets":[[76100,12000000,0],[80200,0,95000000]]}""";
+                {"width":391.5,"buckets":[[40000,50000000,0],[76100,12000000,0],[80200,0,95000000]]}""";
         return new CoinDetail(view, OBSERVED, 812, entry, liq);
     }
 
@@ -46,7 +47,7 @@ class WhaleToolkitTest {
     void 币对映射成币码_汇总平铺_分桶每边取名义最大的5桶() {
         when(whales.coin("BTC")).thenReturn(btc());
 
-        JsonNode out = MAPPER.readTree(toolkit.whalePositions("BTCUSDT"));
+        JsonNode out = MAPPER.readTree(toolkit.whalePositions("BTCUSDT", null));
 
         assertThat(out.get("available").asBoolean()).isTrue();
         assertThat(out.get("observedAt").asString()).isEqualTo("2025-09-04 23:33");
@@ -69,10 +70,30 @@ class WhaleToolkitTest {
         assertThat(out.get("liqClusters").get("short").get(0).get("notional").asLong()).isEqualTo(95_000_000L);
     }
 
+    /** 强平桶默认只在现价上下 15% 以内挑，范围可以自己给；成本桶不限远近；每桶带离现价百分之几 */
+    @Test
+    void 强平桶只在现价附近挑_范围可传() {
+        when(whales.coin("BTC")).thenReturn(btc());
+
+        JsonNode near = MAPPER.readTree(toolkit.whalePositions("BTCUSDT", null)).get("liqClusters");
+        assertThat(near.get("rangePct").asInt()).isEqualTo(15);
+        assertThat(near.get("long")).hasSize(1);
+        assertThat(near.get("long").get(0).get("price").asInt()).isEqualTo(76100);
+        // (76100 - 78291.5) / 78291.5
+        assertThat(near.get("long").get(0).get("distancePct").decimalValue()).isEqualByComparingTo("-2.80");
+
+        JsonNode wide = MAPPER.readTree(toolkit.whalePositions("BTCUSDT", 60));
+        assertThat(wide.get("liqClusters").get("long")).hasSize(2);
+        assertThat(wide.get("liqClusters").get("long").get(0).get("price").asInt()).isEqualTo(40000);
+        // 成本桶 71000 离现价 9% 多，照样在
+        assertThat(wide.get("entryClusters").has("rangePct")).isFalse();
+        assertThat(wide.get("entryClusters").get("short").get(0).get("distancePct").decimalValue()).isEqualByComparingTo("-9.31");
+    }
+
     @Test
     void 没快照的币回不可用() {
         when(whales.coin("PEPE")).thenReturn(null);
 
-        assertThat(toolkit.whalePositions("PEPEUSDT")).contains("\"available\":false").contains("PEPE");
+        assertThat(toolkit.whalePositions("PEPEUSDT", null)).contains("\"available\":false").contains("PEPE");
     }
 }

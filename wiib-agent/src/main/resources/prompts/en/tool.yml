@@ -228,8 +228,11 @@ tool:
     - hlOpenInterest: Hyperliquid whole-market open interest of the coin, USD; coverage = pool notional
       divided by it, per side
     - entryClusters / liqClusters: per side, the 5 price buckets holding the most notional by entry
-      price / by liquidation price (bucketWidth = 0.25% / 0.5% of price, price = bucket lower bound);
-      an average hides a two-peaked cost base, the clusters show it
+      price / by liquidation price (bucketWidth = 0.25% / 0.5% of price, price = bucket lower bound,
+      distancePct = how far it is from the current price in %, negative = below); an average hides a
+      two-peaked cost base, the clusters show it. liqClusters is picked only within liqRangePct% of the
+      current price on each side (default 15, pass 1-100; the value used is in rangePct); entryClusters
+      has no distance limit
     The sample is small and whale-dominated (read count, top1Share, coverage) and off-platform hedges
     are invisible.
 
