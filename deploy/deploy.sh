@@ -122,6 +122,25 @@ flock -w 600 9 || die "等部署锁超过 10 分钟"
 [[ $(docker inspect -f '{{.State.Running}}' "$GATEWAY" 2>/dev/null) == true ]] \
   || die "网关没在跑：还没迁到槽位的话先跑一次 migrate-slots.sh"
 
+# agy 官方现在的最新版本号。agent 镜像里装 agy 的那一层按它缓存：和上一次打镜像时是同一版就不重装，出了新版才重装
+agy_latest() {
+  local v arch=arm64
+  [[ $(uname -m) =~ ^(x86_64|amd64)$ ]] && arch=amd64
+  # 镜像是 alpine，用 musl 那份清单；取版本号的写法和官方安装脚本一样
+  v=$(curl -fsS -m 20 "$AGY_MANIFESTS/linux_${arch}_musl.json" \
+    | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p') || true
+  [[ -n $v ]] || die "问不到 agy 现在的最新版本，这次不发"
+  printf '%s' "$v"
+}
+
+# .env 里写了 WIIB_AGY_INSTALL=true 才往 agent 镜像里装 agy，默认不装。
+# 版本在动槽位、跑迁移之前先问好：问不到就停在这里，什么都还没动
+agy=
+if [[ " ${svcs[*]} " == *" agent "* && $(env_value WIIB_AGY_INSTALL) == true ]]; then
+  agy=$(agy_latest)
+  log "agent 镜像里的 agy 用 $agy"
+fi
+
 # 每个服务：在任的槽位、这次起到哪个槽位、走交接还是冷切
 declare -A ACTIVE=() TARGET=() MODE=()
 for s in "${svcs[@]}"; do
@@ -152,17 +171,6 @@ done
 log "跑没跑过的数据库迁移"
 migrate "$REL/sql/migrations"
 
-# agy 官方现在的最新版本号。agent 镜像里装 agy 的那一层按它缓存：和上一次打镜像时是同一版就不重装，出了新版才重装
-agy_latest() {
-  local v arch=arm64
-  [[ $(uname -m) =~ ^(x86_64|amd64)$ ]] && arch=amd64
-  # 镜像是 alpine，用 musl 那份清单；取版本号的写法和官方安装脚本一样
-  v=$(curl -fsS -m 20 "$AGY_MANIFESTS/linux_${arch}_musl.json" \
-    | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p') || true
-  [[ -n $v ]] || die "问不到 agy 现在的最新版本，这次不发"
-  printf '%s' "$v"
-}
-
 for s in "${svcs[@]}"; do
   log "打镜像 wiib-$s:$hash"
   ctx=$(mktemp -d)
@@ -170,10 +178,7 @@ for s in "${svcs[@]}"; do
   mkdir "$ctx/target"
   cp "$REL/$s.jar" "$ctx/target/$s.jar"
   build_args=()
-  # .env 里写了 WIIB_AGY_INSTALL=true 才往 agent 镜像里装 agy，默认不装
-  if [[ $s == agent && $(env_value WIIB_AGY_INSTALL) == true ]]; then
-    agy=$(agy_latest)
-    log "agent 镜像里的 agy 用 $agy"
+  if [[ $s == agent && -n $agy ]]; then
     build_args+=(--build-arg INSTALL_AGY=true --build-arg "AGY_VERSION=$agy")
   fi
   docker build "${build_args[@]}" -t "wiib-$s:$hash" "$ctx"
