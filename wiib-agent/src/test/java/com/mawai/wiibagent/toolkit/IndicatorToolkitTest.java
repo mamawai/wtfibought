@@ -202,7 +202,10 @@ class IndicatorToolkitTest {
 
     // ==================== indicators 的序列 ====================
 
-    /** 带 series：time 一列加各数值指标一列，旧在前，末一格就是单点那份；标签字段不出；其余部分和不带时一样；根数夹到 1~48 */
+    /**
+     * 带 series：time 一列、close 一列加各数值指标一列，旧在前，末一格就是单点那份（close 是刚收盘那根的收盘价）；
+     * 标签字段不出；其余部分和不带时一样；根数夹到 1~48
+     */
     @Test
     void indicatorsSeriesEndsWithTheSinglePointValues() {
         IndicatorToolkit toolkit = toolkitWith(192);
@@ -212,32 +215,36 @@ class IndicatorToolkitTest {
 
         assertThat(out).isEqualTo(point);
         assertThat(series.get("time")).hasSize(IndicatorToolkit.MAX_SERIES);
-        assertThat(series.propertyNames()).contains("time", "rsi14", "adx", "atr14", "boll_bandwidth")
+        assertThat(series.propertyNames()).contains("time", "close", "rsi14", "adx", "atr14", "boll_bandwidth")
                 .doesNotContain("rsi14_trend", "ma_alignment", "macd_cross", "close_trend");
         assertThat(series.get("adx").get(IndicatorToolkit.MAX_SERIES - 1).decimalValue())
                 .isEqualByComparingTo(point.get("adx").decimalValue());
+        // 合成的 192 根都已收盘：序列末一格的 close 就是 klines 末行的收盘价
+        assertThat(series.get("close").get(IndicatorToolkit.MAX_SERIES - 1).decimalValue())
+                .isEqualByComparingTo(MAPPER.readTree(toolkit.klines("BTCUSDT", "1h", null)).get(191).get(4).decimalValue());
         assertThat(MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 0, null)).get("series").get("time")).hasSize(1);
     }
 
-    /** fields 只留点名的几个；截到那一根不够 99 根的没有 ma99，那一格是 null，各列照样对齐 */
+    /** fields 只留点名的几列，close 也能点；截到那一根不够 99 根的没有 ma99，那一格是 null，各列照样对齐 */
     @Test
     void indicatorsSeriesKeepsNamedFieldsAndAlignsMissingValues() {
-        JsonNode series = MAPPER.readTree(toolkitWith(121).indicators("BTCUSDT", "1h", null, 48, List.of("ma99", "rsi14")))
+        JsonNode series = MAPPER.readTree(toolkitWith(121).indicators("BTCUSDT", "1h", null, 48, List.of("ma99", "rsi14", "close")))
                 .get("series");
 
-        assertThat(series.propertyNames()).containsExactly("time", "ma99", "rsi14");
+        assertThat(series.propertyNames()).containsExactly("time", "close", "ma99", "rsi14");
+        assertThat(series.get("close")).hasSize(48);
         assertThat(series.get("ma99")).hasSize(48);
         assertThat(series.get("ma99").get(24).isNull()).isTrue();
         assertThat(series.get("ma99").get(25).isNull()).isFalse();
     }
 
-    /** fields 里有不是数值型字段的名字：报错，列出认不出的和可用的 */
+    /** fields 里有序列里没有的名字：报错，列出认不出的和可用的 */
     @Test
     void indicatorsSeriesRejectsUnknownFields() {
         JsonNode out = MAPPER.readTree(toolkitWith(192).indicators("BTCUSDT", "1h", null, 12, List.of("adx", "bandwidth")));
 
         assertThat(out.path("available").asBoolean(true)).isFalse();
-        assertThat(out.path("reason").asString("")).contains("[bandwidth]").contains("boll_bandwidth");
+        assertThat(out.path("reason").asString("")).contains("[bandwidth]").contains("close").contains("boll_bandwidth");
     }
 
     @Test

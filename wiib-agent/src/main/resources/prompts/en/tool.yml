@@ -131,11 +131,12 @@ tool:
     volume / 20-bar average);
     close_trend. Every *_trend field is one of rising_5 (5 consecutive rises), falling_5, mostly_up,
     mostly_down, sideways.
-    With series (1-48) the reply also carries a series block: the indicator values on each of that many most
-    recent closed candles, as a time column (the candle's open time, UTC+8) plus one column per indicator,
-    oldest first. Numeric fields only: the *_trend fields, ma_alignment and macd_cross are not in it; with
-    fields it carries only the fields named there, and a name that is not a numeric field returns an error
-    listing the available ones. Each candle is computed on the part of the window up to
+    With series (1-48) the reply also carries a series block: the close and the indicator values on each of
+    that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
+    (that candle's close) plus one column per indicator, oldest first. Of the indicators only the numeric
+    fields are in it: the *_trend fields, ma_alignment and macd_cross are not; with fields it carries only
+    the columns named there, and a name the series does not have returns an error listing the available
+    ones. Each candle is computed on the part of the window up to
     and including it, so earlier points use fewer candles (144 at the least), and long-memory indicators such
     as ATR and ADX differ slightly from a single query ending at that candle via endTime.
 

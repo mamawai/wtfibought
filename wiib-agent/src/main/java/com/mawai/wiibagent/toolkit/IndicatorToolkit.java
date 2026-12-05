@@ -28,7 +28,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * {@link KlineStructureCalculator} 出。三个工具的分工：
  * <ul>
  *   <li>{@code klines} —— 原始 K 线，含还在走的末根（它的 close 就是最新价），让它自己看形态</li>
- *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…），要的话另带最近至多 48 根各自的数值</li>
+ *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…），要的话另带最近至多 48 根各自的收盘价和指标值</li>
  *   <li>{@code kline_structure} —— 整段的路径：摆动点、分段量价、量能密集带</li>
  * </ul>
  * 后两个只按已收盘的 K 线算：唤醒时在走的那根才开了几秒，量比、金叉死叉、*_trend 掺进它全是噪声。
@@ -60,6 +60,8 @@ public class IndicatorToolkit {
     private static final int MAX_SWING_WINDOW = 50;
     /** indicators 的序列最多给几根 */
     static final int MAX_SERIES = 48;
+    /** indicators 的序列里收盘价那一列的名字 */
+    private static final String SERIES_CLOSE = "close";
     /** 截止时间参数的格式，按新加坡时间读 */
     /** 三个工具共用的截止时间参数说明 */
     private static final String END_TIME_DESC = """
@@ -90,12 +92,12 @@ public class IndicatorToolkit {
                              @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,
                              @ToolParam(required = false, description = END_TIME_DESC) String endTime,
                              @ToolParam(required = false, description = """
-                                     Number of most recent closed bars (1-48) to also return each numeric indicator's value on,
-                                     oldest first. Omit for the last closed bar only.""")
+                                     Number of most recent closed bars (1-48) to also return the close and each numeric
+                                     indicator's value on, oldest first. Omit for the last closed bar only.""")
                              Integer series,
                              @ToolParam(required = false, description = """
-                                     Field names the series keeps; every numeric field when omitted.
-                                     A name that is not a numeric field returns an error listing the available ones.""")
+                                     Column names the series keeps: close and the numeric indicator fields; all of them when omitted.
+                                     A name the series does not have returns an error listing the available ones.""")
                              List<String> fields) {
         String err = validateInterval(interval);
         if (err != null) {
@@ -113,31 +115,44 @@ public class IndicatorToolkit {
             return MAPPER.writeValueAsString(last);
         }
         List<Map<String, BigDecimal>> points = CryptoIndicatorCalculator.calcSeries(rows, Math.clamp(series, 1, MAX_SERIES));
-        Set<String> numeric = points.getLast().keySet();
-        if (fields != null && !numeric.containsAll(fields)) {
-            return error("unknown series fields " + fields.stream().filter(f -> !numeric.contains(f)).toList()
-                    + ", available: " + numeric);
+        // 序列里能要的列：收盘价，加各数值指标
+        List<String> columns = new ArrayList<>(List.of(SERIES_CLOSE));
+        columns.addAll(points.getLast().keySet());
+        if (fields != null && !columns.containsAll(fields)) {
+            return error("unknown series fields " + fields.stream().filter(f -> !columns.contains(f)).toList()
+                    + ", available: " + columns);
         }
         Map<String, Object> out = new LinkedHashMap<>(last);
-        out.put("series", seriesColumns(bars, points, fields));
+        out.put("series", seriesColumns(bars.subList(bars.size() - points.size(), bars.size()), points, fields));
         return MAPPER.writeValueAsString(out);
     }
 
     /**
-     * 指标序列成列：time 一列（那根 K 线的开盘时刻，新加坡时间）加各指标一列，旧在前；fields 给了就只留这几个。
-     * 某一根算不出的字段（根数不够 99 时的 ma99）那一格是 null，各列照样对齐
+     * 序列成列：time 一列（那根 K 线的开盘时刻，新加坡时间）、close 一列（那根的收盘价）加各指标一列，旧在前；
+     * fields 给了就只留这几个（time 总在）。某一根算不出的字段（根数不够 99 时的 ma99）那一格是 null，各列照样对齐
+     *
+     * @param bars 序列里的那几根 K 线，和 points 一一对应
      */
     private static ObjectNode seriesColumns(List<KlineBar> bars, List<Map<String, BigDecimal>> points, List<String> fields) {
         ObjectNode out = MAPPER.createObjectNode();
         ArrayNode time = out.putArray("time");
-        bars.subList(bars.size() - points.size(), bars.size()).forEach(b -> time.add(BeijingTime.format(b.openTime())));
+        bars.forEach(b -> time.add(BeijingTime.format(b.openTime())));
+        if (kept(fields, SERIES_CLOSE)) {
+            ArrayNode close = out.putArray(SERIES_CLOSE);
+            bars.forEach(b -> close.add(plain(b.close())));
+        }
         for (String field : points.getLast().keySet()) {
-            if (fields == null || fields.isEmpty() || fields.contains(field)) {
+            if (kept(fields, field)) {
                 ArrayNode column = out.putArray(field);
                 points.forEach(p -> column.add(p.get(field)));
             }
         }
         return out;
+    }
+
+    /** 序列里这一列留不留：没点名就全留 */
+    private static boolean kept(List<String> fields, String column) {
+        return fields == null || fields.isEmpty() || fields.contains(column);
     }
 
     @Tool(name = "kline_structure")
@@ -208,11 +223,15 @@ public class IndicatorToolkit {
             ArrayNode row = out.addArray();
             row.add(b.openTime());
             for (BigDecimal v : List.of(b.open(), b.high(), b.low(), b.close(), b.volume())) {
-                // stripTrailingZeros 会产生 1E+2 科学计数法，过一遍 toPlainString 恢复普通标度
-                row.add(new BigDecimal(v.stripTrailingZeros().toPlainString()));
+                row.add(plain(v));
             }
         }
         return MAPPER.writeValueAsString(out);
+    }
+
+    /** 砍掉尾随零。stripTrailingZeros 会产生 1E+2 科学计数法，过一遍 toPlainString 恢复普通标度 */
+    private static BigDecimal plain(BigDecimal v) {
+        return new BigDecimal(v.stripTrailingZeros().toPlainString());
     }
 
     /** 模型传的截止时间 → 毫秒；没传就是截止现在。格式不对抛出，由 FailureAsResult 原样报给模型 */
