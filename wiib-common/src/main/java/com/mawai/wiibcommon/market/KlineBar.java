@@ -6,6 +6,9 @@ import java.util.List;
 /**
  * 统一的 typed OHLCV bar（行情共享层，feed 写 / quant 读共用）。
  * 时间为毫秒 epoch；价格/量为 BigDecimal（与全仓口径一致）。
+ *
+ * @param takerBuyVolume 这根里主动买入的量（币数），volume 减它就是主动卖出的量。
+ *                       只有 Binance 原始 K 线解析出来的有；库里回填的、聚合出来的是 null
  */
 public record KlineBar(
         long openTime,
@@ -14,8 +17,15 @@ public record KlineBar(
         BigDecimal high,
         BigDecimal low,
         BigDecimal close,
-        BigDecimal volume
+        BigDecimal volume,
+        BigDecimal takerBuyVolume
 ) {
+
+    /** 没有主动买入量的那些来源用这个 */
+    public KlineBar(long openTime, long closeTime, BigDecimal open, BigDecimal high, BigDecimal low,
+                    BigDecimal close, BigDecimal volume) {
+        this(openTime, closeTime, open, high, low, close, volume, null);
+    }
 
     /** 去掉末尾还在走的那根（closeTime 还没到）：REST 拉的最新页末根多半是它 */
     public static List<KlineBar> closed(List<KlineBar> bars, long nowMs) {

@@ -227,7 +227,7 @@ class KlineStructureCalculatorTest {
     void metaKeepsOnlyWhatCannotBeInferred() {
         Map<String, Object> meta = block(compute(ramp(90)), "meta");
 
-        assertThat(meta).containsKeys("bar_count", "start_time_ms", "end_time_ms",
+        assertThat(meta).containsKeys("bar_count", "start_time", "end_time",
                 "duration_ms", "swing_window");
         assertThat(meta).doesNotContainKey("params");     // 参数回显已删，能从输出自行推断
     }

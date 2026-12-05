@@ -27,9 +27,10 @@ import static org.mockito.Mockito.when;
 
 class IndicatorToolkitTest {
 
+    /** 主动买入量固定 400 */
     private static KlineBar bar(long t, String o, String h, String l, String c, String v) {
         return new KlineBar(t, t + 299_999L, new BigDecimal(o), new BigDecimal(h),
-                new BigDecimal(l), new BigDecimal(c), new BigDecimal(v));
+                new BigDecimal(l), new BigDecimal(c), new BigDecimal(v), new BigDecimal("400.0"));
     }
 
     @Test
@@ -58,8 +59,18 @@ class IndicatorToolkitTest {
         String out = IndicatorToolkit.toCompactRows(
                 List.of(bar(1720000000000L, "100.0", "110", "95", "105", "1000")));
 
-        // [openTime,open,high,low,close,volume]，尾随零砍掉
-        assertThat(out).isEqualTo("[[1720000000000,100,110,95,105,1000]]");
+        // [time,open,high,low,close,volume,takerBuyVolume]：time 是开盘时刻的新加坡时间，数值的尾随零砍掉
+        assertThat(out).isEqualTo("[[\"2024-07-03 17:46\",100,110,95,105,1000,400]]");
+    }
+
+    /** 没有主动买入量的 K 线：那一格是 null，位置不变 */
+    @Test
+    void compactKlineRowWithoutTakerBuyVolumeWritesNull() {
+        KlineBar noTaker = new KlineBar(1720000000000L, 1720000299999L, new BigDecimal("100"), new BigDecimal("110"),
+                new BigDecimal("95"), new BigDecimal("105"), new BigDecimal("1000"));
+
+        assertThat(IndicatorToolkit.toCompactRows(List.of(noTaker)))
+                .isEqualTo("[[\"2024-07-03 17:46\",100,110,95,105,1000,null]]");
     }
 
     /** 2025-09-04 23:33 新加坡 = 15:33:00 UTC = 1_756_999_980_000 */
@@ -70,15 +81,15 @@ class IndicatorToolkitTest {
                 .thenReturn(List.of(bar(1_756_996_800_000L, "100", "110", "95", "105", "1000")));
         IndicatorToolkit toolkit = new IndicatorToolkit(fetcher);
 
-        assertThat(toolkit.klines("BTCUSDT", "1h", "2025-09-04 23:33")).contains("1756996800000");
-        assertThat(toolkit.klines("BTCUSDT", "1h", null)).contains("unavailable");
+        assertThat(toolkit.klines("BTCUSDT", "1h", "2025-09-04 23:33", null)).contains("2025-09-04 22:40");
+        assertThat(toolkit.klines("BTCUSDT", "1h", null, null)).contains("unavailable");
         verify(fetcher).fetch("BTCUSDT", "1h", 192, null);
     }
 
     // ==================== kline_structure 工具层 ====================
 
     /**
-     * 合成 Binance 原始格式 K 线（12 字段，parseRawFuturesKlines 只读前 7 个）。
+     * 合成 Binance 原始格式 K 线（前 10 个字段，到主动买入量为止）。
      * 用正弦造起伏，好让 swing 检测真有拐点可找——一条直线测不出摆动点。
      */
     private static String syntheticKlines(int n) {
@@ -94,6 +105,9 @@ class IndicatorToolkitTest {
             k.add(String.valueOf(base + 1));
             k.add(String.valueOf(10 + i));
             k.add(t + 299_999L);
+            k.add("0");                       // 成交额
+            k.add(0);                         // 笔数
+            k.add(String.valueOf(4 + i));     // 主动买入量
         }
         return MAPPER.writeValueAsString(arr);
     }
@@ -221,7 +235,7 @@ class IndicatorToolkitTest {
                 .isEqualByComparingTo(point.get("adx").decimalValue());
         // 合成的 192 根都已收盘：序列末一格的 close 就是 klines 末行的收盘价
         assertThat(series.get("close").get(IndicatorToolkit.MAX_SERIES - 1).decimalValue())
-                .isEqualByComparingTo(MAPPER.readTree(toolkit.klines("BTCUSDT", "1h", null)).get(191).get(4).decimalValue());
+                .isEqualByComparingTo(MAPPER.readTree(toolkit.klines("BTCUSDT", "1h", null, null)).get(191).get(4).decimalValue());
         assertThat(MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 0, null)).get("series").get("time")).hasSize(1);
     }
 
@@ -247,6 +261,25 @@ class IndicatorToolkitTest {
         assertThat(out.path("reason").asString("")).contains("[bandwidth]").contains("close").contains("boll_bandwidth");
     }
 
+    /** fields 里点了标签字段：不报错，序列里不带它们，末根的照旧在回包里 */
+    @Test
+    void indicatorsSeriesAcceptsLabelFieldsButLeavesThemOut() {
+        JsonNode out = MAPPER.readTree(toolkitWith(192)
+                .indicators("BTCUSDT", "1h", null, 12, List.of("adx", "close_trend", "macd_cross")));
+
+        assertThat(out.has("close_trend")).isTrue();
+        assertThat(out.get("series").propertyNames()).containsExactly("time", "adx");
+    }
+
+    /** fields 里点了 time：不报错，它本来就总在 */
+    @Test
+    void indicatorsSeriesAcceptsTimeInFields() {
+        JsonNode out = MAPPER.readTree(toolkitWith(192)
+                .indicators("BTCUSDT", "1h", null, 12, List.of("time", "close", "rsi14")));
+
+        assertThat(out.get("series").propertyNames()).containsExactly("time", "close", "rsi14");
+    }
+
     @Test
     void klineStructureSkipsTheFormingBarButKlinesKeepsIt() {
         // 结构摘要同样只看已收盘的；klines 照旧给全 192 行（末行 close 就是最新价），idx 仍一一对应
@@ -255,8 +288,23 @@ class IndicatorToolkitTest {
 
         JsonNode structure = MAPPER.readTree(toolkit.klineStructure("BTCUSDT", "5m", null, null, false, null, null));
         assertThat(structure.get("meta").path("bar_count").asInt(0)).isEqualTo(191);
-        assertThat(structure.get("meta").path("end_time_ms").asLong(0)).isEqualTo(LAST_OPEN - 300_000L);
-        assertThat(MAPPER.readTree(toolkit.klines("BTCUSDT", "5m", null))).hasSize(192);
+        assertThat(structure.get("meta").path("end_time").asString()).isEqualTo(BeijingTime.format(LAST_OPEN - 300_000L));
+        assertThat(MAPPER.readTree(toolkit.klines("BTCUSDT", "5m", null, null))).hasSize(192);
+    }
+
+    /** last 只给最近几行，末行还是最新那根；每行末尾是主动买入量 */
+    @Test
+    void klinesLastKeepsOnlyTheMostRecentRows() {
+        IndicatorToolkit toolkit = toolkitWith(192);
+        JsonNode all = MAPPER.readTree(toolkit.klines("BTCUSDT", "5m", null, null));
+
+        JsonNode tail = MAPPER.readTree(toolkit.klines("BTCUSDT", "5m", null, 3));
+
+        assertThat(tail).hasSize(3);
+        assertThat(tail.get(2)).isEqualTo(all.get(191));
+        assertThat(tail.get(2).get(0).asString()).isEqualTo(BeijingTime.format(LAST_OPEN));
+        // 合成数据里第 i 根的主动买入量是 4 + i
+        assertThat(tail.get(2).get(6).decimalValue()).isEqualByComparingTo("195");
     }
 
     @Test

@@ -12,9 +12,9 @@ class KlineHistoryStoreParseTest {
 
     @Test
     void parsesRawBinanceKlineArrayKeepingOpen() {
-        // Binance 合约 klines 原始格式：[openTime, open, high, low, close, volume, closeTime, ...]
+        // Binance 合约 klines 原始格式：[openTime, open, high, low, close, volume, closeTime, 成交额, 笔数, 主动买入量, ...]
         String json = "[[1700000000000,\"100.0\",\"110.0\",\"95.0\",\"108.0\",\"123.45\",1700000059999,"
-                + "\"0\",0,\"0\",\"0\",\"0\"]]";
+                + "\"0\",0,\"45.6\",\"0\",\"0\"]]";
 
         List<KlineBar> bars = KlineHistoryStore.parseRawFuturesKlines(json);
 
@@ -27,6 +27,7 @@ class KlineHistoryStoreParseTest {
         assertThat(b.low()).isEqualByComparingTo("95.0");
         assertThat(b.close()).isEqualByComparingTo("108.0");
         assertThat(b.volume()).isEqualByComparingTo("123.45");
+        assertThat(b.takerBuyVolume()).isEqualByComparingTo("45.6");
     }
 
     @Test

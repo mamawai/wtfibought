@@ -31,7 +31,10 @@ public class KlineHistoryStore extends ServiceImpl<KlineHistoryMapper, KlineHist
 
     private final BinanceRestClient binanceRestClient;
 
-    /** 解析 Binance 原始 K 线 JSON → KlineBar（raw 数组: [0]openTime [1]open [2]high [3]low [4]close [5]vol [6]closeTime ...）。 */
+    /**
+     * 解析 Binance 原始 K 线 JSON → KlineBar
+     * （raw 数组: [0]openTime [1]open [2]high [3]low [4]close [5]vol [6]closeTime [7]成交额 [8]笔数 [9]主动买入量 ...）。
+     */
     public static List<KlineBar> parseRawFuturesKlines(String json) {
         if (json == null || json.isBlank()) return List.of();
         ArrayNode arr = MAPPER.readValue(json, ArrayNode.class);
@@ -44,7 +47,8 @@ public class KlineHistoryStore extends ServiceImpl<KlineHistoryMapper, KlineHist
                     k.get(2).asDecimal(),   // high
                     k.get(3).asDecimal(),   // low
                     k.get(4).asDecimal(),   // close
-                    k.get(5).asDecimal()    // volume
+                    k.get(5).asDecimal(),   // volume
+                    k.get(9).asDecimal()    // takerBuyVolume
             ));
         }
         return bars;

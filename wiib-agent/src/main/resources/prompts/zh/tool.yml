@@ -80,10 +80,12 @@ tool:
     获取合约盘口前 10 档买卖挂单（价格、数量）。
 
   klines: |-
-    获取 Binance 合约的原始 OHLCV K 线。固定返回 192 行 [openTime(毫秒), open, high, low, close, volume]，
-    从旧到新；最后一行是尚未走完的当前 K 线（其 close 即最新价，volume 只是部分量），刚收盘的那根是它前一行。
-    末行是否走完按 openTime 判断：openTime 加一个周期晚于现在就还在走。只有这个工具带着在走的那根；
+    获取 Binance 合约的原始 OHLCV K 线。返回 192 行 [time, open, high, low, close, volume, takerBuyVolume]，
+    从旧到新：time 是这根 K 线的开盘时刻（新加坡时间）；takerBuyVolume 是这根里主动买入的量（币数），volume 减它就是主动卖出的量。
+    最后一行是尚未走完的当前 K 线（其 close 即最新价，volume 只是部分量），刚收盘的那根是它前一行。
+    末行是否走完按 time 判断：time 加一个周期晚于现在就还在走。只有这个工具带着在走的那根；
     `indicators` 与 `kline_structure` 都只按已收盘的算。
+    可选 last（1~192）：只要最近这么多行，不传给全部 192 行。
     interval：5m/15m/1h/4h/1d——192 根分别覆盖 16小时 / 2天 / 8天 / 32天 / 192天。
     可选 endTime（新加坡时间 yyyy-MM-dd HH:mm）：窗口改为以那个时刻结尾（含它所在那根），看过去某一天、
     某次事件前后用；不传就是截止现在。三个工具传同一个 endTime 还是同一段数据。
@@ -106,7 +108,7 @@ tool:
     close_trend。各 *_trend 字段取值：rising_5=连续 5 根上行、falling_5=连续 5 根下行、mostly_up/mostly_down=多数上行/下行、sideways=涨跌各半。
     传 series（1~48）另带一段 series：最近这么多根已收盘 K 线各自的收盘价和指标值，time 一列（那根 K 线的开盘时刻，新加坡时间）、
     close 一列（那根的收盘价）加各指标一列，旧在前；指标只有数值型字段，*_trend、ma_alignment、macd_cross 不在里面；
-    fields 给了就只带这几列，里面有序列里没有的名字会报错并列出可用的。
+    fields 给了就只带这几列；点了标签字段不报错，序列里不带它们；别的不认识的名字会报错并列出可用的。
     每一根按窗口里截到它为止的那一段算，越早的点用到的 K 线越少（最少 144 根），ATR、ADX 这类记忆长的指标
     和传 endTime 以那一根结尾单查一次的值会有很小的差别。
 
@@ -121,8 +123,9 @@ tool:
       （右侧尚未确认），刚发生的转折不在里面。
     - segments_swing（相邻摆动点之间逐段的量价）要传 includeSwingSegments=true 才带。它按摆动点切段，
       相邻段共享边界那一根，各段成交量相加会大于 volume.total，不要求和。
-    - 所有 idx 都指向与 `klines` 同一 symbol+interval 的同一行序，只是在走的那一行这里没有。
-      两次调用之间若有一根收盘，窗口整体后移一行，这时按 time_ms / openTime 对行，别按 idx。
+    - 所有 idx 都指向与 `klines` 同一 symbol+interval 的同一行序（`klines` 没传 last 时），只是在走的那一行这里没有。
+      这里的时刻（各 *_time、swings 的 time、focus_bars 的 t）都是那根 K 线的开盘时刻，和 `klines` 每行的 time 同一种写法。
+      两次调用之间若有一根收盘，窗口整体后移一行，这时按时刻对行，别按 idx。
     给到你的是算好的路径加 focus_bars——最近 N 根与各关键点附近的原始 K 线；
     要每一根原始 K 线请用 `klines`。
 

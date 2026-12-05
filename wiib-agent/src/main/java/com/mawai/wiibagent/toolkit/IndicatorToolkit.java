@@ -27,7 +27,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * {@link CryptoIndicatorCalculator} 全套现算，整段路径与关键位由
  * {@link KlineStructureCalculator} 出。三个工具的分工：
  * <ul>
- *   <li>{@code klines} —— 原始 K 线，含还在走的末根（它的 close 就是最新价），让它自己看形态</li>
+ *   <li>{@code klines} —— 原始 K 线加每根的主动买入量，含还在走的末根（它的 close 就是最新价），让它自己看形态</li>
  *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…），要的话另带最近至多 48 根各自的收盘价和指标值</li>
  *   <li>{@code kline_structure} —— 整段的路径：摆动点、分段量价、量能密集带</li>
  * </ul>
@@ -62,6 +62,9 @@ public class IndicatorToolkit {
     static final int MAX_SERIES = 48;
     /** indicators 的序列里收盘价那一列的名字 */
     private static final String SERIES_CLOSE = "close";
+    /** indicators 里不是数值的标签字段：只有末根有，序列里没有 */
+    private static final Set<String> LABEL_FIELDS = Set.of(
+            "ma_alignment", "rsi14_trend", "macd_hist_trend", "macd_cross", "obv_trend", "close_trend");
     /** 截止时间参数的格式，按新加坡时间读 */
     /** 三个工具共用的截止时间参数说明 */
     private static final String END_TIME_DESC = """
@@ -77,14 +80,21 @@ public class IndicatorToolkit {
     @Tool(name = "klines")
     public String klines(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                          @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,
-                         @ToolParam(required = false, description = END_TIME_DESC) String endTime) {
+                         @ToolParam(required = false, description = END_TIME_DESC) String endTime,
+                         @ToolParam(required = false, description = "Only the most recent this many rows (1-192). Omit for all 192.")
+                         Integer last) {
         String err = validateInterval(interval);
         if (err != null) {
             return error(err);
         }
         String sym = QuantConstants.normalizeSymbolLenient(symbol);
+        // 取数还是整段 192 根（和另外两个工具共用缓存），last 只管给出去几行
         List<KlineBar> bars = klineFetcher.fetch(sym, interval, KLINE_BARS, endTimeMs(endTime));
-        return bars.isEmpty() ? error("kline data unavailable") : toCompactRows(bars);
+        if (bars.isEmpty()) {
+            return error("kline data unavailable");
+        }
+        return toCompactRows(last == null ? bars
+                : bars.subList(Math.max(0, bars.size() - Math.clamp(last, 1, KLINE_BARS)), bars.size()));
     }
 
     @Tool(name = "indicators")
@@ -97,7 +107,8 @@ public class IndicatorToolkit {
                              Integer series,
                              @ToolParam(required = false, description = """
                                      Column names the series keeps: close and the numeric indicator fields; all of them when omitted.
-                                     A name the series does not have returns an error listing the available ones.""")
+                                     Label fields (*_trend, ma_alignment, macd_cross) are accepted but are not in the series;
+                                     any other unknown name returns an error listing the available ones.""")
                              List<String> fields) {
         String err = validateInterval(interval);
         if (err != null) {
@@ -118,9 +129,11 @@ public class IndicatorToolkit {
         // 序列里能要的列：收盘价，加各数值指标
         List<String> columns = new ArrayList<>(List.of(SERIES_CLOSE));
         columns.addAll(points.getLast().keySet());
-        if (fields != null && !columns.containsAll(fields)) {
-            return error("unknown series fields " + fields.stream().filter(f -> !columns.contains(f)).toList()
-                    + ", available: " + columns);
+        // 点了标签字段不算错：它们在回包的末根那部分，序列里不带。time 点不点都带
+        List<String> unknown = fields == null ? List.of()
+                : fields.stream().filter(f -> !"time".equals(f) && !columns.contains(f) && !LABEL_FIELDS.contains(f)).toList();
+        if (!unknown.isEmpty()) {
+            return error("unknown series fields " + unknown + ", available: " + columns);
         }
         Map<String, Object> out = new LinkedHashMap<>(last);
         out.put("series", seriesColumns(bars.subList(bars.size() - points.size(), bars.size()), points, fields));
@@ -216,15 +229,17 @@ public class IndicatorToolkit {
         return rows;
     }
 
-    /** → 紧凑行 [openTime,open,high,low,close,volume]（数值不带引号省 token）。 */
+    /** → 紧凑行 [time,open,high,low,close,volume,takerBuyVolume]：time 是开盘时刻（新加坡时间），数值不带引号省 token。 */
     static String toCompactRows(List<KlineBar> bars) {
         ArrayNode out = MAPPER.createArrayNode();
         for (KlineBar b : bars) {
             ArrayNode row = out.addArray();
-            row.add(b.openTime());
+            row.add(BeijingTime.format(b.openTime()));
             for (BigDecimal v : List.of(b.open(), b.high(), b.low(), b.close(), b.volume())) {
                 row.add(plain(v));
             }
+            // 没有主动买入量的 K 线（库里回填的、聚合出来的）这一格是 null
+            row.add(b.takerBuyVolume() == null ? null : plain(b.takerBuyVolume()));
         }
         return MAPPER.writeValueAsString(out);
     }

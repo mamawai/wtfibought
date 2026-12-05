@@ -5,6 +5,9 @@ import com.mawai.wiibcommon.market.KlineBar;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -40,8 +43,15 @@ public final class KlineStructureCalculator {
     /** 比率/百分比：量级本就已知（多在 ±100 内），固定 6 位小数比有效数字更短也更好读 */
     private static final int RATIO_SCALE = 6;
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    /** 输出里的时刻都是那根 K 线的开盘时刻，新加坡时间 yyyy-MM-dd HH:mm，和 klines 每行的时刻同一种写法 */
+    private static final DateTimeFormatter TIME =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Singapore"));
 
     private KlineStructureCalculator() {
+    }
+
+    private static String time(long epochMs) {
+        return TIME.format(Instant.ofEpochMilli(epochMs));
     }
 
     /**
@@ -188,8 +198,8 @@ public final class KlineStructureCalculator {
     private static Map<String, Object> buildMeta(int n, long[] times, Params p) {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("bar_count", n);
-        meta.put("start_time_ms", times[0]);
-        meta.put("end_time_ms", times[n - 1]);
+        meta.put("start_time", time(times[0]));
+        meta.put("end_time", time(times[n - 1]));
         // 两个 openTime 之差，不含末根自身周期——要总时长得再加一个 bar 的周期
         meta.put("duration_ms", times[n - 1] - times[0]);
         meta.put("swing_window", p.swingWindow());
@@ -216,8 +226,8 @@ public final class KlineStructureCalculator {
         m.put("low", price(lo));
         m.put("high_idx", hiIdx);
         m.put("low_idx", loIdx);
-        m.put("high_time_ms", times[hiIdx]);
-        m.put("low_time_ms", times[loIdx]);
+        m.put("high_time", time(times[hiIdx]));
+        m.put("low_time", time(times[loIdx]));
         m.put("amplitude", price(hi.subtract(lo)));
         m.put("amplitude_pct", pct(hi.subtract(lo), o0));
         return m;
@@ -291,7 +301,7 @@ public final class KlineStructureCalculator {
         m.put("idx", s.idx());
         m.put("type", s.type());
         m.put("price", price(s.price()));
-        m.put("time_ms", s.timeMs());
+        m.put("time", time(s.timeMs()));
         m.put("close", price(s.close()));
         return m;
     }
@@ -419,7 +429,7 @@ public final class KlineStructureCalculator {
         for (int i : topIdx.subList(0, Math.min(Math.max(0, p.topVolumeBars()), n))) {
             Map<String, Object> b = new LinkedHashMap<>();
             b.put("idx", i);
-            b.put("time_ms", times[i]);
+            b.put("time", time(times[i]));
             b.put("volume", volume(vols.get(i)));
             b.put("open", price(opens.get(i)));
             b.put("high", price(highs.get(i)));
@@ -434,7 +444,7 @@ public final class KlineStructureCalculator {
         m.put("avg", volume(volAvg));
         m.put("max", volume(vols.get(maxIdx)));
         m.put("max_idx", maxIdx);
-        m.put("max_time_ms", times[maxIdx]);
+        m.put("max_time", time(times[maxIdx]));
         m.put("last_n", ln);
         m.put("last_n_avg", volume(lastAvg));
         m.put("last_n_ratio", volAvg.signum() > 0
@@ -634,7 +644,7 @@ public final class KlineStructureCalculator {
     private static Map<String, Object> barMap(int idx, KlineBar b) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("idx", idx);
-        m.put("t", b.openTime());
+        m.put("t", time(b.openTime()));
         m.put("o", price(b.open()));
         m.put("h", price(b.high()));
         m.put("l", price(b.low()));

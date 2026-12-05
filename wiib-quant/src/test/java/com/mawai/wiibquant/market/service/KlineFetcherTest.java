@@ -43,6 +43,9 @@ class KlineFetcherTest {
             k.add(String.valueOf(i));   // close = 序号
             k.add("10");
             k.add(t + 299_999L);
+            k.add("1000");   // 成交额
+            k.add(5);        // 笔数
+            k.add("4");      // 主动买入量
         }
         return MAPPER.writeValueAsString(arr);
     }

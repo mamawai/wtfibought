@@ -101,6 +101,6 @@ class BinanceKlineJsonTest {
         assertThat(bars).hasSize(2);
         assertThat(bars.getFirst()).isEqualTo(new KlineBar(1499040000000L, 1499644799999L,
                 new BigDecimal("0.01634790"), new BigDecimal("0.80000000"), new BigDecimal("0.01575800"),
-                new BigDecimal("0.01577100"), new BigDecimal("148976.11427815")));
+                new BigDecimal("0.01577100"), new BigDecimal("148976.11427815"), new BigDecimal("1756.87402397")));
     }
 }

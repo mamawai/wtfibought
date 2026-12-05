@@ -97,12 +97,15 @@ tool:
 
   klines: |-
     Get raw OHLCV candlesticks for a crypto perpetual symbol from Binance futures.
-    Returns a fixed 192 rows [openTime(ms), open, high, low, close, volume], oldest first;
-    the last row is the current still-forming candle (its close is the live price,
+    Returns 192 rows [time, open, high, low, close, volume, takerBuyVolume], oldest first: time is
+    the candle's open time (UTC+8); takerBuyVolume is the volume bought by takers within the candle
+    (in coins), and volume minus it is the volume sold by takers.
+    The last row is the current still-forming candle (its close is the live price,
     its volume is only partial) and the bar that just closed is the row before it. Tell
-    whether the last row is still forming by its openTime: openTime plus one interval later
+    whether the last row is still forming by its time: time plus one interval later
     than now means it is still running. This is the only tool that includes that forming row;
     `indicators` and `kline_structure` work on closed bars only.
+    Optional last (1-192): only the most recent that many rows; omit for all 192.
     interval: 5m/15m/1h/4h/1d — 192 bars span 16h / 2d / 8d / 32d / 192d respectively.
     Optional endTime ("yyyy-MM-dd HH:mm", UTC+8) ends the window at that past moment instead of now
     (the bar containing it is the last one) — for a specific day or the stretch around an event.
@@ -135,8 +138,8 @@ tool:
     that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
     (that candle's close) plus one column per indicator, oldest first. Of the indicators only the numeric
     fields are in it: the *_trend fields, ma_alignment and macd_cross are not; with fields it carries only
-    the columns named there, and a name the series does not have returns an error listing the available
-    ones. Each candle is computed on the part of the window up to
+    the columns named there; naming a label field is not an error, it is just not in the series; any other
+    unknown name returns an error listing the available ones. Each candle is computed on the part of the window up to
     and including it, so earlier points use fewer candles (144 at the least), and long-memory indicators such
     as ATR and ADX differ slightly from a single query ending at that candle via endTime.
 
@@ -155,9 +158,11 @@ tool:
     - segments_swing (price and volume leg by leg between swing points) is returned only with
       includeSwingSegments=true. It cuts at swing points and adjacent segments SHARE their
       boundary bar, so their volumes add up to more than volume.total. Do not sum them.
-    - every idx refers to the same row order as `klines` on this symbol+interval; the forming
-      row is simply absent here. If a bar closed between the two calls the window has slid by
-      one row — match rows by time_ms / openTime then, not by idx.
+    - every idx refers to the same row order as `klines` on this symbol+interval (when `klines` was
+      called without last); the forming row is simply absent here. The times here (each *_time, a
+      swing's time, a focus bar's t) are the candle's open time, written the same way as the time of
+      a `klines` row. If a bar closed between the two calls the window has slid by one row — match
+      rows by time then, not by idx.
     What you get is the computed path plus focus_bars — the last N candles and the ones
     around each key point; `klines` is the tool that hands you every raw bar instead.
 
