@@ -273,7 +273,7 @@ class ReviewRunnerTest {
         ChatModel model = modelReturning(OUTPUT);
         when(modelFactory.modelFor(any())).thenReturn(model);
         ExperienceLedger.Tally tally = new ExperienceLedger.Tally(6, 4, 2, new BigDecimal("40.00"), 4,
-                5, new BigDecimal("31.00"), 3, 0, 0, 0);
+                5, new BigDecimal("31.00"), 3, 0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0);
         when(ledger.settle(anyLong(), anyInt(), anyLong(), anyBoolean(), any())).thenReturn(List.of(
                 new ExperienceLedger.Change(ExperienceLedger.ChangeKind.PROMOTED, "#5", "破位后挂限价等反抽", tally),
                 new ExperienceLedger.Change(ExperienceLedger.ChangeKind.RETIRED, "类6", "量比大于 2 才追", tally)));

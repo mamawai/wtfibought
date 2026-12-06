@@ -119,8 +119,8 @@ class ReviewMaterialAssemblerTest {
     }
 
     /** 名下一笔都没有的账 */
-    private static final ExperienceLedger.Tally NO_TRADES =
-            new ExperienceLedger.Tally(0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0, 0, 0);
+    private static final ExperienceLedger.Tally NO_TRADES = new ExperienceLedger.Tally(
+            0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0);
 
     {
         // 没单独桩的测试，账本是空的
@@ -834,9 +834,11 @@ class ReviewMaterialAssemblerTest {
         when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(rule, hyp, gap, finding), List.of()));
         when(ledger.retired(7L, 1)).thenReturn(List.of(retired));
         doReturn(Map.of(
-                3L, new ExperienceLedger.Tally(6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3, 0, 0, 2),
+                3L, new ExperienceLedger.Tally(6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3,
+                        0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 2),
                 6L, NO_TRADES,
-                4L, new ExperienceLedger.Tally(0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 3, 1, 0)))
+                4L, new ExperienceLedger.Tally(0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0,
+                        3, 1, 4, new BigDecimal("12.30"), 3, 1, new BigDecimal("-45.60"), 1, 0)))
                 .when(ledger).tallies(any());
 
         String block = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).ledgerBlock();
@@ -846,7 +848,9 @@ class ReviewMaterialAssemblerTest {
                 + "名下 6 笔，赚 4 亏 2，合计 +40.00，4 天；当前段 5 笔，合计 +31.00，3 天；引用不符 2 次 ｜ 证据 证据-3\n");
         assertThat(block).contains("#6 假设 入场条件 限制型 通用 ｜ 破位后不市价追 ｜ "
                 + "名下 0 笔，赚 0 亏 0，合计 +0.00，0 天；当前段 0 笔，合计 +0.00，0 天 ｜ 证据 证据-6\n");
-        assertThat(block).contains("#4 执行缺口 执行缺口 执行型 通用 ｜ 止损不小于缓冲 ｜ 守 3 次，破 1 次 ｜ 证据 证据-4\n");
+        assertThat(block).contains("#4 执行缺口 执行缺口 执行型 通用 ｜ 止损不小于缓冲 ｜ "
+                + "守 3 次，破 1 次（按开仓那一轮数）；守的单子 4 笔合计 +12.30、来自 3 个平仓日，破的单子 1 笔合计 -45.60、来自 1 个平仓日"
+                + " ｜ 证据 证据-4\n");
         assertThat(block).contains("【已记录的发现】").contains("#5 指令第六条少赚 4800 ｜ 证据-5");
         assertThat(block).contains("【退役名单】").contains("#2 量比大于 2 才追 ｜ 连续 10 篇复盘名下没有新单子，代码退役");
     }
@@ -886,7 +890,8 @@ class ReviewMaterialAssemblerTest {
         goneMember.setStatus(AiTraderExperience.STATUS_ACTIVE);
         when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(a, b, single), List.of(g, emptyPinned)));
         when(ledger.groupTallies(any(), any())).thenReturn(Map.of(
-                30L, new ExperienceLedger.Tally(3, 0, 3, new BigDecimal("-45.00"), 2, 2, new BigDecimal("-30.00"), 2, 0, 0, 0),
+                30L, new ExperienceLedger.Tally(3, 0, 3, new BigDecimal("-45.00"), 2, 2, new BigDecimal("-30.00"), 2,
+                        0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0),
                 32L, NO_TRADES));
         when(ledger.retiredGroups(7L, 1)).thenReturn(List.of(gone));
         when(ledger.members(List.of(31L))).thenReturn(List.of(goneMember));

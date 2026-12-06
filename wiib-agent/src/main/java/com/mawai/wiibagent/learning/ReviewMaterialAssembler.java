@@ -828,10 +828,10 @@ public class ReviewMaterialAssembler {
                 .collect(Collectors.joining(prompts.get(lang, "reviewer.label.ledgerSortedSep")))));
     }
 
-    /** 账本行里代码记的账：执行缺口是守几次破几次；其余是名下累计和当前段，引用不符大于 0 才带 */
+    /** 账本行里代码记的账：执行缺口是守几次破几次加守的、破的单子各几笔合计多少；其余是名下累计和当前段，引用不符大于 0 才带 */
     private String tallyText(AiTraderExperience e, ExperienceLedger.Tally t, AgentLang lang) {
         if (AiTraderExperience.KIND_GAP.equals(e.getKind())) {
-            return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of("kept", t.kept(), "broken", t.broken()));
+            return gapTallyText(t, lang);
         }
         return prompts.get(lang, "reviewer.label.ledgerTally", Map.of(
                 "n", t.under(),
@@ -846,10 +846,10 @@ public class ReviewMaterialAssembler {
                         ? prompts.get(lang, "reviewer.label.ledgerTallyMiscited", Map.of("m", t.miscited())) : ""));
     }
 
-    /** 大类下面一条的账：执行缺口是守几次破几次；其余只给名下累计（转正、降级看大类，没有自己的段） */
+    /** 大类下面一条的账：执行缺口同没归类的；其余只给名下累计（转正、降级看大类，没有自己的段） */
     private String memberTallyText(AiTraderExperience e, ExperienceLedger.Tally t, AgentLang lang) {
         if (AiTraderExperience.KIND_GAP.equals(e.getKind())) {
-            return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of("kept", t.kept(), "broken", t.broken()));
+            return gapTallyText(t, lang);
         }
         return prompts.get(lang, "reviewer.label.ledgerMemberTally", Map.of(
                 "n", t.under(),
@@ -861,10 +861,10 @@ public class ReviewMaterialAssembler {
                         ? prompts.get(lang, "reviewer.label.ledgerTallyMiscited", Map.of("m", t.miscited())) : ""));
     }
 
-    /** 大类的账：执行缺口类是合起来守几次破几次；其余是合起来的名下累计，加上转正算的那份 */
+    /** 大类的账：执行缺口类是合起来的守、破（同一笔只算一次）；其余是合起来的名下累计，加上转正算的那份 */
     private String groupTallyText(AiTraderExperienceGroup g, ExperienceLedger.Tally t, AgentLang lang) {
         if (AiTraderExperience.KIND_GAP.equals(g.getKind())) {
-            return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of("kept", t.kept(), "broken", t.broken()));
+            return gapTallyText(t, lang);
         }
         return prompts.get(lang, "reviewer.label.ledgerGroupTally", Map.of(
                 "n", t.under(),
@@ -877,5 +877,13 @@ public class ReviewMaterialAssembler {
                 "segDays", t.segmentDays(),
                 "miscited", t.miscited() > 0
                         ? prompts.get(lang, "reviewer.label.ledgerTallyMiscited", Map.of("m", t.miscited())) : ""));
+    }
+
+    /** 执行缺口的账：守、破各几次（按开仓那一轮数），守的、破的单子各几笔、合计多少（按单子数） */
+    private String gapTallyText(ExperienceLedger.Tally t, AgentLang lang) {
+        return prompts.get(lang, "reviewer.label.ledgerTallyGap", Map.of(
+                "kept", t.kept(), "broken", t.broken(),
+                "keptTrades", t.keptTrades(), "keptNet", ExperienceLedger.money(t.keptNet()), "keptDays", t.keptDays(),
+                "brokenTrades", t.brokenTrades(), "brokenNet", ExperienceLedger.money(t.brokenNet()), "brokenDays", t.brokenDays()));
     }
 }

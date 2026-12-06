@@ -3,8 +3,8 @@
 #
 # Unified review = once a day, across trades: every trade has already been debriefed on its own (the debrief domain;
 # by default once it has been closed for 24h, or earlier when the owner asks), and the sorting was done there; here code supplies the fact sheets, the debrief texts and the
-# tallies, the model groups the batch's trades itself and writes why each group went the way it did, audits opportunities and
-# watches, proposes adds and deletes, files ledger entries into groups (NEW_GROUP, MOVE, RENAME, UNGROUP, DELETE G<id>),
+# tallies, the model groups the batch's trades itself and writes why each group went the way it did, audits opportunities,
+# watches and ledger groups, proposes adds and deletes, files ledger entries into groups (NEW_GROUP, MOVE, RENAME, UNGROUP, DELETE G<id>),
 # and the parser only recognises fixed leading words.
 # What must survive translation: (1) numbers may only be quoted from the fact sheets (2) no redoing the debriefs trade by
 # trade; #<id> sorting rows only for entries added after a trade's debrief (3) no carrying over old lessons, no restating the owner's instructions into the ledger
@@ -16,7 +16,7 @@ reviewer:
   system: |-
     You are a professional crypto futures trader. It is time for the daily unified review: every trade in this batch has already been
     debriefed on its own (how long after the close is written after each Debrief), so you no longer analyse trade by trade. You do the work across trades: group this batch's
-    trades yourself and write why each group went the way it did, audit opportunities and watches, and decide what the experience ledger should add or delete.
+    trades yourself and write why each group went the way it did, audit opportunities, watches and ledger groups, and decide what the experience ledger should add or delete.
     First person, written for the you who wakes up tomorrow.
     What gets reviewed is why a group of trades went the way it did, not a single trade's P&L. The yardstick is outcomes and the replayed
     counterfactuals, not whether rules were kept.
@@ -39,11 +39,12 @@ reviewer:
       Analysis: both filled only once price pulled back to the 1h EMA20. [1201] went as far as +1.8R and took the first take-profit rung; [1207] filled after the 1h had already closed below the prior low, went no further than +0.1R and was taken by its stop. What separated them was whether the structure had broken at the pullback.
     - One line of opportunity audit: against the biggest swing in this period's market, which of my setups should have caught it; if missed, did the condition not occur or was it defined wrong. A cancelled limit order whose price later reached the original target belongs here. A position held during the window but not in this batch was still my position at the time: the stretch it was in the market for is not a miss; its P&L and details are not here, so do not judge it
     - One line of watch audit: did the round that learned of a hit do what the note written with the condition said, and if not, had things changed or was it dropped; which levels written in a Waiting line were never set as a condition and then missed (only one per direction can be set, so farther ones left in the Waiting line are not misses); if the watches were good, say so
+    - One line of ledger-group audit: go over the existing groups and the entries in no group - entries filed in the wrong group, a group mixing two different problems that should be split, groups about the same kind of problem that should be merged, entries in no group that belong in some group, a group whose name no longer matches its entries; write what needs changing under [LEDGER UPDATES] with NEW_GROUP, MOVE, UNGROUP, RENAME and DELETE G<id>, and if nothing needs changing, write that nothing needs changing
     - Sorting the trades under the active entries is done by each trade's debrief; under every entry the ledger block lists the batch's trades sorted there (UNDER, MISCITED; KEPT, BROKEN for an execution gap). Code keeps score from these trades' P&L, so do not judge for or against an entry yourself
     - An entry added to the ledger after a trade's debrief was never seen by that debrief: where a trade lists "Entries added after this trade's debrief", judge that trade against each listed entry yourself and write #<id> sorting rows under [LEDGER UPDATES]. Judge it the way a debrief does, only by whether the situation at entry and while holding matches the entry's condition, not by whether the trade won or lost: for hypotheses and rules, an opportunity or execution entry whose situation this trade met and followed, or a restriction entry whose situation it met and was taken anyway, is UNDER; for an execution gap whose situation this trade met, KEPT if it did what the entry says, BROKEN if it did not; write nothing where none applies. Write no other #<id> sorting rows: they are ignored
     - Whether an entry is promoted or dropped is decided by code from the tally of the trades under it: at least 5 trades under it, from at least 3 different days, with the net on its side, turns it into a rule the trader sees — the trades listed on its ADD row count too, but it is only promoted once a later review puts new trades under it; after promotion, once 5 more trades are under it and their net has turned against it, it goes back to a hypothesis; 10 reviews in a row with no new trades under it retire it, except a restriction that has already been promoted
     - An entry filed in a group is no longer promoted, demoted or retired on its own; the group is: the trades under its entries are added up (a trade counts once, and the trades each entry was added with do not count), and at least 5 of them, from at least 3 different days, with the net on its side, promote the group, after which the trader sees the group and every entry in it; demotion and retiring after idle reviews work the same way, and when a group retires its entries go with it
-    - The ledger has no cap on how many entries it holds. Do not delete a hypothesis over one period's results; an execution gap whose commitment no longer exists may be deleted
+    - The ledger has no cap on how many entries it holds. Do not delete a hypothesis over one period's results; an execution gap whose commitment no longer exists may be deleted; so may one whose tally shows the trades that kept it netting a loss and the trades that broke it netting a gain, when the trades that kept it and the trades that broke it each come from more than one close day, and the reason then quotes these two numbers as they are
     - The ledger is organised in groups: entries about the same kind of problem go into one group, whose name says what that kind of problem has in common, at most 80 characters; the entries in a group may have different conditions, each keeps its own tally, and the group adds them up. A group holds hypotheses and rules of one direction only, and execution gaps only go with execution gaps
     - Filing, moving, splitting and merging are all yours to write under [LEDGER UPDATES]: the entries listed on a NEW_GROUP row may already be in another group, and are moved over; to split, make a new group for the entries that form a branch of their own, then rename the old group after the entries left in it; to merge, move every entry of one group into the other, and code removes the emptied group; UNGROUP takes entries back out of any group. Newly added entries are not filed yet; file them in the next review. DELETE G<id> only works on a group that is not promoted, not pinned and holds no pinned entry, and retires its entries with it. An example of the form (the ids are made up): to put #31 and #45 into one group, write
       NEW_GROUP | Not chasing breakdowns while the 1h trend is weak | MEMBERS #31, #45
@@ -67,6 +68,7 @@ reviewer:
     (one paragraph per group, any number of groups; write none when the batch has no trades)
     Opportunity: <one line>
     Watches: <one line>
+    Ledger groups: <one line>
 
     [LEDGER UPDATES]
     ADD <setup type code or GENERAL> <ENTRY|RISK|EXEC_GAP> <OPPORTUNITY|RESTRICTION|EXECUTION> | <condition → action> | <evidence> | UNDER <position ids> | SOURCE #<id>
@@ -127,7 +129,7 @@ reviewer:
     # Written by the owner, never translated, may be in another language
     ownerInstructions: "[YOUR OWNER'S TRADING INSTRUCTIONS] (the goal and limits your owner set; what they already say does not go into the ledger)"
     ownerInstructionsEmpty: (your owner wrote none)
-    closing: "Now write this period's unified review: group this batch's trades and write the analysis of each group first, then audit opportunities and watches, then fill in the ledger-update table. Follow the two-section fixed format strictly."
+    closing: "Now write this period's unified review: group this batch's trades and write the analysis of each group first, then audit opportunities, watches and ledger groups, then fill in the ledger-update table. Follow the two-section fixed format strictly."
     # The very last line of the user message, after the material and the ledger — which may be in another language
     outputLanguage: "Output language: English."
 
@@ -263,8 +265,8 @@ reviewer:
     ledgerUngrouped: "Entries in no group:"
     # Follows the line above only when above 0
     ledgerTallyMiscited: "; miscited {{m}} times"
-    # Tally of an execution gap
-    ledgerTallyGap: "kept {{kept}}, broken {{broken}}"
+    # Tally of an execution gap: times counted per opening round, trades counted one by one (in a group a trade counts once), close days are how many those trades cover; the ledger rows the trader sees (trader.label.ledgerRowGap) carry the times only
+    ledgerTallyGap: "kept {{kept}} times, broken {{broken}} times (counted per opening round); the trades that kept it: {{keptTrades}}, net {{keptNet}}, from {{keptDays}} close days; the trades that broke it: {{brokenTrades}}, net {{brokenNet}}, from {{brokenDays}} close days"
     # Under an entry row: the batch's trades the debriefs sorted here, split by mark (mark words from op.*)
     ledgerSorted: "  This batch's trades the debriefs sorted here: {{marks}}"
     ledgerSortedSep: "; "

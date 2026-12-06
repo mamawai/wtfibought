@@ -672,7 +672,7 @@ class PromptI18nTest {
         when(ledger.live(anyLong(), anyInt())).thenReturn(new ExperienceLedger.Live(List.of(active, finding), List.of()));
         when(ledger.retired(anyLong(), anyInt())).thenReturn(List.of(retired));
         when(ledger.tallies(any())).thenReturn(Map.of(1L, new ExperienceLedger.Tally(
-                6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3, 0, 0, 2)));
+                6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3, 0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 2)));
 
         AiTrader t = enTrader();
         t.setSymbols("BTCUSDT");

@@ -793,7 +793,10 @@ class ExperienceLedgerTest {
 
     // ==================== 账 ====================
 
-    /** 一条的账：名下算笔数、赚亏（正好 0 两边都不算）、合计、平仓日，当前段另算一份；引用不符数笔数；守、破没记开仓轮的老行各算一次 */
+    /**
+     * 一条的账：名下算笔数、赚亏（正好 0 两边都不算）、合计、平仓日，当前段另算一份；引用不符数笔数；
+     * 守、破没记开仓轮的老行各算一次，守的、破的单子另数笔数、合计和平仓日
+     */
     @Test
     void tallyCountsUnderMoneyDaysSegmentAndOtherMarks() {
         ExperienceLedger.Tally t = ExperienceLedger.tally(1, List.of(
@@ -803,10 +806,27 @@ class ExperienceLedgerTest {
                 row(1L, 44L, MARK_MISCITED, "7.00", 11, 1),
                 row(1L, 45L, MARK_KEPT, "1.00", 12, 0),
                 row(1L, 46L, MARK_BROKEN, "-1.00", 12, 0),
-                row(1L, 47L, MARK_BROKEN, "-2.00", 12, 0)));
+                row(1L, 47L, MARK_BROKEN, "-2.00", 11, 0)));
 
         assertThat(t).isEqualTo(new ExperienceLedger.Tally(3, 1, 1, new BigDecimal("6.00"), 2,
-                2, new BigDecimal("-4.00"), 2, 1, 2, 1));
+                2, new BigDecimal("-4.00"), 2, 1, 2, 1, new BigDecimal("1.00"), 1, 2, new BigDecimal("-3.00"), 2, 1));
+    }
+
+    /** 执行缺口大类的守、破单子同一笔只算一次：挂在两条下面、在其中一条下面破了的算破的那笔，平仓日也按去重后的单子数 */
+    @Test
+    void groupGapTallyCountsEachTradeOnceAndBrokenWins() {
+        ExperienceLedger.Tally t = ExperienceLedger.groupTally(List.of(
+                row(1L, 41L, MARK_KEPT, "5.00", 10, 0),
+                row(1L, 42L, MARK_BROKEN, "-10.00", 9, 0),
+                row(2L, 41L, MARK_BROKEN, "5.00", 10, 0),
+                row(2L, 43L, MARK_KEPT, "-2.00", 11, 0)), List.of());
+
+        assertThat(t.keptTrades()).isEqualTo(1);
+        assertThat(t.keptNet()).isEqualByComparingTo("-2.00");
+        assertThat(t.keptDays()).isEqualTo(1);
+        assertThat(t.brokenTrades()).isEqualTo(2);
+        assertThat(t.brokenNet()).isEqualByComparingTo("-5.00");
+        assertThat(t.brokenDays()).isEqualTo(2);
     }
 
     /**

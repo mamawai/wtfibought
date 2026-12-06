@@ -148,12 +148,16 @@ public class ExperienceLedger {
 
     /**
      * 一条经验名下单子的账。under 系列只算「名下」：笔数、赚几笔、亏几笔、合计、覆盖几个平仓日；
-     * segment 系列是当前段的；kept / broken 是守、破的次数，按开仓那一轮数；miscited 是引用不符的笔数。
-     * 大类的账同一个形状：under 系列是下面条目名下的单子合起来（同一笔只算一次），segment 系列是转正、降级看的那份
+     * segment 系列是当前段的；kept / broken 是守、破的次数，按开仓那一轮数；keptTrades / keptNet / keptDays、
+     * brokenTrades / brokenNet / brokenDays 是守的、破的单子各几笔、合计多少、覆盖几个平仓日，按单子数；miscited 是引用不符的笔数。
+     * 大类的账同一个形状：under 系列是下面条目名下的单子合起来（同一笔只算一次），segment 系列是转正、降级看的那份，
+     * 守、破的单子也是同一笔只算一次，在哪一条下面破了就算破
      */
     public record Tally(int under, int wins, int losses, BigDecimal net, int days,
                         int segmentUnder, BigDecimal segmentNet, int segmentDays,
-                        int kept, int broken, int miscited) {
+                        int kept, int broken, int keptTrades, BigDecimal keptNet, int keptDays,
+                        int brokenTrades, BigDecimal brokenNet, int brokenDays,
+                        int miscited) {
     }
 
     public enum ChangeKind { PROMOTED, DEMOTED, RETIRED }
@@ -260,18 +264,22 @@ public class ExperienceLedger {
         return out;
     }
 
-    /** 一条的账：名下行算笔数、赚亏、合计、平仓日，当前段的另算一份；守、破按开仓那一轮数，引用不符数笔数 */
+    /** 一条的账：名下行算笔数、赚亏、合计、平仓日，当前段的另算一份；守、破按开仓那一轮数，守的、破的单子另数笔数、合计和平仓日；引用不符数笔数 */
     static Tally tally(int segment, List<AiTraderExperienceTrade> rows) {
         List<AiTraderExperienceTrade> under = rows.stream().filter(r -> MARK_UNDER.equals(r.getMark())).toList();
         List<AiTraderExperienceTrade> current = under.stream().filter(r -> r.getSegmentNo() == segment).toList();
         List<Boolean> rounds = gapRounds(rows);
         int broken = (int) rounds.stream().filter(b -> b).count();
+        List<AiTraderExperienceTrade> keptRows = marked(rows, MARK_KEPT);
+        List<AiTraderExperienceTrade> brokenRows = marked(rows, MARK_BROKEN);
         return new Tally(under.size(),
                 (int) under.stream().filter(r -> r.getNet().signum() > 0).count(),
                 (int) under.stream().filter(r -> r.getNet().signum() < 0).count(),
                 sum(under), days(under),
                 current.size(), sum(current), days(current),
-                rounds.size() - broken, broken, count(rows, MARK_MISCITED));
+                rounds.size() - broken, broken,
+                keptRows.size(), sum(keptRows), days(keptRows), brokenRows.size(), sum(brokenRows), days(brokenRows),
+                count(rows, MARK_MISCITED));
     }
 
     /**
@@ -321,14 +329,19 @@ public class ExperienceLedger {
     static Tally groupTally(List<AiTraderExperienceTrade> all, List<AiTraderExperienceTrade> countable) {
         List<AiTraderExperienceTrade> under = distinct(all, MARK_UNDER);
         List<AiTraderExperienceTrade> current = distinct(countable, MARK_UNDER);
-        List<Boolean> rounds = gapRounds(distinctGap(all));
+        List<AiTraderExperienceTrade> gap = distinctGap(all);
+        List<Boolean> rounds = gapRounds(gap);
         int broken = (int) rounds.stream().filter(b -> b).count();
+        List<AiTraderExperienceTrade> keptRows = marked(gap, MARK_KEPT);
+        List<AiTraderExperienceTrade> brokenRows = marked(gap, MARK_BROKEN);
         return new Tally(under.size(),
                 (int) under.stream().filter(r -> r.getNet().signum() > 0).count(),
                 (int) under.stream().filter(r -> r.getNet().signum() < 0).count(),
                 sum(under), days(under),
                 current.size(), sum(current), days(current),
-                rounds.size() - broken, broken, distinct(all, MARK_MISCITED).size());
+                rounds.size() - broken, broken,
+                keptRows.size(), sum(keptRows), days(keptRows), brokenRows.size(), sum(brokenRows), days(brokenRows),
+                distinct(all, MARK_MISCITED).size());
     }
 
     /** 这种标记的行，同一笔只留一行 */
@@ -1227,6 +1240,11 @@ public class ExperienceLedger {
 
     private static int count(List<AiTraderExperienceTrade> rows, String mark) {
         return (int) rows.stream().filter(r -> mark.equals(r.getMark())).count();
+    }
+
+    /** 这种标记的行 */
+    private static List<AiTraderExperienceTrade> marked(List<AiTraderExperienceTrade> rows, String mark) {
+        return rows.stream().filter(r -> mark.equals(r.getMark())).toList();
     }
 
     /** 格子在词表里的键（reviewer.op.slot.*） */
