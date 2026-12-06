@@ -3,6 +3,7 @@ package com.mawai.wiibagent.learning;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -46,10 +47,16 @@ public class CaseFileBuilder {
 
     /** 持仓期间路径事实的缓存最多存几笔 */
     static final int HELD_CACHE_SIZE = 20_000;
+    /** 进场位置看开仓所在那根之前几根已收盘的 5m */
+    static final int ENTRY_LOOKBACK_BARS = 12;
+    /** 出场后 24 小时那段一共几根：从平仓那一根的下一根起，到平仓那根开盘之后整 24 小时之前开盘的最后一根，和路径行取的一样 */
+    static final int AFTER_BARS = (int) (AFTER_LONG_MS / BAR_MS) - 1;
 
     private final KlineHistoryStore historyStore;
     /** 已平仓位持仓期间的路径事实，按仓位编号存 */
     private final Cache<Long, Held> heldCache = Caffeine.newBuilder().maximumSize(HELD_CACHE_SIZE).build();
+    /** 已平仓位进场、离场两头的事实，按仓位编号存 */
+    private final Cache<Long, Timing> timingCache = Caffeine.newBuilder().maximumSize(HELD_CACHE_SIZE).build();
 
     /** 一笔已了结交易：sim 仓位 + 配对的计划 + 入场上下文 + 路径 + 重放（没计划止损或开仓后没 K 线时为 null） */
     public record TradeCase(FuturesPositionDTO pos, AiTraderPlan plan, JsonNode entryCtx, Path path, Replay replay) {
@@ -99,6 +106,18 @@ public class CaseFileBuilder {
         static Held of(Path p, AiTraderPlan plan) {
             return new Held(p.mfeR(), p.minToHalfR(), p.targetsHit(), initialTargets(plan).size());
         }
+    }
+
+    /**
+     * 一笔已平仓位进场、离场两头的事实，平仓满 24 小时、K 线齐了之后不再变；战绩块用。
+     * entryAtr：开仓所在那根 5m 之前 {@value #ENTRY_LOOKBACK_BARS} 根已收盘 5m 里逆着这一单方向的极值（做多取最低价、做空取最高价），
+     * 到首批最早成交那一档成交价的距离，是首开时记下的 1h ATR 的几倍（见 {@link CaseFileBuilder#openAtr}）；成交价在那个极值外侧时是负数。
+     * 没有逐档记录、或首批一档都没成交的，成交价用仓位入场价；没有首开那份 ATR、那几根缺一根为 null。
+     * targetIn4h / targetIn24h：出场后 4 小时、24 小时内价格到没到过首批第一档止盈，首批没设止盈都是 false；
+     * 两段和事实表路径行同一个边界：都从平仓那一根的下一根 5m 起，4 小时那段到平仓那根开盘之后整 4 小时开盘的那根为止（含这根），
+     * 24 小时那段到整 24 小时之前开盘的最后一根为止。afterComplete：24 小时那段 {@value #AFTER_BARS} 根一根不缺，不齐时那两项不作数
+     */
+    public record Timing(BigDecimal entryAtr, boolean targetIn4h, boolean targetIn24h, boolean afterComplete) {
     }
 
     /** 重放的结局：到过止盈档并且整仓了结、没到过止盈档就被止损、走完仓位还没了结 */
@@ -209,6 +228,97 @@ public class CaseFileBuilder {
             }
         });
         return out;
+    }
+
+    /**
+     * 一批已平仓位各自的 {@link Timing}，按仓位编号给。没缓存的按币各取一次 K 线（最早开仓那根之前 {@value #ENTRY_LOOKBACK_BARS} 根
+     * 到最晚平仓那根之后整 24 小时，和事实表取到的一样），再按每笔自己的时段切；开仓前那几根、出场后那段一根不缺的存进缓存，之后不再拉 K 线
+     *
+     * @param planByPos 这些仓位各自配上的计划
+     */
+    public Map<Long, Timing> timing(List<FuturesPositionDTO> positions, Map<FuturesPositionDTO, AiTraderPlan> planByPos) {
+        Map<Long, Timing> out = new HashMap<>();
+        Map<String, List<FuturesPositionDTO>> uncached = new HashMap<>();
+        for (FuturesPositionDTO pos : positions) {
+            Timing cached = timingCache.getIfPresent(pos.getId());
+            if (cached != null) {
+                out.put(pos.getId(), cached);
+            } else {
+                uncached.computeIfAbsent(pos.getSymbol(), k -> new ArrayList<>()).add(pos);
+            }
+        }
+        uncached.forEach((symbol, list) -> {
+            long from = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow()
+                    - ENTRY_LOOKBACK_BARS * BAR_MS;
+            long to = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow()
+                    + AFTER_LONG_MS;
+            List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
+            for (FuturesPositionDTO pos : list) {
+                long openBar = LadderReplay.floorBar(TradePairing.msOf(pos.getCreatedAt()));
+                long closeBar = LadderReplay.floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+                List<KlineBar> before = all.stream()
+                        .filter(b -> b.openTime() >= openBar - ENTRY_LOOKBACK_BARS * BAR_MS && b.openTime() < openBar).toList();
+                List<KlineBar> after = all.stream()
+                        .filter(b -> b.openTime() > closeBar && b.openTime() < closeBar + AFTER_LONG_MS).toList();
+                Timing timing = timing(pos, planByPos.get(pos), before, after, closeBar);
+                if (before.size() == ENTRY_LOOKBACK_BARS && timing.afterComplete()) {
+                    timingCache.put(pos.getId(), timing);
+                }
+                out.put(pos.getId(), timing);
+            }
+        });
+        return out;
+    }
+
+    /** 一笔的 {@link Timing}：before 是开仓那根之前的几根，after 是出场后 24 小时那段里的 */
+    private static Timing timing(FuturesPositionDTO pos, AiTraderPlan plan, List<KlineBar> before, List<KlineBar> after,
+                                 long closeBar) {
+        boolean isLong = "LONG".equals(pos.getSide());
+        BigDecimal atr = openAtr(plan);
+        BigDecimal entryAtr = null;
+        if (atr != null && before.size() == ENTRY_LOOKBACK_BARS) {
+            BigDecimal fill = firstFill(plan, pos);
+            BigDecimal distance = isLong
+                    ? fill.subtract(before.stream().map(KlineBar::low).min(Comparator.naturalOrder()).orElseThrow())
+                    : before.stream().map(KlineBar::high).max(Comparator.naturalOrder()).orElseThrow().subtract(fill);
+            entryAtr = distance.divide(atr, 4, RoundingMode.HALF_UP);
+        }
+        BigDecimal best4h = null;
+        BigDecimal best24h = null;
+        for (KlineBar b : after) {
+            BigDecimal fav = isLong ? b.high() : b.low();
+            if (b.openTime() <= closeBar + AFTER_SHORT_MS) {
+                best4h = better(best4h, fav, isLong);
+            }
+            best24h = better(best24h, fav, isLong);
+        }
+        List<TargetRung> initial = initialTargets(plan);
+        return new Timing(entryAtr, best4h != null && reached(initial, best4h, isLong) > 0,
+                best24h != null && reached(initial, best24h, isLong) > 0, after.size() == AFTER_BARS);
+    }
+
+    /**
+     * 首开时记的 1h ATR：入场上下文里有首开那份就用它；没有的老计划，一档加仓都没有（成没成交都算）时 atr1h 就是首开时的，
+     * 有加仓档的 atr1h 是最后一次加仓时抓的，算不出给 null
+     */
+    private static BigDecimal openAtr(AiTraderPlan plan) {
+        JsonNode ctx = entryCtx(plan);
+        if (ctx == null) {
+            return null;
+        }
+        if (ctx.has(EntryContext.OPEN_ATR)) {
+            return ctx.path(EntryContext.OPEN_ATR).asDecimal(null);
+        }
+        return PlanEntry.read(plan).stream().anyMatch(PlanEntry::isAdd) ? null : ctx.path("atr1h").asDecimal(null);
+    }
+
+    /** 首批最早成交那一档的成交价；没有逐档记录、或首批一档都没成交的用仓位入场价 */
+    private static BigDecimal firstFill(AiTraderPlan plan, FuturesPositionDTO pos) {
+        return PlanEntry.read(plan).stream()
+                .filter(e -> !e.isAdd() && "FILLED".equals(e.getStatus()))
+                .min(Comparator.comparing(PlanEntry::getClosedAt))
+                .map(PlanEntry::getFilledPrice)
+                .orElse(pos.getEntryPrice());
     }
 
     /** 只要重放：论点战绩每轮都算 */

@@ -319,19 +319,21 @@ class PositionOpener {
             } else {
                 planStore.open(plan, group -> simTradeClient.getGroupOrders(simUserId, group), ctx.lang());
             }
-            // 入场上下文要出网取，异步抓完按列补写到这条计划（覆盖时 id 是旧条目的）
+            // 入场上下文要出网取，异步抓完按列补写到这条计划（覆盖时 id 是旧条目的，plan 已换成库里那一行，带着旧上下文）
             long nowMs = System.currentTimeMillis();
-            Thread.startVirtualThread(() -> captureEntryContext(plan.getId(), req, entryRef, nowMs));
+            String previous = plan.getEntryCtxJson();
+            Thread.startVirtualThread(() -> captureEntryContext(plan.getId(), req, entryRef, nowMs, coversPlan, previous));
         } catch (Exception e) {
             log.warn("[PositionOpener] 计划落库失败 traderId={} {} msg={}", ctx.traderId(), req.symbol(), e.getMessage());
         }
     }
 
-    /** 抓开仓那一刻的上下文写进计划的 entry_ctx_json；抓不到只记 warn */
-    private void captureEntryContext(Long planId, TradeGuard.OpenReq req, BigDecimal entryRef, long nowMs) {
+    /** 抓开仓那一刻的上下文写进计划的 entry_ctx_json；加仓覆盖时把旧上下文递过去，首开那份 1h ATR 从里面带；抓不到只记 warn */
+    private void captureEntryContext(Long planId, TradeGuard.OpenReq req, BigDecimal entryRef, long nowMs,
+                                     boolean coversPlan, String previous) {
         try {
             planStore.setEntryContext(planId, entryContext.capture(req.symbol(), req.orderType(), entryRef,
-                    req.stopLossPrice(), req.leverage(), nowMs));
+                    req.stopLossPrice(), req.leverage(), nowMs, coversPlan, previous));
         } catch (Exception e) {
             log.warn("[PositionOpener] 入场上下文抓取失败 traderId={} {} msg={}", ctx.traderId(), req.symbol(), e.getMessage());
         }

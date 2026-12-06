@@ -37,6 +37,8 @@ class WakeFlows {
     private final PromptCatalog prompts;
     private final WakeObservation wakeObservation;
     private final TriggerText triggerText;
+    /** 【近期走势】块：整盘轮跟在快照后面，单币轮跟在这个币的行情后面 */
+    private final RecentPriceAction recentPriceAction;
 
     /** 墙钟注入点：休眠提示的小时数、后面几段的时刻和快照按它算 */
     LongSupplier nowMs = System::currentTimeMillis;
@@ -124,7 +126,7 @@ class WakeFlows {
         @Override
         public String opening() {
             return routineInstruction(b.trader(), b.triggers(), b.wakeTime(), lastRealWake(b.recent()), b.bookObservation(),
-                    symbolsSummary(b), history(b), openingSnapshot(b), b.calendar(), b.lang());
+                    symbolsSummary(b), history(b), openingSnapshot(b), moves(b), b.calendar(), b.lang());
         }
 
         @Override
@@ -153,7 +155,7 @@ class WakeFlows {
             }
             secondSent = true;
             return Optional.of(new UserMessage(stageTwoInstruction(b.trader(), b.wakeTime(), symbolsSummary(b), history(b),
-                    freshSnapshot(b), b.calendar(), b.lang(), budgetExhausted)));
+                    freshSnapshot(b), moves(b), b.calendar(), b.lang(), budgetExhausted)));
         }
     }
 
@@ -173,7 +175,7 @@ class WakeFlows {
         public String opening() {
             long intervalMs = WakeIntervals.MS.get(b.trader().getIntervalCode());
             String openingFacts = facts(b.trader(), WakeIntervals.align(b.wakeTime(), intervalMs), intervalMs,
-                    symbolsSummary(b), history(b), openingSnapshot(b), b.calendar(), b.lang());
+                    symbolsSummary(b), history(b), openingSnapshot(b), moves(b), b.calendar(), b.lang());
             return stageOneInstruction(b.trader(), b.triggers(), b.wakeTime(), lastRealWake(b.recent()),
                     b.bookObservation() + openingFacts, b.ownerNote(), b.lang(), true);
         }
@@ -242,6 +244,7 @@ class WakeFlows {
             return singleInstruction(b.trader(), symbol, b.triggers(), b.wakeTime(), b.pack().lastSeen().get(symbol), b.pack().text(),
                     wakeObservation.coinFacts(b.trader(), symbol, b.pack().lastSeen(), b.wakeTime(), b.quotes(),
                             nowMs.getAsLong(), b.lang()),
+                    recentPriceAction.single(symbol, b.wakeTime(), nowMs.getAsLong(), b.lang()),
                     b.overview(), wakeObservation.coinStats(b.trader(), symbol, b.lang()), b.lang(), webSearch);
         }
 
@@ -297,6 +300,11 @@ class WakeFlows {
                 b.scope().tradable(), nowMs.getAsLong(), b.lang());
     }
 
+    /** 整盘轮的【近期走势】：整盘事实区里只出一次 */
+    private String moves(Brief b) {
+        return recentPriceAction.board(b.scope().tradable(), b.wakeTime(), nowMs.getAsLong(), b.lang());
+    }
+
     /** 上次真跑过的唤醒时刻：SKIPPED 行（触发过晚）没跑模型，不算醒过 */
     private static Long lastRealWake(List<WakeObservation.RecentWake> recent) {
         for (WakeObservation.RecentWake w : recent) {
@@ -320,18 +328,19 @@ class WakeFlows {
      * @param observation 观察包（{@link WakeObservation#assemble}），空串=不带。紧跟头部事实
      * @param symbols     各币摘要块（{@link WakeObservation#symbolsSummary}），空串=不带
      * @param history     最近轨迹 + 论点战绩（{@link WakeObservation#history}），空串=不带
+     * @param moves       【近期走势】块（{@link RecentPriceAction#board}），空串=不带，紧跟快照
      * @param calendar    财经日历块（{@link EconCalendarAssembler}），null=整块缺席。
      *                    与快照同属事实区，排在快照之后、休眠提示与本轮任务之前
      */
     String routineInstruction(AiTrader trader, List<WakeTrigger> triggers, long wakeTime, Long lastWakeTime,
                               String observation, String symbols, String history,
-                              String snapshot, String calendar, AgentLang lang) {
+                              String snapshot, String moves, String calendar, AgentLang lang) {
         long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
         // 手动唤醒的 wakeTime 是按下按钮那一刻，"已收盘的那根"和休眠提示要按对齐边界说；例行轮本来就对齐
         long boundaryTime = WakeIntervals.align(wakeTime, intervalMs);
         return bookHead(trader, triggers, wakeTime, lastWakeTime, lang)
                 + observation
-                + facts(trader, boundaryTime, intervalMs, symbols, history, snapshot, calendar, lang)
+                + facts(trader, boundaryTime, intervalMs, symbols, history, snapshot, moves, calendar, lang)
                 + prompts.get(lang, "trader.wake.routineQuestion",
                         Map.of("mark", prompts.get(lang, "trader.mark.conclusion")));
     }
@@ -360,31 +369,34 @@ class WakeFlows {
      * 预算在第一段用尽的（exhausted）换成只许收尾的问题：工具一个都调不了，set_watch 也不行
      */
     String stageTwoInstruction(AiTrader trader, long wakeTime, String symbols, String history, String snapshot,
-                               String calendar, AgentLang lang, boolean exhausted) {
+                               String moves, String calendar, AgentLang lang, boolean exhausted) {
         long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
         return prompts.get(lang, "trader.wake.stageTwoHeader") + '\n'
-                + facts(trader, WakeIntervals.align(wakeTime, intervalMs), intervalMs, symbols, history, snapshot, calendar, lang)
+                + facts(trader, WakeIntervals.align(wakeTime, intervalMs), intervalMs, symbols, history, snapshot, moves,
+                        calendar, lang)
                 + prompts.get(lang, exhausted ? "trader.wake.stageTwoExhausted" : "trader.wake.stageTwoQuestion",
                         Map.of("mark", prompts.get(lang, "trader.mark.conclusion")));
     }
 
     /**
-     * 单币轮开场白：把它叫醒的事 → 当前 K 线未收盘 → 这一轮只处理哪个币 → 这个币的观察包和行情 → 账户概况
+     * 单币轮开场白：把它叫醒的事 → 当前 K 线未收盘 → 这一轮只处理哪个币 → 这个币的观察包和行情 → 近期走势 → 账户概况
      * → 战绩 → 这一轮分几段 → 每种触发各自的问题 → 四种共用的那一句。
      *
      * @param lastSeen  这个币上次被看到的时刻（{@link WakeObservation#lastSeen}），本局还没有为 null
      * @param coinFacts 这个币的走势和现价（{@link WakeObservation#coinFacts}），空串=不带
+     * @param moves     这个币（另附大盘参考）的【近期走势】块（{@link RecentPriceAction#single}），空串=不带
      * @param overview  账户概况（{@link WakeObservation#accountOverview}），空串=不带
-     * @param stats     这个币的止盈到达和最近几笔（{@link WakeObservation#coinStats}），空串=不带
+     * @param stats     这个币的战绩块（{@link WakeObservation#coinStats}），空串=不带
      */
     String singleInstruction(AiTrader trader, String symbol, List<WakeTrigger> triggers, long wakeTime, Long lastSeen,
-                             String observation, String coinFacts, String overview, String stats, AgentLang lang,
-                             boolean webSearch) {
+                             String observation, String coinFacts, String moves, String overview, String stats,
+                             AgentLang lang, boolean webSearch) {
         return triggerText.head(trader, triggers, wakeTime, lastSeen, symbol, lang)
                 + prompts.get(lang, "trader.wake.triggerNotice", Map.of("interval", trader.getIntervalCode())) + '\n'
                 + prompts.get(lang, "trader.wake.single.scope", Map.of("symbol", symbol)) + '\n'
                 + observation
                 + coinFacts
+                + moves
                 + overview
                 + stats
                 + '\n' + prompts.get(lang, webSearch ? "trader.wake.single.flowSearch" : "trader.wake.single.flow") + '\n'
@@ -418,12 +430,13 @@ class WakeFlows {
                 + prompts.get(lang, "trader.wake.triggerNotice", Map.of("interval", trader.getIntervalCode())) + '\n';
     }
 
-    /** 整盘事实区：各币摘要 → 历史 → 快照 → 日历 → 休眠提示 */
+    /** 整盘事实区：各币摘要 → 历史 → 快照 → 近期走势 → 日历 → 休眠提示 */
     private String facts(AiTrader trader, long boundaryTime, long intervalMs, String symbols, String history,
-                         String snapshot, String calendar, AgentLang lang) {
+                         String snapshot, String moves, String calendar, AgentLang lang) {
         return symbols
                 + history
                 + (snapshot.isEmpty() ? "" : "\n" + prompts.get(lang, "trader.wake.snapshotHeader") + "\n" + snapshot)
+                + moves
                 + (calendar == null ? "" : "\n" + calendar)
                 // 休眠提示放快照之后（事实区）、问题之前：不让"要睡了"成为模型读到的第一件事
                 + sleepNotice(prompts, lang, WakeWindow.of(trader), boundaryTime, intervalMs, nowMs.getAsLong());

@@ -7,7 +7,9 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
+import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
@@ -25,15 +27,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 本局论点战绩统计（纯代码，可单测）：sim 已平仓位 ⟵配对⟶ 本局计划，按论点标签聚合成
- * 统计块，另按入场方式、按币各分一次桶，再加止盈到达一行（用持仓期间的路径事实 {@link CaseFileBuilder#held}）、
- * 最近 {@value #RECENT} 笔一行。三份：整盘轮开场白的（{@link #assemble}）；单币轮开场白的只有这个币的止盈到达和
- * 最近几笔（{@link #assembleForSymbol}）；复盘素材和指令生成器的多一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。
+ * 统计块，另按入场方式、按币、按开仓时写的行情判断、按进场位置各分一次桶，再加止盈到达一行（用持仓期间的路径事实
+ * {@link CaseFileBuilder#held}）、亏损离场之后一行（进场位置和它用进场离场两头的事实 {@link CaseFileBuilder#timing}）、
+ * 最近 {@value #RECENT} 笔一行。三份：整盘轮开场白的（{@link #assemble}）；单币轮开场白的没有按标签、入场方式、币分的那几行，
+ * 止盈到达和亏损离场之后只算这个币（{@link #assembleForSymbol}）；复盘素材和指令生成器的多一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。
  * 配对复用 {@link TradePairing#pairAll}——复盘/竞技场/统计
  * 三处必须同一套算法。事实裁定归代码，模型只许引用不许自算，与复盘战绩表同一条纪律。
  * <p>
@@ -55,14 +59,21 @@ public class PlayStatsAssembler {
     static final int RECENT = 10;
     /** 已平仓位拉取上限，与复盘素材同口径；唤醒取已平仓位也用它，两处口径必须一致 */
     public static final int FETCH_LIMIT = 200;
+    /** 进场位置三组的界：不到 1 倍、1～1.5 倍（含 1 不含 1.5）、1.5 倍以上 */
+    private static final BigDecimal ENTRY_ATR_FAR = new BigDecimal("1.5");
+    /** 亏损离场之后只看平仓满这么久的 */
+    private static final long AFTER_EXIT_MS = 24 * 3_600_000L;
 
     private final SimTradeClient simTradeClient;
     private final AiTraderPlanMapper planMapper;
     private final PromptCatalog prompts;
     private final CaseFileBuilder caseFiles;
 
-    /** 一笔已了结、配上了计划的交易，带持仓期间的路径事实 */
-    private record Settled(FuturesPositionDTO pos, AiTraderPlan plan, CaseFileBuilder.Held held) {
+    /** 墙钟注入点：亏损离场之后那一行按它数平仓满没满 24 小时 */
+    LongSupplier nowMs = System::currentTimeMillis;
+
+    /** 一笔已了结、配上了计划的交易，带持仓期间的路径事实和进场离场两头的事实 */
+    private record Settled(FuturesPositionDTO pos, AiTraderPlan plan, CaseFileBuilder.Held held, CaseFileBuilder.Timing timing) {
     }
 
     /** 交易员每轮开场白的统计块；本局无可统计交易或任何失败 → null（不注入） */
@@ -70,19 +81,23 @@ public class PlayStatsAssembler {
         return orAbsent(t, () -> block(settled(t), "", lang));
     }
 
-    /** 单币轮开场白的统计块：这个币的止盈到达，和全部币的最近几笔；本局无可统计交易或任何失败 → null（不注入） */
+    /**
+     * 单币轮开场白的统计块：按开仓时的行情判断、按进场位置、最近几笔算全部币，止盈到达和亏损离场之后只算这个币；
+     * 本局无可统计交易或任何失败 → null（不注入）
+     */
     public String assembleForSymbol(AiTrader t, String symbol, AgentLang lang) {
         return orAbsent(t, () -> {
             List<Settled> trades = settled(t);
             if (trades.isEmpty()) {
                 return null;
             }
+            List<Settled> mine = trades.stream().filter(s -> symbol.equals(s.pos().getSymbol())).toList();
             StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsHeaderSymbol",
                     Map.of("symbol", symbol))).append('\n');
-            String targets = targetLine(trades.stream().filter(s -> symbol.equals(s.pos().getSymbol())).toList(), lang);
-            if (targets != null) {
-                sb.append(targets).append('\n');
-            }
+            sb.append(marketLine(trades, lang)).append('\n');
+            appendLine(sb, entryAtrLine(trades, lang));
+            appendLine(sb, targetLine(mine, lang));
+            appendLine(sb, lossExitLine(mine, lang));
             sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
             sb.append(prompts.get(lang, "trader.label.playStatsFooter")).append('\n');
             return sb.toString();
@@ -133,10 +148,15 @@ public class PlayStatsAssembler {
             }
         }
         Map<Long, CaseFileBuilder.Held> held = caseFiles.held(picked, planByPos);
-        return picked.stream().map(pos -> new Settled(pos, planByPos.get(pos), held.get(pos.getId()))).toList();
+        Map<Long, CaseFileBuilder.Timing> timing = caseFiles.timing(picked, planByPos);
+        return picked.stream().map(pos -> new Settled(pos, planByPos.get(pos), held.get(pos.getId()), timing.get(pos.getId())))
+                .toList();
     }
 
-    /** 成文：标签行、入场方式行、按币行、止盈到达行、最近几笔行，extra 接在后面，最后是 footer；一笔都没有返回 null */
+    /**
+     * 成文：标签行、入场方式行、按币行、按行情判断行、按进场位置行、止盈到达行、亏损离场之后行、最近几笔行，
+     * extra 接在后面，最后是 footer；一笔都没有返回 null
+     */
     private String block(List<Settled> trades, String extra, AgentLang lang) {
         if (trades.isEmpty()) {
             return null;
@@ -169,14 +189,80 @@ public class PlayStatsAssembler {
         sb.append(prompts.get(lang, "trader.label.playStatsSymbolLine", Map.of("rows", bucketRows(
                 bySymbol.entrySet().stream().sorted((a, b) -> b.getValue().size() - a.getValue().size()).toList(),
                 symbol -> symbol, lang)))).append('\n');
-        String targets = targetLine(trades, lang);
-        if (targets != null) {
-            sb.append(targets).append('\n');
-        }
+        sb.append(marketLine(trades, lang)).append('\n');
+        appendLine(sb, entryAtrLine(trades, lang));
+        appendLine(sb, targetLine(trades, lang));
+        appendLine(sb, lossExitLine(trades, lang));
         sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
         sb.append(extra);
         sb.append(prompts.get(lang, "trader.label.playStatsFooter")).append('\n');
         return sb.toString();
+    }
+
+    /** 有这一行才接上 */
+    private static void appendLine(StringBuilder sb, String line) {
+        if (line != null) {
+            sb.append(line).append('\n');
+        }
+    }
+
+    /** 按开仓时写的行情判断一行：单边、震荡、说不准、老计划没写的，这个顺序，空桶不列 */
+    private String marketLine(List<Settled> trades, AgentLang lang) {
+        Map<String, List<BigDecimal>> byMarket = new LinkedHashMap<>();
+        TradeGuard.MARKET_STATES.forEach(state -> byMarket.put(CaseFileRenderer.marketKey(state), new ArrayList<>()));
+        byMarket.put(CaseFileRenderer.marketKey(null), new ArrayList<>());
+        trades.forEach(s -> byMarket.get(CaseFileRenderer.marketKey(s.plan().getMarketState())).add(s.pos().getClosedPnl()));
+        byMarket.values().removeIf(List::isEmpty);
+        return prompts.get(lang, "trader.label.playStatsMarketLine", Map.of("rows", bucketRows(byMarket.entrySet(),
+                key -> prompts.get(lang, "trader.label.marketState." + key), lang)));
+    }
+
+    /**
+     * 按进场位置一行：不到 1 倍、1～1.5 倍、1.5 倍以上，这个顺序，空桶不列；没有首开时的 1h ATR、缺 K 线算不出的另报笔数。
+     * 一笔都算不出就不出这一行
+     */
+    private String entryAtrLine(List<Settled> trades, AgentLang lang) {
+        Map<String, List<BigDecimal>> byAtr = new LinkedHashMap<>();
+        List.of("near", "mid", "far").forEach(key -> byAtr.put(key, new ArrayList<>()));
+        int unknown = 0;
+        for (Settled s : trades) {
+            BigDecimal multiple = s.timing().entryAtr();
+            if (multiple == null) {
+                unknown++;
+                continue;
+            }
+            String key = multiple.compareTo(BigDecimal.ONE) < 0 ? "near" : multiple.compareTo(ENTRY_ATR_FAR) < 0 ? "mid" : "far";
+            byAtr.get(key).add(s.pos().getClosedPnl());
+        }
+        byAtr.values().removeIf(List::isEmpty);
+        if (byAtr.isEmpty()) {
+            return null;
+        }
+        return prompts.get(lang, "trader.label.playStatsEntryAtrLine", Map.of(
+                "rows", bucketRows(byAtr.entrySet(), key -> prompts.get(lang, "trader.label.playStatsEntryAtr." + key), lang),
+                "unknown", unknown == 0 ? "" : prompts.get(lang, "trader.label.playStatsEntryAtrUnknown", Map.of("n", unknown))));
+    }
+
+    /**
+     * 亏损离场之后一行：平仓满 24 小时、首批设了止盈的亏损单里，出场后 K 线齐的几笔、其中 4 小时内和 24 小时内价格到过首批第一档止盈的各几笔，
+     * K 线不齐的另报笔数；这样的亏损单一笔都没有就不出这一行
+     */
+    private String lossExitLine(List<Settled> trades, AgentLang lang) {
+        long closedBefore = nowMs.getAsLong() - AFTER_EXIT_MS;
+        List<CaseFileBuilder.Timing> losses = trades.stream()
+                .filter(s -> s.pos().getClosedPnl().signum() < 0 && s.held().targets() > 0
+                        && TradePairing.msOf(s.pos().getUpdatedAt()) <= closedBefore)
+                .map(Settled::timing).toList();
+        if (losses.isEmpty()) {
+            return null;
+        }
+        List<CaseFileBuilder.Timing> complete = losses.stream().filter(CaseFileBuilder.Timing::afterComplete).toList();
+        int unknown = losses.size() - complete.size();
+        return prompts.get(lang, "trader.label.playStatsLossExitLine", Map.of(
+                "n", complete.size(),
+                "in4h", complete.stream().filter(CaseFileBuilder.Timing::targetIn4h).count(),
+                "in24h", complete.stream().filter(CaseFileBuilder.Timing::targetIn24h).count(),
+                "unknown", unknown == 0 ? "" : prompts.get(lang, "trader.label.playStatsLossExitUnknown", Map.of("n", unknown))));
     }
 
     /** 持仓期间到过第一档止盈：最有利价碰到过离入场最近的那一档 */

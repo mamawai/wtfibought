@@ -301,6 +301,62 @@ class CaseFileBuilderTest {
         verify(store, times(2)).load(eq("BTCUSDT"), eq("5m"), eq(T0), eq(T0 + 3 * M5));
     }
 
+    /**
+     * 进场离场两头那几项按一批取：开仓前 12 根、出场后那段缺一根的照算不存，出场后不齐的标出来；一根不缺的存下，再要不再拉 K 线。
+     * 没有逐档记录，成交价按入场价 101，开仓前 12 根最低 100、ATR 2：0.5 倍。出场后那段和路径行同一个边界：
+     * 平仓那一根（第 0 根）不算，开盘在平仓那根之后整 4 小时的第 48 根算进 4 小时、到过止盈 104，整 24 小时的第 288 根不算，齐了是 287 根
+     */
+    @Test
+    void timingIsCachedOnceTheBarsBeforeEntryAndADayAfterExitAreIn() {
+        FuturesPositionDTO pos = position("LONG", "101", "99", T0, T0 + 12 * 60_000L);
+        Map<FuturesPositionDTO, AiTraderPlan> planByPos = Map.of(pos, plan("98", "104", "{\"atr1h\":2}"));
+        long closeBar = T0 + 2 * M5;
+        List<KlineBar> bars = new ArrayList<>();
+        for (int k = 1; k <= 12; k++) {
+            bars.add(bar(T0 - k * M5, new double[]{100.5, 101, k == 3 ? 100 : 100.5, 100.5}));
+        }
+        for (int k = 0; k <= 288; k++) {
+            bars.add(bar(closeBar + k * M5, new double[]{100, k == 48 ? 104.5 : 101, 99, 100}));
+        }
+        // 出场后最后两根还没到
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(bars.subList(0, bars.size() - 2));
+        CaseFileBuilder.Timing partial = builder.timing(List.of(pos), planByPos).get(1L);
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(bars);
+        CaseFileBuilder.Timing timing = builder.timing(List.of(pos), planByPos).get(1L);
+        builder.timing(List.of(pos), planByPos);
+
+        assertThat(partial).isEqualTo(new CaseFileBuilder.Timing(new BigDecimal("0.5000"), true, true, false));
+        assertThat(timing).isEqualTo(new CaseFileBuilder.Timing(new BigDecimal("0.5000"), true, true, true));
+        verify(store, times(2)).load(eq("BTCUSDT"), eq("5m"), eq(T0 - 12 * M5), eq(closeBar + 288 * M5));
+    }
+
+    /**
+     * 进场位置除的是首开那份 1h ATR：上下文里有首开那份就用它，加仓覆盖后的 atr1h（4）不用；
+     * 没有首开那份的老计划，有一档加仓（撤了的也算）就算不出，atr1h 是最后一次加仓时抓的
+     */
+    @Test
+    void entryAtrDividesByTheFirstOpenAtr() {
+        FuturesPositionDTO withOpenAtr = position("LONG", "101", "99", T0, T0 + 12 * 60_000L);
+        FuturesPositionDTO oldWithAdd = position("LONG", "101", "99", T0, T0 + 12 * 60_000L);
+        oldWithAdd.setId(2L);
+        PlanEntry add = entry("100", "1", "98", null, "CANCELLED", T0 + M5, "0"); add.setAdd(true);
+        AiTraderPlan covered = ladder(entry("101", "1", "98", "104", "FILLED", T0, "0.04"), add);
+        covered.setEntryCtxJson("{\"atr1h\":4,\"openAtr1h\":2}");
+        AiTraderPlan old = ladder(entry("101", "1", "98", "104", "FILLED", T0, "0.04"), add);
+        old.setEntryCtxJson("{\"atr1h\":2}");
+        List<KlineBar> before = new ArrayList<>();
+        for (int k = 1; k <= 12; k++) {
+            before.add(bar(T0 - k * M5, new double[]{100.5, 101, k == 3 ? 100 : 100.5, 100.5}));
+        }
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(before);
+
+        Map<Long, CaseFileBuilder.Timing> timing = builder.timing(List.of(withOpenAtr, oldWithAdd),
+                Map.of(withOpenAtr, covered, oldWithAdd, old));
+
+        assertThat(timing.get(1L).entryAtr()).isEqualByComparingTo("0.5");
+        assertThat(timing.get(2L).entryAtr()).isNull();
+    }
+
     @Test
     void noBarsGivesEmptyPath() {
         when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of());

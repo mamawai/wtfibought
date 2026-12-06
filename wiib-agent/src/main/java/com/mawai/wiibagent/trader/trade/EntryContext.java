@@ -12,6 +12,7 @@ import com.mawai.wiibquant.market.service.KlineFetcher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
@@ -24,10 +25,11 @@ import java.util.Map;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 开仓那一刻的上下文快照，写进计划的 entry_ctx_json，复盘按维度对照用。
+ * 开仓那一刻的上下文快照，写进计划的 entry_ctx_json，复盘按维度对照用。加仓覆盖时整份重新抓、整份覆盖。
  * 字段：orderType / leverage / placedAt（下单时刻 ms）/ hourBj / stopPct 必有；atr1h / stopAtr / adx1h / bollBw1h / eventMin / eventTitle / funding
- * 取不到就缺席（指标固定按 1h，各档 trader 的复盘才能横向比）。任何外部数据失败只记 warn，不挡下单。
- * 开仓回执里按心跳周期算的 ATR 也从这里取（{@link #atr14}）。
+ * 取不到就缺席（指标固定按 1h，各档 trader 的复盘才能横向比），这些都是最近这一次下单时的。
+ * openAtr1h 是首开那一次的 1h ATR：首开时就是 atr1h，加仓覆盖时从旧上下文原样带过来，旧的没有就缺席。
+ * 任何外部数据失败只记 warn，不挡下单。开仓回执里按心跳周期算的 ATR 也从这里取（{@link #atr14}）。
  */
 @Slf4j
 @Component
@@ -38,13 +40,19 @@ public class EntryContext {
     static final long EVENT_LOOKAROUND_MS = 12 * 3_600_000L;
     /** 算指标用的根数，与工具层同一窗口 */
     private static final int INDICATOR_BARS = 192;
+    /** 首开那一次的 1h ATR 的字段名 */
+    public static final String OPEN_ATR = "openAtr1h";
 
     private final KlineFetcher klineFetcher;
     private final EconCalendarMapper calendarMapper;
     private final BinanceRestClient binanceRestClient;
 
+    /**
+     * @param covered  这次是加仓覆盖，不是首开
+     * @param previous 覆盖前这份计划的入场上下文，没有为 null；首开不看它
+     */
     public String capture(String symbol, String orderType, BigDecimal entryRef, BigDecimal stopPrice,
-                          int leverage, long nowMs) {
+                          int leverage, long nowMs, boolean covered, String previous) {
         String sym = QuantConstants.normalizeSymbolLenient(symbol);
         ObjectNode out = MAPPER.createObjectNode();
         out.put("orderType", orderType);
@@ -57,6 +65,11 @@ public class EntryContext {
         if (hourly.get("atr14") instanceof BigDecimal atr && atr.signum() > 0) {
             out.put("atr1h", atr);
             out.put("stopAtr", stopDist.divide(atr, 2, RoundingMode.HALF_UP));
+        }
+        // 首开那份 1h ATR：首开就是这次的，加仓覆盖从旧上下文原样带过来，旧的没有就不写
+        JsonNode openAtr = covered ? (previous == null ? null : MAPPER.readTree(previous).get(OPEN_ATR)) : out.get("atr1h");
+        if (openAtr != null) {
+            out.set(OPEN_ATR, openAtr);
         }
         if (hourly.get("adx") instanceof BigDecimal adx) {
             out.put("adx1h", adx);

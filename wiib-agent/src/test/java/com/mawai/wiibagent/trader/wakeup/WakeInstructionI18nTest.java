@@ -12,6 +12,7 @@ import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.BinanceRestClient;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.toolkit.BeijingTime;
@@ -21,6 +22,7 @@ import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
+import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
@@ -72,7 +74,9 @@ class WakeInstructionI18nTest {
     private final WakeObservation wakeObservation = new WakeObservation(
             mock(AiTraderDecisionMapper.class), mock(DecisionText.class), mock(PlayStatsAssembler.class), prompts,
             positionPath, crossAssets, binance);
-    private final WakeFlows flows = new WakeFlows(prompts, wakeObservation, new TriggerText(prompts));
+    /** 近期走势块走真实成文；本地 K 线一根都没有，各格写占位 */
+    private final WakeFlows flows = new WakeFlows(prompts, wakeObservation, new TriggerText(prompts),
+            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts));
 
     {
         flows.nowMs = () -> BOUNDARY + 1_000L;
@@ -80,7 +84,7 @@ class WakeInstructionI18nTest {
 
     /** 整盘轮单段开场白，事实块都不带 */
     private String routine(AiTrader t, AgentLang lang) {
-        return flows.routineInstruction(t, List.of(), BOUNDARY, null, "", "", "", "", null, lang);
+        return flows.routineInstruction(t, List.of(), BOUNDARY, null, "", "", "", "", "", null, lang);
     }
 
     /** 整盘轮第一段：没开联网是处置承诺，开了联网是核查事实 */
@@ -90,7 +94,7 @@ class WakeInstructionI18nTest {
 
     /** 波动警报叫醒的单币轮开场白 */
     private String alertOpening(AiTrader t, String observation, AgentLang lang, boolean webSearch) {
-        return flows.singleInstruction(t, "BTCUSDT", List.of(alert()), BOUNDARY, null, observation, "", "", "", lang, webSearch);
+        return flows.singleInstruction(t, "BTCUSDT", List.of(alert()), BOUNDARY, null, observation, "", "", "", "", lang, webSearch);
     }
 
     /** 整盘观察包：除了在盯的条件和补报的命中，别的都给空 */
@@ -144,8 +148,8 @@ class WakeInstructionI18nTest {
                     stageOne("", "", lang, false),
                     stageOne("", "", lang, true),
                     alertOpening(trader(), "", lang, false),
-                    flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", null, lang, false),
-                    flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", null, lang, true),
+                    flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, lang, false),
+                    flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, lang, true),
                     prompts.get(lang, "trader.wake.single.search", coin),
                     prompts.get(lang, "trader.wake.single.closing", coin),
                     prompts.get(lang, "trader.wake.single.exhausted", coin));
@@ -172,9 +176,9 @@ class WakeInstructionI18nTest {
         PromptI18nAssertions.assertNoCjk("英文第一段", stageOne("", "", AgentLang.EN, false));
         PromptI18nAssertions.assertNoCjk("英文第一段（联网）", stageOne("", "", AgentLang.EN, true));
         PromptI18nAssertions.assertNoCjk("英文第二段（带休眠提示）",
-                flows.stageTwoInstruction(windowed, BOUNDARY, "", "", "", null, AgentLang.EN, false));
+                flows.stageTwoInstruction(windowed, BOUNDARY, "", "", "", "", null, AgentLang.EN, false));
         PromptI18nAssertions.assertNoCjk("英文第二段（预算已尽）",
-                flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", null, AgentLang.EN, true));
+                flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, AgentLang.EN, true));
         // 留言段的段头/亲笔提示/footer 都是平台文案，英文用户一个中文字都不许见；正文是主人亲笔，拿英文造
         PromptI18nAssertions.assertNoCjk("英文第一段（带留言段）",
                 stageOne("", noteBlock(AgentLang.EN, "Take profit on ETH now."), AgentLang.EN, false));
@@ -189,7 +193,7 @@ class WakeInstructionI18nTest {
                 event(TradeEvent.LIMIT_FILLED), event(TradeEvent.STOP_LOSS), event(TradeEvent.LIQUIDATION));
         for (boolean webSearch : new boolean[]{false, true}) {
             PromptI18nAssertions.assertNoCjk("英文单币轮开场白", flows.singleInstruction(trader(), "BTCUSDT", triggers,
-                    BOUNDARY, null, "", "", "", "", AgentLang.EN, webSearch));
+                    BOUNDARY, null, "", "", "", "", "", AgentLang.EN, webSearch));
         }
         Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.EN, "trader.mark.conclusion"));
         for (String key : List.of("single.search", "single.closing", "single.exhausted")) {
@@ -227,8 +231,8 @@ class WakeInstructionI18nTest {
     @Test
     void 财经日历块排在问题之前() {
         String calendar = "【财经日历】美国 High 级宏观事件\n- 09-04 20:30 Non Farm Payrolls 实际:206K 预测:205K 前值:207K\n";
-        String single = flows.routineInstruction(trader(), List.of(), BOUNDARY, null, "", "", "", "", calendar, AgentLang.ZH);
-        String second = flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", calendar, AgentLang.ZH, false);
+        String single = flows.routineInstruction(trader(), List.of(), BOUNDARY, null, "", "", "", "", "", calendar, AgentLang.ZH);
+        String second = flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", calendar, AgentLang.ZH, false);
 
         assertThat(single).contains(calendar);
         assertThat(single.indexOf(calendar)).isLessThan(single.indexOf("本轮：看整盘"));
@@ -499,12 +503,50 @@ class WakeInstructionI18nTest {
                 .containsEntry("BTCUSDT", book).containsEntry("ETHUSDT", eth);
     }
 
+    /** 整盘轮的近期走势进整盘事实区：紧跟行情快照（含美股参考）、在日历之前；联网轮后面几段重拉快照时不再带 */
+    @Test
+    void 整盘轮近期走势跟在快照后面只出一次() {
+        AiTrader t = trader();
+        t.setSymbols("ZECUSDT");
+        when(crossAssets.snapshot()).thenReturn(List.of(new CrossAssetService.Quote("NQ=F", "Nasdaq 100 futures",
+                new BigDecimal("25000.50"), new BigDecimal("-0.85"), new BigDecimal("1.20"), BOUNDARY)));
+        Map<String, JsonNode> quotes = Map.of(
+                "ZECUSDT", MAPPER.readTree("{\"markPrice\":\"512.30\",\"lastFundingRate\":\"-0.0002\"}"));
+        WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(t, WakeScope.book(t), AgentLang.ZH, BOUNDARY, List.of(), List.of(),
+                new WakeObservation.Pack("", false, Map.of()), "【财经日历】\n", "", quotes, "", ""), true);
+
+        String opening = flow.opening();
+        String header = prompts.get(AgentLang.ZH, "trader.wake.moves.header");
+        assertThat(opening.indexOf(header)).isGreaterThan(opening.indexOf("- 纳指期货")).isLessThan(opening.indexOf("【财经日历】"));
+        // 后面两段：要不要搜，交易段（重拉了一次快照）
+        assertThat(flow.next(false, () -> "{}").orElseThrow().getText()
+                + flow.next(false, () -> "{}").orElseThrow().getText()).doesNotContain(header);
+    }
+
+    /** 单币轮的近期走势接在这个币的行情那一行后面、账户概况之前：先是这个币，再是一份标成大盘参考的 BTCUSDT */
+    @Test
+    void 单币轮近期走势接在这个币的行情后面另附大盘参考() {
+        AiTrader t = trader();
+        t.setSymbols("BTCUSDT,ETHUSDT");
+        Map<String, JsonNode> quotes = Map.of(
+                "ETHUSDT", MAPPER.readTree("{\"markPrice\":\"3010.00\",\"lastFundingRate\":\"0.0002\"}"));
+        AlertTrigger eth = new AlertTrigger("ETHUSDT", new BigDecimal("5.2"), new BigDecimal("3010"), AlertTrigger.UP, BOUNDARY);
+
+        String opening = flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, "ETHUSDT"), AgentLang.ZH, BOUNDARY, List.of(eth),
+                List.of(), new WakeObservation.Pack("", false, Map.of()), null, "", quotes, "【账户概况】\n", ""), false).opening();
+
+        assertThat(opening.indexOf("ETHUSDT 标记价 3010")).isLessThan(opening.indexOf("【近期走势】"));
+        assertThat(opening.indexOf("\n- ETHUSDT 走势：")).isGreaterThan(opening.indexOf("【近期走势】"))
+                .isLessThan(opening.indexOf("\n- BTCUSDT（大盘参考） 走势："));
+        assertThat(opening.indexOf("\n- BTCUSDT（大盘参考） 走势：")).isLessThan(opening.indexOf("【账户概况】"));
+    }
+
     /** 观察包紧跟头部事实：整盘轮在快照之前；单币轮在"只处理哪个币"之后、这一轮的问题之前 */
     @Test
     void 观察包排在头部事实之后() {
         String obs = "\n【当前账户】\n{}\n";
         String snapshot = "- BTCUSDT 标记价 100000，资金费率 0.0001\n";
-        String routine = flows.routineInstruction(trader(), List.of(), BOUNDARY, null, obs, "", "", snapshot, null, AgentLang.ZH);
+        String routine = flows.routineInstruction(trader(), List.of(), BOUNDARY, null, obs, "", "", snapshot, "", null, AgentLang.ZH);
         assertThat(routine.indexOf(obs)).isGreaterThan(routine.indexOf("新一根 1h K线已收盘"));
         assertThat(routine.indexOf(obs)).isLessThan(routine.indexOf("行情快照"));
 
@@ -533,13 +575,13 @@ class WakeInstructionI18nTest {
                         + "【你的承诺】只处置有变化的——失效条件被触发或快到的、挂单该撤的、等的条件到了的，"
                         + "该动的动（移止损、平仓、撤单、按备注进场），没变化的不用逐条复述；主人的留言按它段内的说明办。"
                         + "写了等待但没布条件的，说明是不需要叫醒还是忘了。本段不布盯盘条件、不写[本轮结论]块，那是第二段的事。");
-        assertThat(flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", null, AgentLang.ZH, false))
+        assertThat(flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, AgentLang.ZH, false))
                 .isEqualTo("第二段。第一段里你做的动作已经生效，下面是整盘事实。\n"
                         + "本段：看整盘——有没有值得做的新交易。想让系统在某个价位、某根收盘或某个时刻叫醒你，用 set_watch 布下去"
                         + "（一次整组替换该币全部条件，要留的旧条件一并带上；每个方向只留得下一条，布最先要处理的，更远的写进等待行）；"
                         + "还在盯的条件不用重布，不需要叫醒的币不用布。"
                         + "最后用[本轮结论]固定格式收尾（只写有变化的币）。");
-        assertThat(flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", null, AgentLang.ZH, true))
+        assertThat(flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, AgentLang.ZH, true))
                 .isEqualTo("第二段。第一段里你做的动作已经生效，下面是整盘事实。\n"
                         + "本段：模型调用预算已用完，不能再调用任何工具，set_watch 也不行。"
                         + "直接用[本轮结论]固定格式收尾（只写有变化的币），要等的条件写进\"等待\"行，下一轮再布。");
@@ -640,7 +682,7 @@ class WakeInstructionI18nTest {
     void 单币轮开场白说上次看这个币() {
         long seen = BOUNDARY - 600_000L;
         for (AgentLang lang : AgentLang.values()) {
-            String single = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert()), BOUNDARY, seen, "", "", "", "", lang, false);
+            String single = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert()), BOUNDARY, seen, "", "", "", "", "", lang, false);
             String book = flows.stageOneInstruction(trader(), List.of(alert()), BOUNDARY, seen, "", "", lang, false);
             assertThat(single).contains(prompts.get(lang, "trader.wake.alertLastSeen", Map.of("symbol", "BTCUSDT",
                     "lastWake", prompts.get(lang, "trader.wake.alertWakeAt", Map.of("time", TIME_FMT.format(Instant.ofEpochMilli(seen)), "minutes", 10)),
@@ -669,7 +711,7 @@ class WakeInstructionI18nTest {
                 event(TradeEvent.STOP_LOSS), "这个币的仓位已经没了",
                 event(TradeEvent.LIQUIDATION), "这个币的仓位已经没了");
         asked.forEach((trigger, question) -> assertThat(flows.singleInstruction(trader(), "BTCUSDT", List.of(trigger),
-                BOUNDARY, null, "", "", "", "", AgentLang.ZH, true))
+                BOUNDARY, null, "", "", "", "", "", AgentLang.ZH, true))
                 .contains(question)
                 .contains("本轮分三段")
                 .contains("开仓、加仓、反手之前，要先取得足够明确的信息"));

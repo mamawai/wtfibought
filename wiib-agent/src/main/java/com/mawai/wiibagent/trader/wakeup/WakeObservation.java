@@ -239,7 +239,10 @@ public class WakeObservation {
         return sb.toString();
     }
 
-    /** 单币轮的战绩块：这个币的止盈到达和最近几笔；没有返回空串 */
+    /**
+     * 单币轮的战绩块（{@link PlayStatsAssembler#assembleForSymbol}）：按开仓时的行情判断、按进场位置、最近几笔算全部币，
+     * 止盈到达、亏损离场之后只算这个币；本局没有可统计的单子或取数失败返回空串
+     */
     String coinStats(AiTrader trader, String symbol, AgentLang lang) {
         String stats = playStats.assembleForSymbol(trader, symbol, lang);
         return stats == null ? "" : "\n" + stats;

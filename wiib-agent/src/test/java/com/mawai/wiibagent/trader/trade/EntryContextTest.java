@@ -53,7 +53,7 @@ class EntryContextTest {
         when(binance.getPremiumIndex("ETHUSDT")).thenReturn("{\"lastFundingRate\":\"0.00010000\"}");
 
         JsonNode json = MAPPER.readTree(ctx.capture("ETHUSDT", "LIMIT",
-                new BigDecimal("2504"), new BigDecimal("2530"), 20, NOW));
+                new BigDecimal("2504"), new BigDecimal("2530"), 20, NOW, false, null));
 
         assertThat(json.path("orderType").asString()).isEqualTo("LIMIT");
         assertThat(json.path("leverage").asInt()).isEqualTo(20);
@@ -62,6 +62,8 @@ class EntryContextTest {
                 .isEqualTo(Instant.ofEpochMilli(NOW).atZone(BeijingTime.ZONE).getHour());
         assertThat(json.path("stopPct").asDecimal()).isEqualByComparingTo("1.038");
         assertThat(json.path("atr1h").asDecimal()).isPositive();
+        // 首开：首开那份 1h ATR 就是这次的
+        assertThat(json.get("openAtr1h")).isEqualTo(json.get("atr1h"));
         assertThat(json.path("stopAtr").asDecimal()).isPositive();
         assertThat(json.path("adx1h").isNumber()).isTrue();
         assertThat(json.path("bollBw1h").asDecimal()).isPositive();
@@ -77,16 +79,35 @@ class EntryContextTest {
         when(binance.getPremiumIndex(anyString())).thenThrow(new IllegalStateException("451"));
 
         JsonNode json = MAPPER.readTree(ctx.capture("BTCUSDT", "MARKET",
-                new BigDecimal("82106.7"), new BigDecimal("83693"), 80, NOW));
+                new BigDecimal("82106.7"), new BigDecimal("83693"), 80, NOW, false, null));
 
         assertThat(json.path("orderType").asString()).isEqualTo("MARKET");
         assertThat(json.path("leverage").asInt()).isEqualTo(80);
         assertThat(json.path("stopPct").asDecimal()).isEqualByComparingTo("1.932");
         assertThat(json.has("adx1h")).isFalse();
         assertThat(json.has("atr1h")).isFalse();
+        assertThat(json.has("openAtr1h")).isFalse();
         assertThat(json.has("stopAtr")).isFalse();
         assertThat(json.has("eventMin")).isFalse();
         assertThat(json.has("funding")).isFalse();
+    }
+
+    /** 加仓覆盖：首开那份 1h ATR 从旧上下文原样带过来，旧上下文里没有、或者没有旧上下文就不写；atr1h 还是这次抓的 */
+    @Test
+    void addOnCarriesFirstOpenAtrFromPreviousContext() {
+        when(klineFetcher.fetch(eq("ETHUSDT"), eq("1h"), anyInt())).thenReturn(bars(40));
+
+        JsonNode carried = MAPPER.readTree(ctx.capture("ETHUSDT", "MARKET", new BigDecimal("2504"), new BigDecimal("2530"),
+                20, NOW, true, "{\"atr1h\":15.5,\"openAtr1h\":12.25}"));
+        JsonNode missing = MAPPER.readTree(ctx.capture("ETHUSDT", "MARKET", new BigDecimal("2504"), new BigDecimal("2530"),
+                20, NOW, true, "{\"atr1h\":15.5}"));
+        JsonNode noPrevious = MAPPER.readTree(ctx.capture("ETHUSDT", "MARKET", new BigDecimal("2504"), new BigDecimal("2530"),
+                20, NOW, true, null));
+
+        assertThat(carried.path("openAtr1h").asDecimal()).isEqualByComparingTo("12.25");
+        assertThat(carried.path("atr1h").asDecimal()).isPositive().isNotEqualByComparingTo("15.5");
+        assertThat(missing.has("openAtr1h")).isFalse();
+        assertThat(noPrevious.has("openAtr1h")).isFalse();
     }
 
     /** n 根 1h 合成 K 线，价位在 2500 附近小幅波动，ATR 算得出且为正 */

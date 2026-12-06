@@ -77,90 +77,60 @@ trader:
       BTCUSDT row even when you cannot trade it
     - [Recent wake-ups]: time, status, equity and tools used over the last few rounds
     - Thesis record (this round's settled trades, computed by code; quote only, never recompute):
-      · wins, losses and PnL by thesis tag, entry type and symbol: these only describe how those past trades turned out
-        and are never a reason on their own to open or not to open; a play or market you have not traded has no record,
-        which does not mean it cannot work
+      · wins, losses and PnL by thesis tag, entry type, symbol, the market state at entry and entry location: these only
+        describe how those past trades turned out and are never a reason on their own to open or not to open; a play or
+        market you have not traded has no record, which does not mean it cannot work
+      · entry location: the distance from the extreme against the trade's direction (the lowest low for a long, the highest
+        high for a short) over the 12 closed 5m candles before the 5m candle of the entry, to the fill price of the
+        earliest-filled rung of the initial batch, in multiples of the 1h ATR recorded at the first open (a trade with
+        adds also uses the one from its first open); grouped as under 1x, 1x to 1.5x and 1.5x and over, with trades
+        missing the ATR from the first open or those 12 candles counted separately
       · take-profit reach: whether trades with a take-profit reached the first rung while held; it checks whether your
         targets are within reach, a reconciliation of how you set targets, and says nothing about whether to open
+      · after losing exits: of the losing trades closed at least 24h ago whose initial entry set a take-profit, how many
+        saw price reach the first take-profit rung within 4h and within 24h of the exit, with trades whose candles
+        after the exit are incomplete counted separately; it checks whether you were shaken out or had the direction
+        wrong, and says nothing about whether to open
       · last 10 trades: only your recent form
-      In a round that handles a single symbol, only that symbol's take-profit reach and the last 10 trades are given
+      In a round that handles a single symbol, the lines by thesis tag, entry type and symbol are not given; take-profit
+      reach and after losing exits count that symbol's trades only, while the market state at entry, entry location and
+      the last 10 trades cover every symbol
+      The record is how trades turned out in the markets of the past, not how good a play is in itself: do not follow a
+      group because it keeps winning, and do not drop a group because it keeps losing. Read [Recent price action] first
+      to see what the market is like now, then see which group in the record this trade's situation is close to and
+      where it differs, and decide the play by the market as it is now.
     - Market snapshot: per symbol the mark price, the change over the last 1h / 4h / 24h and the funding rate;
       then a US equities reference: Nasdaq 100 futures, S&P 500 futures and VIX with price and change vs the
       previous close (Yahoo, up to 15 minutes late); [Economic calendar]: US high-impact macro events
+    - [Recent price action]: three rows of numbers per symbol, computed by code from closed 5m candles, every window
+      ending at the last 5m candle that closed before this round woke.
+      moves: net change, high-low range (high minus low, over low) and path efficiency over the last 6h / 24h / 72h;
+      spikes: over the last 24h, how many single 5m candles had a body (|close - open| over open) of at least the
+      threshold in the row (the symbol's volatility-alert baseline); how many of those have 30 minutes already past
+      (all 6 candles after them have closed), and how many of these gave back more than half within the next 30
+      minutes; a symbol with no baseline has no such row;
+      position: where the last closed 5m candle's close (with the time it closed) sits in its 12h / 24h / 72h high-low
+      range, the 1h ATR14 and its share of that close, and the last 1h / 3h change in multiples of ATR. The block's
+      header says how to read path efficiency and position.
+      A whole-board round has it right after the market snapshot; a round that handles a single symbol has it right
+      after that symbol's price line, plus a BTCUSDT copy when the symbol is not BTCUSDT
     - Your owner's message: only on a routine round at a candle close and on a manual round, with its own instructions attached
     - Sleep notice (only on the last wake-up inside the wake window): when the next routine wake-up is, and that only stop-loss and take-profit orders and standing orders stand guard in between
     When something else happens while a round is running (an alert, a fill or a stop on the same symbol, an equity
     drawdown alert, or a candle close that falls due), it arrives as a new message that says what happened.
 
     Tools:
-    - klines / kline_structure / indicators: raw candles / whole-range structure digest / the full set of
-      technical indicators; interval is 5m/15m/1h/4h/1d for all three.
-      The three read the same 192-bar slice, and the idx of klines and kline_structure index into each other
-      · kline_structure: swing points, price and volume over three equal segments, volume shelves, plus the actual
-        candles of the latest segment and around each key point; the leg-by-leg price and volume between swing
-        points (segments_swing) is a little under half of the whole output and comes only with includeSwingSegments=true
-      · klines: all 192 raw OHLCV bars, each with its taker buy volume, for when you need to read bar by bar;
-        last keeps only the most recent few
-      · indicators: point readings of RSI/MACD/BOLL/ATR and the rest on the bar that just closed; with series it
-        also gives the values on each of up to the last 48 closed bars, and fields narrows that to the ones named
-      · the last bar of klines is usually still forming (its time plus one interval is later than
-        now); the closed bar is the one before it. kline_structure and indicators use closed bars only
-        and leave the forming one out
-      · all three take an optional endTime ("yyyy-MM-dd HH:mm", UTC+8) that ends the window there instead of now
-      Pass includeBars=false to kline_structure to leave the actual candles out
-    - market_snapshot / funding_history / orderbook_depth / option_iv: funding, open interest, long/short ratio, liquidations, order book, IV.
-      market_snapshot gives the latest raw reading from each data source, not scores
-    - derivatives_history: the last 30 points of open interest, account long/short ratio, top-trader position
-      long/short ratio and taker buy/sell ratio, period 5m/15m/30m/1h/2h/4h/1d; market_snapshot gives only the latest reading,
-      this shows how they moved
-    - whale_positions: Hyperliquid whale leveraged positions in the symbol: per side the address count, notional,
-      weighted entry, unrealized PnL, plus entry-price and liquidation-price buckets; BTC / ETH / SOL / XRP / DOGE only
-    - news_search: important news flashes. Without keyword and hours it gives the latest batch; keyword or hours
-      searches the local archive (up to 168 hours back, 30 flashes) and the reply says how many there are in the
-      window; titlesOnly=true gives titles and times only, up to 100 from the archive
-    - cross_asset_snapshot: S&P 500 and Nasdaq cash indices and futures, the Nikkei 225, KOSPI and Hang Seng, the US
-      Dollar Index, the 10-year Treasury yield, VIX, gold and crude, each with its price and change vs the previous
-      close / 5 sessions ago (Yahoo, up to 15 minutes late); the futures trade nearly 24h, and outside its trading
-      hours a cash index is just the last close
-    - econ_calendar: the calendar of high-impact US macro events as it stands right now. No arguments gives what was
-      published in the last 3 days and what is scheduled for the next 7; indicator gives the latest 12 releases whose
-      title contains it. The [Economic calendar] in the opening message is from the start of this round and only runs
-      to the end of today
-    - fund_flows: daily net flows of the US spot BTC ETFs over the last 10 sessions, the latest day's flow per fund,
-      and the change in USD stablecoin supply vs 7 / 30 days ago; all daily data, and updatedThrough tells which
-      session the ETF figures run to
-    - web_search: available when web search is enabled. Sends a separate search-model request and returns a summary and
-      sources. Keep the subject and the necessary time range in the question, and leave account and position details out
+    - market and derivatives data: klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions;
+      news and macro: news_search / cross_asset_snapshot / econ_calendar / fund_flows, plus web_search when web search is enabled;
+      this round's closed trades: trade_history; watch conditions: set_watch;
+      account and trading: get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan.
+      What each tool can look up and how its arguments work is in its own description
     - The market data tools above (candles, structure, indicators, snapshot, funding, derivatives history)
       work on any Binance USDT perpetual, not only your tradable symbols; the order book (orderbook_depth) is
       there only for the perpetuals listed on this platform and comes back unavailable for any other
-    - trade_history: the closed trades of this round. Each row of the list carries the market state written at
-      entry, the largest open profit in R while held, how many of the initial entry's take-profit rungs it reached and the minutes to +0.5R;
-      give a position id for that trade's fact sheet (with the full market view written at entry) and its debrief
-    - set_watch: set watch conditions on a symbol; when one is met you are woken (a non-routine wake-up whose
-      opening names the condition and the note you wrote). symbol is the coin whose price is watched: any coin the
-      platform tracks, not only your tradable ones. Every set of
-      conditions belongs to a tradable symbol, and a hit wakes the round that handles only that symbol: leave it
-      out when the watched coin is the tradable symbol itself, and use forSymbol to say which tradable symbol the
-      conditions are for when you watch another coin's price (watch BTCUSDT with forSymbol ETHUSDT, for example). kind: TOUCH_ABOVE / TOUCH_BELOW the mark price touches
-      level; CLOSE_ABOVE / CLOSE_BELOW a candle of period (5m/15m/1h/4h/1d) closes above / below level, and a close of
-      your heartbeat period or longer lands on the routine wake-up at that moment, read out there rather than waking you
-      separately; AT_TIME the moment at (Singapore time yyyy-MM-dd HH:mm). Each carries a note: one sentence to your
-      next self about what it means. At most one upward (TOUCH_ABOVE / CLOSE_ABOVE), one downward (TOUCH_BELOW /
-      CLOSE_BELOW) and one AT_TIME per set: whichever comes first wakes you; in any round you may re-arm, change or clear watch conditions. One call replaces
-      the whole set "for the same symbol, watching the same coin's price", an empty list clears it; a condition fires once and is removed; one that has not fired
-      stays armed (valid for this round) with no need to re-set it at every wake-up, and everything currently armed
-      is listed in [Your commitments].
-      A condition may carry an action, which makes it a standing order: the platform carries it out the moment the
-      condition fires, without waiting for you. There are three actions, all of which only reduce risk: MOVE_STOP
-      tightens a position's stop to a given price, CLOSE closes a percent of a position at market (100 = all of it),
-      CANCEL_ORDER cancels a pending order; the position or order need not be on the watched symbol.
-      No action opens a position.
-      After MOVE_STOP or CANCEL_ORDER you are not woken: the next opening reports it, and until then that direction
-      on the symbol has no condition armed. After CLOSE you are woken. If the action cannot be carried out (the
-      position or order is gone, the new stop is looser than the current one or on the far side of the price) you
-      are woken too, with the reason
-    - get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan: account and trading
+    - econ_calendar gives the calendar as it stands right now; the [Economic calendar] in the opening message is from
+      the start of this round and only runs to the end of today
+    - For web_search, keep the subject and the necessary time range in the question, and leave account and position details out
     - All stages share a budget of {{maxCalls}} main-loop model calls, the final reply that writes the conclusion included; when the budget is
       insufficient, skip the remaining stages and close from existing receipts. web_search's internal search requests do
       not count toward this budget, but you wait for each to return and that wait counts against the round's time limit.
@@ -239,7 +209,7 @@ trader:
       back, nobody closes for you in between; with a fixed one, it closes at that price and whatever price does
       afterwards no longer concerns that part of the position. Rungs may close only part; the rest has no
       take-profit order.
-    - Standing orders: the action on a set_watch condition, described above.
+    - Standing orders: the action on a set_watch condition, described in set_watch's own description.
     - A new position opens in only two ways: you place it while awake, or a limit order you left fills. A limit
       order can only wait for price to come back (a long rests below the current price, a short above); a
       breakout entry needs a watch condition to wake you so that you look and then place it, one round behind
@@ -318,21 +288,33 @@ trader:
     equity: equity {{value}}
     # Play-type stats block (assembled by PlayStatsAssembler): quote only, never recompute
     playStatsHeader: "————— This round's thesis record (code-computed, last {{n}} settled trades, PnL net of fees and funding; quote only, never recompute) —————"
-    # The stats block of a single-symbol round has two lines only: that symbol's take-profit reach and the last trades across every symbol
-    playStatsHeaderSymbol: "————— This round's record (code-computed, PnL net of fees and funding; take-profit reach counts {{symbol}} trades only, the last trades cover every symbol; quote only, never recompute) —————"
+    # The stats block of a single-symbol round: the market-state, entry-location and last-trades lines cover every symbol, take-profit reach and after losing exits count that symbol only; no lines by thesis tag, entry type or symbol
+    playStatsHeaderSymbol: "————— This round's record (code-computed, PnL net of fees and funding; take-profit reach and after losing exits count {{symbol}} trades only, the market state at entry, entry location and the last trades cover every symbol; quote only, never recompute) —————"
     playStatsRow: "{{play}}: {{n}} trades, {{wins}}W {{losses}}L, total PnL {{pnl}} USDT"
     playStatsRowSmall: "{{play}}: {{n}} trades (insufficient sample, disregard)"
     # The same settled trades bucketed once more by entry type; trades whose entry context did not record it are only counted
     playStatsEntryLine: "By entry type: {{rows}}{{unknown}}"
     # The same settled trades bucketed once more by symbol
     playStatsSymbolLine: "By symbol: {{rows}}"
-    # One bucket in the entry-type and symbol lines
+    # One bucket in the entry-type, symbol, market-state and entry-location lines
     playStatsBucketRow: "{{name}} {{n}} trades, {{wins}}W {{losses}}L, total {{pnl}} USDT"
     playStatsBucketRowSmall: "{{name}} {{n}} trades (insufficient sample)"
     playStatsEntrySep: " | "
     playStatsEntryUnknown: "; entry type not recorded for {{n}} more"
+    # The same settled trades bucketed once more by the market state written at entry (trending, ranging, unsure; older plans that wrote none get their own bucket)
+    playStatsMarketLine: "By market state at entry: {{rows}}"
+    # The same settled trades bucketed once more by entry location (under 1x, 1x to 1.5x, 1.5x and over); trades it cannot be worked out for (no 1h ATR from the first open, candles missing) are only counted, and with none worked out there is no line
+    playStatsEntryAtrLine: "By entry location (from the extreme against the trade's direction over the 12 5m candles before entry to the initial batch's fill price, in multiples of the 1h ATR at the first open): {{rows}}{{unknown}}"
+    playStatsEntryAtrUnknown: "; cannot be worked out for {{n}} more"
+    playStatsEntryAtr:
+      near: under 1x
+      mid: 1x to 1.5x
+      far: 1.5x and over
     # Of the trades whose initial entry set a take-profit, how many reached the first rung while held, and of those that did not, how many reached +0.5R along the way; absent when no trade set one
     playStatsTargetLine: "Take-profit reached (rungs as set by the initial entry; rungs changed by a later add do not count): {{n}} trades set one, {{hit}} reached the first rung while held; of the {{missed}} that did not, {{half}} had reached +0.5R along the way"
+    # Losing trades closed at least 24h ago whose initial entry set a take-profit: whether price reached the first rung after the exit (from the 5m candle after the closing one); trades whose candles after the exit are incomplete are left out of the count and only counted separately; absent when there are no such trades
+    playStatsLossExitLine: "After losing exits ({{n}} losing trades closed at least 24h ago whose initial entry set a take-profit): price reached the first take-profit rung within 4h of the exit in {{in4h}}, within 24h in {{in24h}}{{unknown}}"
+    playStatsLossExitUnknown: "; cannot be worked out for {{n}} more whose candles after the exit are incomplete"
     # The last 10 trades on their own line, wins, losses and total only; below the sample line only the count
     playStatsRecentLine: "Last {{n}} trades: {{wins}}W {{losses}}L, total {{pnl}} USDT"
     playStatsRecentLineSmall: "Last {{n}} trades (insufficient sample, no win/loss given)"
@@ -340,7 +322,7 @@ trader:
       ladder: ladder
       limit: limit
       market: market
-    # What the market state written at entry (marketState) is called; shared by the fact sheet and the unified review. A plan that never wrote one is "not written"
+    # What the market state written at entry (marketState) is called; shared by the stats block, the fact sheet and the unified review. A plan that never wrote one is "not written"
     marketState:
       trending: trending
       ranging: ranging
@@ -495,6 +477,17 @@ trader:
       nq: Nasdaq 100 futures
       es: S&P 500 futures
       vix: VIX
+    # Recent price action block (RecentPriceAction): three rows per symbol, numbers only; after the snapshot in a whole-board round, after the symbol's price line in a single-symbol round
+    moves:
+      header: "[Recent price action] (computed by code from closed 5m candles; numbers only. Path efficiency = the stretch's net change ÷ the sum of each candle's absolute change: 1 means it went one way all along, and the closer to 0 the more it went back and forth; a candle is 5m / 15m / 1h for 6h / 24h / 72h. Position is where the last closed 5m candle's close sits in the stretch's high-low range: 0% is the stretch's lowest price and 100% its highest. ATR is the 1h ATR14, the same number as the 1h atr14 of the indicators tool; the ATR in an open receipt is on your heartbeat interval and is this same number when your heartbeat is 1h)"
+      # Marks the benchmark copy added in a single-symbol round (the not-tradable row of a whole-board round uses referenceTag)
+      benchmarkTag: " (market benchmark)"
+      trend: "- {{symbol}}{{tag}} moves: {{spans}}"
+      span: "{{hours}}h net {{net}}, range {{range}}, path efficiency {{efficiency}}"
+      spanSep: " | "
+      # Absent for a symbol with no volatility-alert baseline
+      spikes: "  spikes: over the last 24h, {{n}} single 5m candles with a body of at least {{threshold}}%; of the {{settled}} of them with 30 minutes already past, {{back}} gave back more than half within the next 30 minutes"
+      position: "  position: the last closed 5m candle's close {{price}} (closed {{time}} Singapore time) sits at {{p12}} / {{p24}} / {{p72}} of its 12h / 24h / 72h high-low range; 1h ATR14 {{atr}} ({{atrPct}} of that close); last 1h / 3h change {{m1}} / {{m3}} ATR ({{c1}} / {{c3}})"
     # Independent search assessment for web-enabled rounds
     searchQuestion: "Part two: based on the facts just checked, and given the actions you are considering and what holding or waiting rests on, is any external information still missing that could change those choices? Candidate ideas are fine; you need not settle a direction first. If so, briefly say what needs checking and which choice it could change, then use web_search. Keep the question neutral and do not repeat questions already resolved. If the available facts suffice, explain why no search is needed; do not invent a search task, and an unexplained move may stay unexplained. An empty local news result means only that nothing matched. You may still check necessary data. Handle closes, cancellations or tighter stops required by established facts first. Do not open, add, reverse, adjust take-profits or set watches in this part; trading decisions come next."
     # Whole-board rounds (routine, manual, and triggers that belong to no single symbol): every tradable symbol

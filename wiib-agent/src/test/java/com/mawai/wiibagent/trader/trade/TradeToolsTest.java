@@ -57,6 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.BIG_DECIMAL;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -1434,12 +1435,12 @@ class TradeToolsTest {
         }
     }
 
-    /** 开仓上下文异步补写：计划先落库拿 id，虚拟线程抓到后按列写回这条计划的 entry_ctx_json */
+    /** 开仓上下文异步补写：计划先落库拿 id，虚拟线程抓到后按列写回这条计划的 entry_ctx_json；首开不是覆盖、不递旧上下文 */
     @Test
     void entryContextWrittenAsyncAfterPlanPersisted() {
         EntryContext entryContext = mock(EntryContext.class);
         when(entryContext.capture(eq("BTCUSDT"), eq("MARKET"), argThat(v -> v.compareTo(new BigDecimal("100000")) == 0),
-                eq(BigDecimal.valueOf(95000.0)), eq(10), anyLong()))
+                eq(BigDecimal.valueOf(95000.0)), eq(10), anyLong(), eq(false), isNull()))
                 .thenReturn("{\"regime\":\"RANGE\"}");
         when(planMapper.insert(any(AiTraderPlan.class))).thenAnswer(inv -> {
             inv.<AiTraderPlan>getArgument(0).setId(43L);
@@ -1614,7 +1615,9 @@ class TradeToolsTest {
         resp.setOrderId(777L);
         resp.setPositionId(5L);
         when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
-        when(planMapper.selectOne(any())).thenReturn(existingPlan());
+        AiTraderPlan old = existingPlan();
+        old.setEntryCtxJson("{\"atr1h\":1500,\"openAtr1h\":1400}");
+        when(planMapper.selectOne(any())).thenReturn(old);
 
         String r = tools.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, oneRung("110000"), "PULLBACK", "回踩确认支撑", "1h收盘跌破97000",
                 "RANGING", "97000~110000 来回", "区间上沿");
@@ -1625,6 +1628,9 @@ class TradeToolsTest {
         // coversPlan 由同向持仓/开仓挂单推出：覆盖走 updateById，判成新立就会多插一行
         verify(planMapper, atLeastOnce()).updateById(any(AiTraderPlan.class));
         verify(planMapper, never()).insert(any(AiTraderPlan.class));
+        // 抓入场上下文时标成覆盖，递过去的是库里那份旧上下文，首开那份 ATR 从里面带
+        verify(entryContext, timeout(2000)).capture(eq("BTCUSDT"), any(), any(), any(), anyInt(), anyLong(),
+                eq(true), eq("{\"atr1h\":1500,\"openAtr1h\":1400}"));
         // 现有保护单的数量没超过仓位，不重挂
         verify(simTradeClient, never()).setStopLoss(anyLong(), any());
         verify(simTradeClient, never()).setTakeProfit(anyLong(), any());
@@ -1633,7 +1639,7 @@ class TradeToolsTest {
     /** 同币同向还挂着限价单时再挂一张：计划走覆盖，不能把挂着那张的计划归档掉 */
     @Test
     void secondOrderWhileSameSidePendingCoversPlan() {
-        when(entryContext.capture(any(), any(), any(), any(), anyInt(), anyLong()))
+        when(entryContext.capture(any(), any(), any(), any(), anyInt(), anyLong(), anyBoolean(), any()))
                 .thenThrow(new IllegalStateException("上下文不可用"));
         FuturesOrderResponse pending = new FuturesOrderResponse();
         pending.setStatus("PENDING");
