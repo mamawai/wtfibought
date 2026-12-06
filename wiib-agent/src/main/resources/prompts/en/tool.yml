@@ -18,7 +18,7 @@ tool:
 
   # Local web_search: sends a separate search-only request
   web_search: |-
-    Search the web for the query. Returns an answer written from the search results (answer) and the
+    Search the web for the query in a separate request to the search model. Returns an answer written from the search results (answer) and the
     sources it drew on (sources: title and url). Returns available=false when no search event was received;
     this does not prove there was no relevant event. Sources do not verify every claim in the answer.
 
@@ -160,7 +160,8 @@ tool:
 
   kline_structure: |-
     Structural summary of the closed candles in the same 192-bar window that `klines`
-    returns — path, segments, volume-by-price and key levels, computed for you. The
+    returns — path, swing points, price and volume over three equal segments, volume-by-price (volume shelves)
+    and key levels, computed for you. The
     still-forming last row of `klines` is left out. Neutral facts only: no trend or
     reversal calls, that judgement is yours. With endTime the window ends at that past moment
     instead (the same window `klines` gives for the same endTime).
@@ -170,8 +171,8 @@ tool:
       NOT ATR. Never mix the two.
     - swings are local extremes over ±swingWindow bars. The last swingWindow bars can never
       qualify (their right side isn't confirmed yet), so a turn that just happened is missing.
-    - segments_swing (price and volume leg by leg between swing points) is returned only with
-      includeSwingSegments=true. It cuts at swing points and adjacent segments SHARE their
+    - segments_swing (price and volume leg by leg between swing points) is a little under half of the whole
+      output and is returned only with includeSwingSegments=true. It cuts at swing points and adjacent segments SHARE their
       boundary bar, so their volumes add up to more than volume.total. Do not sum them.
     - every idx refers to the same row order as `klines` on this symbol+interval (when `klines` was
       called without last); the forming row is simply absent here. The times here (each *_time, a
@@ -179,7 +180,7 @@ tool:
       a `klines` row. If a bar closed between the two calls the window has slid by one row — match
       rows by time then, not by idx.
     What you get is the computed path plus focus_bars — the last N candles and the ones
-    around each key point; `klines` is the tool that hands you every raw bar instead.
+    around each key point, left out with includeBars=false; `klines` is the tool that hands you every raw bar instead.
 
   # ---- Derivatives statistics series (shared by the chat main agent and trader wake-ups): how the market_snapshot quantities moved, Binance only ----
   derivatives_history: |-
@@ -431,8 +432,8 @@ tool:
     names the condition and your note.
     Every set belongs to a tradable symbol, and a hit wakes the round that handles only that symbol: leave
     forSymbol out when the watched coin is the tradable symbol itself, and set forSymbol to the tradable
-    symbol the conditions are for when you watch another coin's price. In a round that handles a single
-    symbol the conditions always belong to that symbol.
+    symbol the conditions are for when you watch another coin's price (watch BTCUSDT with forSymbol ETHUSDT,
+    for example). In a round that handles a single symbol the conditions always belong to that symbol.
     kind: TOUCH_ABOVE / TOUCH_BELOW (mark price touches level), CLOSE_ABOVE / CLOSE_BELOW (a candle of
     period 5m/15m/1h/4h/1d closes above / below level; a close of your heartbeat period or longer lands on the
     routine wake-up at that moment and is read out there, not as a separate wake-up), AT_TIME (at `at`,
@@ -441,9 +442,11 @@ tool:
     what it means when this fires. At most one upward (TOUCH_ABOVE / CLOSE_ABOVE), one downward
     (TOUCH_BELOW / CLOSE_BELOW) and one AT_TIME per set: whichever comes first wakes you; in any
     round you may re-arm, change or clear watch conditions. The previous set "for the same symbol, watching the same coin's price" is replaced in full, an
-    empty array clears it. A condition fires once and is removed.
+    empty array clears it. A condition fires once and is removed. One that has not fired stays armed (valid for this
+    round) with no need to re-set it at every wake-up, and everything currently armed is listed in [Your commitments].
     A condition may carry an action — a standing order the platform carries out by itself the moment the
-    condition fires, on any of your positions or pending orders (not necessarily on this symbol):
+    condition fires, without waiting for you. There are three actions, all of which only reduce risk, on any of your
+    positions or pending orders (not necessarily on this symbol):
     MOVE_STOP (positionId, stopLossPrice: tighten that position's stop to this price), CLOSE (positionId,
     closePercent: close that percent of the position at market, 100 = all), CANCEL_ORDER (orderId: cancel
     that pending order). There is no action that opens a position. After MOVE_STOP or CANCEL_ORDER you are
