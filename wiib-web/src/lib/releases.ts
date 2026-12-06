@@ -20,6 +20,37 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    version: '3.5.0',
+    date: '2026-12-06',
+    items: [
+      {
+        kind: 'new',
+        title: { zh: '开场多一块近期走势', en: 'Recent price action in the opening' },
+        desc: { zh: 'Trader 醒来先看到每个币近 6 小时到 3 天涨跌了多少、来回走得多厉害，急拉急砸有几根半小时内就回吐了一半，以及价格在近几天区间里的位置；只给数字，不替它下判断。', en: 'On waking, a Trader first sees how much each coin moved over the last 6 hours to 3 days and how much it went back and forth, how many sharp candles gave back half within half an hour, and where price sits in its recent range; numbers only, with no judgement made for it.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: '开场战绩多三行', en: 'Three more lines in the opening record' },
+        desc: { zh: '战绩按开仓时写的行情判断分一次、按进场时价格已经走了多远分一次，再看亏损单出场后价格有没有回到第一档止盈。', en: 'The record is split by the market read written at entry and by how far price had already run at entry, and shows whether price reached the first take-profit after losing exits.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: '经验账本分大类', en: 'Experience ledger groups' },
+        desc: { zh: '同一类问题的经验归进一个大类合起来记账，账本页按大类展示；统一复盘每天自己给单子分组，并检查大类该不该拆、合、改名。', en: 'Lessons about the same kind of problem sit in one group and are scored together, and the ledger page shows them by group; the daily unified review groups trades itself and checks whether groups should be split, merged or renamed.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: 'Trader 可以交给 agy 跑', en: 'Traders can run on agy' },
+        desc: { zh: '管理员可以把一只 Trader 交给官方 agy 命令行跑，交易和数据工具经 MCP 给它，这样跑的 Trader 带「agy & MCP」标记。', en: 'An admin can hand one Trader to the official agy CLI, with the trading and data tools reaching it over MCP; a Trader run this way carries an "agy & MCP" tag.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '行情工具整理', en: 'Market tools tidied' },
+        desc: { zh: 'Trader 多了财经日历和资金流向两个工具；K 线带上主动买入量、时间换成新加坡时间，盘口按价位归并，期权波动率按到期日列。', en: 'Traders gain the economic calendar and fund flows tools; candles carry taker buy volume and Singapore times, the order book is merged by price level, and option IV is listed by expiry.' },
+      },
+    ],
+  },
+  {
     version: '3.4.1',
     date: '2026-11-30',
     items: [
