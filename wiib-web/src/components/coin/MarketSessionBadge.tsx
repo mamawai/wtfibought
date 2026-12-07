@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Coffee, Moon, Sunrise, Sunset, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogHeader } from '../ui/dialog';
 import {
   SESSION_META, fmtDuration, fmtHm, fmtMinOfDay, getSessionState, getWeekView,
@@ -8,19 +8,34 @@ import {
 } from '../../lib/marketSession';
 import './MarketSessionBadge.css';
 
-/** 各时段的颜色：盘前黄、开盘绿、盘后蓝、夜盘淡灰、不交易更淡 */
+/** 各时段的颜色，跟币安一致：盘前橙、开盘绿、盘后紫、夜盘蓝；不交易只用在咖啡杯图标上，周视图里不交易就是灰槽本身 */
 const KIND_COLOR: Record<SessionKind, string> = {
-  pre: 'var(--color-warning)',
-  open: 'var(--color-gain)',
-  post: 'var(--color-info)',
-  overnight: 'var(--color-faint)',
-  closed: 'var(--color-line2)',
+  pre: '#FE9A1A',
+  open: '#01C864',
+  post: '#9858FE',
+  overnight: '#308EFE',
+  closed: 'var(--color-muted-foreground)',
+};
+
+/** 时段图标，跟币安一致：开盘是实心圆点，其余是线条图标 */
+const KIND_ICON: Record<Exclude<SessionKind, 'open'>, LucideIcon> = {
+  pre: Sunrise,
+  post: Sunset,
+  overnight: Moon,
+  closed: Coffee,
 };
 
 /** 周一起排，存词表 key（数组是模块常量，拿不到 t，渲染时再查） */
 const DAY_KEYS = ['week.mon', 'week.tue', 'week.wed', 'week.thu', 'week.fri', 'week.sat', 'week.sun'];
 
 const dot = (kind: SessionKind) => ({ '--c': KIND_COLOR[kind] }) as CSSProperties;
+
+/** 时段图标；大小由所在位置的样式定（胶囊 / 弹窗标题 / 图例） */
+function SessIcon({ kind }: { kind: SessionKind }) {
+  if (kind === 'open') return <i className="sdot" style={dot(kind)} />;
+  const Icon = KIND_ICON[kind];
+  return <Icon className="sic" style={dot(kind)} />;
+}
 
 /** TradFi 标的页头的时段小胶囊：当前时段 + 倒计时，点开看一周的时段图（样式见 MarketSessionBadge.css） */
 export function MarketSessionBadge({ market }: { market: MarketId }) {
@@ -46,7 +61,7 @@ export function MarketSessionBadge({ market }: { market: MarketId }) {
   return (
     <>
       <button type="button" className="sess" onClick={() => setOpen(true)} title={t('session.badgeTitle')}>
-        <i style={dot(st.kind)} />
+        <SessIcon kind={st.kind} />
         {SESSION_META[st.kind].label}
         <span>· {countdown}</span>
         <ChevronDown className="ic" />
@@ -55,7 +70,7 @@ export function MarketSessionBadge({ market }: { market: MarketId }) {
       <Dialog open={open} onClose={() => setOpen(false)} className="lg sess-dlg">
         {/* 标题：当前时段 + 本段起止 + 倒计时 */}
         <DialogHeader>
-          <h3><span className="sess-t"><i style={dot(st.kind)} />{SESSION_META[st.kind].label}</span></h3>
+          <h3><span className="sess-t"><SessIcon kind={st.kind} />{SESSION_META[st.kind].label}</span></h3>
           <p>{fmtHm(st.start)} - {fmtHm(st.end)}, {localTzLabel()} · {t('session.marketWill', { countdown })}</p>
         </DialogHeader>
 
@@ -84,7 +99,7 @@ export function MarketSessionBadge({ market }: { market: MarketId }) {
         <div className="skinds">
           {sessionKindsOf(market).map(k => (
             <div key={k}>
-              <i style={dot(k)} />
+              <SessIcon kind={k} />
               <b>{SESSION_META[k].label}</b>
               <span>{SESSION_META[k].liquidity}</span>
             </div>

@@ -2,14 +2,19 @@
 @layer components {
   .sess{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px 0 9px;border-radius:999px;background:var(--color-fill);font-size:12px;font-weight:500;color:var(--color-foreground);transition:background-color var(--t) var(--ease-control),transform var(--fast) var(--ease-control)}
   .sess:active{transform:scale(.96);transition-duration:0s}
-  .sess i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+  /* 时段图标：开盘是实心圆点，其余是线条图标，颜色都走 --c；圆点用 padding 撑到跟图标一样大，底色只涂中间 */
+  .sdot{display:block;flex:none;box-sizing:content-box;border-radius:50%;background:var(--c);background-clip:content-box}
+  .sic{display:block;flex:none;color:var(--c)}
+  .sess .sic{width:14px;height:14px}
+  .sess .sdot{width:8px;height:8px;padding:3px}
   .sess span{font-weight:400;color:var(--color-muted-foreground)}
   .sess .ic{width:12px;height:12px;color:var(--color-muted-foreground)}
 
   /* 弹窗挂在页头那行小灰字里，字号颜色先拉回正文 */
   .sess-dlg{font-size:14px;color:var(--color-foreground)}
   .sess-dlg .sess-t{display:inline-flex;align-items:center;gap:9px}
-  .sess-dlg .sess-t i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+  .sess-dlg .sess-t .sic{width:20px;height:20px}
+  .sess-dlg .sess-t .sdot{width:11px;height:11px;padding:4.5px}
   /* 一周七行：灰槽是不交易，彩条是各时段；今天那行垫浅灰，竖虚线是现在 */
   .sess-dlg .wk{position:relative;margin-top:4px}
   .sess-dlg .wk .tick{position:relative;height:16px;margin-left:44px;font-size:11px;color:var(--color-faint)}
@@ -24,7 +29,8 @@
   .sess-dlg .wk .nowl b{position:absolute;top:-18px;transform:translateX(-50%);padding:1px 6px;border-radius:6px;background:var(--color-foreground);color:var(--color-on-ink);font-size:10.5px;font-weight:500;white-space:nowrap}
   /* 图例：只画这个市场用得上的时段 */
   .skinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  .skinds i{display:block;width:10px;height:10px;border-radius:50%;background:var(--c)}
+  .skinds .sic{width:18px;height:18px}
+  .skinds .sdot{width:11px;height:11px;padding:3.5px}
   .skinds b{display:block;margin-top:6px;font-size:13.5px;font-weight:500}
   .skinds span{font-size:12px;color:var(--color-muted-foreground)}
   @media (hover:hover){.sess:hover{background:var(--color-fill2)}}

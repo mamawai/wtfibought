@@ -21,27 +21,50 @@ interface MarketDef {
   /** 市场时区里的交易日（0=周日）*/
   tradingDays: number[];
   anchors: Anchor[];
+  /**
+   * 休市日（市场时区的日期）：这一天名下的时段全不开，挂在它名下的前一晚夜盘、盘前也跟着没了。
+   * 写死的名单，每年年底照交易所公布的日历补下一年
+   */
+  holidays: Set<string>;
+  /** 提前收盘的日子 → 常规盘收在几点（分钟）；盘后照常时长接在后面 */
+  earlyCloses?: Record<string, number>;
 }
 
 const H = (h: number, m = 0) => h * 60 + m;
 
 const MARKETS: Record<MarketId, MarketDef> = {
-  // 美股：周日 20:00 ET 起夜盘开跑，到周五 20:00 ET 收，中间一天不断
+  // 美股：周日 20:00 ET 起到周五 20:00 ET，中间一天不断。分法跟币安一致：
+  // 20:00–21:00 交易所休市、只有场外撮合，算夜盘；21:00 起交易所夜盘连着盘前，整段算盘前
   US: {
     tz: 'America/New_York',
     tradingDays: [1, 2, 3, 4, 5],
     anchors: [
-      { kind: 'overnight', from: H(20) - 1440, to: H(4) },   // 前一日 20:00 → 当日 04:00
-      { kind: 'pre', from: H(4), to: H(9, 30) },
+      { kind: 'overnight', from: H(20) - 1440, to: H(21) - 1440 },   // 前一日 20:00 → 21:00
+      { kind: 'pre', from: H(21) - 1440, to: H(9, 30) },             // 前一日 21:00 → 当日 09:30
       { kind: 'open', from: H(9, 30), to: H(16) },
       { kind: 'post', from: H(16), to: H(20) },
     ],
+    // NYSE 日历（2026-12 起）
+    holidays: new Set([
+      '2026-12-25',
+      '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31',
+      '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
+    ]),
+    // 平安夜、感恩节次日 13:00 收盘，盘后到 17:00
+    earlyCloses: { '2026-12-24': H(13), '2027-11-26': H(13) },
   },
   // 韩股 KRX：只有连续竞价一段（15:20 后是收盘集合竞价，不算开盘），韩国无夏令时
   KRX: {
     tz: 'Asia/Seoul',
     tradingDays: [1, 2, 3, 4, 5],
     anchors: [{ kind: 'open', from: H(9), to: H(15, 20) }],
+    holidays: new Set([
+      '2026-12-25', '2026-12-31',
+      // 2027 年 KRX 官方日历还没公布：按公历节日、农历（春节 / 佛诞 / 中秋）和替代公休日规则推算，公布后核对
+      '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-01', '2027-05-05', '2027-05-13',
+      '2027-08-16', '2027-09-14', '2027-09-15', '2027-09-16', '2027-10-04', '2027-10-11',
+      '2027-12-27', '2027-12-31',
+    ]),
   },
 };
 
@@ -125,12 +148,19 @@ function buildTimeline(market: MarketId, from: number, to: number): Segment[] {
     // 该市场时区日期是星期几：用当天正午的 UTC 值取 weekday，避开偏移干扰
     const dow = new Date(Date.UTC(p.y, p.mo - 1, p.d, 12)).getUTCDay();
     if (!def.tradingDays.includes(dow)) continue;
+    const date = `${p.y}-${String(p.mo).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+    if (def.holidays.has(date)) continue;
+    const close = def.earlyCloses?.[date];
 
     for (const a of def.anchors) {
+      let { from: start, to: end } = a;
+      // 提前收盘：常规盘收在 close，盘后照常时长接在后面
+      if (close != null && a.kind === 'open') end = close;
+      if (close != null && a.kind === 'post') { end = close + (end - start); start = close; }
       active.push({
         kind: a.kind,
-        start: anchorToTs(p.y, p.mo, p.d, a.from, def.tz),
-        end: anchorToTs(p.y, p.mo, p.d, a.to, def.tz),
+        start: anchorToTs(p.y, p.mo, p.d, start, def.tz),
+        end: anchorToTs(p.y, p.mo, p.d, end, def.tz),
       });
     }
   }
@@ -174,8 +204,8 @@ export interface SessionState {
 
 export function getSessionState(market: MarketId, now: number): SessionState {
   const DAY = 86400000;
-  // 周五收盘到周一开盘最长隔 ~3.5 天，往后铺 5 天足够找到下一次开盘
-  const line = buildTimeline(market, now - DAY, now + 5 * DAY);
+  // 周末连上节假日（春节连休）最长隔近 5 天，往后铺 7 天找下一次开盘
+  const line = buildTimeline(market, now - DAY, now + 7 * DAY);
   const cur = line.find(s => now >= s.start && now < s.end) ?? line[0];
   const nextOpen = line.find(s => s.kind === 'open' && s.start > now);
   return {
@@ -236,7 +266,12 @@ export function getWeekView(market: MarketId, now: number): WeekView {
     }
   }
   tickSet.delete(0);   // 0:00 贴在左边界，画出来会糊到行标上
-  return { rows, ticks: [...tickSet].sort((a, b) => a - b) };
+  // 离前一个刻度不到 2 小时的不画，字会叠在一起（比如 09:00 夜盘起、10:00 盘前起）
+  const ticks: number[] = [];
+  for (const m of [...tickSet].sort((a, b) => a - b)) {
+    if (ticks.length === 0 || m - ticks[ticks.length - 1] >= 120) ticks.push(m);
+  }
+  return { rows, ticks };
 }
 
 // ---------- 展示用小工具 ----------
