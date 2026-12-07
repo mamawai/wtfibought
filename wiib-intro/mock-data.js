@@ -616,7 +616,7 @@ const MARKET = [
       { code: 'BTC', name: 'BTC', pair: 'BTC / USDT', price: 78912.40, chg: 0.31, to: 'https://wtfibought.com/coin/BTCUSDT' },
       { code: 'ETH', name: 'ETH', pair: 'ETH / USDT', price: 3064.80, chg: -1.12, to: 'https://wtfibought.com/coin/ETHUSDT' }
     ] },
-  { id: 'commodity', to: 'https://wtfibought.com/commodity',
+  { id: 'commodity', to: 'https://wtfibought.com/tradfi?sub=commodity',
     title: { zh: '大宗商品', en: 'Commodities' }, sub: { zh: '黄金 / 原油', en: 'Gold / Oil' },
     rows: [
       { code: 'XAU', name: { zh: '黄金', en: 'Gold' }, pair: 'XAU / USDT', price: 4618.02, chg: 0.23, to: 'https://wtfibought.com/coin/XAUUSDT' },

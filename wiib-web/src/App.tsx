@@ -12,7 +12,6 @@ import { Trades } from './pages/Trades';
 import { UserProfile } from './pages/UserProfile';
 import { CoinRoute } from './pages/Coin';
 import { CoinSelect } from './pages/CoinSelect';
-import { CommoditySelect } from './pages/CommoditySelect';
 import { TradFiSelect } from './pages/TradFiSelect';
 import { Markets } from './pages/Markets';
 import { Ranking } from './pages/Ranking';
@@ -124,13 +123,14 @@ function App() {
                     页里要登录的接口自己按 token 判，游客不发；游客误发的 401 拦截器不弹人 */}
                 <Route path="/" element={<Home />} />
                 <Route path="/intro" element={<Intro />} />
-                {/* 四个市场列表共用一层页签，切市场时那一层不重挂 */}
+                {/* 三个市场列表共用一层页签，切市场时那一层不重挂 */}
                 <Route element={<Markets />}>
                   <Route path="/bstock" element={<BStockList />} />
                   <Route path="/coin" element={<CoinSelect />} />
-                  <Route path="/commodity" element={<CommoditySelect />} />
                   <Route path="/tradfi" element={<TradFiSelect />} />
                 </Route>
+                {/* 旧的大宗商品列表地址（书签、intro 页还链着），落到 TradFi 的大宗子标签 */}
+                <Route path="/commodity" element={<Navigate to="/tradfi?sub=commodity" replace />} />
                 <Route path="/bstock/:symbol" element={<BStockRoute />} />
                 <Route path="/trades" element={<Trades />} />
                 <Route path="/coin/:symbol" element={<CoinRoute />} />

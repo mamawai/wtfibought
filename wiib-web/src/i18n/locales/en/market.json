@@ -1,14 +1,13 @@
 {
   "select": {
-    "commoditySub": "TradFi perpetuals · Gold / Crude oil · 24/7",
-    "tradfiSub": "US stocks / ETF perpetuals · 24/7"
-  },
-  "coinName": {
-    "XAUUSDT": "Gold",
-    "CLUSDT": "Crude oil",
-    "SNDKUSDT": "SanDisk",
-    "SKHYNIXUSDT": "SK Hynix",
-    "MUUSDT": "Micron"
+    "tradfiLabel": "TradFi categories",
+    "tradfi": {
+      "all": { "tab": "All", "sub": "US stock / ETF / commodity / Asian stock perpetuals · 24/7" },
+      "us": { "tab": "US stocks", "tag": "US", "sub": "US stock perpetuals · 24/7" },
+      "etf": { "tab": "ETFs", "tag": "ETF", "sub": "ETF perpetuals · 24/7" },
+      "commodity": { "tab": "Commodities", "tag": "Commodity", "sub": "Gold / Crude oil perpetuals · 24/7" },
+      "asia": { "tab": "Asian stocks", "tag": "Asia", "sub": "Asian stock perpetuals · 24/7" }
+    }
   },
   "list": {
     "nameVol": "Name / 24h vol",

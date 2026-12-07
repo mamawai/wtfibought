@@ -17,7 +17,6 @@
   "marketMenu": {
     "stocks": "Stocks",
     "crypto": "Crypto",
-    "commodity": "Commodities",
     "tradfi": "TradFi futures"
   },
   "header": {

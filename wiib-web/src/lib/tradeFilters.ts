@@ -26,6 +26,13 @@ const DEFAULTS: TradeFilterMap = {
     MUUSDT:      { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
     KORUUSDT:    { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
     SPCXUSDT:    { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+    // 第二批六标的口径同上（实拉 2026-12-07）
+    NVDAUSDT:    { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+    ANTUSDT:     { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+    MSTRUSDT:    { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+    QQQUSDT:     { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+    CRCLUSDT:    { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+    GOOGLUSDT:   { stepSize: 0.01, minQty: 0.01, minNotional: 5 },
   },
   spot: {
     BTCUSDT:  { stepSize: 0.00001, minQty: 0.00001, minNotional: 5 },

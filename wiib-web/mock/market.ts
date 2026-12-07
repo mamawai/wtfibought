@@ -9,6 +9,7 @@ const FUTURES_PRICE: Record<string, number> = {
   XAUUSDT: 3486, CLUSDT: 63.4,
   // TradFi 永续
   SNDKUSDT: 118.6, SOXLUSDT: 28.42, SKHYNIXUSDT: 142.3, MUUSDT: 108.7, KORUUSDT: 62.1, SPCXUSDT: 412,
+  NVDAUSDT: 182.6, ANTUSDT: 125.2, MSTRUSDT: 343.1, QQQUSDT: 499.2, CRCLUSDT: 126.9, GOOGLUSDT: 312.4,
 };
 
 /** 代币化美股：纯现货，没有合约也没有资金费率。符号照真后端，带 B 后缀 */

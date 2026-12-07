@@ -1,14 +1,20 @@
-import i18n from '../i18n';
 import { fmtNum } from './utils';
-import {Coins, Fuel, type LucideProps} from 'lucide-react';
+import {type LucideProps} from 'lucide-react';
 import type {ComponentType} from "react";
 import {Bnb, Btc, Doge, Eth, Hype, Sol, Xrp, Zec} from './coinIcons';
-import {KoruPerp, MuPerp, SkhynixPerp, SndkPerp, SoxlPerp, SpcxPerp} from './perpIcons';
+import {
+  AntPerp, ClPerp, CrclPerp, GooglPerp, KoruPerp, MstrPerp, MuPerp, NvdaPerp, QqqPerp,
+  SkhynixPerp, SndkPerp, SoxlPerp, SpcxPerp, XauPerp,
+} from './perpIcons';
 import type {MarketId} from './marketSession';
 
-export interface CoinCfg {
+/** TradFi 页的子标签，顺序就是页签顺序 */
+export const TRADFI_SUBS = ['us', 'etf', 'commodity', 'asia'] as const;
+export type TradfiSub = typeof TRADFI_SUBS[number];
+
+interface CoinBase {
   symbol: string;
-  /** 展示名。BTC/SOXL 这类本身就是代号，写死字面量；黄金/闪迪这类要随语言变的写成 getter（见 COIN_MAP） */
+  /** 展示名，中英文一样：加密币是币名（BTC），TradFi 是合约代号（NVDAUSDT），认标的靠图标 */
   name: string;
   /** 全称，trader 选币卡上跟代号并排显示；只有加密币有 */
   fullName?: string;
@@ -26,8 +32,6 @@ export interface CoinCfg {
   // 实物换算（如 XAU 黄金盎司/克数）
   unitLabel?: string;
   unitFactor?: number;
-  // 分类：不填=crypto；commodity=大宗商品（金/油）；tradfi=美股/ETF 永续（均为纯合约）
-  category?: 'crypto' | 'commodity' | 'tradfi';
   // 纯合约标的（无现货）：交易页只出合约，不出现货买卖
   futuresOnly?: boolean;
   // 标的所在的股票市场：填了才在页头显示"当前交易时段"按钮（合约本身 7×24，但流动性跟着标的市场走）
@@ -35,10 +39,15 @@ export interface CoinCfg {
 }
 
 /**
- * 要翻译的展示名走 getter 而不是存一份 key：全站十来处直接读 cfg.name（行情表、交易面板、成交记录），
- * 改成 nameKey 就得跟着全改一遍。getter 每次读现查词表，等价于"存 key 渲染时再 t()"，
- * 却不用动任何调用方 —— 关键是**别写成模块顶层常量**，那会在加载那一刻定死、切语言不跟着变。
+ * 分类：不填 = crypto；tradfi = 传统金融永续（美股 / ETF / 大宗商品 / 亚股，均为纯合约），
+ * 这时子类必填，决定落在 TradFi 页哪个子标签——漏了编译就报错
  */
+type CoinCategory =
+  | { category?: 'crypto'; tradfiSub?: undefined }
+  | { category: 'tradfi'; tradfiSub: TradfiSub };
+
+export type CoinCfg = CoinBase & CoinCategory;
+
 export const COIN_MAP: Record<string, CoinCfg> = {
   BTCUSDT: {
     symbol: 'BTCUSDT', name: 'BTC', fullName: 'Bitcoin', pair: 'BTC / USDT', tvSymbol: 'BINANCE:BTCUSD', futuresTvSymbol: 'BINANCE:BTCUSDT.P',
@@ -91,58 +100,102 @@ export const COIN_MAP: Record<string, CoinCfg> = {
     chartColor: '#50d2c1', futuresOnly: true,
   },
   XAUUSDT: {
-    symbol: 'XAUUSDT', get name() { return i18n.t('market:coinName.XAUUSDT'); }, pair: 'XAU / USDT', tvSymbol: 'TVC:GOLD', futuresTvSymbol: 'BINANCE:XAUUSDT.P',
-    icon: Coins,
-    colorClass: 'text-yellow-500', bgClass: 'bg-yellow-500/10', hoverBgClass: 'hover:bg-yellow-500/20', gradientClass: 'from-yellow-500/5',
-    chartColor: '#eab308', category: 'commodity', futuresOnly: true,
+    symbol: 'XAUUSDT', name: 'XAUUSDT', pair: 'XAU / USDT', tvSymbol: 'TVC:GOLD', futuresTvSymbol: 'BINANCE:XAUUSDT.P',
+    icon: XauPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-yellow-500/10', hoverBgClass: 'hover:bg-yellow-500/20', gradientClass: 'from-yellow-500/5',
+    chartColor: '#eab308', category: 'tradfi', tradfiSub: 'commodity', futuresOnly: true,
   },
   CLUSDT: {
-    symbol: 'CLUSDT', get name() { return i18n.t('market:coinName.CLUSDT'); }, pair: 'CL / USDT', tvSymbol: 'TVC:USOIL', futuresTvSymbol: 'BINANCE:CLUSDT.P',
-    icon: Fuel,
-    colorClass: 'text-stone-500', bgClass: 'bg-stone-500/10', hoverBgClass: 'hover:bg-stone-500/20', gradientClass: 'from-stone-500/5',
-    chartColor: '#78716c', category: 'commodity', futuresOnly: true,
+    symbol: 'CLUSDT', name: 'CLUSDT', pair: 'CL / USDT', tvSymbol: 'TVC:USOIL', futuresTvSymbol: 'BINANCE:CLUSDT.P',
+    icon: ClPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-stone-500/10', hoverBgClass: 'hover:bg-stone-500/20', gradientClass: 'from-stone-500/5',
+    chartColor: '#78716c', category: 'tradfi', tradfiSub: 'commodity', futuresOnly: true,
+  },
+  // TradFi 同一子类里的先后就是列表里的先后
+  NVDAUSDT: {
+    symbol: 'NVDAUSDT', name: 'NVDAUSDT', pair: 'NVDA / USDT', tvSymbol: 'NASDAQ:NVDA', futuresTvSymbol: 'BINANCE:NVDAUSDT.P',
+    icon: NvdaPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-lime-500/10', hoverBgClass: 'hover:bg-lime-500/20', gradientClass: 'from-lime-500/5',
+    chartColor: '#76b900', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
   },
   SNDKUSDT: {
-    symbol: 'SNDKUSDT', get name() { return i18n.t('market:coinName.SNDKUSDT'); }, pair: 'SNDK / USDT', tvSymbol: 'NASDAQ:SNDK', futuresTvSymbol: 'BINANCE:SNDKUSDT.P',
+    symbol: 'SNDKUSDT', name: 'SNDKUSDT', pair: 'SNDK / USDT', tvSymbol: 'NASDAQ:SNDK', futuresTvSymbol: 'BINANCE:SNDKUSDT.P',
     icon: SndkPerp,
     colorClass: 'text-foreground', bgClass: 'bg-red-500/10', hoverBgClass: 'hover:bg-red-500/20', gradientClass: 'from-red-500/5',
-    chartColor: '#e10600', category: 'tradfi', futuresOnly: true, market: 'US',
+    chartColor: '#e10600', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
+  },
+  // ANT：Anthropic pre-IPO 永续，没有上市代码，图表跟 SPCX 一样直接用币安的合约行情
+  ANTUSDT: {
+    symbol: 'ANTUSDT', name: 'ANTUSDT', pair: 'ANT / USDT', tvSymbol: 'BINANCE:ANTUSDT.P', futuresTvSymbol: 'BINANCE:ANTUSDT.P',
+    icon: AntPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-orange-400/10', hoverBgClass: 'hover:bg-orange-400/20', gradientClass: 'from-orange-400/5',
+    chartColor: '#d97757', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
+  },
+  MSTRUSDT: {
+    symbol: 'MSTRUSDT', name: 'MSTRUSDT', pair: 'MSTR / USDT', tvSymbol: 'NASDAQ:MSTR', futuresTvSymbol: 'BINANCE:MSTRUSDT.P',
+    icon: MstrPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-orange-500/10', hoverBgClass: 'hover:bg-orange-500/20', gradientClass: 'from-orange-500/5',
+    chartColor: '#fa660f', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
   },
   SOXLUSDT: {
-    symbol: 'SOXLUSDT', name: 'SOXL', pair: 'SOXL / USDT', tvSymbol: 'AMEX:SOXL', futuresTvSymbol: 'BINANCE:SOXLUSDT.P',
+    symbol: 'SOXLUSDT', name: 'SOXLUSDT', pair: 'SOXL / USDT', tvSymbol: 'AMEX:SOXL', futuresTvSymbol: 'BINANCE:SOXLUSDT.P',
     icon: SoxlPerp,
     colorClass: 'text-foreground', bgClass: 'bg-emerald-500/10', hoverBgClass: 'hover:bg-emerald-500/20', gradientClass: 'from-emerald-500/5',
-    chartColor: '#0063a6', category: 'tradfi', futuresOnly: true, market: 'US',
+    chartColor: '#0063a6', category: 'tradfi', tradfiSub: 'etf', futuresOnly: true, market: 'US',
   },
   SKHYNIXUSDT: {
-    symbol: 'SKHYNIXUSDT', get name() { return i18n.t('market:coinName.SKHYNIXUSDT'); }, pair: 'SKHYNIX / USDT', tvSymbol: 'KRX:000660', futuresTvSymbol: 'BINANCE:SKHYNIXUSDT.P',
+    symbol: 'SKHYNIXUSDT', name: 'SKHYNIXUSDT', pair: 'SKHYNIX / USDT', tvSymbol: 'KRX:000660', futuresTvSymbol: 'BINANCE:SKHYNIXUSDT.P',
     icon: SkhynixPerp,
     colorClass: 'text-foreground', bgClass: 'bg-orange-600/10', hoverBgClass: 'hover:bg-orange-600/20', gradientClass: 'from-orange-600/5',
-    chartColor: '#ea580c', category: 'tradfi', futuresOnly: true, market: 'KRX',
+    chartColor: '#ea580c', category: 'tradfi', tradfiSub: 'asia', futuresOnly: true, market: 'KRX',
   },
   MUUSDT: {
-    symbol: 'MUUSDT', get name() { return i18n.t('market:coinName.MUUSDT'); }, pair: 'MU / USDT', tvSymbol: 'NASDAQ:MU', futuresTvSymbol: 'BINANCE:MUUSDT.P',
+    symbol: 'MUUSDT', name: 'MUUSDT', pair: 'MU / USDT', tvSymbol: 'NASDAQ:MU', futuresTvSymbol: 'BINANCE:MUUSDT.P',
     icon: MuPerp,
     colorClass: 'text-foreground', bgClass: 'bg-blue-500/10', hoverBgClass: 'hover:bg-blue-500/20', gradientClass: 'from-blue-500/5',
-    chartColor: '#3b82f6', category: 'tradfi', futuresOnly: true, market: 'US',
+    chartColor: '#3b82f6', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
   },
   KORUUSDT: {
-    symbol: 'KORUUSDT', name: 'KORU', pair: 'KORU / USDT', tvSymbol: 'AMEX:KORU', futuresTvSymbol: 'BINANCE:KORUUSDT.P',
+    symbol: 'KORUUSDT', name: 'KORUUSDT', pair: 'KORU / USDT', tvSymbol: 'AMEX:KORU', futuresTvSymbol: 'BINANCE:KORUUSDT.P',
     icon: KoruPerp,
     colorClass: 'text-foreground', bgClass: 'bg-rose-500/10', hoverBgClass: 'hover:bg-rose-500/20', gradientClass: 'from-rose-500/5',
-    chartColor: '#f43f5e', category: 'tradfi', futuresOnly: true, market: 'US',
+    chartColor: '#f43f5e', category: 'tradfi', tradfiSub: 'etf', futuresOnly: true, market: 'US',
+  },
+  QQQUSDT: {
+    symbol: 'QQQUSDT', name: 'QQQUSDT', pair: 'QQQ / USDT', tvSymbol: 'NASDAQ:QQQ', futuresTvSymbol: 'BINANCE:QQQUSDT.P',
+    icon: QqqPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-indigo-500/10', hoverBgClass: 'hover:bg-indigo-500/20', gradientClass: 'from-indigo-500/5',
+    chartColor: '#3b82f6', category: 'tradfi', tradfiSub: 'etf', futuresOnly: true, market: 'US',
   },
   SPCXUSDT: {
-    symbol: 'SPCXUSDT', name: 'SpaceX', pair: 'SPCX / USDT', tvSymbol: 'BINANCE:SPCXUSDT.P', futuresTvSymbol: 'BINANCE:SPCXUSDT.P',
+    symbol: 'SPCXUSDT', name: 'SPCXUSDT', pair: 'SPCX / USDT', tvSymbol: 'BINANCE:SPCXUSDT.P', futuresTvSymbol: 'BINANCE:SPCXUSDT.P',
     icon: SpcxPerp,
     colorClass: 'text-foreground', bgClass: 'bg-violet-500/10', hoverBgClass: 'hover:bg-violet-500/20', gradientClass: 'from-violet-500/5',
-    chartColor: '#8b5cf6', category: 'tradfi', futuresOnly: true, market: 'US',
+    chartColor: '#8b5cf6', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
+  },
+  CRCLUSDT: {
+    symbol: 'CRCLUSDT', name: 'CRCLUSDT', pair: 'CRCL / USDT', tvSymbol: 'NYSE:CRCL', futuresTvSymbol: 'BINANCE:CRCLUSDT.P',
+    icon: CrclPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-sky-400/10', hoverBgClass: 'hover:bg-sky-400/20', gradientClass: 'from-sky-400/5',
+    chartColor: '#5fbfff', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
+  },
+  GOOGLUSDT: {
+    symbol: 'GOOGLUSDT', name: 'GOOGLUSDT', pair: 'GOOGL / USDT', tvSymbol: 'NASDAQ:GOOGL', futuresTvSymbol: 'BINANCE:GOOGLUSDT.P',
+    icon: GooglPerp,
+    colorClass: 'text-foreground', bgClass: 'bg-blue-500/10', hoverBgClass: 'hover:bg-blue-500/20', gradientClass: 'from-blue-500/5',
+    chartColor: '#4285f4', category: 'tradfi', tradfiSub: 'us', futuresOnly: true, market: 'US',
   },
 };
 
 export const COIN_LIST = Object.values(COIN_MAP).filter(c => !c.category);
-export const COMMODITY_LIST = Object.values(COIN_MAP).filter(c => c.category === 'commodity');
-export const TRADFI_LIST = Object.values(COIN_MAP).filter(c => c.category === 'tradfi');
+/** TradFi 全部标的：先按子标签顺序分段（美股、ETF、大宗商品、亚股），同一类里按 COIN_MAP 先后 */
+export const TRADFI_LIST = TRADFI_SUBS.flatMap(sub =>
+  Object.values(COIN_MAP).filter(c => c.category === 'tradfi' && c.tradfiSub === sub));
+
+/** TradFi 某个子标签下的标的，按 COIN_MAP 里的先后排 */
+export function tradfiListOf(sub: TradfiSub): CoinCfg[] {
+  return TRADFI_LIST.filter(c => c.tradfiSub === sub);
+}
 export const DEFAULT_SYMBOL = 'BTCUSDT';
 
 export function getCoin(symbol?: string): CoinCfg {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
-import { COIN_MAP, COMMODITY_LIST, formatCoinPrice } from '../lib/coinConfig';
+import { COIN_MAP, formatCoinPrice, tradfiListOf } from '../lib/coinConfig';
 import { useCoinQuote, useStockQuote } from '../hooks/useQuote';
 import { bstockApi } from '../api';
 import type { BStock } from '../types';
@@ -11,14 +11,15 @@ import type { BStock } from '../types';
 function QuoteRow({ to, name, sub, price, pct }: {
   to: string;
   name: string;
-  sub: string;
+  /** 灰色副名，不给就只有名字 */
+  sub?: string;
   /** 已经格式化好的价；null = 还没数 */
   price: string | null;
   pct: number | null;
 }) {
   return (
     <Link to={to} className="q">
-      <b>{name}<span>{sub}</span></b>
+      <b>{name}{sub && <span>{sub}</span>}</b>
       <i>{price ?? '—'}</i>
       {/* 没数就一个破折号，别画成 0% */}
       <em className={pct == null ? 'mute' : pct >= 0 ? 'up' : 'dn'}>
@@ -28,11 +29,11 @@ function QuoteRow({ to, name, sub, price, pct }: {
   );
 }
 
-/** 币种/商品/TradFi 一行 */
+/** 币种/商品/TradFi 一行；TradFi 的名字就是合约代号（XAUUSDT），不再跟一遍 "XAU / USDT" */
 function CoinRow({ symbol }: { symbol: string }) {
   const cfg = COIN_MAP[symbol];
   const q = useCoinQuote(symbol);
-  return <QuoteRow to={q.to} name={cfg.name} sub={cfg.pair} pct={q.pct}
+  return <QuoteRow to={q.to} name={cfg.name} sub={cfg.category === 'tradfi' ? undefined : cfg.pair} pct={q.pct}
                    price={q.price == null ? null : formatCoinPrice(symbol, q.price)} />;
 }
 
@@ -89,8 +90,9 @@ export function HomeMarketSection() {
         </div>
 
         <div>
-          <CatHead title={t('market.commodity')} sub={t('market.commoditySub')} to="/commodity" />
-          {COMMODITY_LIST.map(c => <CoinRow key={c.symbol} symbol={c.symbol} />)}
+          {/* 大宗商品归在 TradFi 底下，首页仍单列一栏，「全部」进 TradFi 的大宗子标签 */}
+          <CatHead title={t('market.commodity')} sub={t('market.commoditySub')} to="/tradfi?sub=commodity" />
+          {tradfiListOf('commodity').map(c => <CoinRow key={c.symbol} symbol={c.symbol} />)}
         </div>
 
         <div>

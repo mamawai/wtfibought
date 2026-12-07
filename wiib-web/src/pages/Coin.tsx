@@ -38,7 +38,7 @@ export function Coin({ symbol = DEFAULT_SYMBOL }: { symbol?: string }) {
   const { t } = useTranslation('market');
   const cfg = getCoin(symbol);
   // 返回目标写死对应列表页而不是 navigate(-1)：后者在直接打开深链时会一路退出 App
-  const backTo = cfg.category === 'commodity' ? '/commodity' : cfg.category === 'tradfi' ? '/tradfi' : '/coin';
+  const backTo = cfg.category === 'tradfi' ? '/tradfi' : '/coin';
   const fmtPrice = useCallback((n?: number | null) => formatCoinPrice(symbol, n), [symbol]);
   const { toast } = useToast();
   const fetchUser = useUserStore(s => s.fetchUser);

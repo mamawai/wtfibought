@@ -18,7 +18,7 @@ import { REDUCED_MOTION } from '../lib/motion';
 import {
   Home, Briefcase, Sun, Moon,
   BarChart3, User, ChevronDown, List, DollarSign,
-  Settings2, Gem, Globe, Ellipsis,
+  Settings2, Globe, Ellipsis,
   ExternalLink, LogOut,
   ChartCandlestick, Swords, Trophy, Route, History, MessageSquare, BookOpen, Pickaxe,
 } from 'lucide-react';
@@ -69,7 +69,6 @@ const NAV: NavEntry[] = [
     menu: [
       { to: '/bstock', icon: <List className="ic" />, labelKey: 'marketMenu.stocks' },
       { to: '/coin', icon: <DollarSign className="ic" />, labelKey: 'marketMenu.crypto' },
-      { to: '/commodity', icon: <Gem className="ic" />, labelKey: 'marketMenu.commodity' },
       { to: '/tradfi', icon: <Globe className="ic" />, labelKey: 'marketMenu.tradfi' },
     ],
   },

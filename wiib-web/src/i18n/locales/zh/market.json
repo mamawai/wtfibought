@@ -1,14 +1,13 @@
 {
   "select": {
-    "commoditySub": "TradFi 永续合约 · 黄金 / 原油 · 24/7",
-    "tradfiSub": "美股 / ETF 永续合约 · 24/7"
-  },
-  "coinName": {
-    "XAUUSDT": "黄金",
-    "CLUSDT": "原油",
-    "SNDKUSDT": "闪迪",
-    "SKHYNIXUSDT": "SK海力士",
-    "MUUSDT": "美光"
+    "tradfiLabel": "TradFi 分类",
+    "tradfi": {
+      "all": { "tab": "全部", "sub": "美股 / ETF / 大宗商品 / 亚股永续合约 · 24/7" },
+      "us": { "tab": "美股", "tag": "美股", "sub": "美股永续合约 · 24/7" },
+      "etf": { "tab": "ETF", "tag": "ETF", "sub": "ETF 永续合约 · 24/7" },
+      "commodity": { "tab": "大宗商品", "tag": "大宗", "sub": "黄金 / 原油永续合约 · 24/7" },
+      "asia": { "tab": "亚股", "tag": "亚股", "sub": "亚股永续合约 · 24/7" }
+    }
   },
   "list": {
     "nameVol": "名称 / 24h成交额",

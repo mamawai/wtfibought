@@ -61,7 +61,7 @@
     "commodity": "大宗商品",
     "commoditySub": "黄金 / 原油",
     "tradfi": "TradFi 合约",
-    "tradfiSub": "美股/ETF 永续"
+    "tradfiSub": "美股 / ETF / 亚股永续"
   },
   "news": {
     "title": "实时快讯",

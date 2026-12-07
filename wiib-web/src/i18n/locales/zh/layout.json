@@ -17,7 +17,6 @@
   "marketMenu": {
     "stocks": "股票",
     "crypto": "币种",
-    "commodity": "大宗商品",
     "tradfi": "TradFi 合约"
   },
   "header": {
