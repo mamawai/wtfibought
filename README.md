@@ -205,8 +205,7 @@ Current instruments:
 |---|---|
 | Crypto spot / perpetual | `BTC` `ETH` `DOGE` `SOL` `XRP` `BNB` `ZEC` · `HYPE` (perpetual only) |
 | bStock tokenized US equities | 10: NVDA · TSLA · MU · SNDK · CRCL · MSTR · AMD · SPCX · QQQ · SOXL |
-| Commodities | Gold `XAUUSDT` · crude oil `CLUSDT` |
-| TradFi contracts | `SNDK` · `SOXL` · `SKHYNIX` · `MU` · `KORU` · `SPCX` (equity / ETF perpetuals, no spot) |
+| TradFi contracts | US stocks `NVDA` · `SNDK` · `ANT` · `MSTR` · `MU` · `SPCX` · `CRCL` · `GOOGL`; ETFs `SOXL` · `KORU` · `QQQ`; commodities gold `XAUUSDT` · crude oil `CLUSDT`; Asian stocks `SKHYNIX` (all perpetuals, no spot) |
 | Live strategy baskets | FIBO: `BTC/ETH` · SQZMOM: `SOL/DOGE/XRP` · TURTLE: `SOL/ETH/DOGE/BNB` |
 
 Still open:

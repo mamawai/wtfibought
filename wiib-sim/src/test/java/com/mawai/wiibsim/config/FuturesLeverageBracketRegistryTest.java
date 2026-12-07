@@ -19,7 +19,27 @@ class FuturesLeverageBracketRegistryTest {
     @Test
     void 表里的币照表_前端档位表不含走默认档的币() {
         assertThat(registry.getEffectiveMaxLeverage("BTCUSDT", new BigDecimal("1000"))).isEqualTo(150);
-        assertThat(registry.getAllBrackets()).hasSize(16).doesNotContainKey("PEPEUSDT");
+        assertThat(registry.getAllBrackets()).hasSize(22).doesNotContainKey("PEPEUSDT");
+    }
+
+    @Test
+    void 每张表_首档从0起_档位首尾相接_杠杆逐档不升_MMR逐档不降_速算数自洽() {
+        registry.getAllBrackets().forEach((symbol, list) -> {
+            var first = list.get(0);
+            assertThat(first.notionalFloor()).as(symbol + " 首档下界").isEqualByComparingTo("0");
+            assertThat(first.maintAmount()).as(symbol + " 首档速算数").isEqualByComparingTo("0");
+            for (int i = 1; i < list.size(); i++) {
+                var prev = list.get(i - 1);
+                var cur = list.get(i);
+                String at = symbol + " 档" + cur.tier();
+                assertThat(cur.notionalFloor()).as(at).isEqualByComparingTo(prev.notionalCap());
+                assertThat(cur.maxLeverage()).as(at).isLessThanOrEqualTo(prev.maxLeverage());
+                assertThat(cur.mmr()).as(at).isGreaterThanOrEqualTo(prev.mmr());
+                // 速算数 = 上一档速算数 + 本档下界 × (本档 MMR − 上一档 MMR)
+                BigDecimal expect = prev.maintAmount().add(cur.notionalFloor().multiply(cur.mmr().subtract(prev.mmr())));
+                assertThat(cur.maintAmount()).as(at).isEqualByComparingTo(expect);
+            }
+        });
     }
 
     @Test

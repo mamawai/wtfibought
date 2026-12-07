@@ -38,7 +38,14 @@ public final class TradeFilterDefaults {
             Map.entry("SKHYNIXUSDT", f("0.01",  "5")),
             Map.entry("MUUSDT",      f("0.01",  "5")),
             Map.entry("KORUUSDT",    f("0.01",  "5")),
-            Map.entry("SPCXUSDT",    f("0.01",  "5")));
+            Map.entry("SPCXUSDT",    f("0.01",  "5")),
+            // 第二批六标的口径同上（实拉 2026-12-07）
+            Map.entry("NVDAUSDT",    f("0.01",  "5")),
+            Map.entry("ANTUSDT",     f("0.01",  "5")),
+            Map.entry("MSTRUSDT",    f("0.01",  "5")),
+            Map.entry("QQQUSDT",     f("0.01",  "5")),
+            Map.entry("CRCLUSDT",    f("0.01",  "5")),
+            Map.entry("GOOGLUSDT",   f("0.01",  "5")));
 
     public static final Map<String, Filter> SPOT = Map.ofEntries(
             Map.entry("BTCUSDT",   f("0.00001", "5")),
@@ -77,7 +84,14 @@ public final class TradeFilterDefaults {
             Map.entry("SKHYNIXUSDT", new BigDecimal("0.015")),
             Map.entry("MUUSDT",      new BigDecimal("0.015")),
             Map.entry("KORUUSDT",    new BigDecimal("0.015")),
-            Map.entry("SPCXUSDT",    new BigDecimal("0.015")));
+            Map.entry("SPCXUSDT",    new BigDecimal("0.015")),
+            // 第二批六标的实拉 2026-12-07
+            Map.entry("NVDAUSDT",    new BigDecimal("0.015")),
+            Map.entry("ANTUSDT",     new BigDecimal("0.015")),
+            Map.entry("MSTRUSDT",    new BigDecimal("0.015")),
+            Map.entry("QQQUSDT",     new BigDecimal("0.015")),
+            Map.entry("CRCLUSDT",    new BigDecimal("0.015")),
+            Map.entry("GOOGLUSDT",   new BigDecimal("0.015")));
 
     /** 表外的币按 1.5% */
     public static final BigDecimal DEFAULT_LIQUIDATION_FEE = new BigDecimal("0.015");

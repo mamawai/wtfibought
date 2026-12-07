@@ -78,6 +78,12 @@ binance:
     - MUUSDT
     - KORUUSDT
     - SPCXUSDT
+    - NVDAUSDT
+    - ANTUSDT
+    - MSTRUSDT
+    - QQQUSDT
+    - CRCLUSDT
+    - GOOGLUSDT
   # 纯合约加密币(Binance 主站只有永续没现货)：只进合约流；5m K 线跟上面的加密币一起落库、进收盘 Stream
   crypto-futures-symbols:
     - HYPEUSDT

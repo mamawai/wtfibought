@@ -95,6 +95,12 @@ binance:
     - MUUSDT
     - KORUUSDT
     - SPCXUSDT
+    - NVDAUSDT
+    - ANTUSDT
+    - MSTRUSDT
+    - QQQUSDT
+    - CRCLUSDT
+    - GOOGLUSDT
   # 纯合约加密币(Binance 主站只有永续没现货)：不进现货补漏，盈亏归 crypto 桶
   crypto-futures-symbols:
     - HYPEUSDT

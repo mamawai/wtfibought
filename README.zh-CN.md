@@ -205,8 +205,7 @@ BYOK 流式对话，主 agent 自己调工具取数作答，长活派给后台�
 |---|---|
 | 加密现货 / 永续 | `BTC` `ETH` `DOGE` `SOL` `XRP` `BNB` `ZEC` · `HYPE`（仅永续） |
 | bStock 代币化美股 | 10 只：NVDA · TSLA · MU · SNDK · CRCL · MSTR · AMD · SPCX · QQQ · SOXL |
-| 大宗商品 | 黄金 `XAUUSDT` · 原油 `CLUSDT` |
-| TradFi 合约 | `SNDK` · `SOXL` · `SKHYNIX` · `MU` · `KORU` · `SPCX`（美股 / ETF 永续，无现货） |
+| TradFi 合约 | 美股 `NVDA` · `SNDK` · `ANT` · `MSTR` · `MU` · `SPCX` · `CRCL` · `GOOGL`；ETF `SOXL` · `KORU` · `QQQ`；大宗商品 黄金 `XAUUSDT` · 原油 `CLUSDT`；亚股 `SKHYNIX`（均为永续，无现货） |
 | 策略实盘篮子 | FIBO: `BTC/ETH` · SQZMOM: `SOL/DOGE/XRP` · TURTLE: `SOL/ETH/DOGE/BNB` |
 
 仍在持续打磨：

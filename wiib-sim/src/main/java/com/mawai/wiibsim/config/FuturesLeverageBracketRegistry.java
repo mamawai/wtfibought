@@ -17,7 +17,8 @@ import java.util.Map;
  * 强平公式：MM = notional × MMR − maintAmount。
  * <p>
  * 已配置：BTCUSDT、ETHUSDT、DOGEUSDT、SOLUSDT、XRPUSDT、BNBUSDT、ZECUSDT、HYPEUSDT、XAUUSDT、CLUSDT，
- * 及 TradFi 股票/ETF 永续：SNDKUSDT、SOXLUSDT、SKHYNIXUSDT、MUUSDT、KORUUSDT、SPCXUSDT。
+ * 及 TradFi 股票/ETF 永续：SNDKUSDT、SOXLUSDT、SKHYNIXUSDT、MUUSDT、KORUUSDT、SPCXUSDT、
+ * NVDAUSDT、ANTUSDT、MSTRUSDT、CRCLUSDT、QQQUSDT、GOOGLUSDT。
  * 表里没有的 USDT 永续统一用一档默认；其余 symbol 开仓抛 FUTURES_SYMBOL_NOT_CONFIGURED。
  */
 @Component
@@ -132,7 +133,7 @@ public class FuturesLeverageBracketRegistry {
     );
 
     // 大宗商品（TradFi 永续：黄金 XAU / 原油 CL）：二者档位完全一致（与 SOL 同结构），10 档，档位1 上限 50K、MMR 0.50%、最大 100x。
-    // 数据来源：Binance 主网 /fapi/v1/leverageBracket（XAUUSDT & CLUSDT，实拉核对一致）。
+    // 数据来源：Binance 主网 /fapi/v1/leverageBracket（XAUUSDT & CLUSDT，实拉核对一致；2026-12-07 复拉未变）。
     private static final List<Bracket> COMMODITY_BRACKETS = List.of(
             new Bracket(1,  bd("0"),            bd("50000"),        100, bd("0.0050"),  bd("0")),
             new Bracket(2,  bd("50000"),        bd("400000"),       75,  bd("0.0065"),  bd("75")),
@@ -146,9 +147,9 @@ public class FuturesLeverageBracketRegistry {
             new Bracket(10, bd("200000000"),    bd("400000000"),    1,   bd("0.5000"),  bd("66731475"))
     );
 
-    // TradFi 美股/存储芯片股永续（闪迪 SNDK / 半导体3X SOXL / SK海力士 / 美光 MU）：四者档位完全一致，
+    // TradFi 美股/存储芯片股永续（半导体3X SOXL / SK海力士 / 美光 MU）：三者档位完全一致，
     // 11 档，档位1 上限 50K、MMR 起点 1%（股票波动大起点比主流币高）、最大 50x。
-    // 数据来源：Binance 主网 /fapi/v1/leverageBracket（实拉 2026-07-23，cum 速算数逐档验算自洽，下同）。
+    // 数据来源：Binance 主网 /fapi/v1/leverageBracket（实拉 2026-07-23，2026-12-07 复拉未变；cum 速算数逐档验算自洽，下同）。
     private static final List<Bracket> US_STOCK_BRACKETS = List.of(
             new Bracket(1,  bd("0"),            bd("50000"),        50, bd("0.0100"),  bd("0")),
             new Bracket(2,  bd("50000"),        bd("200000"),       40, bd("0.0125"),  bd("125")),
@@ -163,7 +164,7 @@ public class FuturesLeverageBracketRegistry {
             new Bracket(11, bd("100000000"),    bd("200000000"),    1,  bd("0.5000"),  bd("30494825"))
     );
 
-    // KORU（三倍做多韩国ETF）：杠杆ETF自带3倍波动，9 档，MMR 起点即 2%、最大仅 25x（全场最保守）。
+    // KORU（三倍做多韩国ETF）：杠杆ETF自带3倍波动，9 档，MMR 起点即 2%、最大仅 25x（2026-12-07 复拉未变）。
     private static final List<Bracket> KORU_BRACKETS = List.of(
             new Bracket(1,  bd("0"),            bd("250000"),       25, bd("0.0200"),  bd("0")),
             new Bracket(2,  bd("250000"),       bd("1000000"),      20, bd("0.0250"),  bd("1250")),
@@ -176,8 +177,9 @@ public class FuturesLeverageBracketRegistry {
             new Bracket(9,  bd("50000000"),     bd("200000000"),    1,  bd("0.5000"),  bd("15700950"))
     );
 
-    // SPCX（SpaceX pre-IPO 永续）：11 档，档位1 上限 50K、MMR 起点 0.65%、最大 75x（TradFi 组里最宽松）。
-    private static final List<Bracket> SPCX_BRACKETS = List.of(
+    // SNDK（闪迪）与 SPCX（SpaceX pre-IPO 永续）：两者档位完全一致，11 档，档位1 上限 50K、MMR 起点 0.65%、
+    // 最大 75x（TradFi 组里最宽松）。2026-12-07 复拉：SPCX 未变，SNDK 从上面那张美股表换到这张。
+    private static final List<Bracket> SNDK_SPCX_BRACKETS = List.of(
             new Bracket(1,  bd("0"),            bd("50000"),        75, bd("0.0065"),  bd("0")),
             new Bracket(2,  bd("50000"),        bd("250000"),       50, bd("0.0100"),  bd("175")),
             new Bracket(3,  bd("250000"),       bd("500000"),       25, bd("0.0200"),  bd("2675")),
@@ -189,6 +191,74 @@ public class FuturesLeverageBracketRegistry {
             new Bracket(9,  bd("50000000"),     bd("100000000"),    3,  bd("0.1667"),  bd("3311125")),
             new Bracket(10, bd("100000000"),    bd("200000000"),    2,  bd("0.2500"),  bd("11641125")),
             new Bracket(11, bd("200000000"),    bd("400000000"),    1,  bd("0.5000"),  bd("61641125"))
+    );
+
+    // NVDA（英伟达）：10 档，档位1 上限 50K、MMR 起点 1%、最大 50x，第 2 档就降到 25x。
+    // 数据来源：Binance 主网 /fapi/v1/leverageBracket（实拉 2026-12-07，cum 逐档验算自洽，下同）。
+    private static final List<Bracket> NVDA_BRACKETS = List.of(
+            new Bracket(1,  bd("0"),            bd("50000"),        50, bd("0.0100"),  bd("0")),
+            new Bracket(2,  bd("50000"),        bd("250000"),       25, bd("0.0200"),  bd("500")),
+            new Bracket(3,  bd("250000"),       bd("1000000"),      20, bd("0.0250"),  bd("1750")),
+            new Bracket(4,  bd("1000000"),      bd("2000000"),      15, bd("0.0333"),  bd("10050")),
+            new Bracket(5,  bd("2000000"),      bd("5000000"),      10, bd("0.0500"),  bd("43450")),
+            new Bracket(6,  bd("5000000"),      bd("8000000"),      5,  bd("0.1000"),  bd("293450")),
+            new Bracket(7,  bd("8000000"),      bd("15000000"),     4,  bd("0.1250"),  bd("493450")),
+            new Bracket(8,  bd("15000000"),     bd("25000000"),     3,  bd("0.1667"),  bd("1118950")),
+            new Bracket(9,  bd("25000000"),     bd("50000000"),     2,  bd("0.2500"),  bd("3201450")),
+            new Bracket(10, bd("50000000"),     bd("200000000"),    1,  bd("0.5000"),  bd("15701450"))
+    );
+
+    // ANT（Anthropic pre-IPO 永续）：8 档，档位1 上限 100K、MMR 起点 2.5%、最大仅 20x（TradFi 组里最保守）。
+    private static final List<Bracket> ANT_BRACKETS = List.of(
+            new Bracket(1,  bd("0"),            bd("100000"),       20, bd("0.0250"),  bd("0")),
+            new Bracket(2,  bd("100000"),       bd("500000"),       15, bd("0.0333"),  bd("830")),
+            new Bracket(3,  bd("500000"),       bd("2000000"),      10, bd("0.0500"),  bd("9180")),
+            new Bracket(4,  bd("2000000"),      bd("5000000"),      5,  bd("0.1000"),  bd("109180")),
+            new Bracket(5,  bd("5000000"),      bd("10000000"),     4,  bd("0.1250"),  bd("234180")),
+            new Bracket(6,  bd("10000000"),     bd("25000000"),     3,  bd("0.1667"),  bd("651180")),
+            new Bracket(7,  bd("25000000"),     bd("50000000"),     2,  bd("0.2500"),  bd("2733680")),
+            new Bracket(8,  bd("50000000"),     bd("100000000"),    1,  bd("0.5000"),  bd("15233680"))
+    );
+
+    // MSTR（Strategy）与 CRCL（Circle）：两者档位完全一致，10 档，档位1 上限 50K、MMR 起点 1%、最大 50x。
+    private static final List<Bracket> MSTR_CRCL_BRACKETS = List.of(
+            new Bracket(1,  bd("0"),            bd("50000"),        50, bd("0.0100"),  bd("0")),
+            new Bracket(2,  bd("50000"),        bd("150000"),       25, bd("0.0200"),  bd("500")),
+            new Bracket(3,  bd("150000"),       bd("300000"),       20, bd("0.0250"),  bd("1250")),
+            new Bracket(4,  bd("300000"),       bd("750000"),       15, bd("0.0333"),  bd("3740")),
+            new Bracket(5,  bd("750000"),       bd("3000000"),      10, bd("0.0500"),  bd("16265")),
+            new Bracket(6,  bd("3000000"),      bd("10000000"),     5,  bd("0.1000"),  bd("166265")),
+            new Bracket(7,  bd("10000000"),     bd("15000000"),     4,  bd("0.1250"),  bd("416265")),
+            new Bracket(8,  bd("15000000"),     bd("25000000"),     3,  bd("0.1667"),  bd("1041765")),
+            new Bracket(9,  bd("25000000"),     bd("50000000"),     2,  bd("0.2500"),  bd("3124265")),
+            new Bracket(10, bd("50000000"),     bd("100000000"),    1,  bd("0.5000"),  bd("15624265"))
+    );
+
+    // QQQ（纳指 100 ETF）：9 档，档位1 上限 150K、MMR 起点 2%、最大 25x。
+    private static final List<Bracket> QQQ_BRACKETS = List.of(
+            new Bracket(1,  bd("0"),            bd("150000"),       25, bd("0.0200"),  bd("0")),
+            new Bracket(2,  bd("150000"),       bd("300000"),       20, bd("0.0250"),  bd("750")),
+            new Bracket(3,  bd("300000"),       bd("750000"),       15, bd("0.0333"),  bd("3240")),
+            new Bracket(4,  bd("750000"),       bd("3000000"),      10, bd("0.0500"),  bd("15765")),
+            new Bracket(5,  bd("3000000"),      bd("10000000"),     5,  bd("0.1000"),  bd("165765")),
+            new Bracket(6,  bd("10000000"),     bd("15000000"),     4,  bd("0.1250"),  bd("415765")),
+            new Bracket(7,  bd("15000000"),     bd("25000000"),     3,  bd("0.1667"),  bd("1041265")),
+            new Bracket(8,  bd("25000000"),     bd("50000000"),     2,  bd("0.2500"),  bd("3123765")),
+            new Bracket(9,  bd("50000000"),     bd("100000000"),    1,  bd("0.5000"),  bd("15623765"))
+    );
+
+    // GOOGL（谷歌）：10 档，档位1 上限 50K、MMR 起点 1%、最大 50x。
+    private static final List<Bracket> GOOGL_BRACKETS = List.of(
+            new Bracket(1,  bd("0"),            bd("50000"),        50, bd("0.0100"),  bd("0")),
+            new Bracket(2,  bd("50000"),        bd("200000"),       25, bd("0.0200"),  bd("500")),
+            new Bracket(3,  bd("200000"),       bd("400000"),       20, bd("0.0250"),  bd("1500")),
+            new Bracket(4,  bd("400000"),       bd("1000000"),      15, bd("0.0333"),  bd("4820")),
+            new Bracket(5,  bd("1000000"),      bd("5000000"),      10, bd("0.0500"),  bd("21520")),
+            new Bracket(6,  bd("5000000"),      bd("15000000"),     5,  bd("0.1000"),  bd("271520")),
+            new Bracket(7,  bd("15000000"),     bd("20000000"),     4,  bd("0.1250"),  bd("646520")),
+            new Bracket(8,  bd("20000000"),     bd("30000000"),     3,  bd("0.1667"),  bd("1480520")),
+            new Bracket(9,  bd("30000000"),     bd("50000000"),     2,  bd("0.2500"),  bd("3979520")),
+            new Bracket(10, bd("50000000"),     bd("100000000"),    1,  bd("0.5000"),  bd("16479520"))
     );
 
     // ZEC：9 档，档位1 上限仅 20K、MMR 起点 1%、最大 75x。
@@ -231,12 +301,18 @@ public class FuturesLeverageBracketRegistry {
             Map.entry("HYPEUSDT",    HYPE_BRACKETS),
             Map.entry("XAUUSDT",     COMMODITY_BRACKETS),
             Map.entry("CLUSDT",      COMMODITY_BRACKETS),
-            Map.entry("SNDKUSDT",    US_STOCK_BRACKETS),
+            Map.entry("SNDKUSDT",    SNDK_SPCX_BRACKETS),
             Map.entry("SOXLUSDT",    US_STOCK_BRACKETS),
             Map.entry("SKHYNIXUSDT", US_STOCK_BRACKETS),
             Map.entry("MUUSDT",      US_STOCK_BRACKETS),
             Map.entry("KORUUSDT",    KORU_BRACKETS),
-            Map.entry("SPCXUSDT",    SPCX_BRACKETS)
+            Map.entry("SPCXUSDT",    SNDK_SPCX_BRACKETS),
+            Map.entry("NVDAUSDT",    NVDA_BRACKETS),
+            Map.entry("ANTUSDT",     ANT_BRACKETS),
+            Map.entry("MSTRUSDT",    MSTR_CRCL_BRACKETS),
+            Map.entry("CRCLUSDT",    MSTR_CRCL_BRACKETS),
+            Map.entry("QQQUSDT",     QQQ_BRACKETS),
+            Map.entry("GOOGLUSDT",   GOOGL_BRACKETS)
     );
 
     // 表外 USDT 永续的默认档：一档到底，最高 10x、MMR 2.5%、速算数 0
