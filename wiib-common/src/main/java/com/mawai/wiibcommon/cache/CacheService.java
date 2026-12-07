@@ -195,6 +195,34 @@ public class CacheService {
         stringRedisTemplate.opsForValue().set("market:futures-price:" + symbol, price);
     }
 
+    // ==================== 合约 24h 成交额（feed 从 miniTicker 写，行情列表读） ====================
+
+    // 冷门合约没成交时币安可能很久不推 miniTicker，短了会把还有效的成交额清掉；feed 停满一天才过期
+    private static final Duration QUOTE_VOLUME_TTL = Duration.ofDays(1);
+
+    /** 币安自己平台 24h 滚动窗口的成交额（USDT），miniTicker 的 q */
+    public void setFuturesQuoteVolume(String symbol, String quoteVolume) {
+        stringRedisTemplate.opsForValue().set("market:futures-qv:" + symbol, quoteVolume, QUOTE_VOLUME_TTL);
+    }
+
+    /** 一次取一批；没写过、过期了、或者存的不是数的，都不放进结果（一个坏值不连累整批） */
+    public Map<String, BigDecimal> getFuturesQuoteVolumes(List<String> symbols) {
+        if (symbols.isEmpty()) return Map.of();
+        List<String> vals = stringRedisTemplate.opsForValue().multiGet(
+                symbols.stream().map(s -> "market:futures-qv:" + s).toList());
+        Map<String, BigDecimal> out = new LinkedHashMap<>();
+        for (int i = 0; i < symbols.size(); i++) {
+            String v = vals == null ? null : vals.get(i);
+            if (v == null) continue;
+            try {
+                out.put(symbols.get(i), new BigDecimal(v));
+            } catch (NumberFormatException ignored) {
+                // feed 只写币安给的数字串，进到这里只能是键被别处写坏了；这一个币当没数据
+            }
+        }
+        return out;
+    }
+
     /** 最近一帧标记价 feed 收到的时刻（毫秒）；没写过回 null */
     public Long getMarkPriceAt(String symbol) {
         String v = stringRedisTemplate.opsForValue().get("market:markprice-at:" + symbol);

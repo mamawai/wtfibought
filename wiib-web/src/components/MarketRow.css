@@ -1,4 +1,4 @@
-/* 行情行：图标 名字(后面跟灰字) | 最新价(有现货的币下面再一行现货价) | 涨跌 | 走势线。
+/* 行情行：图标 名字(后面跟灰字；下面一行小标签 + 24h 成交额) | 最新价(有现货的币下面再一行现货价) | 涨跌 | 走势线。
    悬停整行垫一块圆角浅灰（左右各宽出 16px），图标放大一点、走势线加粗 */
 @layer components {
   .mrow{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 76px 160px;gap:22px;align-items:center;width:100%;height:66px;border-bottom:1px solid var(--color-border);text-align:left;transition:transform var(--fast) var(--ease-control)}
@@ -8,8 +8,14 @@
   .mrow:active{transform:scale(.992);transition-duration:0s}
   .mrow .nm{display:flex;align-items:center;gap:13px;min-width:0}
   .mrow .ci{width:30px;height:30px;flex:none;transition:transform var(--t) var(--ease-control)}
-  .mrow .nm b{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
-  .mrow .nm span:not(.ci){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--color-muted-foreground)}
+  /* 名字两行：上面名字（股票行后面跟灰字公司名），下面小标签 + 24h 成交额 */
+  .mrow .nt{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .mrow .l1{display:flex;align-items:baseline;gap:13px;min-width:0}
+  /* 名字放不下就省略号收尾，不压到价格上（极窄的屏才会触发） */
+  .mrow .nm b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+  .mrow .sb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--color-muted-foreground)}
+  .mrow .l2{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--color-muted-foreground);white-space:nowrap}
+  .mrow .tg{flex:none;padding:0 5px;border-radius:5px;background:var(--color-fill2);font-style:normal;font-size:11px;font-weight:500;line-height:16px}
   .mrow .px{text-align:right}
   .mrow .px b{display:block;font-size:18px;font-weight:500;letter-spacing:-.02em}
   .mrow .px span{display:block;font-size:12px;color:var(--color-muted-foreground)}
@@ -17,7 +23,14 @@
   .mrow .sp{display:block;height:30px}
   .mrow .sp svg{display:block;width:100%;height:100%;overflow:visible}
   .mrow .sp path[stroke]{transition:stroke-width var(--t) var(--ease-control)}
+  /* 表头：名称 / 24h成交额（点了按成交额排）| 最新价 | 24h涨跌 | 走势线那列空着；列宽跟 .mrow 一致 */
+  .mhead{display:grid;grid-template-columns:minmax(0,1fr) auto 76px 160px;gap:22px;align-items:center;height:32px;font-size:12px;color:var(--color-muted-foreground)}
+  .mhead > span{text-align:right}
+  .mhead button{justify-self:start;display:inline-flex;align-items:center;gap:4px;color:inherit;transition:color var(--t) var(--ease-control)}
+  .mhead button.on{color:var(--color-foreground)}
+  .mhead .ic{width:12px;height:12px}
   @media (hover:hover){
+    .mhead button:hover{color:var(--color-foreground)}
     .mrow:hover::before{opacity:1}
     /* 垫了底的这一行，上下两根线都收掉 */
     .mrow:hover,.mrow:has(+ .mrow:hover){border-color:transparent}
@@ -25,12 +38,15 @@
     .mrow:hover .sp path[stroke]{stroke-width:2.2}
   }
   @media (max-width:640px){
-    .mrow{grid-template-columns:minmax(0,1fr) auto 62px 84px;gap:12px;height:60px}
+    /* 走势线收窄，让给名字那栏：SKHYNIXUSDT 这种长代号和下面那行"小标签 + 成交额"都要放得下 */
+    .mrow{grid-template-columns:minmax(0,1fr) auto 62px 56px;gap:12px;height:60px}
+    .mhead{grid-template-columns:minmax(0,1fr) auto 62px 56px;gap:12px}
     .mrow::before{inset:0 -10px}
     .mrow .ci{width:26px;height:26px}
-    .mrow .nm{gap:12px}
-    .mrow .nm b{font-size:15px}
-    .mrow .nm span:not(.ci){display:none}
+    .mrow .nm{gap:9px}
+    .mrow .nm b{font-size:14px}
+    .mrow .sb{display:none}
+    .mrow .l2{font-size:11px}
     .mrow .px b{font-size:16px}
     .mrow .pc{font-size:12px}
     .mrow .sp{height:26px}

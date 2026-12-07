@@ -1022,6 +1022,17 @@ const BRACKETS: Record<string, ReturnType<typeof ladder>> = {
   XAUUSDT: ladder(50), CLUSDT: ladder(50), DOGEUSDT: ladder(75),
 };
 
+/** 24h 成交额（USDT）的大致量级：主流币几十亿到上百亿，TradFi 几百万到几亿 */
+const QUOTE_VOLUME: Record<string, number> = {
+  BTCUSDT: 11_820_000_000, ETHUSDT: 6_340_000_000, SOLUSDT: 1_920_000_000, DOGEUSDT: 812_000_000,
+  XRPUSDT: 905_000_000, BNBUSDT: 412_000_000, ZECUSDT: 286_000_000, HYPEUSDT: 524_000_000,
+  XAUUSDT: 1_310_000_000, CLUSDT: 248_000_000,
+  SNDKUSDT: 96_500_000, SOXLUSDT: 41_200_000, SKHYNIXUSDT: 187_000_000, MUUSDT: 132_000_000,
+  KORUUSDT: 8_700_000, SPCXUSDT: 247_000_000,
+  NVDAUSDT: 312_000_000, ANTUSDT: 247_100_000, MSTRUSDT: 58_400_000, QQQUSDT: 21_300_000,
+  CRCLUSDT: 36_200_000, GOOGLUSDT: 84_600_000,
+};
+
 /** 交易过滤器：前端本地有同名兜底表，这里给同一份口径 */
 const TRADE_FILTERS = {
   futures: {
@@ -1307,6 +1318,11 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (path === '/api/futures/trade-filters') return ok(res, TRADE_FILTERS);
         if (path === '/api/futures/cross-account') return ok(res, CROSS_ACCOUNT);
         if (path === '/api/futures/position-history') return ok(res, page([]));
+        // 24h 成交额：给个量级像样的数，每次轻轻抖一下，看得出在刷新
+        if (path === '/api/futures/quote-volumes') {
+          const jitter = () => 1 + (Math.random() - 0.5) * 0.002;
+          return ok(res, Object.fromEntries(Object.entries(QUOTE_VOLUME).map(([s, v]) => [s, Math.round(v * jitter())])));
+        }
         // 资金费率：真后端只在 0/8/16 点拉一次写缓存，这里照那个节奏给时间戳；无合约的标的返 null
         if (path === '/api/futures/funding-rate') {
           const sym = q.get('symbol') || '';

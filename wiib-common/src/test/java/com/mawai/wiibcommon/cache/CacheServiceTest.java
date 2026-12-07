@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.ZSetOperations;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -116,6 +117,18 @@ class CacheServiceTest {
         when(valueOps.get("market:funding:BTCUSDT")).thenReturn(json.getValue());
         assertThat(cache.getFundingRate("BTCUSDT"))
                 .isEqualTo(new CacheService.FundingRate(new BigDecimal("-0.00012500"), 1700028800000L, 1700000000000L));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 合约24h成交额一次取一批_没数和坏值的不放进结果() {
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        CacheService cache = withRedis(valueOps);
+
+        when(valueOps.multiGet(List.of("market:futures-qv:BTCUSDT", "market:futures-qv:KORUUSDT", "market:futures-qv:XAUUSDT")))
+                .thenReturn(Arrays.asList("11823456789.45", null, "oops"));
+        assertThat(cache.getFuturesQuoteVolumes(List.of("BTCUSDT", "KORUUSDT", "XAUUSDT")))
+                .containsExactly(Map.entry("BTCUSDT", new BigDecimal("11823456789.45")));
     }
 
     @Test

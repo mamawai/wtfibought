@@ -163,6 +163,12 @@ export function fmtMoney(n: number | null | undefined): string {
   return n.toFixed(2);
 }
 
+/** 成交额缩写：分档同 fmtMoney，只是中文万这一档不带小数（行情列表名字下面那行窄，9641.30万 会挤到价格上） */
+export function fmtVolume(n: number): string {
+  if (isZhLocale() && n >= 1e4 && n < 1e8) return Math.floor(n / 1e4) + '万';
+  return fmtMoney(n);
+}
+
 /** 刷新钮点下去：钮里的图标转一圈 */
 export function spinIcon(e: { currentTarget: Element }) {
   e.currentTarget.querySelector('.ic')?.animate(

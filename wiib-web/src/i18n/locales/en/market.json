@@ -10,6 +10,12 @@
     "SKHYNIXUSDT": "SK Hynix",
     "MUUSDT": "Micron"
   },
+  "list": {
+    "nameVol": "Name / 24h vol",
+    "price": "Last price",
+    "change": "24h change",
+    "sortVol": "Sort by 24h volume"
+  },
   "session": {
     "pre": "Pre-market",
     "open": "Open",

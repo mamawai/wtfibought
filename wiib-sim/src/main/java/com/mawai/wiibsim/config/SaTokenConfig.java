@@ -40,6 +40,7 @@ public class SaTokenConfig extends BaseSaTokenConfig {
                 "/api/futures/klines",
                 "/api/futures/brackets",
                 "/api/futures/funding-rate",
+                "/api/futures/quote-volumes",       // 行情列表的 24h 成交额
                 "/api/futures/live",                // 全站最新合约成交
                 "/api/futures/force-orders",
                 "/api/futures/force-orders/latest",

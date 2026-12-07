@@ -342,6 +342,8 @@ export const futuresApi = {
   brackets: () => api.get<unknown, Record<string, FuturesBracket[]>>('/futures/brackets'),
   // 资金费率：后端只读结算点(0/8/16)写下的缓存，不回源交易所；无合约的标的返回 null
   fundingRate: (symbol: string) => api.get<unknown, FundingRateView | null>('/futures/funding-rate', { params: { symbol } }),
+  // 24h 成交额（USDT，币安自己平台 24h 滚动窗口）：symbol → 成交额，后端只读 feed 写的缓存；还没数据的币不在里面
+  quoteVolumes: () => api.get<unknown, Record<string, number>>('/futures/quote-volumes'),
   // 交易过滤器（步长/最小数量/最小名义额，合约+现货两套，后端已按官方exchangeInfo刷新）
   tradeFilters: () => api.get<unknown, TradeFilterMap>('/futures/trade-filters'),
   setStopLoss: (data: FuturesStopLossRequest) => api.post<unknown, void>('/futures/stop-loss', data),

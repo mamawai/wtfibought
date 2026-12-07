@@ -2,6 +2,7 @@ package com.mawai.wiibsim.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.mawai.wiibcommon.annotation.CurrentUserId;
+import com.mawai.wiibcommon.cache.CacheService;
 import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.dto.*;
 import com.mawai.wiibcommon.enums.ErrorCode;
@@ -24,6 +25,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +46,7 @@ public class FuturesController {
     private final PositionHistoryService positionHistoryService;
     private final FundingRateService fundingRateService;
     private final BinanceProperties binanceProperties;
+    private final CacheService cacheService;
 
     /** 开仓：用户只能开 feed 订阅的币，别的 USDT 永续只给内部接口（交易员） */
     @PostMapping("/open")
@@ -206,6 +209,15 @@ public class FuturesController {
     @GetMapping("/funding-rate")
     public Result<FundingRateService.FundingRateView> fundingRate(@RequestParam String symbol) {
         return Result.ok(fundingRateService.query(symbol));
+    }
+
+    /**
+     * 24h 成交额（USDT，币安自己平台 24h 滚动窗口）：只读 feed 写的缓存，绝不回源 Binance。
+     * 给 feed 订阅的合约币（币种 + TradFi），行情列表显示和排序用；feed 没写到的币不在结果里
+     */
+    @GetMapping("/quote-volumes")
+    public Result<Map<String, BigDecimal>> quoteVolumes() {
+        return Result.ok(cacheService.getFuturesQuoteVolumes(binanceProperties.getAllFuturesSymbols()));
     }
 
     /** 交易过滤器（步长/最小数量/最小名义额，对齐Binance exchangeInfo，启动时刷新）：合约+现货两套 */

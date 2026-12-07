@@ -10,6 +10,12 @@
     "SKHYNIXUSDT": "SK海力士",
     "MUUSDT": "美光"
   },
+  "list": {
+    "nameVol": "名称 / 24h成交额",
+    "price": "最新价",
+    "change": "24h涨跌",
+    "sortVol": "按 24h 成交额排序"
+  },
   "session": {
     "pre": "盘前",
     "open": "开盘",

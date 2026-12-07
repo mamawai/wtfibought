@@ -1,5 +1,6 @@
 package com.mawai.wiibsim.controller;
 
+import com.mawai.wiibcommon.cache.CacheService;
 import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.enums.ErrorCode;
@@ -44,7 +45,7 @@ class FuturesOpenSymbolGuardTest {
                 mock(FuturesRiskService.class), mock(ForceOrderService.class),
                 mock(KlineCacheService.class), mock(FuturesLeverageBracketRegistry.class),
                 mock(CrossMarginService.class), mock(TradeFilterRegistry.class),
-                mock(PositionHistoryService.class), mock(FundingRateService.class), props);
+                mock(PositionHistoryService.class), mock(FundingRateService.class), props, mock(CacheService.class));
     }
 
     private static FuturesOpenRequest req(String symbol) {

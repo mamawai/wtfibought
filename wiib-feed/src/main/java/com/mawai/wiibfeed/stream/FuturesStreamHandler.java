@@ -89,12 +89,15 @@ public class FuturesStreamHandler implements StreamHandler {
         handle(raw);
     }
 
-    /** 一帧里的币、价，和这是不是标记价流（不是就是 miniTicker 的最新价）；标记价帧还带当期费率和下次结算时刻 */
-    record Tick(String symbol, String price, boolean markPrice, String rate, long nextTime) {}
+    /**
+     * 一帧里的币、价，和这是不是标记价流（不是就是 miniTicker 的最新价）；
+     * 标记价帧还带当期费率和下次结算时刻，miniTicker 帧还带 24h 成交额（USDT）
+     */
+    record Tick(String symbol, String price, boolean markPrice, String rate, long nextTime, String quoteVolume) {}
 
     /**
      * 组合流一帧：{"stream":"btcusdt@markPrice@1s","data":{...,"s":"BTCUSDT","p":"...","r":"...","T":...}} /
-     * {"stream":"btcusdt@miniTicker","data":{...,"s":"BTCUSDT","c":"..."}}。缺字段回 null。交易员那两条连接也用它。
+     * {"stream":"btcusdt@miniTicker","data":{...,"s":"BTCUSDT","c":"...","q":"..."}}。缺字段回 null。交易员那两条连接也用它。
      */
     static Tick parse(String raw) {
         int streamIdx = raw.indexOf("\"stream\":\"");
@@ -111,10 +114,11 @@ public class FuturesStreamHandler implements StreamHandler {
         int pIdx = raw.indexOf(isMarkPrice ? "\"p\":\"" : "\"c\":\"", sIdx);
         if (pIdx < 0) return null;
         String price = StreamParse.extractQuoted(raw, pIdx + 5);
-        if (!isMarkPrice) return new Tick(symbol, price, false, null, 0L);
+        // miniTicker 帧：q 是币安自己平台 24h 滚动窗口的成交额（USDT）
+        if (!isMarkPrice) return new Tick(symbol, price, false, null, 0L, StreamParse.extractField(raw, "\"q\":\"", sIdx));
         // markPrice 帧：r 当期费率，T 下次结算时刻
         return new Tick(symbol, price, true, StreamParse.extractField(raw, "\"r\":\"", sIdx),
-                StreamParse.getEventTime(raw, raw.indexOf("\"T\":", sIdx), 0L));
+                StreamParse.getEventTime(raw, raw.indexOf("\"T\":", sIdx), 0L), null);
     }
 
     /** 两条合约连接共用的解析体 */
@@ -139,6 +143,9 @@ public class FuturesStreamHandler implements StreamHandler {
 
             // 最新价 tick 发 Redis：quant 执行层的触价单用（sim 的限价单看成交 Stream）
             matchPricePublisher.publish("{\"symbol\":\"" + symbol + "\",\"type\":\"futures\",\"price\":\"" + price + "\"}");
+
+            // 24h 成交额：行情列表显示和排序用，不急，放在价格推出去之后写
+            if (tick.quoteVolume() != null) cacheService.setFuturesQuoteVolume(symbol, tick.quoteVolume());
         }
     }
 }
