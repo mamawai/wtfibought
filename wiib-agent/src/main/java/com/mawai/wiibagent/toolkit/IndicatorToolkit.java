@@ -31,7 +31,8 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…），要的话另带最近至多 48 根各自的收盘价和指标值</li>
  *   <li>{@code kline_structure} —— 整段的路径：摆动点、分段量价、量能密集带</li>
  * </ul>
- * 后两个只按已收盘的 K 线算：唤醒时在走的那根才开了几秒，量比、金叉死叉、*_trend 掺进它全是噪声。
+ * 后两个只按已收盘的 K 线算：唤醒时在走的那根才开了几秒，量比这类数掺进它全是噪声。
+ * 三个工具带 endTime 时只用那一刻之前已经收盘的 K 线（见 {@link KlineFetcher}），那一刻所在的那根不算。
  * 三个工具共用 {@link #KLINE_BARS} 同一个窗口，一次网络喂三家（见 {@link KlineFetcher}）。
  * 窗口统一是硬要求，不只是省事：klines 与 kline_structure 的 idx 得能互相索引；
  * 而 ATR 走 Wilder RMA、记忆很长，同一个符号喂不同根数会算出不同的值——
@@ -58,19 +59,24 @@ public class IndicatorToolkit {
     private static final int KLINE_BARS = 192;
     /** swing 半窗上限：window*2+1 得装得下，192 根理论到 95；卡 50 是不让模型把窗口开到没有 swing 可出 */
     private static final int MAX_SWING_WINDOW = 50;
+    /** kline_structure 其余几个参数的上限：都夹在 192 根装得下、回包不至于失控的范围里 */
+    private static final int MAX_SEGMENTS = 12;
+    private static final int MAX_FOCUS_RADIUS = 10;
+    private static final int MAX_TOP_VOLUME = 30;
+    private static final int MAX_MA_PERIODS = 4;
+    private static final int MAX_MA_PERIOD = 180;
+    private static final int MAX_ATR_PERIOD = 100;
+    private static final int MAX_VOL_BINS = 96;
+    private static final int MAX_SWING_LEVELS = 20;
     /** indicators 的序列最多给几根 */
     static final int MAX_SERIES = 48;
     /** indicators 的序列里收盘价那一列的名字 */
     private static final String SERIES_CLOSE = "close";
-    /** indicators 里不是数值的标签字段：只有末根有，序列里没有 */
-    private static final Set<String> LABEL_FIELDS = Set.of(
-            "ma_alignment", "rsi14_trend", "macd_hist_trend", "macd_cross", "obv_trend", "close_trend");
-    /** 截止时间参数的格式，按新加坡时间读 */
     /** 三个工具共用的截止时间参数说明 */
     private static final String END_TIME_DESC = """
-            Optional window end, "yyyy-MM-dd HH:mm" in UTC+8 (Singapore time): the 192 bars then end at the
-            bar containing that moment instead of now. Use it for a past stretch (a specific day, around an
-            event). Omit for the latest bars ending now.""";
+            Optional window end, "yyyy-MM-dd HH:mm" in UTC+8 (Singapore time): the 192 bars then end with the
+            last bar that had closed by that moment; the bar containing that moment is left out. Use it for a past
+            stretch (a specific day, around an event). Omit for the latest bars ending now.""";
 
     private final KlineFetcher klineFetcher;
     /** 墙钟注入点：末根走没走完要测得了 */
@@ -106,9 +112,8 @@ public class IndicatorToolkit {
                                      indicator's value on, oldest first. Omit for the last closed bar only.""")
                              Integer series,
                              @ToolParam(required = false, description = """
-                                     Column names the series keeps: close and the numeric indicator fields; all of them when omitted.
-                                     Label fields (*_trend, ma_alignment, macd_cross) are accepted but are not in the series;
-                                     any other unknown name returns an error listing the available ones.""")
+                                     Column names the series keeps: close and the indicator fields; all of them when omitted.
+                                     An unknown name returns an error listing the available ones.""")
                              List<String> fields) {
         String err = validateInterval(interval);
         if (err != null) {
@@ -121,21 +126,26 @@ public class IndicatorToolkit {
         }
         List<BigDecimal[]> rows = toCalcRows(bars);
         Map<String, Object> last = CryptoIndicatorCalculator.calcAll(rows);
-        // 没要序列，或者根数不够连末根都算不出：回包照旧
-        if (series == null || last.containsKey("error")) {
+        // 根数不够连末根都算不出：只回那句报错
+        if (last.containsKey("error")) {
             return MAPPER.writeValueAsString(last);
         }
+        // 末根是哪一根：它的开盘时刻，和序列、klines 的 time 同一种写法
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("time", BeijingTime.format(bars.getLast().openTime()));
+        out.putAll(last);
+        if (series == null) {
+            return MAPPER.writeValueAsString(out);
+        }
         List<Map<String, BigDecimal>> points = CryptoIndicatorCalculator.calcSeries(rows, Math.clamp(series, 1, MAX_SERIES));
-        // 序列里能要的列：收盘价，加各数值指标
+        // 序列里能要的列：收盘价，加各指标。time 点不点都带
         List<String> columns = new ArrayList<>(List.of(SERIES_CLOSE));
         columns.addAll(points.getLast().keySet());
-        // 点了标签字段不算错：它们在回包的末根那部分，序列里不带。time 点不点都带
         List<String> unknown = fields == null ? List.of()
-                : fields.stream().filter(f -> !"time".equals(f) && !columns.contains(f) && !LABEL_FIELDS.contains(f)).toList();
+                : fields.stream().filter(f -> !"time".equals(f) && !columns.contains(f)).toList();
         if (!unknown.isEmpty()) {
             return error("unknown series fields " + unknown + ", available: " + columns);
         }
-        Map<String, Object> out = new LinkedHashMap<>(last);
         out.put("series", seriesColumns(bars.subList(bars.size() - points.size(), bars.size()), points, fields));
         return MAPPER.writeValueAsString(out);
     }
@@ -188,7 +198,23 @@ public class IndicatorToolkit {
                     Include segments_swing — per-leg price and volume between consecutive swing points
                     (default false). It is the largest block of the output, a little under half.""")
             Boolean includeSwingSegments,
-            @ToolParam(required = false, description = END_TIME_DESC) String endTime) {
+            @ToolParam(required = false, description = END_TIME_DESC) String endTime,
+            @ToolParam(required = false, description = "How many equal parts segments_equal cuts the window into (1-12, default 3)")
+            Integer equalSegments,
+            @ToolParam(required = false, description = "Bars on each side of the high / low / max-volume bar in focus_bars (0-10, default 3)")
+            Integer focusRadius,
+            @ToolParam(required = false, description = "How many of the highest-volume bars volume.top_bars lists (1-30, default 8)")
+            Integer topVolumeBars,
+            @ToolParam(required = false, description = "Simple moving average periods for ma_context, 1 to 4 of them, each 2-180 (default [20, 60])")
+            List<Integer> maPeriods,
+            @ToolParam(required = false, description = "ATR period for volatility, Wilder RMA (2-100, default 14; 14 matches indicators' atr14)")
+            Integer atrPeriod,
+            @ToolParam(required = false, description = "How many price bins the volume profile splits the window's range into (1-96, default 24)")
+            Integer volBinCount,
+            @ToolParam(required = false, description = "How many of the heaviest bins levels.vol_bins returns (1 up to volBinCount, default 8)")
+            Integer volBinTop,
+            @ToolParam(required = false, description = "How many recent swing highs and lows levels lists (1-20, default 5)")
+            Integer recentSwingLevels) {
         String err = validateInterval(interval);
         if (err != null) {
             return error(err);
@@ -196,8 +222,19 @@ public class IndicatorToolkit {
         String sym = QuantConstants.normalizeSymbolLenient(symbol);
         KlineStructureCalculator.Params d = KlineStructureCalculator.Params.defaults();
         // 模型漏传就用默认；传了也要夹取——它有权选流派，没权把窗口开到比数据还长
-        int w = swingWindow == null ? d.swingWindow() : Math.clamp(swingWindow, 1, MAX_SWING_WINDOW);
-        int ln = lastN == null ? d.lastN() : Math.clamp(lastN, 1, KLINE_BARS);
+        int bins = volBinCount == null ? d.volBinCount() : Math.clamp(volBinCount, 1, MAX_VOL_BINS);
+        KlineStructureCalculator.Params p = new KlineStructureCalculator.Params(
+                swingWindow == null ? d.swingWindow() : Math.clamp(swingWindow, 1, MAX_SWING_WINDOW),
+                equalSegments == null ? d.equalSegments() : Math.clamp(equalSegments, 1, MAX_SEGMENTS),
+                lastN == null ? d.lastN() : Math.clamp(lastN, 1, KLINE_BARS),
+                focusRadius == null ? d.focusRadius() : Math.clamp(focusRadius, 0, MAX_FOCUS_RADIUS),
+                topVolumeBars == null ? d.topVolumeBars() : Math.clamp(topVolumeBars, 1, MAX_TOP_VOLUME),
+                maPeriods == null || maPeriods.isEmpty() ? d.maPeriods() : maPeriods.stream().limit(MAX_MA_PERIODS)
+                        .map(v -> Math.clamp(v, 2, MAX_MA_PERIOD)).distinct().toList(),
+                atrPeriod == null ? d.atrPeriod() : Math.clamp(atrPeriod, 2, MAX_ATR_PERIOD),
+                bins,
+                volBinTop == null ? Math.min(d.volBinTop(), bins) : Math.clamp(volBinTop, 1, bins),
+                recentSwingLevels == null ? d.recentSwingLevels() : Math.clamp(recentSwingLevels, 1, MAX_SWING_LEVELS));
         boolean withBars = includeBars == null || includeBars;
         // 与 klines 同一个 KLINE_BARS 窗口：两边 idx 才对得上，
         // 模型看到"最大量在 idx=128"能直接回 klines 那份数据里翻第 128 行
@@ -205,10 +242,7 @@ public class IndicatorToolkit {
         if (bars.isEmpty()) {
             return error("kline data unavailable");
         }
-        Map<String, Object> out = KlineStructureCalculator.compute(bars,
-                new KlineStructureCalculator.Params(w, d.equalSegments(), ln, d.focusRadius(),
-                        d.topVolumeBars(), d.maPeriods(), d.atrPeriod(), d.volBinCount(),
-                        d.volBinTop(), d.recentSwingLevels()));
+        Map<String, Object> out = KlineStructureCalculator.compute(bars, p);
         if (!withBars) {
             out.remove("focus_bars");
         }

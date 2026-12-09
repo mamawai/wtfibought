@@ -34,10 +34,11 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 本局论点战绩统计（纯代码，可单测）：sim 已平仓位 ⟵配对⟶ 本局计划，按论点标签聚合成
- * 统计块，另按入场方式、按币、按开仓时写的行情判断、按进场位置各分一次桶，再加止盈到达一行（用持仓期间的路径事实
- * {@link CaseFileBuilder#held}）、亏损离场之后一行（进场位置和它用进场离场两头的事实 {@link CaseFileBuilder#timing}）、
- * 最近 {@value #RECENT} 笔一行。三份：整盘轮开场白的（{@link #assemble}）；单币轮开场白的没有按标签、入场方式、币分的那几行，
- * 止盈到达和亏损离场之后只算这个币（{@link #assembleForSymbol}）；复盘素材和指令生成器的多一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。
+ * 统计块，另按入场方式、按币、按开仓时写的行情判断、按方向各分一次桶，再加方向对账一行、止盈到达一行（用持仓期间的路径事实
+ * {@link CaseFileBuilder#held}）、亏损离场之后一行（方向对账和它用进场离场两头的事实 {@link CaseFileBuilder#timing}）、
+ * 最近 {@value #RECENT} 笔按多空分开一行。三份：整盘轮开场白的（{@link #assemble}）；单币轮开场白的没有按标签、入场方式、币分的那几行，
+ * 止盈到达和亏损离场之后只算这个币（{@link #assembleForSymbol}）；复盘素材和指令生成器的多一行按进场位置分的桶、
+ * 一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。
  * 配对复用 {@link TradePairing#pairAll}——复盘/竞技场/统计
  * 三处必须同一套算法。事实裁定归代码，模型只许引用不许自算，与复盘战绩表同一条纪律。
  * <p>
@@ -73,16 +74,16 @@ public class PlayStatsAssembler {
     LongSupplier nowMs = System::currentTimeMillis;
 
     /** 一笔已了结、配上了计划的交易，带持仓期间的路径事实和进场离场两头的事实 */
-    private record Settled(FuturesPositionDTO pos, AiTraderPlan plan, CaseFileBuilder.Held held, CaseFileBuilder.Timing timing) {
+    public record Settled(FuturesPositionDTO pos, AiTraderPlan plan, CaseFileBuilder.Held held, CaseFileBuilder.Timing timing) {
     }
 
     /** 交易员每轮开场白的统计块；本局无可统计交易或任何失败 → null（不注入） */
     public String assemble(AiTrader t, AgentLang lang) {
-        return orAbsent(t, () -> block(settled(t), "", lang));
+        return orAbsent(t, () -> block(settled(t), false, "", lang));
     }
 
     /**
-     * 单币轮开场白的统计块：按开仓时的行情判断、按进场位置、最近几笔算全部币，止盈到达和亏损离场之后只算这个币；
+     * 单币轮开场白的统计块：按开仓时的行情判断、按方向、方向对账、最近几笔算全部币，止盈到达和亏损离场之后只算这个币；
      * 本局无可统计交易或任何失败 → null（不注入）
      */
     public String assembleForSymbol(AiTrader t, String symbol, AgentLang lang) {
@@ -95,7 +96,8 @@ public class PlayStatsAssembler {
             StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsHeaderSymbol",
                     Map.of("symbol", symbol))).append('\n');
             sb.append(marketLine(trades, lang)).append('\n');
-            appendLine(sb, entryAtrLine(trades, lang));
+            sb.append(sideLine(trades, lang)).append('\n');
+            sb.append(directionLine(trades, lang)).append('\n');
             appendLine(sb, targetLine(mine, lang));
             appendLine(sb, lossExitLine(mine, lang));
             sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
@@ -104,13 +106,13 @@ public class PlayStatsAssembler {
         });
     }
 
-    /** 复盘素材和指令生成器的统计块：比开场白那份多一段开仓后不动的重放汇总，样本够了才带 */
+    /** 复盘素材和指令生成器的统计块：比开场白那份多一行按进场位置分的桶，和一段开仓后不动的重放汇总（样本够了才带） */
     public String assembleWithReplay(AiTrader t, AgentLang lang) {
         return orAbsent(t, () -> {
             List<Settled> trades = settled(t);
             List<CaseFileBuilder.Replay> replays = trades.stream()
                     .map(s -> caseFiles.replay(s.pos(), s.plan())).filter(Objects::nonNull).toList();
-            return block(trades, replays.size() >= MIN_SAMPLE ? replayLines(replays, lang) : "", lang);
+            return block(trades, true, replays.size() >= MIN_SAMPLE ? replayLines(replays, lang) : "", lang);
         });
     }
 
@@ -126,6 +128,14 @@ public class PlayStatsAssembler {
 
     /** 本局最近了结、配上了计划的交易，最近的在前，最多 {@value #MAX_TRADES} 笔；主人标了不算数的不在里面 */
     private List<Settled> settled(AiTrader t) {
+        return settled(t, MAX_TRADES);
+    }
+
+    /**
+     * 本局最近了结、配上了计划的交易，最近的在前，最多 limit 笔；主人标了不算数的不在里面。
+     * 战绩块和尺子（{@link com.mawai.wiibagent.learning.Ruler}）同一个取数入口
+     */
+    public List<Settled> settled(AiTrader t, int limit) {
         List<FuturesPositionDTO> closed = simTradeClient.getClosedPositions(t.getSimUserId(), FETCH_LIMIT);
         if (closed.isEmpty()) {
             return List.of();
@@ -143,7 +153,7 @@ public class PlayStatsAssembler {
                 continue;
             }
             picked.add(pos);
-            if (picked.size() >= MAX_TRADES) {
+            if (picked.size() >= limit) {
                 break;
             }
         }
@@ -154,10 +164,10 @@ public class PlayStatsAssembler {
     }
 
     /**
-     * 成文：标签行、入场方式行、按币行、按行情判断行、按进场位置行、止盈到达行、亏损离场之后行、最近几笔行，
-     * extra 接在后面，最后是 footer；一笔都没有返回 null
+     * 成文：标签行、入场方式行、按币行、按行情判断行、按方向行、方向对账行、按进场位置行（entryAtr 时才有）、止盈到达行、
+     * 亏损离场之后行、最近几笔行，extra 接在后面，最后是 footer；一笔都没有返回 null
      */
-    private String block(List<Settled> trades, String extra, AgentLang lang) {
+    private String block(List<Settled> trades, boolean entryAtr, String extra, AgentLang lang) {
         if (trades.isEmpty()) {
             return null;
         }
@@ -190,7 +200,11 @@ public class PlayStatsAssembler {
                 bySymbol.entrySet().stream().sorted((a, b) -> b.getValue().size() - a.getValue().size()).toList(),
                 symbol -> symbol, lang)))).append('\n');
         sb.append(marketLine(trades, lang)).append('\n');
-        appendLine(sb, entryAtrLine(trades, lang));
+        sb.append(sideLine(trades, lang)).append('\n');
+        sb.append(directionLine(trades, lang)).append('\n');
+        if (entryAtr) {
+            appendLine(sb, entryAtrLine(trades, lang));
+        }
         appendLine(sb, targetLine(trades, lang));
         appendLine(sb, lossExitLine(trades, lang));
         sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
@@ -282,12 +296,50 @@ public class PlayStatsAssembler {
                 "n", withTargets.size(), "hit", hit, "missed", withTargets.size() - hit, "half", half));
     }
 
-    /** 最近几笔一行：胜负与合计，不够样本线的只给笔数 */
+    /** 最近几笔一行：做多、做空各自的笔数、胜负与合计，一边不够样本线的只给笔数 */
     private String recentLine(List<Settled> recent, AgentLang lang) {
-        List<BigDecimal> pnls = recent.stream().map(s -> s.pos().getClosedPnl()).toList();
-        long wins = pnls.stream().filter(p -> p.signum() > 0).count();
-        return prompts.get(lang, recent.size() < MIN_SAMPLE ? "trader.label.playStatsRecentLineSmall" : "trader.label.playStatsRecentLine",
-                Map.of("n", recent.size(), "wins", wins, "losses", recent.size() - wins, "pnl", signedSum(pnls)));
+        return prompts.get(lang, "trader.label.playStatsRecentLine", Map.of("n", recent.size(), "rows", sideRows(recent, lang)));
+    }
+
+    /** 按方向一行：做多、做空各自的笔数、胜负与合计 */
+    private String sideLine(List<Settled> trades, AgentLang lang) {
+        return prompts.get(lang, "trader.label.playStatsSideLine", Map.of("rows", sideRows(trades, lang)));
+    }
+
+    /** 做多、做空两个桶，这个顺序，空桶不列；样本不足的只给笔数 */
+    private String sideRows(List<Settled> trades, AgentLang lang) {
+        Map<String, List<BigDecimal>> bySide = new LinkedHashMap<>();
+        for (String side : List.of("LONG", "SHORT")) {
+            List<BigDecimal> pnls = trades.stream().filter(s -> side.equals(s.pos().getSide()))
+                    .map(s -> s.pos().getClosedPnl()).toList();
+            if (!pnls.isEmpty()) {
+                bySide.put(side, pnls);
+            }
+        }
+        return bucketRows(bySide.entrySet(), side -> prompts.get(lang, "trader.label.playStatsSide." + side.toLowerCase(Locale.ROOT)), lang);
+    }
+
+    /**
+     * 方向对账一行：做多、做空各自开仓后整 4h、24h 那根 5m 收盘比开仓那根收盘朝这一单方向走了的笔数 / 已经到期的笔数；
+     * 一样的不算朝这一单方向走了。没做过的那一边不列
+     */
+    private String directionLine(List<Settled> trades, AgentLang lang) {
+        List<String> rows = new ArrayList<>();
+        for (String side : List.of("LONG", "SHORT")) {
+            List<CaseFileBuilder.Timing> ts = trades.stream().filter(s -> side.equals(s.pos().getSide())).map(Settled::timing).toList();
+            if (ts.isEmpty()) {
+                continue;
+            }
+            int sign = "LONG".equals(side) ? 1 : -1;
+            rows.add(prompts.get(lang, "trader.label.playStatsDirectionRow", Map.of(
+                    "side", prompts.get(lang, "trader.label.playStatsSide." + side.toLowerCase(Locale.ROOT)),
+                    "w4", ts.stream().filter(t -> t.move4h() != null && t.move4h() == sign).count(),
+                    "n4", ts.stream().filter(t -> t.move4h() != null).count(),
+                    "w24", ts.stream().filter(t -> t.move24h() != null && t.move24h() == sign).count(),
+                    "n24", ts.stream().filter(t -> t.move24h() != null).count())));
+        }
+        return prompts.get(lang, "trader.label.playStatsDirectionLine",
+                Map.of("rows", String.join(prompts.get(lang, "trader.label.playStatsEntrySep"), rows)));
     }
 
     /** 首批档的入场方式；旧计划从入场上下文取。 */

@@ -74,6 +74,7 @@ class TraderServiceTest {
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
+    private final TraderViews views = mock(TraderViews.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
 
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
@@ -86,7 +87,7 @@ class TraderServiceTest {
 
     private final TraderService service = new TraderService(
             traderMapper, decisionMapper, modelFactory, endpointService, agyCli,
-            simTradeClient, binanceProperties, planStore, watchStore, scheduler, reviewScheduler, hub,
+            simTradeClient, binanceProperties, planStore, watchStore, views, scheduler, reviewScheduler, hub,
             new PromptCatalog(), langResolver, new MessageCatalog(), ledger, new TransactionTemplate(txManager));
 
     {
@@ -640,6 +641,7 @@ class TraderServiceTest {
         verify(decisionMapper).delete(any());
         verify(planStore).purgeRounds(7L, 1);
         verify(watchStore).purgeRounds(7L, 1);
+        verify(views).purgeRounds(7L, 1);
         verify(simTradeClient).deleteAccount("ai_trader_t7_r1");
     }
 
@@ -683,6 +685,7 @@ class TraderServiceTest {
 
         verify(decisionMapper).delete(any());
         verify(planStore).purgeAll(7L);
+        verify(views).purgeAll(7L);
         verify(traderMapper).deleteById(7L);
         // 每局一个子账户，按 traderId 命名，R1~R3 一个不落
         verify(simTradeClient).deleteAccount("ai_trader_t7_r1");

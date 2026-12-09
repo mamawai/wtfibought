@@ -29,7 +29,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 字段：orderType / leverage / placedAt（下单时刻 ms）/ hourBj / stopPct 必有；atr1h / stopAtr / adx1h / bollBw1h / eventMin / eventTitle / funding
  * 取不到就缺席（指标固定按 1h，各档 trader 的复盘才能横向比），这些都是最近这一次下单时的。
  * openAtr1h 是首开那一次的 1h ATR：首开时就是 atr1h，加仓覆盖时从旧上下文原样带过来，旧的没有就缺席。
- * 任何外部数据失败只记 warn，不挡下单。开仓回执里按心跳周期算的 ATR 也从这里取（{@link #atr14}）。
+ * 任何外部数据失败只记 warn，不挡下单。开仓回执里按心跳周期算的 ATR（{@link #atr14}）、止损止盈够不够得着（{@link #reach}）也从这里取。
  */
 @Slf4j
 @Component
@@ -46,6 +46,7 @@ public class EntryContext {
     private final KlineFetcher klineFetcher;
     private final EconCalendarMapper calendarMapper;
     private final BinanceRestClient binanceRestClient;
+    private final PriceReach priceReach;
 
     /**
      * @param covered  这次是加仓覆盖，不是首开
@@ -97,6 +98,21 @@ public class EntryContext {
             log.warn("[EntryContext] 资金费取不到 {} msg={}", sym, e.getMessage());
         }
         return MAPPER.writeValueAsString(out);
+    }
+
+    /**
+     * 开仓回执用：最近 {@value PriceReach#RECENT_DAYS} 天本地 5m 上，从任意一根收盘起 4h、24h 内向上、向下走出各个距离的次数，
+     * 按 fractions 的顺序（距离是相对起点收盘的比例）；取不到 K 线给 null，不挡回执
+     */
+    public PriceReach.Spans reach(String symbol, List<BigDecimal> fractions, long nowMs) {
+        try {
+            List<KlineBar> bars = priceReach.recentBars(QuantConstants.normalizeSymbolLenient(symbol), PriceReach.RECENT_DAYS, nowMs);
+            return bars.isEmpty() ? null
+                    : new PriceReach.Spans(PriceReach.reach(bars, 4, fractions), PriceReach.reach(bars, 24, fractions));
+        } catch (Exception e) {
+            log.warn("[EntryContext] 够得着算不出 {} msg={}", symbol, e.getMessage());
+            return null;
+        }
     }
 
     /** 这个周期上刚收盘那根的 ATR14，与 indicators 工具同一窗口同一算法；取不到给 null */

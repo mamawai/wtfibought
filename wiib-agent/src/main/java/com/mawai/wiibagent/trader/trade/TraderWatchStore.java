@@ -61,6 +61,24 @@ public class TraderWatchStore {
                 .orderByAsc(AiTraderWatch::getFiredAt));
     }
 
+    /** 本局布过的全部条件（在盯的、命中的、被替换的），按 id 先后 */
+    public List<AiTraderWatch> inRound(long traderId, int roundNo) {
+        return mapper.selectList(new LambdaQueryWrapper<AiTraderWatch>()
+                .eq(AiTraderWatch::getTraderId, traderId)
+                .eq(AiTraderWatch::getRoundNo, roundNo)
+                .orderByAsc(AiTraderWatch::getId));
+    }
+
+    /** 本局命中过的证伪线，按命中先后 */
+    public List<AiTraderWatch> firedFalsifiers(long traderId, int roundNo) {
+        return mapper.selectList(new LambdaQueryWrapper<AiTraderWatch>()
+                .eq(AiTraderWatch::getTraderId, traderId)
+                .eq(AiTraderWatch::getRoundNo, roundNo)
+                .eq(AiTraderWatch::getStatus, AiTraderWatch.STATUS_FIRED)
+                .eq(AiTraderWatch::getFalsifies, true)
+                .orderByAsc(AiTraderWatch::getFiredAt));
+    }
+
     /** 复盘窗口 (fromMs, toMs] 里布下的或命中的条件，按 id 先后 */
     public List<AiTraderWatch> inWindow(long traderId, int roundNo, long fromMs, long toMs) {
         return mapper.selectList(new LambdaQueryWrapper<AiTraderWatch>()
@@ -122,6 +140,7 @@ public class TraderWatchStore {
             w.setAtTime(AiTraderWatch.AT_TIME.equals(s.kind()) ? TradeGuard.parseWatchTime(s.at()) : null);
             w.setNote(s.note());
             w.setActionJson(actions.get(i));
+            w.setFalsifies(s.falsifies());
             w.setStatus(AiTraderWatch.STATUS_ARMED);
             w.setCreatedWakeTime(wakeTime);
             mapper.insert(w);

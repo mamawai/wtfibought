@@ -1,4 +1,7 @@
 package com.mawai.wiibagent.toolkit;
+import com.mawai.wiibcommon.market.DepthStreamCache;
+import com.mawai.wiibcommon.market.OrderFlowAggregator;
+import com.mawai.wiibquant.market.collect.MarketReadings;
 import com.mawai.wiibquant.market.service.DeribitOptionBook;
 import com.mawai.wiibquant.market.service.MarketAssembly;
 import com.mawai.wiibquant.market.service.MarketDataService;
@@ -24,6 +27,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 /**
  * 市场状态工具：实时快照 / 期权IV 走 MarketDataService 共享组装缓存；
  * 盘口读 feed 按价格单位归并好的那份，超过 2 秒没更新就报不可用。
+ * 快照里的逐笔成交那段，模型给了不是默认的窗口或大单门槛时，从 OrderFlowAggregator 现算一份放进回包，缓存里那份不动。
  *
  * <p>本类所有取数一律经 MarketDataService，自己不直连 REST——ReAct 循环里工具会被反复调，
  * 裸奔的真请求既吃配额又绕开熔断兜底。算钱的路径（下单量/结算价）另有直调
@@ -33,11 +37,24 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 @RequiredArgsConstructor
 public class MarketToolkit {
 
+    /** 大单流窗口能传的范围（秒）：成交 Stream 只留着最近几十分钟 */
+    static final int MIN_TRADES_WINDOW = 30;
+    static final int MAX_TRADES_WINDOW = 1800;
+    /** 大单门槛能传的范围（USDT） */
+    static final long MIN_LARGE_TRADE = 1_000;
+    static final long MAX_LARGE_TRADE = 10_000_000;
+
     private final MarketDataService dataService;
+    /** 大单流按模型传的窗口和门槛现算时用 */
+    private final OrderFlowAggregator orderFlow;
 
     // 本类工具的描述都在词表 tool.<工具名>（见 LocalizedToolCallbacks）
     @Tool(name = "market_snapshot")
-    public String marketSnapshot(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol) {
+    public String marketSnapshot(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
+                                 @ToolParam(required = false, description = "Window of the trades section in seconds (30-1800, default 180)")
+                                 Integer tradesWindowSeconds,
+                                 @ToolParam(required = false, description = "A single trade above this many USDT counts as large in the trades section (1000-10000000, default 50000)")
+                                 Long largeTradeUsd) {
         MarketAssembly a = dataService.assemble(symbol);
         if (!a.available()) {
             return unavailableJson(a);
@@ -50,9 +67,27 @@ public class MarketToolkit {
         out.put("lastPrice", s.lastPrice());
         out.put("atr", s.atr());
         out.set("price_change", MAPPER.valueToTree(a.featureOutput().get("price_change_map")));
+        // 整份快照按币缓存、几个调用方共用：这里只往回包里放，不动缓存里那份
         out.setAll((ObjectNode) a.featureOutput().get("readings"));
-        out.put("spotPerpBasisBps", s.spotPerpBasisBps());
-        out.put("fearGreed", s.fearGreedIndex() + "(" + s.fearGreedLabel() + ")");
+        int window = tradesWindowSeconds == null ? MarketReadings.TRADES_WINDOW_SECONDS
+                : Math.clamp(tradesWindowSeconds, MIN_TRADES_WINDOW, MAX_TRADES_WINDOW);
+        long large = largeTradeUsd == null ? (long) OrderFlowAggregator.LARGE_TRADE_USDT
+                : Math.clamp(largeTradeUsd, MIN_LARGE_TRADE, MAX_LARGE_TRADE);
+        if (window != MarketReadings.TRADES_WINDOW_SECONDS || large != (long) OrderFlowAggregator.LARGE_TRADE_USDT) {
+            // 不是默认窗口和门槛的现算一份，带上算它的时刻
+            ObjectNode trades = MarketReadings.trades(s.symbol(), orderFlow, window, large);
+            if (trades == null) {
+                out.remove("trades");
+            } else {
+                out.set("trades", trades.put("asOf", BeijingTime.format(System.currentTimeMillis())));
+            }
+        }
+        if (s.spotPerpBasisBps() != null) {
+            out.put("spotPerpBasisBps", s.spotPerpBasisBps());
+        }
+        if (s.fearGreedIndex() != null) {
+            out.put("fearGreed", s.fearGreedIndex());
+        }
         if (!s.qualityFlags().isEmpty()) {
             out.set("qualityFlags", MAPPER.valueToTree(s.qualityFlags()));
         }
@@ -68,6 +103,8 @@ public class MarketToolkit {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("available", true);
         out.put("symbol", a.snapshot().symbol());
+        // 期权簿随整份快照一起取的，这是取数的时刻
+        out.put("asOf", BeijingTime.format(a.assembledAt().toEpochMilli()));
         // 没有 DVOL 的币（SOL/XRP）不出这个字段，0 不是读数
         if (a.snapshot().dvolIndex() > 0) {
             out.put("dvolIndex", a.snapshot().dvolIndex());
@@ -125,6 +162,10 @@ public class MarketToolkit {
                     ? BeijingTime.format(premium.get("nextFundingTime").asLong()) : null);
             out.put("lastFundingRate", premium.path("lastFundingRate").asString(null));
             out.put("markPrice", premium.path("markPrice").asString(null));
+            // 标记价是哪一刻的：币安回包自带的时刻，取不到新的、兜了旧数据时它就是旧的那一刻
+            if (premium.hasNonNull("time")) {
+                out.put("markPriceTime", BeijingTime.format(premium.get("time").asLong()));
+            }
             return MAPPER.writeValueAsString(out);
         } catch (Exception e) {
             return errorJson("funding data unavailable: " + e.getMessage());
@@ -138,11 +179,11 @@ public class MarketToolkit {
                                          (its tick size times 1, 10, 100, 1000). Default: the step that keeps 3 significant
                                          digits of the price, e.g. 100 for a price in the tens of thousands""")
                                  BigDecimal step) {
-        String raw = dataService.orderbook(symbol);
-        if (raw == null) {
+        DepthStreamCache.Snapshot snapshot = dataService.orderbook(symbol);
+        if (snapshot == null) {
             return errorJson("orderbook unavailable");
         }
-        JsonNode book = MAPPER.readTree(raw);
+        JsonNode book = MAPPER.readTree(snapshot.json());
         JsonNode ladders = book.get("ladders");
         BigDecimal bestBid = book.get("bid").decimalValue();
         BigDecimal bestAsk = book.get("ask").decimalValue();
@@ -155,6 +196,8 @@ public class MarketToolkit {
         }
         ObjectNode out = MAPPER.createObjectNode();
         out.put("available", true);
+        // 这份盘口是 feed 什么时候收到的
+        out.put("asOf", BeijingTime.format(snapshot.atMs()));
         out.put("bestBid", bestBid);
         out.put("bestAsk", bestAsk);
         out.put("step", stepOf(ladder));

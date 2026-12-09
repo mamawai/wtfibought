@@ -32,7 +32,7 @@ class EntryContextTest {
     private final KlineFetcher klineFetcher = mock(KlineFetcher.class);
     private final EconCalendarMapper calendarMapper = mock(EconCalendarMapper.class);
     private final BinanceRestClient binance = mock(BinanceRestClient.class);
-    private final EntryContext ctx = new EntryContext(klineFetcher, calendarMapper, binance);
+    private final EntryContext ctx = new EntryContext(klineFetcher, calendarMapper, binance, mock(PriceReach.class));
 
     private static EconCalendarMapper.Row event(String country, long eventTime, String title) {
         EconCalendarMapper.Row row = new EconCalendarMapper.Row();

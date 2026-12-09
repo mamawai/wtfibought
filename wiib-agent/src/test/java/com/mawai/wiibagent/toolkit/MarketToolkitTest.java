@@ -1,4 +1,6 @@
 package com.mawai.wiibagent.toolkit;
+import com.mawai.wiibcommon.market.DepthStreamCache;
+import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibquant.market.service.MarketAssembly;
 import com.mawai.wiibquant.market.service.MarketDataService;
 
@@ -19,24 +21,61 @@ import static org.mockito.Mockito.when;
 class MarketToolkitTest {
 
     private final MarketDataService dataService = mock(MarketDataService.class);
-    private final MarketToolkit toolkit = new MarketToolkit(dataService);
+    private final OrderFlowAggregator orderFlow = mock(OrderFlowAggregator.class);
+    private final MarketToolkit toolkit = new MarketToolkit(dataService, orderFlow);
 
     /** 共用造件见 TestAssemblies（record 无法可靠 mock，统一真实构造）。 */
     private MarketAssembly assemblyWithSnapshot() {
         return TestAssemblies.available();
     }
 
-    /** 原始读数原样并进输出，带取数时刻；打分字段和 regime 标签不再出现 */
+    /** 原始读数原样并进输出，带取数时刻；打分字段、regime 标签、恐贪标签都不出现 */
     @Test
     void marketSnapshotOutputsRawReadings() {
         when(dataService.assemble("BTCUSDT")).thenReturn(assemblyWithSnapshot());
 
-        String json = toolkit.marketSnapshot("BTCUSDT");
+        String json = toolkit.marketSnapshot("BTCUSDT", null, null);
 
-        assertThat(json).contains("65000").contains("\"asOf\":\"").contains("fearGreed").contains("price_change")
+        assertThat(json).contains("65000").contains("\"asOf\":\"").contains("\"fearGreed\":72")
+                .contains("\"spotPerpBasisBps\":4.2").contains("price_change")
                 .contains("\"accountLongShort\":{\"ratio\":1.13}")
                 .contains("\"liquidations\":{\"last30m\":{\"longUsd\":562,\"shortUsd\":99,\"count\":4}}")
-                .doesNotContain("lsrExtreme").doesNotContain("liquidationPressure").doesNotContain("regime");
+                .contains("\"trades\":{\"windowSeconds\":180")
+                .doesNotContain("(Greed)").doesNotContain("lsrExtreme").doesNotContain("liquidationPressure")
+                .doesNotContain("regime");
+    }
+
+    /** 没有现货价算不出基差、恐贪指数没取到：两个字段都不出，不拿 0 冒充 */
+    @Test
+    void marketSnapshotLeavesOutWhatItCouldNotGet() {
+        when(dataService.assemble("BTCUSDT")).thenReturn(TestAssemblies.withoutBasisAndFearGreed());
+
+        JsonNode out = MAPPER.readTree(toolkit.marketSnapshot("BTCUSDT", null, null));
+
+        assertThat(out.has("spotPerpBasisBps")).isFalse();
+        assertThat(out.has("fearGreed")).isFalse();
+    }
+
+    /**
+     * 大单流换了窗口和门槛：这一段当场现算、带自己的时刻，越界的夹住（5 秒夹到 30 秒）；缓存里那份快照不动，
+     * 下次不传参照旧是默认那一段
+     */
+    @Test
+    void marketSnapshotWorksOutTradesForAnotherWindowWithoutTouchingTheCache() {
+        MarketAssembly cached = assemblyWithSnapshot();
+        when(dataService.assemble("BTCUSDT")).thenReturn(cached);
+        when(orderFlow.hasData("BTCUSDT")).thenReturn(true);
+        when(orderFlow.getMetrics("BTCUSDT", 30, 200_000))
+                .thenReturn(new OrderFlowAggregator.Metrics(5_000_000, 4_000_000, 1_200_000, 0, 321, 30));
+
+        JsonNode trades = MAPPER.readTree(toolkit.marketSnapshot("BTCUSDT", 5, 200_000L)).get("trades");
+
+        assertThat(trades.get("windowSeconds").asInt()).isEqualTo(30);
+        assertThat(trades.get("largeThresholdUsd").asLong()).isEqualTo(200_000);
+        assertThat(trades.get("largeBuyUsd").asLong()).isEqualTo(1_200_000);
+        assertThat(trades.has("asOf")).isTrue();
+        assertThat(MAPPER.readTree(toolkit.marketSnapshot("BTCUSDT", null, null)).get("trades").get("windowSeconds").asInt())
+                .isEqualTo(180);
     }
 
     /** 一个到期日四档（现价 65000）：平值 call 和 put、虚值 6% 多的 call 和 put 各一档 */
@@ -59,6 +98,7 @@ class MarketToolkitTest {
 
         JsonNode out = MAPPER.readTree(toolkit.optionIv("BTCUSDT"));
 
+        assertThat(out.get("asOf").asString()).isEqualTo("2026-09-22 04:00");
         assertThat(out.get("dvolIndex").asDouble()).isEqualTo(52.0);
         assertThat(out.has("ivSummary")).isFalse();
         assertThat(out.get("expiries")).hasSize(2);
@@ -93,7 +133,7 @@ class MarketToolkitTest {
     void unavailableAssemblyDegradesGracefully() {
         when(dataService.assemble("BTCUSDT")).thenReturn(MarketAssembly.unavailable("BTCUSDT", Map.of()));
 
-        assertThat(toolkit.marketSnapshot("BTCUSDT")).contains("\"available\":false");
+        assertThat(toolkit.marketSnapshot("BTCUSDT", null, null)).contains("\"available\":false");
         assertThat(toolkit.optionIv("BTCUSDT")).contains("\"available\":false");
     }
 
@@ -107,23 +147,25 @@ class MarketToolkitTest {
         assertThat(json).isEqualTo("{\"available\":false,\"reason\":\"funding data unavailable\"}");
     }
 
-    /** 熔断期两边都只剩过期缓存时工具仍要能正常作答——这是本次改动要救的那条路，也是三个契约字段的锁 */
+    /** 熔断期两边都只剩过期缓存时工具仍要能正常作答——这是本次改动要救的那条路，也是几个契约字段的锁 */
     @Test
     void 历史与资金费上下文都在时输出完整() {
-        // 2025-09-04 16:00 / 2025-09-05 00:00 新加坡时间
+        // 2025-09-04 16:00 / 2025-09-05 00:00 / 2025-09-04 23:46 新加坡时间
         when(dataService.fundingHistory("BTCUSDT"))
                 .thenReturn("[{\"fundingTime\":1756972800000,\"fundingRate\":\"0.0001\"}]");
         when(dataService.premiumIndex("BTCUSDT"))
-                .thenReturn("{\"nextFundingTime\":1757001600000,\"lastFundingRate\":\"0.0002\",\"markPrice\":\"100\"}");
+                .thenReturn("{\"nextFundingTime\":1757001600000,\"lastFundingRate\":\"0.0002\",\"markPrice\":\"100\","
+                        + "\"time\":1757000760000}");
 
         String json = toolkit.fundingHistory("BTCUSDT");
 
-        // 三个字段的名字和取值都钉住：数据源刚被换掉，换错了模型是看不出来的；时刻给的是新加坡时间
+        // 字段的名字和取值都钉住：数据源刚被换掉，换错了模型是看不出来的；时刻给的是新加坡时间，标记价带它自己的时刻
         assertThat(json).contains("\"available\":true")
                 .contains("\"time\":\"2025-09-04 16:00\"")
                 .contains("\"nextFundingTime\":\"2025-09-05 00:00\"")
                 .contains("\"lastFundingRate\":\"0.0002\"")
-                .contains("\"markPrice\":\"100\"");
+                .contains("\"markPrice\":\"100\"")
+                .contains("\"markPriceTime\":\"2025-09-04 23:46\"");
     }
 
     /** 资金费上下文取不到时也要给结构完整的不可用，而不是让 NPE 冒成一句 Java 异常喂给模型 */
@@ -147,22 +189,25 @@ class MarketToolkitTest {
         assertThat(json).isEqualTo("{\"available\":false,\"reason\":\"orderbook unavailable\"}");
     }
 
-    /** feed 归并好的 BTC 盘口：最小价位 0.1，四个价格单位；20 档以外从 2026-11-10 12:00（新加坡时间）开始攒 */
-    private static final String BTC_LADDERS = """
+    /**
+     * feed 归并好的 BTC 盘口：最小价位 0.1，四个价格单位；20 档以外从 2026-11-10 12:00（新加坡时间）开始攒，
+     * 最近一帧 12:30 收到
+     */
+    private static final DepthStreamCache.Snapshot BTC_LADDERS = new DepthStreamCache.Snapshot(1794285000000L, """
             {"since":1794283200000,"bid":91234.5,"ask":91234.6,"ladders":[
              {"step":"0.1","b":[[91234.5,1.2],[91234.4,0.5]],"a":[[91234.6,0.8],[91234.7,2]]},
              {"step":"1","b":[[91234,1.7]],"a":[[91235,2.8]]},
              {"step":"10","b":[[91230,6.1],[91220,9]],"a":[[91240,7.3]]},
-             {"step":"100","b":[[91200,30.5],[91100,41]],"a":[[91300,28.2],[91400,55]]}]}""";
+             {"step":"100","b":[[91200,30.5],[91100,41]],"a":[[91300,28.2],[91400,55]]}]}""");
 
-    /** 没点名价格单位：9 万多的币按 100 归并；最优价、可选的单位、20 档以外从何时开始攒都带上 */
+    /** 没点名价格单位：9 万多的币按 100 归并；收到的时刻、最优价、可选的单位、20 档以外从何时开始攒都带上 */
     @Test
     void 盘口默认按留三位有效数字的单位归并() {
         when(dataService.orderbook("BTCUSDT")).thenReturn(BTC_LADDERS);
 
         assertThat(toolkit.orderbookDepth("BTCUSDT", null)).isEqualTo(
-                "{\"available\":true,\"bestBid\":91234.5,\"bestAsk\":91234.6,\"step\":100,\"steps\":[0.1,1,10,100],"
-                        + "\"bids\":[[91200,30.5],[91100,41]],\"asks\":[[91300,28.2],[91400,55]],"
+                "{\"available\":true,\"asOf\":\"2026-11-10 12:30\",\"bestBid\":91234.5,\"bestAsk\":91234.6,\"step\":100,"
+                        + "\"steps\":[0.1,1,10,100],\"bids\":[[91200,30.5],[91100,41]],\"asks\":[[91300,28.2],[91400,55]],"
                         + "\"farLevelsSince\":\"2026-11-10 12:00\"}");
     }
 
@@ -196,7 +241,7 @@ class MarketToolkitTest {
     }
 
     /** 只用来看选哪个单位的盘口：每个单位买卖各一行，since 是 0 */
-    private static String ladders(String bestBid, String bestAsk, String... steps) {
+    private static DepthStreamCache.Snapshot ladders(String bestBid, String bestAsk, String... steps) {
         ObjectNode book = MAPPER.createObjectNode().put("since", 0)
                 .put("bid", new BigDecimal(bestBid)).put("ask", new BigDecimal(bestAsk));
         ArrayNode ladders = book.putArray("ladders");
@@ -205,6 +250,6 @@ class MarketToolkitTest {
             ladder.putArray("b").addArray().add(new BigDecimal(bestBid)).add(1);
             ladder.putArray("a").addArray().add(new BigDecimal(bestAsk)).add(1);
         }
-        return MAPPER.writeValueAsString(book);
+        return new DepthStreamCache.Snapshot(1794285000000L, MAPPER.writeValueAsString(book));
     }
 }

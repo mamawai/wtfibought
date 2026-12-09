@@ -21,6 +21,7 @@ import com.mawai.wiibcommon.handover.Intake;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
+import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibcommon.market.TradeEvent;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.toolkit.BeijingTime;
@@ -56,11 +57,13 @@ import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderModelFactory;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.AccountGates;
 import com.mawai.wiibagent.trader.trade.EntryContext;
+import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
@@ -187,22 +190,26 @@ class TraderWakeupLoopTest {
             new WakeObservation(decisionMapper, decisionText, playStats, prompts, mock(PositionPath.class),
                     mock(CrossAssetService.class), binanceRestClient);
     private final WakeFlows flows = new WakeFlows(prompts, wakeObservation, new TriggerText(prompts),
-            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts));
+            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts,
+                    mock(VolatilitySentinel.class)));
     private final TraderPromptAssembler promptAssembler = new TraderPromptAssembler(traderMapper, prompts, ledger);
     private final UnreportedEvents unreported = new UnreportedEvents(traderMapper);
     private final AccountGates gates = new AccountGates();
+    /** 看法落库和对账另有 TraderViewsTest：这里只看唤醒回路有没有把决策行交给它 */
+    private final TraderViews views = mock(TraderViews.class);
     private final WakeBriefing briefing = new WakeBriefing(simTradeClient, planStore, watchStore, gates, unreported,
-            wakeObservation, promptAssembler, mock(EconCalendarAssembler.class));
+            wakeObservation, promptAssembler, mock(EconCalendarAssembler.class), views);
     /** 关停提前收尾那几条用例要叫停它 */
     private final BoundedRuns runs = new BoundedRuns();
     /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
     private final FakeAgy agy = new FakeAgy();
     private final WakeSession session = new WakeSession(
             new IndicatorToolkit(new KlineFetcher(binanceRestClient, 60_000)),
-            new MarketToolkit(mock(MarketDataService.class)),
+            new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
             mock(DerivativesToolkit.class), mock(WhaleToolkit.class),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             mock(CrossAssetToolkit.class), mock(EconCalendarToolkit.class), mock(FundFlowToolkit.class),
+            mock(PriceReachToolkit.class),
             new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
                     new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
             new LocalizedToolCallbacks(prompts), prompts, runs, agy.runner(runs));
@@ -211,7 +218,7 @@ class TraderWakeupLoopTest {
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
             traderMapper, decisionMapper, planStore, watchStore, langResolver,
             prompts, new MessageCatalog(), briefing, flows, session, new TriggerText(prompts), gates, unreported, hub,
-            mock(EntryContext.class), decisionText, ledger, mock(BinanceProperties.class), mock(PresetExecutor.class));
+            mock(EntryContext.class), decisionText, ledger, mock(BinanceProperties.class), mock(PresetExecutor.class), views);
 
     /** 例行轮：整盘 */
     private void wake(AiTrader t, long boundary) {
@@ -1540,7 +1547,8 @@ class TraderWakeupLoopTest {
         TradeEvent e = new TradeEvent(TradeEvent.STOP_LOSS, 42L, 9L, null, "ETHUSDT", "SHORT",
                 new BigDecimal("0.50"), new BigDecimal("2377.0"), new BigDecimal("-13.1"), 1785171600000L + 600_000L);
 
-        String opening = flows.singleInstruction(trader(), "ETHUSDT", List.of(new EventTrigger(e)), e.at(), null, "", "", "", "", "", AgentLang.ZH, false);
+        String opening = flows.singleInstruction(trader(), "ETHUSDT", List.of(new EventTrigger(e)), e.at(), null, "", "", "", "", "", "",
+                AgentLang.ZH, false);
 
         assertThat(opening).contains("持仓事件（")
                 .contains("ETHUSDT SHORT 止损单已触发，平掉 0.5 @2377")
@@ -1560,7 +1568,8 @@ class TraderWakeupLoopTest {
         EventTrigger event = new EventTrigger(new TradeEvent(TradeEvent.LIMIT_FILLED, 99L, 9L, 100L, "BTCUSDT", "LONG",
                 new BigDecimal("0.5"), new BigDecimal("63000"), null, base + 660_000L));
 
-        String opening = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L, null, "", "", "", "", "", AgentLang.ZH, false);
+        String opening = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L, null, "", "", "", "", "", "",
+                AgentLang.ZH, false);
 
         assertThat(opening).contains("接连发生了 2 件事");
         assertThat(opening.indexOf("- 行情波动警报")).isLessThan(opening.indexOf("- 持仓事件（"));
@@ -1648,7 +1657,9 @@ class TraderWakeupLoopTest {
         assertThat(userText(sent.getAllValues().getFirst()))
                 .startsWith("权益回落警报（").contains("最高到过 10000 USDT").contains("回落 15%").contains("尚未收盘")
                 .contains("你现在持有和挂着的方向，行情是不是已经变了")
-                .contains("只处置你自己留下的事")
+                // 账户块下面那行权益轨迹，权益回落警报的开场白也带着
+                .contains("权益轨迹：现在 10000 USDT")
+                .contains("再处置你自己留下的事")
                 .doesNotContain("先别开新仓");
     }
 
@@ -2246,10 +2257,10 @@ class TraderWakeupLoopTest {
 
         ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
         verify(model, times(3)).stream(prompts.capture());
-        // 第一段：承诺块在、问题是"处置"，整盘事实（快照）不在
+        // 第一段：承诺块在、问题是先定看法再"处置"，整盘事实（快照）不在
         String first = userText(prompts.getAllValues().get(0));
-        assertThat(first).contains("【你的承诺】").contains("1h收盘跌破98000").contains("只处置你自己留下的事")
-                .doesNotContain("行情快照");
+        assertThat(first).contains("【你的承诺】").contains("1h收盘跌破98000").contains("给每个可交易币定下看法")
+                .contains("再处置你自己留下的事").doesNotContain("行情快照");
         // 第三次调用的输入：末尾是第二段开场白，前面第一段的答复还在
         List<Message> third = prompts.getAllValues().get(2).getInstructions();
         assertThat(third.getLast()).isInstanceOf(UserMessage.class);
@@ -2261,6 +2272,8 @@ class TraderWakeupLoopTest {
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getReasoning())
                 .isEqualTo("第一段：失效条件没触发，持仓维持。\n\n第二段看完。[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：1h 收盘站上 102000");
+        // 落库之后，这一行交给看法那边解析
+        verify(views).record(any(AiTrader.class), eq(dec.getValue()), anyLong());
         JsonNode trace = MAPPER.readTree(dec.getValue().getTraceJson());
         assertThat(trace.get("stages")).hasSize(1);
         assertThat(trace.get("stages").get(0).path("n").asInt()).isEqualTo(2);

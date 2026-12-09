@@ -210,12 +210,12 @@ public class MarketDataService {
     }
 
     /**
-     * 合约盘口：feed 按几个价格单位归并好的买卖盘，
+     * 合约盘口：feed 按几个价格单位归并好的买卖盘，带它最近一帧收到的时刻；JSON 是
      * {@code {"since":毫秒,"bid":买一价,"ask":卖一价,"ladders":[{"step":"0.1","b":[[价,量],...],"a":[[价,量],...]},...]}}，单位从小到大。
      * 只有 feed 订阅的合约币有。这个币超过 2 秒没来新帧（feed 的深度流断着，或这个币停推了）返回 null，
      * 旧盘口不顶：agent 拿它挂限价单，BTC 一分钟就能走 0.1~0.3%
      */
-    public String orderbook(String symbol) {
+    public DepthStreamCache.Snapshot orderbook(String symbol) {
         return depthStreamCache.getFreshLadders(QuantConstants.normalizeSymbolLenient(symbol), DEPTH_FRESH_MS);
     }
 

@@ -1,10 +1,13 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.mawai.wiibagent.toolkit.BeijingTime;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.Carried;
 import com.mawai.wiibcommon.handover.Intake;
 import com.mawai.wiibcommon.handover.Start;
+import com.mawai.wiibcommon.market.KlineBar;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibcommon.market.MarketStreamChannels;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -18,6 +21,7 @@ import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -27,12 +31,15 @@ import java.math.RoundingMode;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.LongSupplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -46,16 +53,9 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 在基准线附近来回蹭不算几段）。一段行情里每个 trader 最多被叫一次（振幅碰到它自己的阈值那一刻），
  * 持续高位不重复叫；结束后再穿上来才是新一段。
  * <p>
- * 基准阈值 2026-11-06 校准：Binance 公开 5m K 线（data.binance.vision），窗口 05-11 ~ 11-05 共 177 天。
- * 每根振幅 = (high-low)/low，按新加坡时间分天数"振幅 ≥ 候选阈值"的根数，中位数算平日、95 分位算波动日，
- * 取波动日少于 20 次的最低一档。市场性状变了可在 kline_history 上重跑：
- * <pre>
- * WITH amp AS (SELECT symbol, (to_timestamp(open_time/1000) AT TIME ZONE 'Asia/Singapore')::date d, (high-low)/low*100 a
- *   FROM kline_history WHERE interval_code='5m' AND symbol IN (白名单) AND open_time > 近180天ms),
- * daily AS (SELECT symbol, d, count(*) FILTER (WHERE a>=候选阈值) c FROM amp GROUP BY symbol, d)
- * SELECT symbol, percentile_cont(0.5) WITHIN GROUP (ORDER BY c) 平日,
- *        percentile_cont(0.95) WITHIN GROUP (ORDER BY c) 波动日 FROM daily GROUP BY symbol;
- * </pre>
+ * 基准阈值每天按这个币最近 {@value #CALIBRATION_DAYS} 天的本地 5m K 线重算一次（{@link #recalibrate}，新加坡时间 0 点刚过，启动时也算一次）：
+ * 每根振幅 = (high-low)/low，按新加坡时间分天数"振幅 ≥ 候选阈值"的根数，候选按 0.1% 一档往上试，
+ * 取 95 分位那一天少于 20 根的最低一档。那 14 天缺 K 线算不出的币用 {@link #FALLBACK_THRESHOLD_PCT}。
  * 进活的口是"报警"：关着时照常采样攒窗口，只是不报警；订阅不随口开关。
  * 交接时带走的是"volatility"：进行中的每段行情里还没被叫过的 trader。新实例按它建这段行情的名单，叫过的不会再叫；
  * 没出现的币就是没有进行中的行情。
@@ -66,8 +66,11 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 @RequiredArgsConstructor
 public class VolatilitySentinel implements MessageListener, Intake, Carried {
 
-    /** 每币基准阈值%（即平台下限，用户只能经灵敏度系数调高）；行尾是校准窗口里平日 / 波动日每天超线几根 */
-    static final Map<String, BigDecimal> BASE_THRESHOLD_PCT = Map.of(
+    /**
+     * 每币基准阈值%的兜底（2026-11-06 按 05-11 ~ 11-05 的 5m K 线校准），近 14 天 K 线不齐算不出时用它；
+     * 只有这几个币有波动警报。行尾是那次校准窗口里平日 / 波动日每天超线几根
+     */
+    static final Map<String, BigDecimal> FALLBACK_THRESHOLD_PCT = Map.of(
             "BTCUSDT", new BigDecimal("0.6"),    // 1 / 11
             "BNBUSDT", new BigDecimal("0.6"),    // 1 / 12.8
             "ETHUSDT", new BigDecimal("0.7"),    // 3 / 18
@@ -76,6 +79,15 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
             "XRPUSDT", new BigDecimal("0.9"),    // 1 / 18.4
             "HYPEUSDT", new BigDecimal("1.2"),   // 1 / 18.2
             "ZECUSDT", new BigDecimal("1.6"));   // 2 / 16.2
+    /** 基准阈值按最近几天的 5m 算 */
+    static final int CALIBRATION_DAYS = 14;
+    /** 候选阈值一档多宽（%），最高试到多少 */
+    static final BigDecimal STEP_PCT = new BigDecimal("0.1");
+    static final BigDecimal MAX_PCT = new BigDecimal("10");
+    /** 波动日（每天超线根数的 95 分位）要少于这么多根 */
+    static final int MAX_DAILY_HITS = 20;
+    private static final long DAY_MS = 86_400_000L;
+    private static final int BARS_PER_DAY = (int) (DAY_MS / KlineHistoryStore.DEFAULT_BAR_MILLIS);
 
     static final long WINDOW_MS = 5 * 60_000L;
     private static final long SAMPLE_INTERVAL_MS = 1_000L;
@@ -86,9 +98,15 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
     private final AiTraderMapper traderMapper;
     private final SimTradeClient simTradeClient;
     private final ApplicationEventPublisher events;
+    /** 重算基准阈值读本地 5m */
+    private final KlineHistoryStore historyStore;
 
     /** 过线之后的重活在哪跑：缺省起虚拟线程，不占 Redis 订阅线程；测试里换成就地跑 */
     Executor offload = Thread::startVirtualThread;
+    /** 墙钟注入点：重算按它定最近 14 天 */
+    LongSupplier nowMs = System::currentTimeMillis;
+    /** 按最近 14 天重算出来的基准阈值%；算不出的币不在里面 */
+    private volatile Map<String, BigDecimal> calibrated = Map.of();
 
     /**
      * 全都要并发安全：Redis 容器是线程池分发（见 RedisMessageConfig，4~16 线程）、所有币又共用
@@ -105,7 +123,83 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
     @PostConstruct
     public void init() {
         listenerContainer.addMessageListener(this, new ChannelTopic(MarketStreamChannels.PRICE));
-        log.info("[Sentinel] 订阅 {} 启动(type=markprice) 基准={}", MarketStreamChannels.PRICE, BASE_THRESHOLD_PCT);
+        log.info("[Sentinel] 订阅 {} 启动(type=markprice) 兜底基准={}", MarketStreamChannels.PRICE, FALLBACK_THRESHOLD_PCT);
+        // 启动时算一次，不挡启动；算完之前用兜底
+        offload.execute(this::recalibrate);
+    }
+
+    /** 这个币现在的基准阈值%：按最近 14 天重算出来的，算不出用兜底；没有波动警报的币为 null */
+    public BigDecimal baseThreshold(String symbol) {
+        BigDecimal fallback = FALLBACK_THRESHOLD_PCT.get(symbol);
+        return fallback == null ? null : calibrated.getOrDefault(symbol, fallback);
+    }
+
+    /** 有波动警报的每个币现在的基准阈值% */
+    public Map<String, BigDecimal> baseThresholds() {
+        Map<String, BigDecimal> out = new TreeMap<>();
+        FALLBACK_THRESHOLD_PCT.keySet().forEach(s -> out.put(s, baseThreshold(s)));
+        return out;
+    }
+
+    /** 每天新加坡时间 0 点 5 分，按刚过完的 14 天重算各币的基准阈值 */
+    @Scheduled(cron = "0 5 0 * * *", zone = "Asia/Singapore")
+    public void recalibrate() {
+        long to = BeijingTime.dayStart(nowMs.getAsLong());
+        long from = to - CALIBRATION_DAYS * DAY_MS;
+        Map<String, BigDecimal> out = new HashMap<>();
+        for (String symbol : FALLBACK_THRESHOLD_PCT.keySet()) {
+            try {
+                BigDecimal t = calibrate(historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to), from);
+                if (t != null) {
+                    out.put(symbol, t);
+                }
+            } catch (Exception e) {
+                log.warn("[Sentinel] 基准阈值重算失败，{} 用兜底 msg={}", symbol, e.toString());
+            }
+        }
+        calibrated = Map.copyOf(out);
+        log.info("[Sentinel] 基准阈值重算 {}，算不出用兜底的 {}", out,
+                FALLBACK_THRESHOLD_PCT.keySet().stream().filter(s -> !out.containsKey(s)).sorted().toList());
+    }
+
+    /**
+     * 一个币的基准阈值%：从 from 起 {@value #CALIBRATION_DAYS} 天，每天数振幅（(高−低)÷低）达到候选阈值的根数，
+     * 候选从 0.1% 起一档一档往上，取 95 分位那一天少于 {@value #MAX_DAILY_HITS} 根的最低一档。
+     * 哪一天缺 K 线、或试到 {@link #MAX_PCT} 都不满足，算不出给 null
+     *
+     * @param from 第一天的新加坡时间 0 点
+     */
+    static BigDecimal calibrate(List<KlineBar> bars, long from) {
+        List<List<BigDecimal>> days = new ArrayList<>();
+        for (int d = 0; d < CALIBRATION_DAYS; d++) {
+            days.add(new ArrayList<>());
+        }
+        for (KlineBar b : bars) {
+            int d = (int) ((b.openTime() - from) / DAY_MS);
+            if (d >= 0 && d < CALIBRATION_DAYS && b.low().signum() > 0) {
+                days.get(d).add(b.high().subtract(b.low()).multiply(BigDecimal.valueOf(100)).divide(b.low(), 6, RoundingMode.HALF_UP));
+            }
+        }
+        if (days.stream().anyMatch(d -> d.size() < BARS_PER_DAY)) {
+            return null;
+        }
+        for (BigDecimal c = STEP_PCT; c.compareTo(MAX_PCT) <= 0; c = c.add(STEP_PCT)) {
+            BigDecimal candidate = c;
+            double[] hits = days.stream().mapToDouble(d -> d.stream().filter(a -> a.compareTo(candidate) >= 0).count())
+                    .sorted().toArray();
+            if (percentile95(hits) < MAX_DAILY_HITS) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** 排好序的一组数的 95 分位，线性插值（和 PostgreSQL percentile_cont 一样） */
+    static double percentile95(double[] sorted) {
+        double pos = 0.95 * (sorted.length - 1);
+        int lo = (int) Math.floor(pos);
+        int hi = Math.min(lo + 1, sorted.length - 1);
+        return sorted[lo] + (pos - lo) * (sorted[hi] - sorted[lo]);
     }
 
     @Override
@@ -159,7 +253,7 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
 
     /** 在订阅线程上只做采样和算振幅（纯内存）；过线之后的查库、调 sim 交给 {@link #offload} */
     void onPriceTick(String symbol, BigDecimal price, long now) {
-        BigDecimal base = BASE_THRESHOLD_PCT.get(symbol);
+        BigDecimal base = baseThreshold(symbol);
         if (base == null) {
             return;
         }
@@ -225,9 +319,9 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
     }
 
     /** 生效阈值 = 币基准 × 灵敏度系数；null/低于 1 回落 1.0（入口有校验，这里兜手工插库）。 */
-    static BigDecimal effectiveThreshold(String symbol, BigDecimal mult) {
+    BigDecimal effectiveThreshold(String symbol, BigDecimal mult) {
         BigDecimal m = mult == null || mult.compareTo(BigDecimal.ONE) < 0 ? BigDecimal.ONE : mult;
-        return BASE_THRESHOLD_PCT.get(symbol).multiply(m);
+        return baseThreshold(symbol).multiply(m);
     }
 
     /** 持有该币仓位/挂单才惊动：空仓者被惊醒只有追单一个动作可做，正撞纪律枪口。 */

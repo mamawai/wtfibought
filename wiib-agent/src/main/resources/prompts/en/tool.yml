@@ -52,8 +52,8 @@ tool:
   # English entries are the annotation text verbatim; the annotation stays as the last-resort fallback.
   market_snapshot: |-
     Get a real-time cross-section of a crypto perpetual symbol: the latest raw reading from each data
-    source, with no scoring. A section that is absent means that source was not available this time.
-    Times are UTC+8.
+    source, with no scoring. A section or field that is absent means that source was not available or could
+    not be worked out this time. Times are UTC+8.
     - asOf: when this snapshot was collected (it is cached for up to a minute)
     - lastPrice; atr is the 5m atr14; other timeframes are in `indicators`
     - price_change: {5m,15m,30m,1h,4h,24h} percent change per window
@@ -69,11 +69,17 @@ tool:
       count. Binance only; its liquidation stream is sampled, not complete, so the amounts are a lower
       bound and fall further short the faster the market moves; only for coins the platform collects liquidations for
     - futuresBookTop5 / spotBookTop5: total bid quantity and ask quantity (coins) over the top 5 levels
-    - trades3m: taker buy and taker sell notional (USDT) over the last 3 minutes, how much of each came from
-      single trades above largeThresholdUsd (the same threshold for every coin), and the trade count;
-      only for coins the platform streams trades for
-    - spotPerpBasisBps: perp premium over spot in basis points; positive = perp trading rich
-    - fearGreed: "value(label)", 0 = extreme fear, 100 = extreme greed
+    - trades: taker buy and taker sell notional (USDT) over the last windowSeconds seconds (takerBuyUsd /
+      takerSellUsd), how much of each came from single trades above largeThresholdUsd (largeBuyUsd /
+      largeSellUsd), and the trade count; only for coins the platform streams trades for. By default
+      180 seconds and 50,000 USDT (the same threshold for every coin), cached with the snapshot; pass
+      tradesWindowSeconds (30-1800) and largeTradeUsd (1000-10000000) for another window or threshold,
+      and the section is then worked out on the spot with its own asOf. The platform keeps only about the last
+      30,000 trades per coin, so in a busy market they do not reach back the whole window; windowSeconds is the
+      number of seconds actually covered this time
+    - spotPerpBasisBps: perp premium over spot in basis points; positive = perp trading rich; absent when the
+      coin has no spot price
+    - fearGreed: the Fear & Greed Index (alternative.me), 0-100, 0 = most fearful; absent when it was not available
     - qualityFlags: each NO_* names an input that is missing
     To see how open interest and the ratios moved over time, use derivatives_history.
 
@@ -81,6 +87,7 @@ tool:
     Get option implied-volatility context for a crypto symbol from Deribit.
     Coverage: BTC/ETH have the DVOL index plus ATM IV; SOL/XRP have ATM IV only
     (USDC-settled options, no DVOL); other symbols have no option data.
+    - asOf: when this option data was collected (UTC+8; collected together with market_snapshot's, cached for up to a minute)
     - dvolIndex: Deribit's 30-day implied volatility index (annualized %), present only for BTC/ETH
     - expiries: every expiry more than a day away, nearest first, one row each; empty for a symbol
       with no options. expiry = settlement time (UTC+8); daysToExpiry = days left until then;
@@ -90,14 +97,16 @@ tool:
 
   funding_history: |-
     Get recent funding rate history (last 30 settlements; the interval is per contract, 8h for
-    most, 4h or 1h for some) plus the next funding time and current mark price for a crypto
-    perpetual symbol; times are UTC+8. Rates are raw decimals per settlement: 0.0001 = 0.01%.
-    A positive rate means longs pay shorts, a negative one the reverse.
+    most, 4h or 1h for some) plus the next funding time and the mark price for a crypto
+    perpetual symbol; markPriceTime is when that mark price was taken (when a fresh one can't be
+    fetched, the one from up to 15 minutes ago is given). Times are UTC+8. Rates are raw decimals per
+    settlement: 0.0001 = 0.01%. A positive rate means longs pay shorts, a negative one the reverse.
 
   orderbook_depth: |-
     The futures order book of a perpetual symbol, merged by one price step: up to 10 rows per
     side from the best price outward. Only the perpetuals listed on this platform have one; any other
     symbol comes back unavailable.
+    - asOf: when the latest frame of this book was received (UTC+8; a book not updated for 2 seconds comes back unavailable)
     - bestBid / bestAsk: the unmerged best bid and best ask
     - step: the price step used; steps: the steps available for this symbol (its tick size times 1, 10,
       100, 1000). Without step, the one that keeps 3 significant digits of the price is used (100 for a
@@ -122,9 +131,10 @@ tool:
     `indicators` and `kline_structure` work on closed bars only.
     Optional last (1-192): only the most recent that many rows; omit for all 192.
     interval: 5m/15m/1h/4h/1d — 192 bars span 16h / 2d / 8d / 32d / 192d respectively.
-    Optional endTime ("yyyy-MM-dd HH:mm", UTC+8) ends the window at that past moment instead of now
-    (the bar containing it is the last one) — for a specific day or the stretch around an event.
-    The three tools called with the same endTime still read one shared window.
+    Optional endTime ("yyyy-MM-dd HH:mm", UTC+8) makes the window the 192 bars that had closed by that
+    moment instead of now; the bar containing that moment is left out and every row is complete — for a
+    specific day or the stretch around an event. The three tools called with the same endTime still read
+    one shared window.
     This is the only tool that gives you every bar — `kline_structure` carries raw candles
     too, but only the recent ones and those around each key point.
     If you also call `kline_structure` on the same symbol+interval, pass
@@ -134,39 +144,40 @@ tool:
     Get the full classic technical indicator set for a crypto perpetual symbol, computed
     on the requested interval (5m/15m/1h/4h/1d) over the closed candles of the same 192-bar
     window `klines` returns. The still-forming candle is left out, so "last bar" below always
-    means the bar that just closed. With endTime the window ends at that past moment instead
-    (the same window `klines` gives for the same endTime). Fields:
-    ma7/ma25/ma99 + ema12/ema20/ema26 (moving averages); ma_alignment: 1 = MA7>MA25>MA99 bullish
-    stacking, -1 = bearish stacking, 0 = tangled;
-    rsi14 + rsi14_trend;
-    macd_dif/dea/hist + macd_hist_trend; macd_cross appears only when a golden/death
-    cross happened on the last bar, otherwise the field is absent;
+    means the bar that just closed. With endTime the window is the bars that had closed by that past
+    moment instead (the same window `klines` gives for the same endTime). Every field is a number:
+    time (the last bar's open time, UTC+8);
+    ma7/ma25/ma99 + ema12/ema20/ema26 (moving averages);
+    rsi14;
+    macd_dif/dea/hist (absent when there are too few bars to work them out);
     boll_upper/mid/lower + boll_pb (%B on a 0-100 scale: >100 closed above the upper band, <0 below
     the lower band, 50 at the middle) + boll_bandwidth ((upper-lower)/mid*100);
     atr14 (Wilder RMA volatility);
     kdj_k/d/j; adx + plus_di/minus_di;
-    obv/obv_ma20/obv_trend + volume_ma20/volume_ratio (volume_ratio = last bar
-    volume / 20-bar average);
-    close_trend. Every *_trend field is one of rising_5 (5 consecutive rises), falling_5, mostly_up,
-    mostly_down, sideways.
+    obv/obv_ma20 + volume_ma20/volume_ratio (volume_ratio = last bar volume / 20-bar average).
     With series (1-48) the reply also carries a series block: the close and the indicator values on each of
     that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
-    (that candle's close) plus one column per indicator, oldest first. Of the indicators only the numeric
-    fields are in it: the *_trend fields, ma_alignment and macd_cross are not; with fields it carries only
-    the columns named there; naming a label field is not an error, it is just not in the series; any other
-    unknown name returns an error listing the available ones. Each candle is computed on the part of the window up to
+    (that candle's close) plus one column per indicator, oldest first. With fields it carries only the
+    columns named there; an unknown name returns an error listing the available ones. Each candle is computed on the part of the window up to
     and including it, so earlier points use fewer candles (144 at the least), and long-memory indicators such
     as ATR and ADX differ slightly from a single query ending at that candle via endTime.
 
   kline_structure: |-
     Structural summary of the closed candles in the same 192-bar window that `klines`
-    returns — path, swing points, price and volume over three equal segments, volume-by-price (volume shelves)
-    and key levels, computed for you. The
+    returns — path, swing points, price and volume over equal segments, volume-by-price (volume shelves),
+    where the close sits against moving averages, and key levels, computed for you. The
     still-forming last row of `klines` is left out. Neutral facts only: no trend or
-    reversal calls, that judgement is yours. With endTime the window ends at that past moment
-    instead (the same window `klines` gives for the same endTime).
+    reversal calls, that judgement is yours. With endTime the window is the bars that had closed by that
+    past moment instead (the same window `klines` gives for the same endTime).
+    The calculation parameters can all be passed, defaults otherwise: swingWindow swing half-window (default 6),
+    lastN recent bars (default 20), equalSegments how many equal segments (1-12, default 3), focusRadius bars on
+    each side of a key point in focus_bars (0-10, default 3), topVolumeBars how many highest-volume bars to list
+    (1-30, default 8), maPeriods moving-average periods (1 to 4, each 2-180, default [20, 60]), atrPeriod ATR period
+    (2-100, default 14), volBinCount how many bins the volume profile has (1-96, default 24), volBinTop how many of
+    the heaviest bins to return (default 8), recentSwingLevels how many recent swing highs and lows (1-20, default 5).
     Read these before using the numbers:
-    - atr14 is Wilder RMA — the exact same value the `indicators` tool reports. avg_tr_* is a
+    - atr14 is Wilder RMA — the exact same value the `indicators` tool reports; with another atrPeriod the field
+      names follow it (atr20, avg_tr_20). avg_tr_* is a
       plain arithmetic mean of True Range: shorter memory, tracks current volatility, and is
       NOT ATR. Never mix the two.
     - swings are local extremes over ±swingWindow bars. The last swingWindow bars can never
@@ -216,8 +227,9 @@ tool:
   # ---- Hyperliquid whale positions (shared by the chat main agent and trader wake-ups): the Coin page's latest snapshot, buckets trimmed to the largest few ----
   whale_positions: |-
     Hyperliquid whale positions for a crypto symbol (BTC / ETH / SOL / XRP / DOGE only): the large
-    leveraged perp positions of a daily-qualified address pool (accounts worth >= $1M or holding a
-    >= $1M position; poolSize = addresses in the pool), snapshotted every 10 minutes (observedAt, UTC+8).
+    leveraged perp positions of a daily-qualified address pool (accounts worth >= $1M, or holding a
+    position of >= $100k notional in one of these five coins; at most 10 positions, no vaults, up to 1000
+    addresses; poolSize = addresses in the pool), snapshotted every 10 minutes (observedAt, UTC+8).
     Only positions >= $100k count. On-chain Hyperliquid data, not Binance.
     - price: Hyperliquid mark price at the snapshot
     - long / short: count = addresses on that side; notional = total position value USD; wavgEntry =
@@ -261,9 +273,24 @@ tool:
       Bitcoin ETFs only; ETH ETF flows are not included.
     - stablecoins: USD-pegged stablecoin circulating supply (DefiLlama). total = all USD stablecoins,
       usdt / usdc each: mcapMusd = current supply, change7dMusd / change30dMusd = change vs 7 / 30
-      days ago. Net issuance = fiat entering crypto, net redemption = leaving.
+      days ago. Net issuance = fiat entering crypto, net redemption = leaving. fetchedAt = when this was
+      fetched (UTC+8; when a fresh one can't be fetched, data up to a day old is given and this is then its time).
     A part that could not be fetched is listed in `unavailable`. attribution is the ETF data's
     source line.
+
+  # ---- Price reach (trader wake-ups): counts on locally stored closed 5m candles, same algorithm as the "reach" row of [Recent price action] ----
+  price_reach: |-
+    Uses the closed 5m candles stored locally by the platform. Over the last lookbackDays days (default 7, 1-30), starting
+    from any 5m close, counts the share of starts where price went up, and went down, by a given distance within the
+    next `hours` hours (default 4, 1-72).
+    Give the distance one of two ways: distancePct as a percent (0.05-50), or atrMultiple as a multiple of the 1h ATR14
+    (0.1-20; 1x when neither is passed). An ATR multiple is turned into a percent with the latest closed 5m close, and
+    each start measures that percent from its own close; passing both is rejected.
+    Returns: from / to = the span of candles used (Singapore time); distancePct = the distance actually used, plus
+    atrMultiple, atr1h and lastClose when an ATR multiple was passed; starts = the number of starts (only those with no
+    candle missing after them count); upPct / downPct = the share (%) of starts whose high within `hours` reached
+    start close × (1 + distance), and whose low reached start close × (1 - distance). available=false when no 5m
+    candles are stored for the symbol.
 
   # ---- The trader read-only profile tools (held by the chat main agent; userId baked in at leaf build) ----
   trader_list: |-
@@ -344,8 +371,8 @@ tool:
     position margin and pending-order reservations), wallet balance, open positions (with id,
     side, quantity, entry price, leverage, unrealized PnL, liquidation price, current
     stop-loss/take-profit), pending limit orders, and the watch conditions still armed (whose
-    price is watched, which symbol it was set for, the condition, the note, and for one with a standing
-    order the action the platform takes when it hits). This same state is
+    price is watched, which symbol it was set for, the condition, the note, for one with a standing
+    order the action the platform takes when it hits, and falsifies on one flagged as a falsification line). This same state is
     already injected into your opening message every round (the [Account] block and the commitments
     block). Use it to confirm changes after your trades, fills that occurred while you were checking
     data, or changes another round made to the account.
@@ -454,6 +481,11 @@ tool:
     symbol has no condition armed. After CLOSE you are woken. If the action cannot be carried out (the
     position or order is gone, the stop would loosen or sit on the wrong side of the price) you are woken
     with the reason.
+    falsifies: true says this condition is the falsification line of your current view on the symbol it belongs
+    to. When it fires it still wakes the round that handles only that symbol, and the opening's question becomes a
+    review of the view first; the hit time goes into that symbol's view check, [Your commitments] marks it as a
+    falsification line, and its row in get_account's watches carries falsifies. When you re-set the list and want
+    to keep it, pass falsifies again; without it the condition becomes an ordinary watch condition.
 
   # Behaviour analysis: one call = 7 internal data endpoints + one large deep-model call. Same shape
   # as run_deep_analysis; only the trigger phrases follow the language.

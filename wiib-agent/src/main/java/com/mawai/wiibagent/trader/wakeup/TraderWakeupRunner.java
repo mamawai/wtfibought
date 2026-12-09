@@ -19,6 +19,7 @@ import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TraderModelFactory;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.AccountGates;
 import com.mawai.wiibagent.trader.trade.EntryContext;
@@ -117,6 +118,8 @@ public class TraderWakeupRunner {
     private final BinanceProperties binanceProperties;
     /** 预案执行器：醒来先等这个 trader 手上的预案做完 */
     private final PresetExecutor presets;
+    /** 结论里各币的看法行落库 */
+    private final TraderViews views;
 
     /** 墙钟注入点：预算计算要可测（测试里把"现在"钉在边界附近） */
     LongSupplier nowMs = System::currentTimeMillis;
@@ -215,6 +218,7 @@ public class TraderWakeupRunner {
             run.end(decision.getId()); // insert后发run_end，目的是为了能够被查询到
             clearFailures(trader);
             recordCitations(trader, decision);
+            recordViews(trader, decision);
             // 这一轮成功了，开场白里念过的、中途插进来的盯盘命中，和报过的事件行，才算告诉过模型
             watchStore.markWoken(prepared.watchHits());
             unreported.clear(trader.getId(), prepared.reportedEvents());
@@ -368,6 +372,15 @@ public class TraderWakeupRunner {
             ledger.recordCitations(trader.getId(), trader.getRoundNo(), ids, opened);
         } catch (Exception e) {
             log.warn("[Trader] 账本引用计数失败 traderId={} msg={}", trader.getId(), e.toString());
+        }
+    }
+
+    /** 结论块里各币段的看法行落库，写下时刻是决策行落库这一刻；记不上只 warn */
+    private void recordViews(AiTrader trader, AiTraderDecision decision) {
+        try {
+            views.record(trader, decision, nowMs.getAsLong());
+        } catch (Exception e) {
+            log.warn("[Trader] 看法落库失败 traderId={} msg={}", trader.getId(), e.toString());
         }
     }
 

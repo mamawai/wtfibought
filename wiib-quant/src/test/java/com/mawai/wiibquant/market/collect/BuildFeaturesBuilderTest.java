@@ -19,6 +19,7 @@ class BuildFeaturesBuilderTest {
 
     // ---- buildFeatures: 空输入的输出形状 ----
 
+    /** 什么都没取到：形状照旧，缺的打质量标记，基差和恐贪指数是空的，不拿 0 冒充 */
     @Test
     void emptyRawDataKeepsOutputShape() {
         BuildFeaturesBuilder builder = new BuildFeaturesBuilder(null, KlineInterval.M1);
@@ -29,7 +30,9 @@ class BuildFeaturesBuilderTest {
         FeatureSnapshot snapshot = (FeatureSnapshot) result.get("feature_snapshot");
         assertThat(snapshot.symbol()).isEqualTo("BTCUSDT");
         assertThat(snapshot.qualityFlags())
-                .contains("NO_INDICATORS", "NO_PRICE", "PARTIAL_KLINE_DATA", "NO_AGG_TRADE");
+                .contains("NO_INDICATORS", "NO_PRICE", "PARTIAL_KLINE_DATA", "NO_AGG_TRADE", "NO_FEAR_GREED");
+        assertThat(snapshot.spotPerpBasisBps()).isNull();
+        assertThat(snapshot.fearGreedIndex()).isNull();
     }
 
     // ---- calcBasisBps: 期现基差 ----
@@ -38,30 +41,17 @@ class BuildFeaturesBuilderTest {
     void basisBpsPositiveWhenFuturesAboveSpot() {
         assertThat(BuildFeaturesBuilder.calcBasisBps(new BigDecimal("10100"), new BigDecimal("10000")))
                 .isEqualTo(100.0);
-        assertThat(BuildFeaturesBuilder.calcBasisBps(null, new BigDecimal("10000"))).isZero();
-        assertThat(BuildFeaturesBuilder.calcBasisBps(new BigDecimal("10100"), BigDecimal.ZERO)).isZero();
+        assertThat(BuildFeaturesBuilder.calcBasisBps(null, new BigDecimal("10000"))).isNull();
+        assertThat(BuildFeaturesBuilder.calcBasisBps(new BigDecimal("10100"), BigDecimal.ZERO)).isNull();
     }
 
-    // ---- calcFearGreed / mapFearGreedLabel ----
+    // ---- calcFearGreed ----
 
     @Test
     void fearGreedParsesAlternativeMePayload() {
         assertThat(BuildFeaturesBuilder.calcFearGreed("{\"data\":[{\"value\":73}]}")).isEqualTo(73);
-        assertThat(BuildFeaturesBuilder.calcFearGreed("{}")).isEqualTo(-1);
-        assertThat(BuildFeaturesBuilder.calcFearGreed(null)).isEqualTo(-1);
-    }
-
-    @Test
-    void fearGreedLabelBoundaries() {
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(-1)).isEqualTo("UNKNOWN");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(24)).isEqualTo("EXTREME_FEAR");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(25)).isEqualTo("FEAR");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(44)).isEqualTo("FEAR");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(45)).isEqualTo("NEUTRAL");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(55)).isEqualTo("NEUTRAL");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(56)).isEqualTo("GREED");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(74)).isEqualTo("GREED");
-        assertThat(BuildFeaturesBuilder.mapFearGreedLabel(75)).isEqualTo("EXTREME_GREED");
+        assertThat(BuildFeaturesBuilder.calcFearGreed("{}")).isNull();
+        assertThat(BuildFeaturesBuilder.calcFearGreed(null)).isNull();
     }
 
     // ---- parseOptionIv: 距交割不足一天的到期日不参与 ----

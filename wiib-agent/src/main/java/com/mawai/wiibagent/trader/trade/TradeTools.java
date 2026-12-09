@@ -298,6 +298,10 @@ public class TradeTools {
             if (w.getActionJson() != null) {
                 row.set("action", MAPPER.readTree(w.getActionJson()));
             }
+            // 证伪线的标记也给：set_watch 是整组替换，它要原样带回来才不会丢
+            if (Boolean.TRUE.equals(w.getFalsifies())) {
+                row.put("falsifies", true);
+            }
         }
         seen.look(positions, pending, lastActionNo);
         seen.lookWatches(armed);

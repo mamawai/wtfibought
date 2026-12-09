@@ -11,6 +11,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
@@ -19,16 +20,21 @@ import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.learning.ExperienceOpParser;
 import com.mawai.wiibagent.learning.ReviewMaterialAssembler;
+import com.mawai.wiibagent.learning.Ruler;
+import com.mawai.wiibagent.learning.WatchRounds;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradeRecordService;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -69,6 +75,7 @@ class PromptI18nTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTrader.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderDecision.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderPlan.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderView.class);
     }
 
     private final PromptCatalog prompts = new PromptCatalog();
@@ -120,6 +127,8 @@ class PromptI18nTest {
         assertNoCjk("英文本批单子", m.casesBlock());
         assertNoCjk("英文行情", m.marketBlock());
         assertNoCjk("英文账本", m.ledgerBlock());
+        assertNoCjk("英文看法对账", m.viewBlock());
+        assertThat(m.viewBlock()).startsWith("[VIEW CHECK]").contains("- BTCUSDT ").contains(" bullish 1 times");
         // 单笔复盘正文和它的归类都进了素材
         assertThat(m.casesBlock()).contains("  Debrief (written 24h after the close):\n    Path: ran straight to the target\n");
         assertThat(m.ledgerBlock()).contains("This batch's trades the debriefs sorted here: UNDER [1] BTCUSDT LONG BREAKOUT ");
@@ -186,6 +195,7 @@ class PromptI18nTest {
                 "tool.market_snapshot", "tool.option_iv", "tool.funding_history", "tool.orderbook_depth",
                 "tool.klines", "tool.indicators", "tool.kline_structure", "tool.derivatives_history",
                 "tool.econ_calendar", "tool.whale_positions", "tool.cross_asset_snapshot", "tool.fund_flows",
+                "tool.price_reach",
                 "tool.trader_list", "tool.trader_overview", "tool.trader_positions", "tool.trader_decisions",
                 "tool.trader_plans", "tool.trader_trades",
                 "tool.wake_trader", "tool.review_trader_now", "tool.leave_note_to_trader",
@@ -291,8 +301,8 @@ class PromptI18nTest {
                 .as("④ 主人指令放模板之后并明示优先级").isGreaterThan(full.indexOf("收尾：最后必须"));
         assertThat(full).contains("听主人的").contains("不在可覆盖范围");
         assertThat(full).as("③ 固定收尾格式本体：系统强制块，按真实币种生成段头")
-                .contains("固定收尾格式（系统强制").contains("\n[本轮结论]\n").contains("\n[BTCUSDT]\n判断：")
-                .contains("动作：").contains("等待：");
+                .contains("固定收尾格式（系统强制").contains("\n[本轮结论]\n").contains("\n[BTCUSDT]\n看法：")
+                .contains("判断：").contains("动作：").contains("等待：");
         assertThat(full).as("⑤ 留言不进 system（模板正文提到「主人的留言」是开场白清单，段头才是注入痕迹）").doesNotContain("————— 主人的留言").doesNotContain("今晚有 CPI");
         assertThat(assembler.ownerNoteBlock(t, AgentLang.ZH))
                 .contains("今晚有 CPI").contains("本次之后还会出现 1 次")
@@ -406,6 +416,7 @@ class PromptI18nTest {
                 "tool.market_snapshot", "tool.option_iv", "tool.funding_history", "tool.orderbook_depth",
                 "tool.klines", "tool.indicators", "tool.kline_structure", "tool.derivatives_history",
                 "tool.econ_calendar", "tool.whale_positions", "tool.cross_asset_snapshot", "tool.fund_flows",
+                "tool.price_reach",
                 "tool.trader_list", "tool.trader_overview", "tool.trader_positions", "tool.trader_decisions",
                 "tool.trader_plans", "tool.trader_trades",
                 "tool.wake_trader", "tool.review_trader_now", "tool.leave_note_to_trader",
@@ -677,9 +688,23 @@ class PromptI18nTest {
         AiTrader t = enTrader();
         t.setSymbols("BTCUSDT");
         CaseFileBuilder caseFiles = new CaseFileBuilder(store);
+        PlayStatsAssembler playStats = new PlayStatsAssembler(sim, planMapper, prompts, caseFiles);
+        TraderWatchStore watchStore = mock(TraderWatchStore.class);
+        WatchRounds watchRounds = new WatchRounds(decisionMapper);
+        // 窗口里写过一条看法：看法对账块也走英文
+        AiTraderViewMapper viewMapper = mock(AiTraderViewMapper.class);
+        AiTraderView view = new AiTraderView();
+        view.setSymbol("BTCUSDT");
+        view.setWrittenAt(FROM + 3600_000);
+        view.setDir4h(AiTraderView.UP);
+        view.setDir24h(AiTraderView.DOWN);
+        view.setRegime(AiTraderView.TRENDING);
+        when(viewMapper.selectList(any())).thenReturn(List.of(view));
+        TraderViews views = new TraderViews(viewMapper, new DecisionText(prompts), store, watchStore, prompts);
         return new ReviewMaterialAssembler(decisionMapper, planMapper, sim, prompts, caseFiles, new CaseFileRenderer(prompts),
-                ledger, new PlayStatsAssembler(sim, planMapper, prompts, caseFiles), mock(TraderWatchStore.class), new DecisionText(prompts),
-                new ExperienceOpParser(prompts), mock(TradeRecordService.class))
+                ledger, playStats, watchStore, new DecisionText(prompts),
+                new ExperienceOpParser(prompts), mock(TradeRecordService.class), watchRounds,
+                new Ruler(playStats, watchStore, mock(TraderPlanStore.class), watchRounds, prompts, views), views)
                 .assemble(t, FROM, TO, AgentLang.EN);
     }
 

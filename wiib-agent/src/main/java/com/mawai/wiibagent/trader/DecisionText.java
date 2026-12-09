@@ -2,6 +2,7 @@ package com.mawai.wiibagent.trader;
 
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.trade.TradeActions;
@@ -11,13 +12,18 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -121,6 +127,55 @@ public class DecisionText {
                 .filter(s -> symbol.equals(s.symbol()))
                 .map(s -> s.body().strip().replaceAll("\\s+", " "))
                 .findFirst().orElse(null);
+    }
+
+    /** 结论段里的看法行：4h、24h 方向（UP / DOWN / UNSURE）、行情类型（TRENDING / RANGING / UNSURE），没写或认不出的项为 null */
+    public record View(String dir4h, String dir24h, String regime) {
+    }
+
+    /** 看法行里 4h、24h 两个周期的写法；4h 前面不能紧挨着数字，免得把 24h 认成 4h */
+    private static final String H4 = "(?<![0-9])4h";
+    private static final String H24 = "24h";
+
+    /**
+     * 一个币段里的看法行，两门语言的标记都认：先认出看法行，再在行里找 4h、24h 后面跟的方向词，和「行情」后面跟的行情类型词。
+     * 没有看法行、或一项都认不出给 null
+     */
+    public View view(String segmentBody) {
+        for (AgentLang lang : AgentLang.values()) {
+            Matcher line = Pattern.compile("(?m)^\\s*" + Pattern.quote(prompts.get(lang, "trader.mark.view")) + "\\s*[:：]\\s*(.+?)\\s*$")
+                    .matcher(segmentBody);
+            if (!line.find()) {
+                continue;
+            }
+            String text = line.group(1);
+            View v = new View(word(text, H4, "trader.mark.viewDir.", DIRS, lang), word(text, H24, "trader.mark.viewDir.", DIRS, lang),
+                    word(text, Pattern.quote(prompts.get(lang, "trader.mark.viewMarket")), "trader.mark.viewRegime.", REGIMES, lang));
+            return v.dir4h() == null && v.dir24h() == null && v.regime() == null ? null : v;
+        }
+        return null;
+    }
+
+    /** 方向词、行情类型词在词表里的 key 尾巴 → 落库的值 */
+    private static final Map<String, String> DIRS = Map.of(
+            "up", AiTraderView.UP, "down", AiTraderView.DOWN, "unsure", AiTraderView.UNSURE);
+    private static final Map<String, String> REGIMES = Map.of(
+            "trending", AiTraderView.TRENDING, "ranging", AiTraderView.RANGING, "unsure", AiTraderView.UNSURE);
+
+    /**
+     * prefix（4h、24h、「行情」）后面紧跟着的那个词，认出来给落库的值；没有给 null。
+     * 方向的「不确定」和行情类型的「说不准」写在哪一项里都认
+     */
+    private String word(String text, String prefix, String keyPrefix, Map<String, String> codes, AgentLang lang) {
+        Map<String, String> byWord = new HashMap<>();
+        codes.forEach((key, code) -> byWord.put(prompts.get(lang, keyPrefix + key).toLowerCase(Locale.ROOT), code));
+        for (String unsure : List.of("trader.mark.viewDir.unsure", "trader.mark.viewRegime.unsure")) {
+            byWord.put(prompts.get(lang, unsure).toLowerCase(Locale.ROOT), AiTraderView.UNSURE);
+        }
+        String words = byWord.keySet().stream().sorted(Comparator.comparing(String::length).reversed())
+                .map(Pattern::quote).collect(Collectors.joining("|"));
+        Matcher m = Pattern.compile("(?i)" + prefix + "\\s*[:：]?\\s*(" + words + ")").matcher(text);
+        return m.find() ? byWord.get(m.group(1).toLowerCase(Locale.ROOT)) : null;
     }
 
     /** 账本编号的写法：#后面跟数字 */

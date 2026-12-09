@@ -101,14 +101,13 @@ public final class BuildFeaturesBuilder {
         // 3. 最新价格与现货-合约基差
         BigDecimal lastPrice = extractLastPrice(tickerMap.get(symbol), closesByInterval);
         BigDecimal spotLastPrice = extractLastPrice(spotTickerMap.get(symbol), Map.of());
-        double spotPerpBasisBps = calcBasisBps(lastPrice, spotLastPrice);
+        Double spotPerpBasisBps = calcBasisBps(lastPrice, spotLastPrice);
 
         // 4. 衍生品与微结构的原始读数
         ObjectNode readings = MarketReadings.build(symbol, rawData, orderFlowAggregator, nowMs);
 
         // 5. 恐惧贪婪指数
-        int fearGreedIndex = calcFearGreed(fearGreedData);
-        String fearGreedLabel = mapFearGreedLabel(fearGreedIndex);
+        Integer fearGreedIndex = calcFearGreed(fearGreedData);
 
         // 6. 决策周期的 ATR
         BigDecimal atr = extractAtr(indicatorsByTf, decisionIntervalSupplier.get().getCode());
@@ -137,9 +136,9 @@ public final class BuildFeaturesBuilder {
         if (!longShortRatioMap.containsKey(symbol)) qualityFlags.add("NO_LONG_SHORT_RATIO");
         if (!topTraderPositionMap.containsKey(symbol)) qualityFlags.add("NO_TOP_TRADER");
         if (!takerLongShortMap.containsKey(symbol)) qualityFlags.add("NO_TAKER_LSR");
-        if (fearGreedIndex < 0) qualityFlags.add("NO_FEAR_GREED");
+        if (fearGreedIndex == null) qualityFlags.add("NO_FEAR_GREED");
         if (!oiHistMap.containsKey(symbol)) qualityFlags.add("NO_OI_HISTORY");
-        if (!readings.has("trades3m")) {
+        if (!readings.has("trades")) {
             qualityFlags.add("NO_AGG_TRADE");
         } else {
             long lastTrade = orderFlowAggregator.getLastUpdateMs(symbol);
@@ -156,7 +155,7 @@ public final class BuildFeaturesBuilder {
 
         FeatureSnapshot snapshot = new FeatureSnapshot(symbol, LocalDateTime.now(), lastPrice,
                 indicatorsByTf, priceChanges, spotPerpBasisBps,
-                fearGreedIndex, fearGreedLabel, atr,
+                fearGreedIndex, atr,
                 dvolIndex, atmIv, ivSkew25d, ivTermSlope, qualityFlags);
         log.info("[Q2.4] build_features完成 price={} qualityFlags={} 耗时{}ms",
                 lastPrice, qualityFlags, System.currentTimeMillis() - startMs);
@@ -186,8 +185,9 @@ public final class BuildFeaturesBuilder {
                 ? klines.subList(0, klines.size() - 1) : klines;
     }
 
-    static double calcBasisBps(BigDecimal futuresPrice, BigDecimal spotPrice) {
-        if (futuresPrice == null || spotPrice == null || spotPrice.signum() <= 0) return 0;
+    /** 合约相对现货的基差（基点）；哪一边没有价算不出，给 null */
+    static Double calcBasisBps(BigDecimal futuresPrice, BigDecimal spotPrice) {
+        if (futuresPrice == null || spotPrice == null || spotPrice.signum() <= 0) return null;
         return futuresPrice.subtract(spotPrice)
                 .multiply(BigDecimal.valueOf(10000))
                 .divide(spotPrice, 2, java.math.RoundingMode.HALF_UP)
@@ -219,27 +219,18 @@ public final class BuildFeaturesBuilder {
     }
 
     /**
-     * 恐惧贪婪指数解析。返回当前值(0-100)，失败返回-1。
+     * 恐惧贪婪指数解析。返回当前值(0-100)，没取到或解析失败返回 null。
      */
-    static int calcFearGreed(String fearGreedJson) {
-        if (fearGreedJson == null || fearGreedJson.isBlank() || "{}".equals(fearGreedJson)) return -1;
+    static Integer calcFearGreed(String fearGreedJson) {
+        if (fearGreedJson == null || fearGreedJson.isBlank() || "{}".equals(fearGreedJson)) return null;
         try {
             JsonNode data = MAPPER.readValue(fearGreedJson, ObjectNode.class).path("data");
-            if (data.isEmpty()) return -1;
-            return data.get(0).path("value").asInt(0);
+            if (data.isEmpty() || !data.get(0).has("value")) return null;
+            return data.get(0).path("value").asInt();
         } catch (Exception e) {
             log.warn("[Q2] 恐惧贪婪指数解析失败: {}", e.getMessage());
-            return -1;
+            return null;
         }
-    }
-
-    static String mapFearGreedLabel(int index) {
-        if (index < 0) return "UNKNOWN";
-        if (index <= 24) return "EXTREME_FEAR";
-        if (index <= 44) return "FEAR";
-        if (index <= 55) return "NEUTRAL";
-        if (index <= 74) return "GREED";
-        return "EXTREME_GREED";
     }
 
     /**

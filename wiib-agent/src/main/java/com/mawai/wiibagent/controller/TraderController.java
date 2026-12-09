@@ -22,6 +22,7 @@ import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.learning.ExperienceLedger;
+import com.mawai.wiibagent.learning.Ruler;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.llm.SseChannel;
 import com.mawai.wiibquant.external.sim.SimTradeApi;
@@ -36,6 +37,7 @@ import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.wakeup.TraderLiveHub;
 import com.mawai.wiibagent.trader.wakeup.TraderScheduler;
+import com.mawai.wiibagent.trader.wakeup.VolatilitySentinel;
 import com.mawai.wiibagent.trader.wakeup.WakeIntervals;
 import com.mawai.wiibagent.trader.wakeup.WakeWindow;
 import io.swagger.v3.oas.annotations.Operation;
@@ -94,6 +96,8 @@ public class TraderController {
     private final ExperienceLedger ledger;
     private final TraderScheduler scheduler;
     private final TraderWatchStore watchStore;
+    private final Ruler ruler;
+    private final VolatilitySentinel volatilitySentinel;
 
     // ========== 我的 trader ==========
 
@@ -176,6 +180,13 @@ public class TraderController {
         // 收尾格式块一并带上：它是系统强制的，预览里不露面用户就不知道自己被强制了什么
         AgentLang lang = userLangResolver.of(userId);
         return Result.ok(promptAssembler.templatePreview(lang, interval, symbols, cfg, windowText));
+    }
+
+    /** 配置页的警报一节按它算每个币的生效阈值（基准 × 灵敏度系数） */
+    @GetMapping("/alert-thresholds")
+    @Operation(summary = "波动警报各币现在的基准阈值%（每天按最近 14 天的 5m K 线重算，算不出的用兜底）")
+    public Result<Map<String, BigDecimal>> alertThresholds() {
+        return Result.ok(volatilitySentinel.baseThresholds());
     }
 
     /** 按用户的 agent 语言取，与模板预览同一门，不跟界面语言 */
@@ -431,6 +442,18 @@ public class TraderController {
         }
         ledger.writeMemory(t, userLangResolver.of(userId));
         return Result.ok(null);
+    }
+
+    // ========== 尺子（主人看） ==========
+
+    @GetMapping("/{id}/ruler")
+    @Operation(summary = "我的 trader 的尺子（仅主人；代码按本局配上计划的已平仓位算：开仓后 4h/24h 方向对错与随便选的期望、行情三档、止损、盯盘按方向、亏损后再开；另带本局写下的看法对账）")
+    public Result<Ruler.Report> ruler(@CurrentUserId long userId, @PathVariable long id) {
+        AiTrader t = traderService.owned(userId, id);
+        if (t == null) {
+            return Result.fail(messages.get("trader.notFound"));
+        }
+        return Result.ok(ruler.measure(t));
     }
 
     // ========== 动作面板（留言 / 手动唤醒 / 点播复盘） ==========

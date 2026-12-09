@@ -100,18 +100,20 @@ class MarketReadingsTest {
         assertThat(r.path("futuresBookTop5").toString()).isEqualTo("{\"bidQty\":5,\"askQty\":2.5}");
     }
 
+    /** 默认窗口 180 秒、大单门槛 5 万，回包写明窗口和门槛；不到 10 笔整段不出 */
     @Test
     void tradesGiveRawAmountsAndNeedEnoughPrints() {
         OrderFlowAggregator flow = mock(OrderFlowAggregator.class);
         when(flow.hasData("ETHUSDT")).thenReturn(true);
-        when(flow.getMetrics("ETHUSDT", 180)).thenReturn(new OrderFlowAggregator.Metrics(120000.4, 80000.6, 60000, 0, 42));
+        // 留着的成交只盖住了 150 秒：回包写的是实际盖住的
+        when(flow.getMetrics("ETHUSDT", 180, 50_000)).thenReturn(new OrderFlowAggregator.Metrics(120000.4, 80000.6, 60000, 0, 42, 150));
 
         ObjectNode r = MarketReadings.build("ETHUSDT", Map.of(), flow, NOW);
 
-        assertThat(r.path("trades3m").toString()).isEqualTo(
-                "{\"takerBuyUsd\":120000,\"takerSellUsd\":80001,\"largeBuyUsd\":60000,\"largeSellUsd\":0,\"largeThresholdUsd\":50000,\"count\":42}");
+        assertThat(r.path("trades").toString()).isEqualTo("{\"windowSeconds\":150,\"takerBuyUsd\":120000,"
+                + "\"takerSellUsd\":80001,\"largeBuyUsd\":60000,\"largeSellUsd\":0,\"largeThresholdUsd\":50000,\"count\":42}");
 
-        when(flow.getMetrics("ETHUSDT", 180)).thenReturn(new OrderFlowAggregator.Metrics(100, 0, 0, 0, 9));
-        assertThat(MarketReadings.build("ETHUSDT", Map.of(), flow, NOW).has("trades3m")).isFalse();
+        when(flow.getMetrics("ETHUSDT", 180, 50_000)).thenReturn(new OrderFlowAggregator.Metrics(100, 0, 0, 0, 9, 180));
+        assertThat(MarketReadings.build("ETHUSDT", Map.of(), flow, NOW).has("trades")).isFalse();
     }
 }

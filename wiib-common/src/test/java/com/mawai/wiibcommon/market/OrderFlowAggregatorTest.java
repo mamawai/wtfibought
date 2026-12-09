@@ -3,6 +3,7 @@ package com.mawai.wiibcommon.market;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Range;
+import org.springframework.data.redis.connection.Limit;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StreamOperations;
@@ -36,9 +37,32 @@ class OrderFlowAggregatorTest {
         MapRecord<String, Object, Object> bigSell = mapRecord("BTCUSDT", now, 100, 600, "1");
         when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class)))
                 .thenReturn(List.of(buy, sell, bigSell));
+        // Stream 里留着的最早一条在 10 分钟前，够得到 180 秒的窗口起点
+        when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class), any(Limit.class)))
+                .thenReturn(List.of(mapRecord("BTCUSDT", now - 600_000, 100, 1, "0")));
 
         OrderFlowAggregator.Metrics m = agg.getMetrics("BTCUSDT", 180);
-        assertThat(m).isEqualTo(new OrderFlowAggregator.Metrics(100.0, 60200.0, 0.0, 60000.0, 3));
+        assertThat(m).isEqualTo(new OrderFlowAggregator.Metrics(100.0, 60200.0, 0.0, 60000.0, 3, 180));
+        // 门槛另给 100 USDT：200 那笔也算大单，100 那笔正好等于门槛不算
+        assertThat(agg.getMetrics("BTCUSDT", 180, 100))
+                .isEqualTo(new OrderFlowAggregator.Metrics(100.0, 60200.0, 0.0, 60200.0, 3, 180));
+    }
+
+    /** 成交密的时候 Stream 留着的最早一条比窗口起点晚：盖住的秒数从那一条算起 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void reportsTheSecondsActuallyCoveredWhenTheStreamIsShorterThanTheWindow() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        StreamOperations<String, Object, Object> streamOps = mock(StreamOperations.class);
+        when(redisTemplate.opsForStream()).thenReturn(streamOps);
+        OrderFlowAggregator agg = new OrderFlowAggregator(redisTemplate);
+
+        long now = System.currentTimeMillis();
+        MapRecord<String, Object, Object> oldest = mapRecord("BTCUSDT", now - 300_000, 100, 1, "0");
+        when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class))).thenReturn(List.of(oldest));
+        when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class), any(Limit.class))).thenReturn(List.of(oldest));
+
+        assertThat(agg.getMetrics("BTCUSDT", 1800).coveredSeconds()).isBetween(300, 302);
     }
 
     @Test
@@ -55,6 +79,7 @@ class OrderFlowAggregatorTest {
         MapRecord<String, Object, Object> stale = mapRecord("BTCUSDT", now - 120_000, 100, 5, "1");
         when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class)))
                 .thenReturn(List.of(stale, fresh));
+        when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class), any(Limit.class))).thenReturn(List.of(stale));
 
         OrderFlowAggregator.Metrics m = agg.getMetrics("BTCUSDT", 60);
         assertThat(m.tradeCount()).isEqualTo(1);

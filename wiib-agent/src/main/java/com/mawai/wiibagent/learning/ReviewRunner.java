@@ -285,7 +285,7 @@ public class ReviewRunner {
         }
     }
 
-    /** 复盘的用户消息：窗口 + 主人指令 + 战绩 + 论点战绩 + 本批单子 + 行情 + 盯盘布防 + 账本 + 收尾 */
+    /** 复盘的用户消息：窗口 + 主人指令 + 战绩 + 论点战绩 + 尺子 + 本批单子 + 行情 + 盯盘布防 + 账本 + 收尾 */
     // 包私有非 private：输出语言硬收尾那条钉子（PromptMarkParsingTest）要拿成文验它在末尾
     String userPrompt(AiTrader trader, ReviewMaterialAssembler.ReviewMaterial m, long fromMs, long toMs, long nowMs,
                       AgentLang lang) {
@@ -301,6 +301,12 @@ public class ReviewRunner {
         sb.append(m.statsBlock()).append('\n');
         if (!m.playStatsBlock().isBlank()) {
             sb.append(m.playStatsBlock()).append('\n');
+        }
+        if (!m.rulerBlock().isBlank()) {
+            sb.append(m.rulerBlock()).append('\n');
+        }
+        if (!m.viewBlock().isBlank()) {
+            sb.append(m.viewBlock()).append('\n');
         }
         sb.append(m.casesBlock()).append('\n');
         sb.append(m.marketBlock()).append('\n');

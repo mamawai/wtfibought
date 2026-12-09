@@ -9,6 +9,7 @@ import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TradeRecordService;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.toolkit.BeijingTime;
@@ -88,11 +89,13 @@ class ReviewMaterialAssemblerTest {
 
     private final CaseFileBuilder caseFiles = new CaseFileBuilder(historyStore);
     private final TradeRecordService tradeRecords = mock(TradeRecordService.class);
+    /** 尺子块另有 RulerTest、看法对账块另有 TraderViewsTest，这里给空 */
+    private final Ruler ruler = mock(Ruler.class);
 
     private final ReviewMaterialAssembler assembler = new ReviewMaterialAssembler(
             decisionMapper, planMapper, simTradeClient, prompts, caseFiles, new CaseFileRenderer(prompts), ledger,
             new PlayStatsAssembler(simTradeClient, planMapper, prompts, caseFiles), watchStore, new DecisionText(prompts),
-            new ExperienceOpParser(prompts), tradeRecords);
+            new ExperienceOpParser(prompts), tradeRecords, new WatchRounds(decisionMapper), ruler, mock(TraderViews.class));
 
     /** 一笔单子的单笔复盘行：正文两行，加归类段；开跑时刻晚于这里各测试的平仓 */
     private static AiTraderDecision debrief(long positionId, String classifyLines) {
@@ -123,6 +126,7 @@ class ReviewMaterialAssemblerTest {
             0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0);
 
     {
+        when(ruler.block(any(), any())).thenReturn("");
         // 没单独桩的测试，账本是空的
         when(ledger.live(7L, 1)).thenReturn(new ExperienceLedger.Live(List.of(), List.of()));
         // 没单独桩的条目，账都是零

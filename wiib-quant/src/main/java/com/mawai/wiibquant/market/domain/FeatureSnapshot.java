@@ -15,13 +15,11 @@ public record FeatureSnapshot(
         // 多周期价格变化: label → pct
         Map<String, BigDecimal> priceChanges,
 
-        // 合约相对现货的溢价（基点），没有现货价时为 0
-        double spotPerpBasisBps,
+        // 合约相对现货的溢价（基点），没有现货价时为 null
+        Double spotPerpBasisBps,
 
-        // 恐惧贪婪指数: 0=极度恐惧, 100=极度贪婪
-        int fearGreedIndex,
-        // 恐惧贪婪分类: Extreme Fear/Fear/Neutral/Greed/Extreme Greed
-        String fearGreedLabel,
+        // 恐惧贪婪指数: 0=极度恐惧, 100=极度贪婪；没取到为 null
+        Integer fearGreedIndex,
 
         // 决策周期的 ATR14
         BigDecimal atr,
@@ -39,9 +37,6 @@ public record FeatureSnapshot(
         indicatorsByTimeframe = indicatorsByTimeframe == null ? Map.of() : Map.copyOf(indicatorsByTimeframe);
         priceChanges = priceChanges == null ? Map.of() : Map.copyOf(priceChanges);
         qualityFlags = qualityFlags == null ? List.of() : List.copyOf(qualityFlags);
-        if (fearGreedLabel == null) {
-            fearGreedLabel = "UNKNOWN";
-        }
     }
 
     /** @param noData 无数据时的占位文案——调用方按自己的语言/口径给（工具 JSON 给英文，深研判走词表） */

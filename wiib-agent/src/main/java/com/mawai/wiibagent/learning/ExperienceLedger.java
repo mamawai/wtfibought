@@ -949,15 +949,15 @@ public class ExperienceLedger {
     }
 
     /**
-     * 一行（没归类的条目或大类）：规律按方向写照做或违反，引用不符大于 0 才带；执行缺口写碰到几次、做到几次（按开仓那一轮数）。
-     * 数字都是累计
+     * 一行（没归类的条目或大类）：规律按方向写照做或违反，引用不符大于 0 才带；执行缺口写碰到几次、做到几次（按开仓那一轮数），
+     * 和守的、破的单子各几笔、合计多少（按单子数）。数字都是累计
      */
     private String row(String ref, String kind, String direction, String text, Tally t, AgentLang lang) {
         String kindName = prompts.get(lang, "trader.label.ledgerKind." + kind.toLowerCase(Locale.ROOT));
         if (AiTraderExperience.KIND_GAP.equals(kind)) {
-            return prompts.get(lang, "trader.label.ledgerRowGap", Map.of(
-                    "ref", ref, "kind", kindName, "text", text,
-                    "met", t.kept() + t.broken(), "kept", t.kept()));
+            Map<String, Object> vars = gapVars(t);
+            vars.putAll(Map.of("ref", ref, "kind", kindName, "text", text));
+            return prompts.get(lang, "trader.label.ledgerRowGap", vars);
         }
         String key = AiTraderExperience.DIR_RESTRICTION.equals(direction)
                 ? "trader.label.ledgerRowViolated" : "trader.label.ledgerRowFollowed";
@@ -974,11 +974,12 @@ public class ExperienceLedger {
                         ? prompts.get(lang, "trader.label.ledgerMiscited", Map.of("m", t.miscited())) : ""));
     }
 
-    /** 大类下面的一条：缩进，按大类的方向写照做或违反几笔、合计；执行缺口类写碰到几次、做到几次 */
+    /** 大类下面的一条：缩进，按大类的方向写照做或违反几笔、合计；执行缺口类写碰到几次、做到几次，和守的、破的单子各几笔、合计 */
     private String memberRow(AiTraderExperience m, AiTraderExperienceGroup g, Tally t, AgentLang lang) {
         if (AiTraderExperience.KIND_GAP.equals(g.getKind())) {
-            return prompts.get(lang, "trader.label.ledgerMemberGap", Map.of(
-                    "id", m.getId(), "text", m.getText(), "met", t.kept() + t.broken(), "kept", t.kept()));
+            Map<String, Object> vars = gapVars(t);
+            vars.putAll(Map.of("id", m.getId(), "text", m.getText()));
+            return prompts.get(lang, "trader.label.ledgerMemberGap", vars);
         }
         String key = AiTraderExperience.DIR_RESTRICTION.equals(g.getDirection())
                 ? "trader.label.ledgerMemberViolated" : "trader.label.ledgerMemberFollowed";
@@ -986,6 +987,13 @@ public class ExperienceLedger {
                 "id", m.getId(),
                 "play", m.getPlayType() == null ? prompts.get(lang, "trader.label.ledgerGeneral") : m.getPlayType(),
                 "text", m.getText(), "n", t.under(), "net", money(t.net())));
+    }
+
+    /** 执行缺口那一行的数：碰到、做到几次，守的、破的单子各几笔、合计 */
+    private static Map<String, Object> gapVars(Tally t) {
+        return new HashMap<>(Map.of("met", t.kept() + t.broken(), "kept", t.kept(),
+                "keptTrades", t.keptTrades(), "keptNet", money(t.keptNet()),
+                "brokenTrades", t.brokenTrades(), "brokenNet", money(t.brokenNet())));
     }
 
     /** 渲染现役账本并按列写回 ai_trader.memory（trader 一条都看不到就写 null）；返回渲染文本 */

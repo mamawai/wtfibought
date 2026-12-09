@@ -87,6 +87,8 @@ public class TraderService {
     private final BinanceProperties binanceProperties;
     private final TraderPlanStore planStore;
     private final TraderWatchStore watchStore;
+    /** 写下的看法：清旧局、删 trader 时一并清 */
+    private final TraderViews views;
     /** 删除时拦在途唤醒、清进程内那两份按 traderId 的记账 */
     private final TraderScheduler scheduler;
     /** 重置和删除还要拿到复盘位：复盘跑到一半局号变了，会把旧局的账本渲染盖到新局的 memory 上 */
@@ -477,6 +479,7 @@ public class TraderService {
                     .eq(AiTraderDecision::getTraderId, t.getId()));
             planStore.purgeAll(t.getId());
             watchStore.purgeAll(t.getId());
+            views.purgeAll(t.getId());
             ledger.purgeAll(t.getId());
             traderMapper.deleteById(t.getId());
             modelFactory.evict(t.getId());
@@ -514,6 +517,7 @@ public class TraderService {
                 .le(AiTraderDecision::getRoundNo, expired));
         planStore.purgeRounds(traderId, expired);
         watchStore.purgeRounds(traderId, expired);
+        views.purgeRounds(traderId, expired);
         ledger.purgeRounds(traderId, expired);
         try {
             simTradeClient.deleteAccount(accountName(traderId, expired));

@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -302,20 +303,21 @@ class CaseFileBuilderTest {
     }
 
     /**
-     * 进场离场两头那几项按一批取：开仓前 12 根、出场后那段缺一根的照算不存，出场后不齐的标出来；一根不缺的存下，再要不再拉 K 线。
+     * 进场离场两头那几项按一批取：要用的几段缺一根的照算不存，出场后不齐的标出来；一根不缺的存下，再要不再拉 K 线。
      * 没有逐档记录，成交价按入场价 101，开仓前 12 根最低 100、ATR 2：0.5 倍。出场后那段和路径行同一个边界：
-     * 平仓那一根（第 0 根）不算，开盘在平仓那根之后整 4 小时的第 48 根算进 4 小时、到过止盈 104，整 24 小时的第 288 根不算，齐了是 287 根
+     * 平仓那一根（第 0 根）不算，开盘在平仓那根之后整 4 小时的第 48 根算进 4 小时、到过止盈 104，整 24 小时的第 288 根不算，齐了是 287 根。
+     * 取数从开仓前 12 小时起，到平仓那根之后整 24 小时那根为止（含）
      */
     @Test
-    void timingIsCachedOnceTheBarsBeforeEntryAndADayAfterExitAreIn() {
+    void timingIsCachedOnceEveryBarItNeedsIsIn() {
         FuturesPositionDTO pos = position("LONG", "101", "99", T0, T0 + 12 * 60_000L);
         Map<FuturesPositionDTO, AiTraderPlan> planByPos = Map.of(pos, plan("98", "104", "{\"atr1h\":2}"));
         long closeBar = T0 + 2 * M5;
         List<KlineBar> bars = new ArrayList<>();
-        for (int k = 1; k <= 12; k++) {
+        for (int k = 144; k >= 1; k--) {
             bars.add(bar(T0 - k * M5, new double[]{100.5, 101, k == 3 ? 100 : 100.5, 100.5}));
         }
-        for (int k = 0; k <= 288; k++) {
+        for (int k = -2; k <= 288; k++) {
             bars.add(bar(closeBar + k * M5, new double[]{100, k == 48 ? 104.5 : 101, 99, 100}));
         }
         // 出场后最后两根还没到
@@ -325,9 +327,54 @@ class CaseFileBuilderTest {
         CaseFileBuilder.Timing timing = builder.timing(List.of(pos), planByPos).get(1L);
         builder.timing(List.of(pos), planByPos);
 
-        assertThat(partial).isEqualTo(new CaseFileBuilder.Timing(new BigDecimal("0.5000"), true, true, false));
-        assertThat(timing).isEqualTo(new CaseFileBuilder.Timing(new BigDecimal("0.5000"), true, true, true));
-        verify(store, times(2)).load(eq("BTCUSDT"), eq("5m"), eq(T0 - 12 * M5), eq(closeBar + 288 * M5));
+        assertThat(partial.entryAtr()).isEqualByComparingTo("0.5");
+        assertThat(partial.afterComplete()).isFalse();
+        assertThat(timing.entryAtr()).isEqualByComparingTo("0.5");
+        assertThat(timing.targetIn4h()).isTrue();
+        assertThat(timing.targetIn24h()).isTrue();
+        assertThat(timing.afterComplete()).isTrue();
+        verify(store, times(2)).load(eq("BTCUSDT"), eq("5m"), eq(T0 - 144 * M5), eq(closeBar + 289 * M5));
+    }
+
+    /**
+     * 开仓两头的方向、行情、止损和出场后的走势。多单入场 100、原始止损 98（1R = 2），开仓那根收 100：
+     * 4h 后那根收 99（更低），24h 后那根收 101（更高）；开仓前后各 12 小时的整点收盘先一路涨到 111、开仓之后在 98.9～100 之间，
+     * 首尾都是 100，路径效率 0；开仓后 4h 内最低没碰到 98，第 60 根最低 97.9 碰到了；出场后 4h 内最高没越过入场价，
+     * 第 100 根最高 100.5 越过了，第 200 根最高 102.1 走出了 1R
+     */
+    @Test
+    void timingMeasuresDirectionRegimeStopAndAfterExit() {
+        long hour = 3_600_000L;
+        FuturesPositionDTO pos = position("LONG", "100", "98", T0, T0 + 6 * 60_000L);
+        long closeBar = T0 + M5;
+        Map<Long, KlineBar> byOpen = new HashMap<>();
+        for (long at = T0 - 144 * M5; at <= closeBar + 288 * M5; at += M5) {
+            byOpen.put(at, bar(at, new double[]{100, 100, 98.5, 100}));
+        }
+        for (int h = -12; h <= 12; h++) {
+            double close = h <= 0 ? 100 + (12 - Math.abs(h)) % 12 : 100 - (12 - h) * 0.1;
+            byOpen.put(T0 + h * hour, bar(T0 + h * hour, new double[]{close, close, close, close}));
+        }
+        byOpen.put(T0, bar(T0, new double[]{100, 100, 99.5, 100}));
+        byOpen.put(T0 + 4 * hour, bar(T0 + 4 * hour, new double[]{99, 99, 99, 99}));
+        byOpen.put(T0 + 24 * hour, bar(T0 + 24 * hour, new double[]{101, 101, 101, 101}));
+        byOpen.put(T0 + 60 * M5, bar(T0 + 60 * M5, new double[]{100, 100, 97.9, 100}));
+        byOpen.put(closeBar + 100 * M5, bar(closeBar + 100 * M5, new double[]{100, 100.5, 99, 100}));
+        byOpen.put(closeBar + 200 * M5, bar(closeBar + 200 * M5, new double[]{100, 102.1, 99, 100}));
+        when(store.load(anyString(), anyString(), anyLong(), anyLong()))
+                .thenReturn(byOpen.values().stream().sorted(Comparator.comparingLong(KlineBar::openTime)).toList());
+
+        CaseFileBuilder.Timing t = builder.timing(List.of(pos), Map.of(pos, plan("98", null, null))).get(1L);
+
+        assertThat(t.move4h()).isEqualTo(-1);
+        assertThat(t.move24h()).isEqualTo(1);
+        assertThat(t.efficiency()).isEqualByComparingTo("0");
+        assertThat(t.stopIn4h()).isFalse();
+        assertThat(t.stopIn24h()).isTrue();
+        assertThat(t.backIn4h()).isFalse();
+        assertThat(t.backIn24h()).isTrue();
+        assertThat(t.oneRIn4h()).isFalse();
+        assertThat(t.oneRIn24h()).isTrue();
     }
 
     /**

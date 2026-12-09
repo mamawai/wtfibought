@@ -44,9 +44,9 @@ class TraderWatchStoreTest {
     void replaceRetiresOldAndInsertsNew() {
         String action = "{\"type\":\"CLOSE\",\"positionId\":5,\"closePercent\":50,\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"}";
         store.replace(7L, 1, "ETHUSDT", "BTCUSDT", List.of(
-                new WatchSpec("TOUCH_ABOVE", 65000.0, null, null, "突破前高看追多", null),
-                new WatchSpec("CLOSE_BELOW", 62000.0, "1h", null, "区间失守", null),
-                new WatchSpec("AT_TIME", null, null, "2026-07-27 20:20", "CPI 前看一眼", null)),
+                new WatchSpec("TOUCH_ABOVE", 65000.0, null, null, "突破前高看追多", null, null),
+                new WatchSpec("CLOSE_BELOW", 62000.0, "1h", null, "区间失守", null, true),
+                new WatchSpec("AT_TIME", null, null, "2026-07-27 20:20", "CPI 前看一眼", null, null)),
                 Arrays.asList(null, action, null), 1785171600000L);
 
         verify(mapper).update(isNull(), any(LambdaUpdateWrapper.class));
@@ -64,6 +64,9 @@ class TraderWatchStoreTest {
         assertThat(touch.getCreatedWakeTime()).isEqualTo(1785171600000L);
         assertThat(touch.getNote()).isEqualTo("突破前高看追多");
         assertThat(rows.getAllValues().get(1).getPeriod()).isEqualTo("1h");
+        // 标了证伪线的那条记下来，没标的为空
+        assertThat(rows.getAllValues().get(1).getFalsifies()).isTrue();
+        assertThat(touch.getFalsifies()).isNull();
         AiTraderWatch timed = rows.getAllValues().get(2);
         assertThat(timed.getLevel()).isNull();
         assertThat(timed.getAtTime()).isEqualTo(

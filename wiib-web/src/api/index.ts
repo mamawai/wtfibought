@@ -4,7 +4,7 @@ import type { TnOverview, TnTrade, TnDailyCell, TnEquityPoint, TnFillStats, TnMa
 import type { BacktestTaskStatus, BacktestEventsPage, BacktestKlinesPage, BacktestResultPayload, ReplayCoverage, HistoryKlinesPayload, ReplayCoachRequest, ReplayCoachEvent } from '../types';
 import type { LedgerEntry, LedgerBizTypeOption, PublicTrade, UserProfile, PositionHistoryItem, RankingSort } from '../types';
 import type { LlmEndpointView, LlmEndpointSaveRequest, LlmBindings, LlmPurpose } from '../types';
-import type { AgyModel, PromptGenEvent, PromptGenView } from '../types';
+import type { AgyModel, PromptGenEvent, PromptGenView, TraderRuler } from '../types';
 import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, WalletTransferPreview, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, PredictionRound, PredictionBet, PredictionBuyRequest, PredictionBetLive, PredictionPnl, AssetSnapshot, CategoryAverages, ForceOrder, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderLedger, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
 
 const api = axios.create({
@@ -660,6 +660,8 @@ export const traderApi = {
     api.post<unknown, string>('/ai/trader/prompt-template', { intervalCode, symbols, spec, wakeWindow }),
   /** 平台默认交易指令（按用户的 agent 语言），新建时预填进指令框 */
   defaultInstructions: () => api.get<unknown, string>('/ai/trader/default-instructions'),
+  /** 波动警报各币现在的基准阈值%（每天按最近 14 天的 5m K 线重算，算不出的用兜底）：币 → 阈值 */
+  alertThresholds: () => api.get<unknown, Record<string, number>>('/ai/trader/alert-thresholds'),
   /** agy 现在认的模型（仅管理员）；agy 没装、没登录时报错，错误信息是它自己报的原因 */
   agyModels: () => api.get<unknown, AgyModel[]>('/ai/trader/agy/models'),
   /** 回新 trader 的 id；名下满 3 个、或和名下别的 trader 重名（不分大小写）会被拒 */
@@ -714,6 +716,8 @@ export const traderApi = {
   reviveExperienceGroup: (id: number, gid: number) => api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/revive`),
   /** 只拆类：在用大类下面的条目退回没归类，停用大类下面随它停用的条目改成各自停用；条目和账都不删 */
   deleteExperienceGroup: (id: number, gid: number) => api.delete<unknown, void>(`/ai/trader/${id}/experience-group/${gid}`),
+  /** 尺子（仅主人）：代码按本局已平的单子量的方向、行情分档、止损、盯盘、亏损后再开 */
+  ruler: (id: number) => api.get<unknown, TraderRuler>(`/ai/trader/${id}/ruler`),
 
   // ---- 唤醒过程实时流：只有主人连得进来，非主人后端直接拒 ----
   /**

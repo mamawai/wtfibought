@@ -11,6 +11,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.learning.Ruler;
 import com.mawai.wiibagent.toolkit.BeijingTime;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.DecisionText;
@@ -140,6 +141,7 @@ public class WakeObservation {
      * @param planEvents   这一轮该报的事件行（{@link UnreportedEvents#due}）拼起来，进"自上次唤醒以来"
      * @param book         上一次看整盘、写了结论块的那一轮（{@link #lastBookConclusion}）；单币轮或者还没有，为 null
      * @param segments     这一轮管的币各自最近一次写下的结论段（{@link #latestSegments}）
+     * @param viewFacts    这一轮管的币各自的看法对账（TraderViews.facts），跟在那个币的结论段下面；没写过看法的币没有
      * @param firedQuietly 命中了还没哪轮告诉过它的盯盘条件，进"自上次唤醒以来"补报
      * @param armed        这一轮管的币还在盯的盯盘条件，进承诺块
      * @param marks        各币标记价，承诺块算"离价位多远"用；没有的币不带距离
@@ -147,8 +149,8 @@ public class WakeObservation {
     Pack assemble(AiTrader trader, WakeScope scope, BigDecimal equity, List<FuturesPositionDTO> positions,
                   List<FuturesOrderResponse> pendingOrders, String lossesToday,
                   List<AiTraderPlan> live, String planEvents,
-                  BookConclusion book, Map<String, Segment> segments, long wakeTime, AgentLang lang,
-                  List<AiTraderWatch> firedQuietly, List<AiTraderWatch> armed,
+                  BookConclusion book, Map<String, Segment> segments, Map<String, String> viewFacts, long wakeTime,
+                  AgentLang lang, List<AiTraderWatch> firedQuietly, List<AiTraderWatch> armed,
                   Map<String, BigDecimal> marks) {
         // 整盘轮全列（不在可交易币里的旧仓也列），单币轮只列那个币的
         Predicate<String> shown = scope.single() ? scope.symbol()::equals : s -> true;
@@ -170,15 +172,62 @@ public class WakeObservation {
         sb.append('\n').append(prompts.get(lang, "trader.wake.accountHeader")).append('\n')
                 .append(WakeAccountState.accountStateJson(prompts, lang, shown, equity, positions, pendingOrders, live,
                         wakeTime, paths)).append('\n')
+                .append(equityTrack(trader, equity, wakeTime, lang))
                 .append(lossesToday);
         sb.append('\n').append(scope.single()
-                ? coinConclusion(scope.symbol(), segments.get(scope.symbol()), lang)
-                : lastConclusion(book, segments, scope.symbols(), lang));
+                ? coinConclusion(scope.symbol(), segments.get(scope.symbol()), viewFacts, lang)
+                : lastConclusion(book, segments, viewFacts, scope.symbols(), lang));
         String commitments = commitments(trader, shownPositions, shownOrders, live,
                 armed, segments, marks, wakeTime, lang);
         sb.append(commitments);
         boolean busy = !firedQuietly.isEmpty() || !planEvents.isEmpty() || !commitments.isEmpty();
         return new Pack(sb.toString(), busy, lastSeen);
+    }
+
+    /**
+     * 账户块下面那一行权益轨迹：现在、24h 前、72h 前、本局最高和它的时刻。
+     * 过去的权益取本局各次唤醒记在决策行上的；24h / 72h 前取那一刻或更早最近的一次，本局那时还没开始写占位；最高连现在一起比
+     */
+    String equityTrack(AiTrader trader, BigDecimal equity, long wakeTime, AgentLang lang) {
+        List<AiTraderDecision> rows = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
+                .select(AiTraderDecision::getWakeTime, AiTraderDecision::getEquity)
+                .eq(AiTraderDecision::getTraderId, trader.getId())
+                .eq(AiTraderDecision::getRoundNo, trader.getRoundNo())
+                .in(AiTraderDecision::getKind, AiTraderDecision.WAKE_KINDS)
+                .isNotNull(AiTraderDecision::getEquity)
+                .lt(AiTraderDecision::getWakeTime, wakeTime)
+                .orderByAsc(AiTraderDecision::getWakeTime));
+        BigDecimal peak = equity;
+        long peakAt = wakeTime;
+        for (AiTraderDecision d : rows) {
+            if (d.getEquity().compareTo(peak) > 0) {
+                peak = d.getEquity();
+                peakAt = d.getWakeTime();
+            }
+        }
+        return prompts.get(lang, "trader.wake.equityTrack", Map.of(
+                "now", usdt(equity),
+                "h24", equityAt(rows, wakeTime - 24 * 3_600_000L, lang),
+                "h72", equityAt(rows, wakeTime - 72 * 3_600_000L, lang),
+                "peak", usdt(peak),
+                "peakTime", BeijingTime.shortFormat(peakAt))) + "\n";
+    }
+
+    /** 那一刻或更早最近的一次唤醒记下的权益，带它的时刻；没有写占位。rows 按时刻升序 */
+    private String equityAt(List<AiTraderDecision> rows, long at, AgentLang lang) {
+        AiTraderDecision hit = null;
+        for (AiTraderDecision d : rows) {
+            if (d.getWakeTime() > at) {
+                break;
+            }
+            hit = d;
+        }
+        return hit == null ? prompts.get(lang, "trader.wake.noData") : prompts.get(lang, "trader.wake.equityTrackAt", Map.of(
+                "equity", usdt(hit.getEquity()), "time", BeijingTime.shortFormat(hit.getWakeTime())));
+    }
+
+    private static String usdt(BigDecimal v) {
+        return WatchText.num(v.setScale(2, RoundingMode.HALF_UP));
     }
 
     /**
@@ -240,7 +289,7 @@ public class WakeObservation {
     }
 
     /**
-     * 单币轮的战绩块（{@link PlayStatsAssembler#assembleForSymbol}）：按开仓时的行情判断、按进场位置、最近几笔算全部币，
+     * 单币轮的战绩块（{@link PlayStatsAssembler#assembleForSymbol}）：按开仓时的行情判断、按方向、方向对账、最近几笔算全部币，
      * 止盈到达、亏损离场之后只算这个币；本局没有可统计的单子或取数失败返回空串
      */
     String coinStats(AiTrader trader, String symbol, AgentLang lang) {
@@ -457,7 +506,7 @@ public class WakeObservation {
         for (AiTraderWatch w : firedQuietly) {
             sb.append(prompts.get(lang, "trader.wake.eventWatchFired", Map.of(
                     "time", BeijingTime.format(w.getFiredAt()),
-                    "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang),
+                    "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang) + WatchText.falsifyTag(w, prompts, lang),
                     "note", WatchText.note(w, prompts, lang)))).append('\n');
         }
         return sb.append(planEvents).toString();
@@ -584,26 +633,28 @@ public class WakeObservation {
         return null;
     }
 
-    /** 单币轮的上一轮结论：只有这个币最近一次写下的那一段；本局没写过就点名 */
-    private String coinConclusion(String symbol, Segment segment, AgentLang lang) {
+    /** 单币轮的上一轮结论：只有这个币最近一次写下的那一段，下面跟它的看法对账；本局没写过就点名 */
+    private String coinConclusion(String symbol, Segment segment, Map<String, String> viewFacts, AgentLang lang) {
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.single.lastConclusionHeader",
                 Map.of("symbol", symbol))).append('\n');
         if (segment == null) {
-            return sb.append(prompts.get(lang, "trader.wake.lastSegmentNone", Map.of("symbol", symbol))).append('\n').toString();
+            sb.append(prompts.get(lang, "trader.wake.lastSegmentNone", Map.of("symbol", symbol))).append('\n');
+        } else {
+            sb.append(prompts.get(lang, "trader.wake.lastSegment", Map.of(
+                            "symbol", symbol, "time", BeijingTime.shortFormat(segment.wakeTime()))))
+                    .append('\n').append(segment.body()).append('\n');
         }
-        return sb.append(prompts.get(lang, "trader.wake.lastSegment", Map.of(
-                        "symbol", symbol, "time", BeijingTime.shortFormat(segment.wakeTime()))))
-                .append('\n').append(segment.body()).append('\n').toString();
+        return sb.append(viewFacts.getOrDefault(symbol, "")).toString();
     }
 
     /**
-     * 上一轮结论：上一次看整盘那一轮的引子（总评、主人留言的对账行），带它的时刻和当时权益；再是每个币最近一次写下的那段，段头带写下它的时刻。
-     * 引子只有整盘轮写。本轮没写的币沿用旧段，所以各段的时刻可以不同；翻不到段的币点名；引子和段都没有就说没有
+     * 上一轮结论：上一次看整盘那一轮的引子（总评、主人留言的对账行），带它的时刻和当时权益；再是每个币最近一次写下的那段，段头带写下它的时刻，
+     * 下面跟它的看法对账。引子只有整盘轮写。本轮没写的币沿用旧段，所以各段的时刻可以不同；翻不到段的币点名；引子和段都没有就说没有
      *
      * @param book 上一次看整盘、写了结论块的那一轮，没有为 null
      */
-    private String lastConclusion(BookConclusion book, Map<String, Segment> segments, Collection<String> symbols,
-                                  AgentLang lang) {
+    private String lastConclusion(BookConclusion book, Map<String, Segment> segments, Map<String, String> viewFacts,
+                                  Collection<String> symbols, AgentLang lang) {
         if (book == null && segments.isEmpty()) {
             return prompts.get(lang, "trader.wake.lastConclusionNone") + "\n";
         }
@@ -620,10 +671,18 @@ public class WakeObservation {
         }
         segments.forEach((symbol, s) -> sb.append(prompts.get(lang, "trader.wake.lastSegment", Map.of(
                 "symbol", symbol, "time", BeijingTime.shortFormat(s.wakeTime()))))
-                .append('\n').append(s.body()).append('\n'));
+                .append('\n').append(s.body()).append('\n').append(viewFacts.getOrDefault(symbol, "")));
         symbols.stream().sorted().filter(s -> !segments.containsKey(s)).forEach(s ->
-                sb.append(prompts.get(lang, "trader.wake.lastSegmentNone", Map.of("symbol", s))).append('\n'));
+                sb.append(prompts.get(lang, "trader.wake.lastSegmentNone", Map.of("symbol", s))).append('\n')
+                        .append(viewFacts.getOrDefault(s, "")));
         return sb.toString();
+    }
+
+    /** 止损或强平叫醒的单币轮里的一句：本局亏损了结后 60 分钟内同一个币同向再开、反手的各几笔、几胜、合计 */
+    String reentry(Ruler.Reentry r, AgentLang lang) {
+        return prompts.get(lang, "trader.wake.single.reentry", Map.of(
+                "sameN", r.same().n(), "sameW", r.same().wins(), "sameNet", signed(r.same().net()),
+                "revN", r.reverse().n(), "revW", r.reverse().wins(), "revNet", signed(r.reverse().net()))) + "\n";
     }
 
     // ==================== 承诺块 ====================
@@ -662,16 +721,17 @@ public class WakeObservation {
                     "distance", distance(o.getLimitPrice(), marks.get(o.getSymbol()), lang))));
         }
         for (AiTraderWatch w : armed) {
+            String tags = WatchText.forTag(w, prompts, lang) + WatchText.falsifyTag(w, prompts, lang);
             if (AiTraderWatch.AT_TIME.equals(w.getKind())) {
                 lines.add(prompts.get(lang, "trader.wake.commitWatchTime", Map.of(
                         "symbol", w.getSymbol(), "at", BeijingTime.format(w.getAtTime()), "note", w.getNote(),
-                        "forTag", WatchText.forTag(w, prompts, lang),
+                        "forTag", tags,
                         "minutes", Math.max(0, (w.getAtTime() - wakeTime + 59_999) / 60_000)))
                         + WatchText.action(w, prompts, lang));
             } else {
                 lines.add(prompts.get(lang, "trader.wake.commitWatchPrice", Map.of(
                         "symbol", w.getSymbol(), "condition", WatchText.armed(w, prompts, lang), "note", w.getNote(),
-                        "forTag", WatchText.forTag(w, prompts, lang),
+                        "forTag", tags,
                         "distance", distance(w.getLevel(), marks.get(w.getSymbol()), lang)))
                         + WatchText.action(w, prompts, lang));
             }

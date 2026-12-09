@@ -10,8 +10,8 @@ export const TRADE_TOOLS = [
 ] as const;
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
-  'derivatives_history', 'whale_positions', 'news_search', 'cross_asset_snapshot', 'econ_calendar', 'fund_flows',
-  'web_search', 'trade_history',
+  'derivatives_history', 'whale_positions', 'price_reach', 'news_search', 'cross_asset_snapshot', 'econ_calendar',
+  'fund_flows', 'web_search', 'trade_history',
 ] as const;
 
 /** 工具 id → 词表 key（存 key 不存文案：模块级常量只算一次，切语言不会失效） */
@@ -22,7 +22,7 @@ const TOOL_KEY: Record<string, string> = {
   set_watch: 'tool.setWatch', get_account: 'tool.getAccount', klines: 'tool.klines', kline_structure: 'tool.klineStructure',
   indicators: 'tool.indicators', market_snapshot: 'tool.marketSnapshot', funding_history: 'tool.fundingHistory',
   orderbook_depth: 'tool.orderbookDepth', option_iv: 'tool.optionIv', news_search: 'tool.newsSearch',
-  derivatives_history: 'tool.derivativesHistory', whale_positions: 'tool.whalePositions',
+  derivatives_history: 'tool.derivativesHistory', whale_positions: 'tool.whalePositions', price_reach: 'tool.priceReach',
   cross_asset_snapshot: 'tool.crossAssetSnapshot', econ_calendar: 'tool.econCalendar', fund_flows: 'tool.fundFlows',
   web_search: 'tool.webSearch',
   // 用 agy 跑的 trader，联网搜索是 agy 自带的这个
@@ -258,6 +258,10 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
     case 'whale_positions':
       // liqRangePct 是强平分桶看现价上下多远
       return [g('symbol'), g('liqRangePct') && `±${g('liqRangePct')}%`].filter(Boolean).join(' · ');
+    case 'price_reach':
+      // 距离给百分比或 ATR 倍数，没给是 1 倍 ATR；hours 是看多久
+      return [g('symbol'), g('distancePct') ? `${g('distancePct')}%` : g('atrMultiple') && `${g('atrMultiple')} ATR`,
+        g('hours') && `${g('hours')}h`].filter(Boolean).join(' · ');
     case 'news_search':
       return [g('keyword'), g('hours') && `${g('hours')}h`,
         args.titlesOnly === true && i18n.t('ai:live.titlesOnly')].filter(Boolean).join(' · ');

@@ -17,26 +17,20 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 包内代码和测试可按需单独调用具体指标方法（如 {@link #atr}、{@link #rsiSeries}）。</p>
  *
  * <h2>指标字段速查</h2>
+ * {@link #calcAll} 只出数值；均线排列（ma_alignment）和 MACD 柱状图趋势（macd_hist_trend）这两个标签只在
+ * research 离线回测的 {@link #calcResearchSnapshot} 里有。
  * <table border="1">
  * <tr><th>字段</th><th>名称</th><th>说明</th></tr>
  * <tr><td>ma7 / ma25 / ma99</td><td>简单移动平均线</td>
  * <td>MA7最敏感，MA25中期，MA99长期；ma99 仅在样本不少于 99 根时输出</td></tr>
  * <tr><td>ema12 / ema20 / ema26</td><td>指数移动平均线</td>
- * <td>比MA更灵敏，EMA12&gt;EMA26金叉看涨，死叉看跌</td></tr>
- * <tr><td>ma_alignment</td><td>均线排列</td>
- * <td>样本足够时按 MA7/MA25/MA99 判断；不足 99 根时按 MA7/MA25 降级判断</td></tr>
+ * <td>比MA更灵敏</td></tr>
  * <tr><td>rsi14</td><td>相对强弱指数</td>
- * <td>0-100。&gt;70超买可能回落，&lt;30超卖可能反弹。需配合trend判断动量方向</td></tr>
- * <tr><td>rsi14_trend</td><td>RSI趋势摘要</td>
- * <td>rising_n=连续n期上涨，falling_n=连续n期下跌，mostly_up/down=多数上涨/下跌，sideways=震荡</td></tr>
+ * <td>0-100</td></tr>
  * <tr><td>macd_dif / macd_dea</td><td>MACD快线/慢线</td>
- * <td>DIF&gt;DEA金叉看涨，DIF&lt;DEA死叉看跌</td></tr>
+ * <td>根数不够（少于 35 根）时没有这几项</td></tr>
  * <tr><td>macd_hist</td><td>MACD柱状图</td>
- * <td>正值柱看涨，负值柱看跌。HIST上升=动能改善，下降=动能恶化</td></tr>
- * <tr><td>macd_cross</td><td>MACD交叉信号</td>
- * <td>golden=刚发生金叉，death=刚发生死叉；无新交叉时不输出该字段</td></tr>
- * <tr><td>macd_hist_trend</td><td>MACD柱状图趋势</td>
- * <td>rising_5=连续5期动能改善，falling_5=连续5期动能恶化</td></tr>
+ * <td>(DIF − DEA) × 2</td></tr>
  * <tr><td>boll_upper / boll_mid / boll_lower</td><td>布林带上/中/下轨</td>
  * <td>上/下轨是动态通道边界，中轨=动态均线；用于观察价格相对波动区间</td></tr>
  * <tr><td>boll_pb</td><td>布林带百分比</td>
@@ -54,15 +48,11 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * <tr><td>obv</td><td>能量潮</td>
  * <td>涨时OBV创新高=健康涨势，跌时OBV创新低=健康跌势。量价背离=警惕反转</td></tr>
  * <tr><td>obv_ma20</td><td>OBV移动平均</td>
- * <td>OBV上穿MA20=资金流入积极，下穿=资金流出</td></tr>
- * <tr><td>obv_trend</td><td>OBV趋势摘要</td>
- * <td>与RSI trend同义，判断近5期量能方向</td></tr>
+ * <td>OBV 的 20 期均值</td></tr>
  * <tr><td>volume_ma20</td><td>成交量20均量</td>
  * <td>判断当前量能处于历史什么水平</td></tr>
  * <tr><td>volume_ratio</td><td>量比</td>
- * <td>最新量/20均量。&gt;1.5放量，&lt;0.5缩量。配合涨跌判断是否量价配合</td></tr>
- * <tr><td>close_trend</td><td>价格动量摘要</td>
- * <td>rising_5=5连涨(强动量)，falling_5=5连跌(弱动量)，mostly_up/down=多数上涨/下跌</td></tr>
+ * <td>最新量/20均量</td></tr>
  * </table>
  */
 public class CryptoIndicatorCalculator {
@@ -114,20 +104,17 @@ public class CryptoIndicatorCalculator {
         r.put("ema20", ema(closes, 20));
         r.put("ema26", ema(closes, 26));
 
-        // 均线排列: 1=多头(ma7>ma25>ma99), -1=空头, 0=纠缠
-        r.put("ma_alignment", maAlignment(closes));
-
         // --- RSI ---
-        // 一次计算完整序列，既可取末值（rsi14），也可做趋势摘要（rsi14_trend）
         List<BigDecimal> rsiSeries = rsiSeries(closes, 14);
         if (!rsiSeries.isEmpty()) {
             r.put("rsi14", rsiSeries.getLast());
-            r.put("rsi14_trend", trendSummary(rsiSeries, 5));
         }
 
-        // --- MACD (含 hist 趋势、金叉/死叉) ---
+        // --- MACD：只要三个数，根数不够就没有这三项 ---
         Map<String, Object> macdResult = macdFull(closes, 12, 26, 9);
-        r.putAll(macdResult);
+        copyIfPresent(macdResult, r, "macd_dif");
+        copyIfPresent(macdResult, r, "macd_dea");
+        copyIfPresent(macdResult, r, "macd_hist");
 
         // --- 布林带 (上下轨 + %B + 带宽) ---
         Map<String, BigDecimal> boll = boll(closes, 20, 2);
@@ -166,22 +153,18 @@ public class CryptoIndicatorCalculator {
             // 当 OBV 序列不足 20 时退化为全序列均值，避免丢字段
             BigDecimal obvMa = ma(obvSeries, Math.min(20, obvSeries.size()));
             r.put("obv_ma20", obvMa);
-            r.put("obv_trend", trendSummary(obvSeries, 5));
         }
 
         // --- 成交量 ---
         r.put("volume_ma20", ma(volumes, Math.min(20, size)));
         r.put("volume_ratio", volumeRatio(volumes, 20));
 
-        // --- 价格动量摘要 ---
-        r.put("close_trend", trendSummary(closes, 5));
-
         return r;
     }
 
     /**
-     * 最近 points 根各自的指标，旧在前：每一根用截到它为止的那一段调 {@link #calcAll}，只留数值型字段
-     * （*_trend、ma_alignment、macd_cross 这些标签不要）。末一个就是 calcAll(klines) 的数值部分；
+     * 最近 points 根各自的指标，旧在前：每一根用截到它为止的那一段调 {@link #calcAll}，只留数值型字段。
+     * 末一个就是 calcAll(klines) 的数值部分；
      * 越早的点用到的 K 线越少，ATR、ADX 这类记忆长的指标和以那一根结尾单算一次会有很小的差别。
      * 截到那一根不够 {@value #MIN_BARS} 根的点不出
      */
@@ -497,7 +480,7 @@ public class CryptoIndicatorCalculator {
     /**
      * 计算 MACD 及其衍生信号，一次返回多个字段。
      *
-     * <p>输出字段（全部 null-safe，样本不足时把 dif/dea/hist 兜底为 0 返回）：</p>
+     * <p>输出字段（样本不足时一个都没有，不拿 0 冒充读数）：</p>
      * <ul>
      *   <li>{@code macd_dif} = EMA(fast) − EMA(slow)</li>
      *   <li>{@code macd_dea} = EMA(DIF, signal)</li>
@@ -510,10 +493,6 @@ public class CryptoIndicatorCalculator {
     static Map<String, Object> macdFull(List<BigDecimal> closes, int fast, int slow, int signal) {
         Map<String, Object> r = new LinkedHashMap<>();
         if (closes.size() < slow + signal) {
-            // 样本不够就兜底全 0，让下游字段始终存在，不必判空
-            r.put("macd_dif", BigDecimal.ZERO);
-            r.put("macd_dea", BigDecimal.ZERO);
-            r.put("macd_hist", BigDecimal.ZERO);
             return r;
         }
         List<BigDecimal> emaFastSeries = emaSeries(closes, fast);

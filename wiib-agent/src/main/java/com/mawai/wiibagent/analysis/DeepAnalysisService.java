@@ -147,9 +147,9 @@ public class DeepAnalysisService {
             return prompts.get(lang, "chat.deepAnalysis.dataUnavailable", Map.of("news", newsContext));
         }
         FeatureSnapshot s = a.snapshot();
-        // 和 market_snapshot 工具同一份原始读数（MarketReadings），后面接恐贪指数
+        // 和 market_snapshot 工具同一份原始读数（MarketReadings），后面接恐贪指数（没取到就不接）
         String micro = MAPPER.writeValueAsString(a.featureOutput().get("readings"))
-                + " fearGreed=%d(%s)".formatted(s.fearGreedIndex(), s.fearGreedLabel());
+                + (s.fearGreedIndex() == null ? "" : " fearGreed=" + s.fearGreedIndex());
         String iv = s.toIvSummary(prompts.get(lang, "chat.deepAnalysis.noIv"));
         return prompts.get(lang, "chat.deepAnalysis.dataContext", Map.of(
                 "symbol", s.symbol(), "price", s.lastPrice(),

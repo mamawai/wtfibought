@@ -952,6 +952,127 @@ export interface TraderExperienceTally {
 }
 
 /**
+ * 尺子（仅主人）：代码按本局配上计划的已平仓位量的几样，trader 看不到。
+ * 入场价是首批最早成交那一档的成交价，1R 是它到首批原始止损的距离
+ */
+export interface TraderRuler {
+  /** 样本笔数 */
+  trades: number;
+  /** 开仓后 4h、24h 的方向，各一段 */
+  direction: TraderRulerHorizon[];
+  regime: { tiers: TraderRulerTier[]; unknown: number };
+  stops: TraderRulerStops;
+  /** 盯盘按方向：UP、DOWN、TIME 各一行 */
+  watches: TraderRulerWatch[];
+  /** 亏损了结后 60 分钟内同一个币再开：同方向的、反手的 */
+  reentry: { same: TraderRulerBucket; reverse: TraderRulerBucket };
+  /** 本局每轮结论里写下的看法，对完的账 */
+  views: TraderViewSummary;
+}
+
+/**
+ * 看法对账：写下时刻所在那根 5m 的收盘是基准，开盘晚它整 4h / 24h 的那根 5m 收盘高算涨、低算跌；
+ * 看涨对的是涨、看跌对的是跌，不确定不算对错。longest 是 4h 看法同一个方向连着写得最久的一段，一条都没有为 null
+ */
+export interface TraderViewSummary {
+  views: number;
+  horizons: TraderViewHorizon[];
+  regime: TraderViewRegime;
+  longest: { symbol: string; dir: 'UP' | 'DOWN' | 'UNSURE'; from: number; to: number; count: number } | null;
+}
+
+/** 一个时长上的预判：看涨、看跌、不确定各几次；看涨看跌里到期的 due 次、对的 hits 次；能力的算法同尺子，due 是 0 时为 null */
+export interface TraderViewHorizon {
+  hours: number;
+  up: number;
+  down: number;
+  unsure: number;
+  due: number;
+  hits: number;
+  hitPct: number | null;
+  basePct: number | null;
+  skillPct: number | null;
+  sePct: number | null;
+}
+
+/**
+ * 行情类型：单边、震荡、说不准各写了几次；算得出路径效率的看法在这批里三等分（事后口径），
+ * 写单边的落在最单边那一份的、写震荡的落在最来回那一份的各几次
+ */
+export interface TraderViewRegime {
+  trending: number;
+  ranging: number;
+  unsure: number;
+  trendingDue: number;
+  trendingHits: number;
+  rangingDue: number;
+  rangingHits: number;
+  choppyTo: number | null;
+  trendingFrom: number | null;
+}
+
+/** 一个时长上的方向：只数已经满这个时长的单子 */
+export interface TraderRulerHorizon {
+  hours: number;
+  rows: TraderRulerDirection[];
+}
+
+/**
+ * 一行方向。basePct：做多那行是这批时刻里后来价更高的比例，做空那行是更低的比例，合计那行是同样多空比例随便选的期望；
+ * skillPct = hitPct − basePct（百分点）；sePct = √(0.25/n)。n 是 0 时这几项为 null（做多、做空那两行的 basePct 照给）
+ */
+export interface TraderRulerDirection {
+  side: 'LONG' | 'SHORT' | 'ALL';
+  n: number;
+  hits: number;
+  hitPct: number | null;
+  basePct: number | null;
+  skillPct: number | null;
+  sePct: number | null;
+}
+
+/** 行情一档：开仓那根前后各 12 小时的路径效率从 from 到 to；空档 from / to 为 null */
+export interface TraderRulerTier {
+  from: number | null;
+  to: number | null;
+  n: number;
+  wins: number;
+  net: number;
+}
+
+/**
+ * 止损：n 是算得出的笔数（有原始止损、K 线齐），touched 是其中逆向走出过 1R 的。
+ * 亏损离场之后：lossExits 是平仓满 24 小时的亏损单，back 是回到过入场价有利一侧的，oneRBase 是其中有原始止损的，oneR 是再走出过 1R 的
+ */
+export interface TraderRulerStops {
+  n4h: number;
+  touched4h: number;
+  n24h: number;
+  touched24h: number;
+  lossExits: number;
+  back4h: number;
+  back24h: number;
+  oneRBase: number;
+  oneR4h: number;
+  oneR24h: number;
+}
+
+/** 一个方向的盯盘：布了几条、命中几次，命中后告诉它的那几轮里开仓的、动了仓位的各几轮 */
+export interface TraderRulerWatch {
+  direction: 'UP' | 'DOWN' | 'TIME';
+  set: number;
+  fired: number;
+  openedRounds: number;
+  movedRounds: number;
+}
+
+export interface TraderRulerBucket {
+  n: number;
+  wins: number;
+  net: number;
+}
+
+/**
  * 仓位规格：主人设的硬参数，模型只能遵守不能评价。
  * 杠杆区间是"允许集合"而非上限——配 50~100 时模型选 20 也会被护栏拒；保证金占比只有上限。
  */

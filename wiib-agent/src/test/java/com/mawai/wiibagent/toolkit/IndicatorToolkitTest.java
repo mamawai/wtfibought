@@ -14,7 +14,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -137,9 +139,16 @@ class IndicatorToolkitTest {
                 .findFirst().orElseThrow();
     }
 
+    /** kline_structure 只传前几个参数，算法参数都用默认 */
+    private static String structure(IndicatorToolkit toolkit, String interval, Integer swingWindow, Integer lastN,
+                                    Boolean includeBars, Boolean includeSwingSegments) {
+        return toolkit.klineStructure("BTCUSDT", interval, swingWindow, lastN, includeBars, includeSwingSegments, null,
+                null, null, null, null, null, null, null, null);
+    }
+
     @Test
     void klineStructureExposesOnlySymbolAndIntervalAsRequired() {
-        // 三个调优参数必须是可选的：标成必填会逼模型每轮都猜一个值，
+        // 调优参数必须是可选的：标成必填会逼模型每轮都猜一个值，
         // 而它们是流派选择，没意见时就该走默认
         JsonNode schema = MAPPER.readTree(
                 callback(toolkitWith(80), "kline_structure")
@@ -147,13 +156,15 @@ class IndicatorToolkitTest {
 
         assertThat(schema.get("required")).extracting(JsonNode::asString).containsExactlyInAnyOrder("symbol", "interval");
         assertThat(schema.get("properties").propertyNames())
-                .contains("symbol", "interval", "swingWindow", "lastN", "includeBars", "includeSwingSegments");
+                .contains("symbol", "interval", "swingWindow", "lastN", "includeBars", "includeSwingSegments",
+                        "equalSegments", "focusRadius", "topVolumeBars", "maPeriods", "atrPeriod", "volBinCount",
+                        "volBinTop", "recentSwingLevels");
     }
 
-    /** 默认输出带近端和关键点附近的原始 K 线，不带按摆动点切的逐段量价；后者传 includeSwingSegments=true 才有 */
+    /** 默认输出带近端和关键点附近的原始 K 线，不带按摆动点切的逐段量价；后者传 includeSwingSegments=true 才有；均线位置不带判读标签 */
     @Test
     void klineStructureReturnsNeutralBlocks() {
-        String out = toolkitWith(80).klineStructure("BTCUSDT", "5m", null, null, null, null, null);
+        String out = structure(toolkitWith(80), "5m", null, null, null, null);
         JsonNode o = MAPPER.readTree(out);
 
         assertThat(o.get("errors")).isEmpty();
@@ -161,11 +172,27 @@ class IndicatorToolkitTest {
                 "segments_equal", "volume", "volatility", "ma_context",
                 "levels", "focus_bars").doesNotContain("segments_swing");
         assertThat(o.get("swings")).isNotEmpty();
+        assertThat(o.get("ma_context").has("stacked")).isFalse();
         // 中性事实层的底线：不许出现判读词
         assertThat(out).doesNotContain("bullish", "bearish", "reversal", "breakout");
 
-        JsonNode withLegs = MAPPER.readTree(toolkitWith(80).klineStructure("BTCUSDT", "5m", null, null, null, true, null));
+        JsonNode withLegs = MAPPER.readTree(structure(toolkitWith(80), "5m", null, null, null, true));
         assertThat(withLegs.get("segments_swing")).isNotEmpty();
+    }
+
+    /** 算法参数传了就用，越界夹住：分段 99 夹到 12，均线 999 夹到 180，ATR 周期 20 的字段名跟着变，量价分布只给 3 箱 */
+    @Test
+    void klineStructurePassesAndClampsTheAlgorithmParameters() {
+        JsonNode o = MAPPER.readTree(toolkitWith(192).klineStructure("BTCUSDT", "1h", null, null, false, null, null,
+                99, 0, 2, List.of(10, 999), 20, 30, 3, 2));
+
+        assertThat(o.get("segments_equal")).hasSize(12);
+        assertThat(o.get("ma_context").propertyNames()).contains("ma10", "ma180");
+        assertThat(o.get("volatility").propertyNames()).contains("atr20", "avg_tr_20").doesNotContain("atr14");
+        assertThat(o.get("volume").get("top_bars")).hasSize(2);
+        assertThat(o.get("levels").get("vol_bin_count").asInt()).isEqualTo(30);
+        assertThat(o.get("levels").get("vol_bins")).hasSize(3);
+        assertThat(o.get("levels").get("recent_swing_highs").size()).isLessThanOrEqualTo(2);
     }
 
     @Test
@@ -175,8 +202,7 @@ class IndicatorToolkitTest {
         // 桩按 limit 截断，这条才验得到两边取的是同一个窗口
         IndicatorToolkit toolkit = toolkitWith(300);
 
-        BigDecimal fromStructure = MAPPER.readTree(
-                        toolkit.klineStructure("BTCUSDT", "1h", null, null, false, null, null))
+        BigDecimal fromStructure = MAPPER.readTree(structure(toolkit, "1h", null, null, false, null))
                 .get("volatility").path("atr14").asDecimal(null);
         BigDecimal fromIndicators = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, null, null))
                 .path("atr14").asDecimal(null);
@@ -190,15 +216,18 @@ class IndicatorToolkitTest {
     private static final long LAST_OPEN = 1_700_000_000_000L + 191 * 300_000L;
     private static final long LAST_CLOSE = LAST_OPEN + 299_999L;
 
+    /** 前 bars 根算的指标，前面是末根的开盘时刻 */
     private static String expectedIndicators(int bars) {
         List<KlineBar> all = KlineHistoryStore.parseRawFuturesKlines(syntheticKlines(192));
-        return MAPPER.writeValueAsString(CryptoIndicatorCalculator.calcAll(
-                IndicatorToolkit.toCalcRows(all.subList(0, bars))));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("time", BeijingTime.format(all.get(bars - 1).openTime()));
+        out.putAll(CryptoIndicatorCalculator.calcAll(IndicatorToolkit.toCalcRows(all.subList(0, bars))));
+        return MAPPER.writeValueAsString(out);
     }
 
     @Test
     void indicatorsSkipTheFormingBar() {
-        // 唤醒时末根才开了几秒：量比、金叉死叉、*_trend 掺进它全是噪声，指标按已收盘的 191 根算
+        // 唤醒时末根才开了几秒：量比这类数掺进它全是噪声，指标按已收盘的 191 根算，time 是第 191 根
         IndicatorToolkit toolkit = toolkitWith(192);
         toolkit.nowMs = () -> LAST_OPEN + 1_000L;
 
@@ -217,8 +246,8 @@ class IndicatorToolkitTest {
     // ==================== indicators 的序列 ====================
 
     /**
-     * 带 series：time 一列、close 一列加各数值指标一列，旧在前，末一格就是单点那份（close 是刚收盘那根的收盘价）；
-     * 标签字段不出；其余部分和不带时一样；根数夹到 1~48
+     * 带 series：time 一列、close 一列加各指标一列，旧在前，末一格就是单点那份（close 是刚收盘那根的收盘价）；
+     * 不出判读标签；其余部分和不带时一样；根数夹到 1~48
      */
     @Test
     void indicatorsSeriesEndsWithTheSinglePointValues() {
@@ -228,9 +257,10 @@ class IndicatorToolkitTest {
         JsonNode series = out.remove("series");
 
         assertThat(out).isEqualTo(point);
+        assertThat(point.propertyNames()).doesNotContain("rsi14_trend", "ma_alignment", "macd_cross", "macd_hist_trend",
+                "obv_trend", "close_trend");
         assertThat(series.get("time")).hasSize(IndicatorToolkit.MAX_SERIES);
-        assertThat(series.propertyNames()).contains("time", "close", "rsi14", "adx", "atr14", "boll_bandwidth")
-                .doesNotContain("rsi14_trend", "ma_alignment", "macd_cross", "close_trend");
+        assertThat(series.propertyNames()).contains("time", "close", "rsi14", "adx", "atr14", "boll_bandwidth");
         assertThat(series.get("adx").get(IndicatorToolkit.MAX_SERIES - 1).decimalValue())
                 .isEqualByComparingTo(point.get("adx").decimalValue());
         // 合成的 192 根都已收盘：序列末一格的 close 就是 klines 末行的收盘价
@@ -261,16 +291,6 @@ class IndicatorToolkitTest {
         assertThat(out.path("reason").asString("")).contains("[bandwidth]").contains("close").contains("boll_bandwidth");
     }
 
-    /** fields 里点了标签字段：不报错，序列里不带它们，末根的照旧在回包里 */
-    @Test
-    void indicatorsSeriesAcceptsLabelFieldsButLeavesThemOut() {
-        JsonNode out = MAPPER.readTree(toolkitWith(192)
-                .indicators("BTCUSDT", "1h", null, 12, List.of("adx", "close_trend", "macd_cross")));
-
-        assertThat(out.has("close_trend")).isTrue();
-        assertThat(out.get("series").propertyNames()).containsExactly("time", "adx");
-    }
-
     /** fields 里点了 time：不报错，它本来就总在 */
     @Test
     void indicatorsSeriesAcceptsTimeInFields() {
@@ -286,7 +306,7 @@ class IndicatorToolkitTest {
         IndicatorToolkit toolkit = toolkitWith(192);
         toolkit.nowMs = () -> LAST_OPEN + 1_000L;
 
-        JsonNode structure = MAPPER.readTree(toolkit.klineStructure("BTCUSDT", "5m", null, null, false, null, null));
+        JsonNode structure = MAPPER.readTree(structure(toolkit, "5m", null, null, false, null));
         assertThat(structure.get("meta").path("bar_count").asInt(0)).isEqualTo(191);
         assertThat(structure.get("meta").path("end_time").asString()).isEqualTo(BeijingTime.format(LAST_OPEN - 300_000L));
         assertThat(MAPPER.readTree(toolkit.klines("BTCUSDT", "5m", null, null))).hasSize(192);
@@ -309,8 +329,7 @@ class IndicatorToolkitTest {
 
     @Test
     void klineStructureDropsFocusBarsOnRequest() {
-        String out = toolkitWith(80)
-                .klineStructure("BTCUSDT", "5m", null, null, false, null, null);
+        String out = structure(toolkitWith(80), "5m", null, null, false, null);
 
         assertThat(MAPPER.readTree(out).has("focus_bars")).isFalse();
     }
@@ -318,8 +337,7 @@ class IndicatorToolkitTest {
     @Test
     void klineStructureClampsAbsurdSwingWindow() {
         // 窗口开到比数据还长时 swings 会空，但不许炸——夹取后照常出其余字段
-        String out = toolkitWith(80)
-                .klineStructure("BTCUSDT", "5m", 9999, -5, null, null, null);
+        String out = structure(toolkitWith(80), "5m", 9999, -5, null, null);
         JsonNode o = MAPPER.readTree(out);
 
         assertThat(o.get("errors")).isEmpty();
@@ -329,14 +347,14 @@ class IndicatorToolkitTest {
     @Test
     void klineStructureDegradesWhenDataUnavailable() {
         // 熔断/网络失败时 getFuturesKlines 给 null，工具要报不可用而不是抛异常
-        String out = toolkitUnavailable().klineStructure("BTCUSDT", "5m", null, null, null, null, null);
+        String out = structure(toolkitUnavailable(), "5m", null, null, null, null);
 
         assertThat(MAPPER.readTree(out).path("available").asBoolean(false)).isFalse();
     }
 
     @Test
     void klineStructureRejectsBadInterval() {
-        String out = toolkitWith(80).klineStructure("BTCUSDT", "1m", null, null, null, null, null);
+        String out = structure(toolkitWith(80), "1m", null, null, null, null);
 
         assertThat(MAPPER.readTree(out).path("reason").asString(null)).contains("interval");
     }

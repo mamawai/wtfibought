@@ -290,12 +290,13 @@ public class DebriefMaterialAssembler {
     }
 
     /**
-     * 这一轮开始时这笔仓位。accountPart 从账户段的标题起：第二行是账户 JSON，第三行是"今天净亏损了结的仓位"（没有就是空行）。
-     * 给出：JSON 里这笔仓位的那一段（计划不带，事实表里有）、这笔计划还挂着的入场档、账户层面的三个数、今天净亏损了结那一行
+     * 这一轮开始时这笔仓位。accountPart 从账户段的标题起：第二行是账户 JSON，下面到空行为止是账户块下面那几行
+     * （权益轨迹、"今天净亏损了结的仓位"，有才有）。
+     * 给出：JSON 里这笔仓位的那一段（计划不带，事实表里有）、这笔计划还挂着的入场档、账户层面的三个数、账户块下面那几行
      */
     private String positionAtStart(String accountPart, FuturesPositionDTO pos, Set<Long> planOrders,
                                    boolean afterClose, AgentLang lang) {
-        String[] lines = accountPart.split("\n", 4);
+        String[] lines = accountPart.split("\n");
         ObjectNode account = (ObjectNode) MAPPER.readTree(lines[1]);
         StringBuilder sb = new StringBuilder();
         ObjectNode mine = null;
@@ -321,8 +322,8 @@ public class DebriefMaterialAssembler {
             sb.append(prompts.get(lang, "debrief.label.pendingEntries")).append(pending).append('\n');
         }
         sb.append(prompts.get(lang, "debrief.label.account")).append(account.retain(ACCOUNT_FIELDS)).append('\n');
-        if (lines.length > 2 && !lines[2].isBlank()) {
-            sb.append(lines[2].strip()).append('\n');
+        for (int i = 2; i < lines.length && !lines[i].isBlank(); i++) {
+            sb.append(lines[i].strip()).append('\n');
         }
         return sb.toString();
     }

@@ -106,6 +106,17 @@
   .p-mt .lgp-u{margin-top:22px;font-size:12.5px;font-weight:500;color:var(--color-muted-foreground)}
   @media (prefers-reduced-motion:reduce){.p-mt .lgp-t .ic{transition:none}}
 
+  /* ---- 尺子：一个个小标题；方向两张表并排，止损那几个数两列格子 ---- */
+  .p-mt .rl h3{margin:30px 0 4px;font-size:14px;font-weight:600}
+  .p-mt .rl h3 + .hint{margin:0 0 12px}
+  .p-mt .rl-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .p-mt .rl-two .blk{padding:16px 18px}
+  .p-mt .rl-cap{display:block;margin-bottom:8px;font-size:13px;font-weight:500}
+  .p-mt .rl .tbl td .sub{display:inline;margin-left:6px}
+  .p-mt .rl-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 32px;margin-top:10px;padding:18px 22px}
+  .p-mt .rl-facts > div{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}
+  .p-mt .rl-facts span{color:var(--color-muted-foreground)}
+
   /* ---- 币种：一个小舞台。8 张币卡，背后是选中那几个币的代号（细体大字，按选中的先后往右错开）----
      选中一张：顶边一条这个币自己颜色的线从左画出来，卡面浮起来、蒙一层很淡的同色，logo 由灰变彩，角上打一个勾；
      取消：勾变成叉再擦掉。选满 3 个后其余的卡暗下去，再点会抖一下。
@@ -293,7 +304,7 @@
     .p-mt{padding-bottom:160px}
     .p-mt .mname::after,.p-mt .mname input{font-size:32px}
     .p-mt .mnote{grid-template-columns:minmax(0,1fr)}
-    .p-mt .steps3,.p-mt .two2,.p-mt .conseq,.p-mt .lhelp .two,.p-mt .lhelp .todo{grid-template-columns:minmax(0,1fr)}
+    .p-mt .steps3,.p-mt .two2,.p-mt .conseq,.p-mt .lhelp .two,.p-mt .lhelp .todo,.p-mt .rl-two,.p-mt .rl-facts{grid-template-columns:minmax(0,1fr)}
     .p-mt .lhelp .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
     .p-mt .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
     .p-mt .wm{--wmx:200px}

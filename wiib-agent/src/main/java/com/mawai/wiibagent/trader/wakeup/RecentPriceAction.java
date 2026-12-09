@@ -3,6 +3,7 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.BeijingTime;
 import com.mawai.wiibagent.trader.trade.EntryContext;
+import com.mawai.wiibagent.trader.trade.PriceReach;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
@@ -22,10 +23,11 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * 开场白里的【近期走势】：每个币三行数字，代码按本地已收盘的 5m K 线算，窗口都以唤醒时刻之前最后一根已收盘的 5m 为终点。
+ * 开场白里的【近期走势】：每个币四行数字，代码按本地已收盘的 5m K 线算，窗口都以唤醒时刻之前最后一根已收盘的 5m 为终点。
  * 走势：近 6h / 24h / 72h 的净涨跌、高低幅、路径效率；急拉急砸：近 24h 单根 5m 实体达到这个币波动警报基准阈值的根数，
  * 其中后面 6 根都已收盘的根数，和这些里随后 6 根内回吐一半以上的根数；位置：最后一根已收盘 5m 的收盘价（带收盘时刻）
- * 在近 12h / 24h / 72h 高低区间里的百分位，1h ATR14 和它占这个收盘价多少，最近 1h / 3h 涨跌是几倍 ATR。
+ * 在近 12h / 24h / 72h 高低区间里的百分位，1h ATR14 和它占这个收盘价多少，最近 1h / 3h 涨跌是几倍 ATR；
+ * 够得着：近 7 天从任一根 5m 收盘起，4h、24h 内向上、向下走出 0.5～3 倍 1h ATR 的比例（ATR 按最后那根收盘价折成百分比）。
  * 只做计算和成文；那一段 5m 缺一根、没取到 ATR、分母是 0 的格写占位，整块取数失败就不出现，不挡唤醒
  */
 @Slf4j
@@ -35,8 +37,11 @@ class RecentPriceAction {
 
     private static final long BAR_MS = KlineHistoryStore.DEFAULT_BAR_MILLIS;
     private static final long HOUR_MS = 3_600_000L;
-    /** 一次取多长的 5m：最长那段 */
-    private static final long LOOKBACK_MS = 72 * HOUR_MS;
+    /** 一次取多长的 5m：最长那段，够得着那一行的 7 天 */
+    private static final long LOOKBACK_MS = PriceReach.RECENT_DAYS * 24 * HOUR_MS;
+    /** 够得着那一行看几倍 1h ATR */
+    private static final List<BigDecimal> REACH_ATRS = List.of(
+            new BigDecimal("0.5"), BigDecimal.ONE, new BigDecimal("1.5"), BigDecimal.TWO, new BigDecimal("3"));
     /** 走势的三段，路径效率各按多长一根算：6h 按 5m、24h 按 15m、72h 按 1h */
     private static final List<Span> SPANS = List.of(
             new Span(6 * HOUR_MS, BAR_MS), new Span(24 * HOUR_MS, 15 * 60_000L), new Span(72 * HOUR_MS, HOUR_MS));
@@ -54,6 +59,8 @@ class RecentPriceAction {
     /** 1h ATR14 从这里取，和 indicators 工具、开仓时记的同一个算法 */
     private final EntryContext entryContext;
     private final PromptCatalog prompts;
+    /** 急拉急砸那一行用这个币波动警报现在的基准阈值 */
+    private final VolatilitySentinel volatilitySentinel;
 
     /** 走势的一段：多长，路径效率按多长一根算 */
     private record Span(long ms, long candleMs) {
@@ -92,7 +99,7 @@ class RecentPriceAction {
         }
     }
 
-    /** 一个币的三行：走势、急拉急砸（没有波动警报基准阈值的币没有这一行）、位置 */
+    /** 一个币的四行：走势、急拉急砸（没有波动警报基准阈值的币没有这一行）、位置、够得着 */
     private String rows(String symbol, String tag, long wakeTime, long now, AgentLang lang) {
         long toBar = WakeIntervals.align(wakeTime, BAR_MS);
         List<KlineBar> bars = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, toBar - LOOKBACK_MS, toBar);
@@ -109,7 +116,7 @@ class RecentPriceAction {
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.moves.trend", Map.of(
                 "symbol", symbol, "tag", tag, "spans", String.join(prompts.get(lang, "trader.wake.moves.spanSep"), spans))))
                 .append('\n');
-        BigDecimal threshold = VolatilitySentinel.BASE_THRESHOLD_PCT.get(symbol);
+        BigDecimal threshold = volatilitySentinel.baseThreshold(symbol);
         if (threshold != null) {
             List<KlineBar> day = window(bars, toBar, SPIKE_MS);
             int[] spikes = day == null ? null : spikes(day, threshold);
@@ -119,18 +126,20 @@ class RecentPriceAction {
                     "settled", spikes == null ? none : spikes[1],
                     "back", spikes == null ? none : spikes[2]))).append('\n');
         }
-        return sb.append(position(symbol, bars, toBar, now, none, lang)).append('\n').toString();
+        Map<Long, BigDecimal> closes = new HashMap<>();
+        bars.forEach(b -> closes.put(b.openTime(), b.close()));
+        BigDecimal price = closes.get(toBar - BAR_MS);
+        BigDecimal atr = entryContext.atr14(symbol, "1h", now);
+        return sb.append(position(bars, closes, price, atr, toBar, none, lang)).append('\n')
+                .append(reach(bars, price, atr, none, lang)).append('\n').toString();
     }
 
     /**
      * 位置一行：最后一根已收盘 5m 的收盘价和收盘时刻，这个价在三段区间里的百分位、1h ATR14 和它占这个价多少、
      * 最近 1h / 3h 涨跌是几倍 ATR 和对应的百分比
      */
-    private String position(String symbol, List<KlineBar> bars, long toBar, long now, String none, AgentLang lang) {
-        Map<Long, BigDecimal> closes = new HashMap<>();
-        bars.forEach(b -> closes.put(b.openTime(), b.close()));
-        BigDecimal price = closes.get(toBar - BAR_MS);
-        BigDecimal atr = entryContext.atr14(symbol, "1h", now);
+    private String position(List<KlineBar> bars, Map<Long, BigDecimal> closes, BigDecimal price, BigDecimal atr,
+                            long toBar, String none, AgentLang lang) {
         Map<String, Object> vars = new HashMap<>();
         vars.put("price", price == null ? none : WatchText.num(price));
         // 最后一根已收盘 5m 在窗口终点收盘
@@ -149,6 +158,34 @@ class RecentPriceAction {
                     : signed(change.divide(atr, 1, RoundingMode.HALF_UP)));
         }
         return prompts.get(lang, "trader.wake.moves.position", vars);
+    }
+
+    /**
+     * 够得着一行：几倍 1h ATR 按最后一根收盘价折成百分比，近 7 天从任一根 5m 收盘起 4h、24h 内向上、向下走出这么远的比例；
+     * 没有收盘价或 ATR、收盘价是 0、或者 K 线不够一个起点，比例写占位
+     */
+    private String reach(List<KlineBar> bars, BigDecimal price, BigDecimal atr, String none, AgentLang lang) {
+        String sep = " / ";
+        Map<String, Object> vars = new HashMap<>();
+        vars.put("atrs", String.join(sep, REACH_ATRS.stream().map(BigDecimal::toPlainString).toList()));
+        if (price == null || atr == null || price.signum() == 0) {
+            List.of("pcts", "up4", "down4", "up24", "down24").forEach(k -> vars.put(k, none));
+            return prompts.get(lang, "trader.wake.moves.reach", vars);
+        }
+        List<BigDecimal> fractions = REACH_ATRS.stream().map(k -> atr.multiply(k).divide(price, 8, RoundingMode.HALF_UP)).toList();
+        vars.put("pcts", String.join(sep, fractions.stream()
+                .map(f -> share(f.movePointRight(2).setScale(2, RoundingMode.HALF_UP), none)).toList()));
+        for (int hours : List.of(4, 24)) {
+            List<PriceReach.Reach> r = PriceReach.reach(bars, hours, fractions);
+            vars.put("up" + hours, String.join(sep, r.stream().map(x -> share(x.upPct(), none)).toList()));
+            vars.put("down" + hours, String.join(sep, r.stream().map(x -> share(x.downPct(), none)).toList()));
+        }
+        return prompts.get(lang, "trader.wake.moves.reach", vars);
+    }
+
+    /** 百分数带 %；null（没有起点）写占位 */
+    private static String share(BigDecimal pct, String none) {
+        return pct == null ? none : pct.toPlainString() + "%";
     }
 
     /** [toBar − ms, toBar) 里的 5m；本地缺一根就算不出，给 null */

@@ -30,9 +30,10 @@ class FundFlowToolkitTest {
     void 两段都有_平铺进两个字段() {
         when(service.etfFlows()).thenReturn(new EtfFlows("2026-10-28", d("104876.7"), d("37.3"),
                 List.of(new EtfDay("2026-10-28", d("137.3"))), Map.of("IBIT", d("136.0")), "TFTC"));
+        // 稳定币那份是 10-28 15:30（新加坡时间）取到的
         when(service.stablecoins()).thenReturn(new Stablecoins(
                 new Coin(d("251741.0"), d("-2913.0"), d("-6400.0")),
-                new Coin(d("180240.0"), d("-2210.0"), d("-3353.0")), null));
+                new Coin(d("180240.0"), d("-2210.0"), d("-3353.0")), null, 1793172600000L));
 
         JsonNode out = MAPPER.readTree(toolkit.fundFlows());
 
@@ -40,6 +41,7 @@ class FundFlowToolkitTest {
         assertThat(out.get("btcSpotEtf").get("daily").get(0).get("netFlowMusd").asDouble()).isEqualTo(137.3);
         assertThat(out.get("btcSpotEtf").get("latestPerEtfMusd").get("IBIT").asDouble()).isEqualTo(136.0);
         assertThat(out.get("stablecoins").get("usdt").get("change7dMusd").asDouble()).isEqualTo(-2210.0);
+        assertThat(out.get("stablecoins").get("fetchedAt").asString()).isEqualTo(BeijingTime.format(1793172600000L));
         // 没找到的币不出现
         assertThat(out.get("stablecoins").has("usdc")).isFalse();
         assertThat(out.has("unavailable")).isFalse();
@@ -48,7 +50,7 @@ class FundFlowToolkitTest {
     @Test
     void 一段没取到列在unavailable_两段都没有回不可用() {
         when(service.stablecoins()).thenReturn(new Stablecoins(
-                new Coin(d("1.0"), d("0.0"), d("0.0")), null, null));
+                new Coin(d("1.0"), d("0.0"), d("0.0")), null, null, 1793172600000L));
 
         JsonNode out = MAPPER.readTree(toolkit.fundFlows());
         assertThat(out.get("unavailable").get(0).asString()).isEqualTo("btcSpotEtf");

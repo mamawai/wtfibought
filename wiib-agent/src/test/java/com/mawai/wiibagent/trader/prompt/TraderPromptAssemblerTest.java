@@ -235,8 +235,9 @@ class TraderPromptAssemblerTest {
         assertThat(prompt)
                 .contains("固定收尾格式（系统强制")
                 .contains("\n[本轮结论]\n")
-                .contains("\n[BTCUSDT]\n判断：")
-                .contains("\n[ETHUSDT]\n判断：")
+                // 每段第一行是看法
+                .contains("\n[BTCUSDT]\n看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准")
+                .contains("\n[ETHUSDT]\n看法：")
                 .as("计划内容只许写在该币段里").contains("入场/止损/目标/作废条件");
         // 认段头：模板正文里"按文末「固定收尾格式」收尾"那句指针排在前面，光看四个字会误判位置
         assertThat(prompt.indexOf("————— 固定收尾格式")).isGreaterThan(prompt.indexOf("只做突破，不抄底。"));

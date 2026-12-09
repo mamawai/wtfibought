@@ -325,7 +325,7 @@ class TradeToolsTest {
 
     /** 不带预案动作的盯盘条件 */
     private static WatchSpec watch(String kind, Double level, String period, String at, String note) {
-        return new WatchSpec(kind, level, period, at, note, null);
+        return new WatchSpec(kind, level, period, at, note, null, null);
     }
 
     private static TargetRung rung(String price, String percent) {
@@ -1002,7 +1002,7 @@ class TradeToolsTest {
 
     /** ETH 触及 1900 以下这条条件，带一个预案动作 */
     private static WatchSpec preset(WatchAction action) {
-        return new WatchSpec("TOUCH_BELOW", 1900.0, null, null, "大盘破位", action);
+        return new WatchSpec("TOUCH_BELOW", 1900.0, null, null, "大盘破位", action, null);
     }
 
     /** 放宽止损=放大风险=移动球门柱，工具层一票否决 */
@@ -1286,12 +1286,16 @@ class TradeToolsTest {
 
     /**
      * 回执带 facts：市价开 taker 0.04% + 平仓 taker 0.04%，名义 1000 → 往返 0.8；
-     * 止损 5000 = 5% = 2.5 倍 1h ATR(2000)；止损打掉亏 50+0.8、到目标赚 100−0.8，R=1.95；亏 50.8 占权益 10000 的 0.51%
+     * 止损 5000 = 5% = 2.5 倍 1h ATR(2000)；止损打掉亏 50+0.8、到目标赚 100−0.8，R=1.95；亏 50.8 占权益 10000 的 0.51%。
+     * 够不够得着：多单的止损看向下走出 5% 的比例、止盈看向上走出 10% 的比例，4h 和 24h 各一个
      */
     @Test
     void openReceiptCarriesFacts() {
         EntryContext entryContext = mock(EntryContext.class);
         when(entryContext.atr14(eq("BTCUSDT"), eq("1h"), anyLong())).thenReturn(new BigDecimal("2000"));
+        when(entryContext.reach(eq("BTCUSDT"), eq(List.of(new BigDecimal("0.05000000"), new BigDecimal("0.10000000"))), anyLong()))
+                .thenReturn(new PriceReach.Spans(List.of(new PriceReach.Reach(100, 3, 7), new PriceReach.Reach(100, 1, 2)),
+                        List.of(new PriceReach.Reach(80, 20, 30), new PriceReach.Reach(80, 8, 10))));
         TradeTools withAtr = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
                 sym -> new BigDecimal("100000"),
                 planStore, watchStore,
@@ -1320,9 +1324,13 @@ class TradeToolsTest {
         assertThat(facts.path("rewardRiskAfterFees").asDecimal()).isEqualByComparingTo("1.95");
         assertThat(facts.path("targetsCoverPct").asDecimal()).isEqualByComparingTo("100");
         assertThat(facts.path("riskPctOfEquity").asDecimal()).isEqualByComparingTo("0.51");
+        assertThat(facts.path("stopReach").toString())
+                .isEqualTo("{\"distancePct\":5.00,\"within4hPct\":7.0,\"within24hPct\":37.5}");
+        assertThat(facts.path("targetReach").toString())
+                .isEqualTo("[{\"price\":110000,\"distancePct\":10.00,\"within4hPct\":1.0,\"within24hPct\":10.0}]");
     }
 
-    /** 限价单按限价计算、开仓手续费按 maker 0.02%：名义 960 → 往返 0.58；ATR 取不到就没有那两项 */
+    /** 限价单按限价计算、开仓手续费按 maker 0.02%：名义 960 → 往返 0.58；ATR、够不够得着取不到就没有那几项 */
     @Test
     void limitReceiptUsesLimitPriceAndMakerFee() {
         FuturesOrderResponse resp = new FuturesOrderResponse();
@@ -1340,6 +1348,8 @@ class TradeToolsTest {
         assertThat(facts.path("stopDistancePct").asDecimal()).isEqualByComparingTo("1.04");
         assertThat(facts.has("stopDistanceAtr")).isFalse();
         assertThat(facts.has("atrInterval")).isFalse();
+        assertThat(facts.has("stopReach")).isFalse();
+        assertThat(facts.has("targetReach")).isFalse();
     }
 
     /** 不设止盈也能开：sim 那边一张止盈单都没有，计划没有目标位，回执没有盈利和盈亏比两项 */

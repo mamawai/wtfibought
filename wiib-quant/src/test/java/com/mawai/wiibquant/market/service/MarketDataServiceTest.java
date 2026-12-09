@@ -218,7 +218,7 @@ class MarketDataServiceTest {
         stubSlowCollectableSymbol();
         // 逐笔成交那段读数出得来，轮到查最近一笔成交时刻时炸
         when(orderFlowAggregator.hasData("BTCUSDT")).thenReturn(true);
-        when(orderFlowAggregator.getMetrics("BTCUSDT", 180)).thenReturn(new OrderFlowAggregator.Metrics(100, 100, 0, 0, 42));
+        when(orderFlowAggregator.getMetrics("BTCUSDT", 180, 50_000)).thenReturn(new OrderFlowAggregator.Metrics(100, 100, 0, 0, 42, 180));
         when(orderFlowAggregator.getLastUpdateMs("BTCUSDT")).thenThrow(new IllegalStateException("aggTrade 数据结构坏了"));
         MarketDataService service = service(60_000);
 
@@ -253,13 +253,14 @@ class MarketDataServiceTest {
         assertThat(waiterFailureCause(logs)).isEqualTo(StackOverflowError.class.getName());
     }
 
-    /** 盘口读 feed 归并好的那份，只认 2 秒内的；没有就是 null，不去打 REST */
+    /** 盘口读 feed 归并好的那份（带它收到的时刻），只认 2 秒内的；没有就是 null，不去打 REST */
     @Test
     void 盘口读feed归并好的那份() {
-        when(depthStreamCache.getFreshLadders("BTCUSDT", 2000)).thenReturn(LADDERS);
+        DepthStreamCache.Snapshot ladders = new DepthStreamCache.Snapshot(1_700_000_000_000L, LADDERS);
+        when(depthStreamCache.getFreshLadders("BTCUSDT", 2000)).thenReturn(ladders);
         MarketDataService service = service(60_000);
 
-        assertThat(service.orderbook("btcusdt")).isEqualTo(LADDERS);
+        assertThat(service.orderbook("btcusdt")).isEqualTo(ladders);
         assertThat(service.orderbook("ETHUSDT")).isNull();
         verify(binanceRestClient, never()).getFuturesOrderbook(anyString(), anyInt());
     }

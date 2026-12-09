@@ -50,8 +50,8 @@ public class FundFlowService {
     public record Coin(BigDecimal mcapMusd, BigDecimal change7dMusd, BigDecimal change30dMusd) {
     }
 
-    /** total 是全部美元稳定币合计 */
-    public record Stablecoins(Coin total, Coin usdt, Coin usdc) {
+    /** total 是全部美元稳定币合计；fetchedAt 是从 DefiLlama 取到这份的时刻，取不到新的、兜了旧数据时就是旧的那一刻 */
+    public record Stablecoins(Coin total, Coin usdt, Coin usdc, long fetchedAt) {
     }
 
     private record Cached<T>(T value, long at) {
@@ -75,7 +75,7 @@ public class FundFlowService {
     public Stablecoins stablecoins() {
         return cached(stableSlot, () -> {
             String raw = defiLlama.stablecoins();
-            return raw == null ? null : parseStablecoins(MAPPER.readTree(raw));
+            return raw == null ? null : parseStablecoins(MAPPER.readTree(raw), nowMs.getAsLong());
         });
     }
 
@@ -131,8 +131,12 @@ public class FundFlowService {
                 root.path("attribution").asString(null));
     }
 
-    /** 只算 pegType=peggedUSD 的；每个币 circulating / circulatingPrevWeek / circulatingPrevMonth 下的 peggedUSD。USDT、USDC 按 gecko_id 认 */
-    static Stablecoins parseStablecoins(JsonNode root) {
+    /**
+     * 只算 pegType=peggedUSD 的；每个币 circulating / circulatingPrevWeek / circulatingPrevMonth 下的 peggedUSD。USDT、USDC 按 gecko_id 认
+     *
+     * @param fetchedAt 取到这份回包的时刻
+     */
+    static Stablecoins parseStablecoins(JsonNode root, long fetchedAt) {
         double[] total = new double[3];
         double[] usdt = null;
         double[] usdc = null;
@@ -154,7 +158,7 @@ public class FundFlowService {
                 usdc = v;
             }
         }
-        return new Stablecoins(coin(total), coin(usdt), coin(usdc));
+        return new Stablecoins(coin(total), coin(usdt), coin(usdc), fetchedAt);
     }
 
     /** v = {当前, 7 天前, 30 天前}；没找到这个币就 null */

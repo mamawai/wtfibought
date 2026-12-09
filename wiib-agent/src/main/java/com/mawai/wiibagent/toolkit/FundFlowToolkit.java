@@ -48,7 +48,10 @@ public class FundFlowToolkit {
         if (stables == null) {
             unavailable.add("stablecoins");
         } else {
-            out.set("stablecoins", MAPPER.valueToTree(stables));
+            ObjectNode s = MAPPER.valueToTree(stables);
+            // 这份是什么时候取到的：兜了旧数据时是旧的那一刻
+            s.put("fetchedAt", BeijingTime.format(stables.fetchedAt()));
+            out.set("stablecoins", s);
         }
         if (!unavailable.isEmpty()) {
             out.set("unavailable", MAPPER.valueToTree(unavailable));

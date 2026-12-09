@@ -175,7 +175,7 @@ class ReviewContractRealRunTest {
                 + prompts.get(lang, "reviewer.label.ledgerSorted", Map.of("marks", prompts.get(lang, "reviewer.op.under") + " "
                         + prompts.get(lang, "reviewer.label.ledgerTrade", Map.of("id", 2238, "symbol", "BTCUSDT", "side", "LONG",
                                 "play", "PULLBACK", "opened", "10-09 09:00", "net", "+280")))) + "\n";
-        return new ReviewMaterialAssembler.ReviewMaterial(stats, "", cases, market, "", ledger, Map.of(
+        return new ReviewMaterialAssembler.ReviewMaterial(stats, "", "", "", cases, market, "", ledger, Map.of(
                 2238L, new ExperienceLedger.PeriodTrade(new BigDecimal("280.00"), LocalDate.of(2026, 10, 9), null, null),
                 2241L, new ExperienceLedger.PeriodTrade(new BigDecimal("-400.00"), LocalDate.of(2026, 10, 9), null, null)),
                 Map.of(), Map.of(), List.of(), List.of());

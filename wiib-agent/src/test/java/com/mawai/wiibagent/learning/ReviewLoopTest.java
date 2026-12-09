@@ -17,6 +17,8 @@ import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.TraderModelFactory;
+import com.mawai.wiibagent.trader.TraderViews;
+import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
@@ -26,6 +28,7 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
@@ -73,7 +76,7 @@ class ReviewLoopTest {
     @BeforeAll
     static void initTableInfoCache() {
         for (Class<?> c : List.of(AiTrader.class, AiTraderDecision.class, AiTraderPlan.class,
-                AiTraderExperience.class, AiTraderExperienceTrade.class)) {
+                AiTraderExperience.class, AiTraderExperienceTrade.class, AiTraderView.class)) {
             TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), c);
         }
     }
@@ -92,12 +95,19 @@ class ReviewLoopTest {
     private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper,
             mock(AiTraderExperienceGroupMapper.class), traderMapper, planStore, prompts);
 
+    private final PlayStatsAssembler playStats =
+            new PlayStatsAssembler(simTradeClient, planMapper, prompts, new CaseFileBuilder(historyStore));
+    private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
+    /** 这一局没写过看法：看法对账块是空的 */
+    private final TraderViews views = new TraderViews(mock(AiTraderViewMapper.class), new DecisionText(prompts), historyStore,
+            watchStore, prompts);
+
     private final ReviewRunner runner = new ReviewRunner(
             new ReviewMaterialAssembler(decisionMapper, planMapper, simTradeClient, prompts,
-                    new CaseFileBuilder(historyStore), new CaseFileRenderer(prompts), ledger,
-                    new PlayStatsAssembler(simTradeClient, planMapper, prompts, new CaseFileBuilder(historyStore)),
-                    mock(TraderWatchStore.class), new DecisionText(prompts), new ExperienceOpParser(prompts),
-                    mock(TradeRecordService.class)),
+                    new CaseFileBuilder(historyStore), new CaseFileRenderer(prompts), ledger, playStats,
+                    watchStore, new DecisionText(prompts), new ExperienceOpParser(prompts),
+                    mock(TradeRecordService.class), new WatchRounds(decisionMapper),
+                    new Ruler(playStats, watchStore, planStore, new WatchRounds(decisionMapper), prompts, views), views),
             modelFactory, decisionMapper, prompts, langResolver, ledger, new ExperienceOpParser(prompts), planStore,
             new BoundedRuns(), mock(AgyRunner.class));
 

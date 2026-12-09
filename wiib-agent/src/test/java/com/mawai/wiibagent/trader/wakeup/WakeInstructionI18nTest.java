@@ -19,6 +19,7 @@ import com.mawai.wiibagent.toolkit.BeijingTime;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.learning.ExperienceLedger;
+import com.mawai.wiibagent.learning.Ruler;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
@@ -47,6 +48,7 @@ import com.mawai.wiibcommon.market.TradeEvent;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -76,7 +78,8 @@ class WakeInstructionI18nTest {
             positionPath, crossAssets, binance);
     /** 近期走势块走真实成文；本地 K 线一根都没有，各格写占位 */
     private final WakeFlows flows = new WakeFlows(prompts, wakeObservation, new TriggerText(prompts),
-            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts));
+            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts,
+                    mock(VolatilitySentinel.class)));
 
     {
         flows.nowMs = () -> BOUNDARY + 1_000L;
@@ -94,14 +97,14 @@ class WakeInstructionI18nTest {
 
     /** 波动警报叫醒的单币轮开场白 */
     private String alertOpening(AiTrader t, String observation, AgentLang lang, boolean webSearch) {
-        return flows.singleInstruction(t, "BTCUSDT", List.of(alert()), BOUNDARY, null, observation, "", "", "", "", lang, webSearch);
+        return flows.singleInstruction(t, "BTCUSDT", List.of(alert()), BOUNDARY, null, observation, "", "", "", "", "", lang, webSearch);
     }
 
     /** 整盘观察包：除了在盯的条件和补报的命中，别的都给空 */
     private WakeObservation.Pack pack(AgentLang lang, String planEvents, List<AiTraderWatch> firedQuietly,
                                       List<AiTraderWatch> armed, Map<String, BigDecimal> marks) {
         return wakeObservation.assemble(trader(), WakeScope.book(trader()), new BigDecimal("10000"), List.of(), List.of(), "",
-                List.of(), planEvents, null, Map.of(), BOUNDARY, lang, firedQuietly, armed, marks);
+                List.of(), planEvents, null, Map.of(), Map.of(), BOUNDARY, lang, firedQuietly, armed, marks);
     }
 
     /** 留言消费走 Lambda 条件构造器，要查 TableInfo；不预热的话本类单独跑会炸 */
@@ -193,7 +196,7 @@ class WakeInstructionI18nTest {
                 event(TradeEvent.LIMIT_FILLED), event(TradeEvent.STOP_LOSS), event(TradeEvent.LIQUIDATION));
         for (boolean webSearch : new boolean[]{false, true}) {
             PromptI18nAssertions.assertNoCjk("英文单币轮开场白", flows.singleInstruction(trader(), "BTCUSDT", triggers,
-                    BOUNDARY, null, "", "", "", "", "", AgentLang.EN, webSearch));
+                    BOUNDARY, null, "", "", "", "", "", "", AgentLang.EN, webSearch));
         }
         Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.EN, "trader.mark.conclusion"));
         for (String key : List.of("single.search", "single.closing", "single.exhausted")) {
@@ -235,7 +238,7 @@ class WakeInstructionI18nTest {
         String second = flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", calendar, AgentLang.ZH, false);
 
         assertThat(single).contains(calendar);
-        assertThat(single.indexOf(calendar)).isLessThan(single.indexOf("本轮：看整盘"));
+        assertThat(single.indexOf(calendar)).isLessThan(single.indexOf("本轮："));
         assertThat(second.indexOf(calendar)).isLessThan(second.indexOf("本段：看整盘"));
     }
 
@@ -302,9 +305,11 @@ class WakeInstructionI18nTest {
 
         for (AgentLang lang : AgentLang.values()) {
             String packText = wakeObservation.assemble(t, WakeScope.of(t, "ETHUSDT"), new BigDecimal("10000"), List.of(eth, btc),
-                    List.of(), "", List.of(), "", null, segments, BOUNDARY, lang, List.of(), List.of(), Map.of()).text();
+                    List.of(), "", List.of(), "", null, segments, Map.of("ETHUSDT", "  ETH 看法对账\n"), BOUNDARY, lang,
+                    List.of(), List.of(), Map.of()).text();
+            // 看法对账跟在这个币的结论段下面
             assertThat(packText).contains("\"symbol\":\"ETHUSDT\"").doesNotContain("\"symbol\":\"BTCUSDT\"")
-                    .contains("[ETHUSDT]").contains("判断：区间").doesNotContain("[BTCUSDT]");
+                    .contains("[ETHUSDT]").contains("判断：区间\n动作：HOLD\n等待：无\n  ETH 看法对账\n").doesNotContain("[BTCUSDT]");
             String overview = wakeObservation.accountOverview("ETHUSDT", new BigDecimal("10000"), new BigDecimal("8200.5"),
                     List.of(eth, btc), List.of(btcOrder), quotes, BOUNDARY, lang);
             assertThat(overview).contains("10000.00").contains("8200.50").contains("BTCUSDT SHORT").contains("0.1 @100000")
@@ -372,6 +377,33 @@ class WakeInstructionI18nTest {
         two.setSymbols("BTCUSDT,ETHUSDT");
         assertThat(wakeObservation.lossesToday(two, WakeScope.of(two, "ETHUSDT"), () -> closed, List.of(stale), BOUNDARY, AgentLang.ZH))
                 .isEmpty();
+    }
+
+    /**
+     * 账户块下面那一行权益轨迹：24h / 72h 前取那一刻或更早最近的一次唤醒记下的权益，本局那时还没开始写占位；最高连现在一起比。
+     * 本局 30 小时前醒过一次（9,500），20 小时前 10,400 是最高，2 小时前 9,900，现在 10,000
+     */
+    @Test
+    void 权益轨迹取各次唤醒记下的权益() {
+        AiTraderDecisionMapper decisions = mock(AiTraderDecisionMapper.class);
+        WakeObservation obs = new WakeObservation(decisions, mock(DecisionText.class), mock(PlayStatsAssembler.class), prompts,
+                positionPath, crossAssets, binance);
+        long hour = 3_600_000L;
+        when(decisions.selectList(any())).thenReturn(List.of(wake(BOUNDARY - 30 * hour, "9500"),
+                wake(BOUNDARY - 20 * hour, "10400"), wake(BOUNDARY - 2 * hour, "9900")));
+
+        assertThat(obs.equityTrack(trader(), new BigDecimal("10000"), BOUNDARY, AgentLang.ZH)).isEqualTo(
+                "权益轨迹：现在 10000 USDT；24h 前 9500（07-26 19:00 那次唤醒）；72h 前 —；本局最高 10400（07-27 05:00）\n");
+        String en = obs.equityTrack(trader(), new BigDecimal("10000"), BOUNDARY, AgentLang.EN);
+        PromptI18nAssertions.assertNoCjk("英文权益轨迹", en);
+        assertThat(en).contains("24h ago 9500 (the wake-up at 07-26 19:00)");
+    }
+
+    private static AiTraderDecision wake(long wakeTime, String equity) {
+        AiTraderDecision d = new AiTraderDecision();
+        d.setWakeTime(wakeTime);
+        d.setEquity(new BigDecimal(equity));
+        return d;
     }
 
     private static FuturesPositionDTO closedPos(String pnl, String closedBy, long closedMs) {
@@ -513,7 +545,7 @@ class WakeInstructionI18nTest {
         Map<String, JsonNode> quotes = Map.of(
                 "ZECUSDT", MAPPER.readTree("{\"markPrice\":\"512.30\",\"lastFundingRate\":\"-0.0002\"}"));
         WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(t, WakeScope.book(t), AgentLang.ZH, BOUNDARY, List.of(), List.of(),
-                new WakeObservation.Pack("", false, Map.of()), "【财经日历】\n", "", quotes, "", ""), true);
+                new WakeObservation.Pack("", false, Map.of()), "【财经日历】\n", "", quotes, "", "", ""), true);
 
         String opening = flow.opening();
         String header = prompts.get(AgentLang.ZH, "trader.wake.moves.header");
@@ -533,7 +565,7 @@ class WakeInstructionI18nTest {
         AlertTrigger eth = new AlertTrigger("ETHUSDT", new BigDecimal("5.2"), new BigDecimal("3010"), AlertTrigger.UP, BOUNDARY);
 
         String opening = flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, "ETHUSDT"), AgentLang.ZH, BOUNDARY, List.of(eth),
-                List.of(), new WakeObservation.Pack("", false, Map.of()), null, "", quotes, "【账户概况】\n", ""), false).opening();
+                List.of(), new WakeObservation.Pack("", false, Map.of()), null, "", quotes, "【账户概况】\n", "", ""), false).opening();
 
         assertThat(opening.indexOf("ETHUSDT 标记价 3010")).isLessThan(opening.indexOf("【近期走势】"));
         assertThat(opening.indexOf("\n- ETHUSDT 走势：")).isGreaterThan(opening.indexOf("【近期走势】"))
@@ -560,7 +592,8 @@ class WakeInstructionI18nTest {
     void 中文单段开场白逐字不变() {
         assertThat(routine(trader(), AgentLang.ZH))
                 .isEqualTo("新一根 1h K线已收盘（" + TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY)) + "）。"
-                        + "本轮：看整盘——每个可交易币现在有没有值得做的交易。先读上面的事实，判断用工具求证。"
+                        + "本轮：先对着【上一轮结论】里各币下面的看法对账，给每个可交易币定下看法（4h、24h 方向和行情类型）；"
+                        + "再看整盘——每个可交易币现在有没有值得做的交易。先读上面的事实，判断用工具求证。"
                         + "想让系统在某个价位、某根收盘或某个时刻叫醒你，用 set_watch 布下去"
                         + "（每个方向只留得下一条，布最先要处理的，更远的写进等待行）；不需要叫醒的币不用布。"
                         + "最后用[本轮结论]固定格式收尾（只写有变化的币）。");
@@ -571,7 +604,9 @@ class WakeInstructionI18nTest {
     void 中文两段开场白逐字不变() {
         assertThat(stageOne("", "", AgentLang.ZH, false))
                 .isEqualTo("新一根 1h K线已收盘（" + TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY)) + "）。"
-                        + "本轮分两段，这是第一段，只处置你自己留下的事：【自上次唤醒以来】里命中的盯盘条件按布它时的备注办，结局先对账；"
+                        + "本轮分两段，这是第一段。先对着【上一轮结论】里各币下面的看法对账，给每个可交易币定下看法（4h、24h 方向和行情类型），"
+                        + "定下的看法到第二段写进[本轮结论]块各币段的看法行；"
+                        + "再处置你自己留下的事：【自上次唤醒以来】里命中的盯盘条件按布它时的备注办，结局先对账；"
                         + "【你的承诺】只处置有变化的——失效条件被触发或快到的、挂单该撤的、等的条件到了的，"
                         + "该动的动（移止损、平仓、撤单、按备注进场），没变化的不用逐条复述；主人的留言按它段内的说明办。"
                         + "写了等待但没布条件的，说明是不需要叫醒还是忘了。本段不布盯盘条件、不写[本轮结论]块，那是第二段的事。");
@@ -682,7 +717,7 @@ class WakeInstructionI18nTest {
     void 单币轮开场白说上次看这个币() {
         long seen = BOUNDARY - 600_000L;
         for (AgentLang lang : AgentLang.values()) {
-            String single = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert()), BOUNDARY, seen, "", "", "", "", "", lang, false);
+            String single = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert()), BOUNDARY, seen, "", "", "", "", "", "", lang, false);
             String book = flows.stageOneInstruction(trader(), List.of(alert()), BOUNDARY, seen, "", "", lang, false);
             assertThat(single).contains(prompts.get(lang, "trader.wake.alertLastSeen", Map.of("symbol", "BTCUSDT",
                     "lastWake", prompts.get(lang, "trader.wake.alertWakeAt", Map.of("time", TIME_FMT.format(Instant.ofEpochMilli(seen)), "minutes", 10)),
@@ -696,24 +731,51 @@ class WakeInstructionI18nTest {
         }
     }
 
-    /** 四种单币轮各问各的；开了联网的交代分三段 */
+    /** 单币轮各种触发各问各的：标了证伪线的盯盘命中问复核看法那一版，止损和强平先复核论点；开了联网的交代分三段 */
     @Test
-    void 四种单币轮各有各的问题() {
+    void 单币轮各种触发各有各的问题() {
         AiTraderWatch watch = new AiTraderWatch();
         watch.setSymbol("BTCUSDT");
+        watch.setForSymbol("BTCUSDT");
         watch.setKind("TOUCH_ABOVE");
         watch.setLevel(new BigDecimal("101000"));
         watch.setNote("突破追多");
+        AiTraderWatch falsifier = new AiTraderWatch();
+        falsifier.setSymbol("BTCUSDT");
+        falsifier.setForSymbol("BTCUSDT");
+        falsifier.setKind("TOUCH_BELOW");
+        falsifier.setLevel(new BigDecimal("95000"));
+        falsifier.setNote("跌破就是看错");
+        falsifier.setFalsifies(true);
         Map<WakeTrigger, String> asked = Map.of(
                 new WatchTrigger(watch, new BigDecimal("101010"), BOUNDARY), "你当时备注要做的事，现在做不做",
+                new WatchTrigger(falsifier, new BigDecimal("94990"), BOUNDARY), "（BTCUSDT 看法的证伪线）。你布它时的备注",
                 alert(), "它的仓位和挂单怎么处理",
                 event(TradeEvent.LIMIT_FILLED), "现在的局势和你挂单时的设想一致吗",
-                event(TradeEvent.STOP_LOSS), "这个币的仓位已经没了",
-                event(TradeEvent.LIQUIDATION), "这个币的仓位已经没了");
+                event(TradeEvent.STOP_LOSS), "这个币的仓位已经没了。先复核：这笔开仓时的论点是什么",
+                event(TradeEvent.LIQUIDATION), "这个币的仓位已经没了。先复核：这笔开仓时的论点是什么");
         asked.forEach((trigger, question) -> assertThat(flows.singleInstruction(trader(), "BTCUSDT", List.of(trigger),
-                BOUNDARY, null, "", "", "", "", "", AgentLang.ZH, true))
+                BOUNDARY, null, "", "", "", "", "", "", AgentLang.ZH, true))
                 .contains(question)
                 .contains("本轮分三段")
                 .contains("开仓、加仓、反手之前，要先取得足够明确的信息"));
+        assertThat(flows.singleInstruction(trader(), "BTCUSDT", List.of(new WatchTrigger(falsifier, new BigDecimal("94990"), BOUNDARY)),
+                BOUNDARY, null, "", "", "", "", "", "", AgentLang.ZH, false))
+                .contains("先复核看法").doesNotContain("你当时备注要做的事，现在做不做");
+        // 止损那一轮：再开的事实排在问题前面；问题里重进不排第一个
+        String stopped = flows.singleInstruction(trader(), "BTCUSDT", List.of(event(TradeEvent.STOP_LOSS)),
+                BOUNDARY, null, "", "", "", "", "", "再开的事实\n", AgentLang.ZH, false);
+        assertThat(stopped.indexOf("再开的事实")).isLessThan(stopped.indexOf("先复核"));
+        assertThat(stopped.indexOf("观望")).isLessThan(stopped.indexOf("重进"));
+    }
+
+    /** 止损叫醒的那一轮给的再开事实：同向、反手各几笔、几胜、合计 */
+    @Test
+    void 亏损后再开的事实一句话() {
+        Ruler.Reentry r = new Ruler.Reentry(new Ruler.Bucket(3, 1, new BigDecimal("-120.50")),
+                new Ruler.Bucket(1, 0, new BigDecimal("-30.00")));
+        assertThat(wakeObservation.reentry(r, AgentLang.ZH)).isEqualTo("代码按本局已了结的单子数的：亏损了结后 60 分钟内在同一个币上"
+                + "同方向再开的 3 笔，1 胜，合计 -120.50 USDT；反方向开的 1 笔，0 胜，合计 -30.00 USDT。\n");
+        PromptI18nAssertions.assertNoCjk("英文再开事实", wakeObservation.reentry(r, AgentLang.EN));
     }
 }

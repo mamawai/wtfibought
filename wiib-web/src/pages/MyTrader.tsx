@@ -11,10 +11,11 @@ import { CoinStage } from '../components/arena/CoinStage';
 import { ExperienceLedgerSection } from '../components/arena/ExperienceLedgerSection';
 import { HeartbeatStrip } from '../components/arena/HeartbeatStrip';
 import { PnlPct } from '../components/arena/PnlPct';
+import { RulerSection } from '../components/arena/RulerSection';
 import { STATUS_META } from '../components/arena/traderStatus';
 import { RangeRail, Slider, SwitchRow, WakeRuler } from '../components/arena/TraderControls';
 import {
-  ALERT_BASE, BASE_EQUITY, beatsPerDay, INTERVALS, MAX_SYMBOLS, MAX_TRADERS, minToHm, parseWindow, posOf,
+  BASE_EQUITY, beatsPerDay, INTERVALS, MAX_SYMBOLS, MAX_TRADERS, minToHm, parseWindow, posOf,
   TRADER_SYMBOLS, valueAt, windowText, type WakeWin,
 } from '../components/arena/traderConfig';
 import { DATA_TOOLS, TRADE_TOOLS, toolName } from '../components/arena/traderTools';
@@ -104,6 +105,7 @@ const SECTIONS: { id: string; keys: (keyof TraderUpsertRequest)[] }[] = [
 const INDEX: { id: string; no?: string; own?: boolean; red?: boolean }[] = [
   { id: 'name' },
   { id: 'ledger', own: true },
+  { id: 'ruler', own: true },
   { id: 'coins', no: '01' },
   { id: 'beat', no: '02' },
   { id: 'spec', no: '03' },
@@ -174,7 +176,7 @@ export function MyTraderRoute() {
 }
 
 /**
- * 我的 Trader 配置台（样式见 MyTrader.css）：页顶切换条 → 页头（直接改名）→ 心跳条 + 一排动作 → 左侧分节索引 ‖ 经验账本、币种、
+ * 我的 Trader 配置台（样式见 MyTrader.css）：页顶切换条 → 页头（直接改名）→ 心跳条 + 一排动作 → 左侧分节索引 ‖ 经验账本、尺子、币种、
  * 心跳与时段、仓位规格、警报与复盘、模型、交易指令、工具箱、危险区 → 有改动才从底边升起来的保存条。
  * 模型从 AI 页「模型配置」的端点库里选，不在这里填 key；提示词存库即热生效，下一根心跳就按新的来
  *
@@ -212,6 +214,8 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [tour, setTour] = useState(false);
   const [endpoints, setEndpoints] = useState<LlmEndpointView[]>([]);
+  // 波动警报各币现在的基准阈值%：后端每天按最近 14 天重算
+  const [alertBase, setAlertBase] = useState<Record<string, number>>({});
   const [panel, setPanel] = useState<TraderActionPanel | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
@@ -229,6 +233,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
   const onAgy = form.agyModel != null;
 
   useEffect(() => { llmEndpointApi.list().then(setEndpoints).catch(() => setEndpoints([])); }, []);
+  useEffect(() => { traderApi.alertThresholds().then(setAlertBase).catch(() => setAlertBase({})); }, []);
 
   // 选了用 agy 跑才去问它认哪些模型：切到这一项时问一次，不定时问
   useEffect(() => {
@@ -569,6 +574,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
 
         <div className="mmain">
           {exists && <ExperienceLedgerSection id={secId('ledger')} traderId={mine.pub.id} />}
+          {exists && <RulerSection id={secId('ruler')} traderId={mine.pub.id} />}
 
           <section id={secId('coins')} className="msec" data-tour="symbols">
             <SecHead no="01" title={t('my.idx.coins')} desc={t('my.coins.desc', { n: TRADER_SYMBOLS.length, max: MAX_SYMBOLS })} />
@@ -658,12 +664,12 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
                         snap={snapSens} step={(v, d) => snapSens(v + d * 0.1)} tick={v => `×${v.toFixed(1)}`}
                         text={v => `×${v.toFixed(1)}`} label={t('my.alert.multAria')} disabled={!form.alertEnabled} />
               </div>
-              {/* 每个选中币的生效阈值 = 平台基准 × 系数 */}
+              {/* 每个选中币的生效阈值 = 平台基准 × 系数；基准还没取到的币不列 */}
               <div className="thr">
-                {selected.map(s => {
+                {selected.filter(s => alertBase[s] != null).map(s => {
                   const cfg = COIN_MAP[s];
                   const Icon = cfg.icon;
-                  return <span key={s}><Icon className="ci" />{cfg.name} {(ALERT_BASE[s] * Math.max(1, form.alertThresholdMult)).toFixed(2)}%</span>;
+                  return <span key={s}><Icon className="ci" />{cfg.name} {(alertBase[s] * Math.max(1, form.alertThresholdMult)).toFixed(2)}%</span>;
                 })}
               </div>
               <p className="hint">{t('my.alert.hint')}</p>

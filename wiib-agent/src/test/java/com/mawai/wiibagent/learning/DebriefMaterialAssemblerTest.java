@@ -133,10 +133,10 @@ class DebriefMaterialAssemblerTest {
         return t.toString();
     }
 
-    /** 开场白：开头几行、账户段（标题、账户 JSON、今天净亏损了结那一行）、后面的上一轮结论。账户段的标题随便写一句，代码不按标题认 */
-    private static String opening(String head, String accountJson, String lossesToday) {
+    /** 开场白：开头几行、账户段（标题、账户 JSON、账户块下面那几行）、后面的上一轮结论。账户段的标题随便写一句，代码不按标题认 */
+    private static String opening(String head, String accountJson, String belowAccount) {
         return head + "\n\n【当前账户】（标题随便写）\n" + accountJson + "\n"
-                + lossesToday + "\n【上一轮结论】\n上一轮结论不带\n";
+                + belowAccount + "\n【上一轮结论】\n上一轮结论不带\n";
     }
 
     /**
@@ -187,7 +187,8 @@ class DebriefMaterialAssemblerTest {
                                 + "{\"positionId\":42,\"symbol\":\"BTCUSDT\",\"markPrice\":100500,\"unrealizedR\":0.5,\"plan\":{\"signalsUsed\":\"计划不带\"}}],"
                                 + "\"pendingOrders\":[{\"orderId\":12,\"limitPrice\":99500,\"quantity\":1,\"lossAtStopPctOfEquity\":0.8,\"stopLosses\":[1]},"
                                 + "{\"orderId\":99,\"limitPrice\":1}]}",
-                        "今天净亏损了结的仓位：ETHUSDT LONG 1 次\n"),
+                        "权益轨迹：现在 1,000.5 USDT；24h 前 —；72h 前 —；本局最高 1,000.5（07-28 01:00）\n"
+                                + "今天净亏损了结的仓位：ETHUSDT LONG 1 次\n"),
                 "[{\"n\":2,\"call\":2},{\"n\":3,\"call\":4}]",
                 "核查：没到失效线", "不用搜", "", "先说一句",
                 "分析过程\n" + mark() + "\n总评：顺势\n[BTCUSDT]\n判断：突破\n动作：开多\n等待：回踩\n[ETHUSDT]\n判断：跟随"));
@@ -204,6 +205,7 @@ class DebriefMaterialAssemblerTest {
                 + "{\"positionId\":42,\"symbol\":\"BTCUSDT\",\"markPrice\":100500,\"unrealizedR\":0.5}\n"
                 + "还挂着的入场档：[{\"orderId\":12,\"limitPrice\":99500,\"quantity\":1,\"lossAtStopPctOfEquity\":0.8}]\n"
                 + "账户：{\"equity\":1000.5,\"lossAtAllStopsPctOfEquity\":3.2,\"lossIfPendingFillPctOfEquity\":1.1}\n"
+                + "权益轨迹：现在 1,000.5 USDT；24h 前 —；72h 前 —；本局最高 1,000.5（07-28 01:00）\n"
                 + "今天净亏损了结的仓位：ETHUSDT LONG 1 次\n"
                 + "〔这一轮对这笔单子做的动作〕\n"
                 + "- open_position 参数：{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"signalsUsed\":\"突破\"}\n"

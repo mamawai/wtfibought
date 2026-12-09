@@ -3,9 +3,12 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
+import com.mawai.wiibagent.toolkit.BeijingTime;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.Start;
+import com.mawai.wiibcommon.market.KlineBar;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -14,6 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -44,12 +48,16 @@ class VolatilitySentinelTest {
         return sentinel;
     }
 
+    /** 还没重算过基准阈值的哨兵：基准用兜底那张表 */
+    private static VolatilitySentinel sentinel(AiTraderMapper mapper, SimTradeClient sim, ApplicationEventPublisher events) {
+        return new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper, sim, events, mock(KlineHistoryStore.class));
+    }
+
     /** 报警的口关着（服务关停中）：照常采样攒窗口，只是不报警 */
     @Test
     void 报警的口关着只采样不报警() {
         AiTraderMapper mapper = mock(AiTraderMapper.class);
-        VolatilitySentinel sentinel = new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper,
-                mock(SimTradeClient.class), mock(ApplicationEventPublisher.class));
+        VolatilitySentinel sentinel = sentinel(mapper, mock(SimTradeClient.class), mock(ApplicationEventPublisher.class));
         sentinel.offload = Runnable::run;
 
         long t0 = 1_700_000_000_000L;
@@ -138,17 +146,48 @@ class VolatilitySentinelTest {
         assertThat(errors).isEmpty();
     }
 
-    /** 生效阈值 = 币基准 × 系数；系数 null/低于 1 回落 1.0（只能调高的兜底） */
+    /** 生效阈值 = 币基准 × 系数；系数 null/低于 1 回落 1.0（只能调高的兜底）；还没重算过用兜底那张表 */
     @Test
     void effectiveThresholdOnlyRaisable() {
-        assertThat(VolatilitySentinel.effectiveThreshold("BTCUSDT", null))
+        VolatilitySentinel sentinel = sentinel(mock(AiTraderMapper.class), mock(SimTradeClient.class),
+                mock(ApplicationEventPublisher.class));
+        assertThat(sentinel.effectiveThreshold("BTCUSDT", null))
                 .isEqualByComparingTo("0.6");
-        assertThat(VolatilitySentinel.effectiveThreshold("BTCUSDT", new BigDecimal("2")))
+        assertThat(sentinel.effectiveThreshold("BTCUSDT", new BigDecimal("2")))
                 .isEqualByComparingTo("1.2");
-        assertThat(VolatilitySentinel.effectiveThreshold("BTCUSDT", new BigDecimal("0.5")))
+        assertThat(sentinel.effectiveThreshold("BTCUSDT", new BigDecimal("0.5")))
                 .isEqualByComparingTo("0.6");
-        assertThat(VolatilitySentinel.effectiveThreshold("DOGEUSDT", null))
+        assertThat(sentinel.effectiveThreshold("DOGEUSDT", null))
                 .isEqualByComparingTo("0.9");
+    }
+
+    /**
+     * 按刚过完的 14 天重算基准：BTC 每天 25 根振幅 0.75%、其余 0.2%，0.7% 那档每天 25 根不行，0.8% 那档 0 根，取 0.8；
+     * ETH 有一天缺一根，算不出用兜底 0.7；没有波动警报的币没有基准
+     */
+    @Test
+    void recalibrateTakesTheLowestLineTheBusiestDaysCrossFewerThan20Times() {
+        KlineHistoryStore store = mock(KlineHistoryStore.class);
+        VolatilitySentinel sentinel = new VolatilitySentinel(mock(RedisMessageListenerContainer.class),
+                mock(AiTraderMapper.class), mock(SimTradeClient.class), mock(ApplicationEventPublisher.class), store);
+        long now = 1_786_200_000_000L;
+        sentinel.nowMs = () -> now;
+        long to = BeijingTime.dayStart(now);
+        long from = to - 14 * 86_400_000L;
+        List<KlineBar> bars = new ArrayList<>();
+        for (long at = from; at < to; at += 300_000L) {
+            boolean wide = (at - from) % 86_400_000L < 25 * 300_000L;
+            bars.add(new KlineBar(at, at + 299_999L, new BigDecimal("100"), new BigDecimal(wide ? "100.75" : "100.2"),
+                    new BigDecimal("100"), new BigDecimal("100"), BigDecimal.TEN));
+        }
+        when(store.load("BTCUSDT", "5m", from, to)).thenReturn(bars);
+        when(store.load("ETHUSDT", "5m", from, to)).thenReturn(bars.subList(1, bars.size()));
+
+        sentinel.recalibrate();
+
+        assertThat(sentinel.baseThreshold("BTCUSDT")).isEqualByComparingTo("0.8");
+        assertThat(sentinel.baseThreshold("ETHUSDT")).isEqualByComparingTo("0.7");
+        assertThat(sentinel.baseThreshold("AAVEUSDT")).isNull();
     }
 
     /** 边沿触发：穿上基准线报一次，持续高位不再报，回落到基准线下再穿上来才再报；系数高的要等振幅够到自己的阈值 */
@@ -157,7 +196,7 @@ class VolatilitySentinelTest {
         AiTraderMapper mapper = mock(AiTraderMapper.class);
         SimTradeClient sim = mock(SimTradeClient.class);
         ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-        VolatilitySentinel sentinel = alerting(new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper, sim, events));
+        VolatilitySentinel sentinel = alerting(sentinel(mapper, sim, events));
         sentinel.offload = Runnable::run;
         AiTrader plain = alertTrader(7L, "1.0");   // 阈值 0.6%
         AiTrader picky = alertTrader(8L, "1.5");   // 阈值 0.9%
@@ -190,7 +229,7 @@ class VolatilitySentinelTest {
         AiTraderMapper mapper = mock(AiTraderMapper.class);
         SimTradeClient sim = mock(SimTradeClient.class);
         ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-        VolatilitySentinel sentinel = alerting(new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper, sim, events));
+        VolatilitySentinel sentinel = alerting(sentinel(mapper, sim, events));
         sentinel.offload = Runnable::run;
         AiTrader plain = alertTrader(7L, "1.0");
         when(mapper.selectList(any())).thenReturn(List.of(plain));
@@ -219,9 +258,8 @@ class VolatilitySentinelTest {
         AiTraderMapper mapper = mock(AiTraderMapper.class);
         SimTradeClient sim = mock(SimTradeClient.class);
         ApplicationEventPublisher newEvents = mock(ApplicationEventPublisher.class);
-        VolatilitySentinel old = alerting(new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper, sim,
-                mock(ApplicationEventPublisher.class)));
-        VolatilitySentinel neu = new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper, sim, newEvents);
+        VolatilitySentinel old = alerting(sentinel(mapper, sim, mock(ApplicationEventPublisher.class)));
+        VolatilitySentinel neu = sentinel(mapper, sim, newEvents);
         old.offload = Runnable::run;
         neu.offload = Runnable::run;
         when(mapper.selectList(any())).thenReturn(List.of(alertTrader(7L, "1.0"), alertTrader(8L, "1.5")));
@@ -248,8 +286,7 @@ class VolatilitySentinelTest {
     @Test
     void heavyWorkRunsOffTheTickThread() {
         AiTraderMapper mapper = mock(AiTraderMapper.class);
-        VolatilitySentinel sentinel = alerting(new VolatilitySentinel(mock(RedisMessageListenerContainer.class), mapper,
-                mock(SimTradeClient.class), mock(ApplicationEventPublisher.class)));
+        VolatilitySentinel sentinel = alerting(sentinel(mapper, mock(SimTradeClient.class), mock(ApplicationEventPublisher.class)));
         List<Thread> queriedOn = new CopyOnWriteArrayList<>();
         when(mapper.selectList(any())).thenAnswer(inv -> {
             queriedOn.add(Thread.currentThread());

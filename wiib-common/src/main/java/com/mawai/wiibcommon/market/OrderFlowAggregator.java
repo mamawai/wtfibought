@@ -25,7 +25,7 @@ import static com.mawai.wiibcommon.market.MarketStreamChannels.*;
 public class OrderFlowAggregator {
 
     private static final String KEY_PREFIX = MarketStreamChannels.FUTURES_TRADES_PREFIX;
-    /** 单笔成交额超过它算大单，所有币同一个门槛 */
+    /** 单笔成交额超过它算大单的默认门槛，所有币同一个；调用方可以另给 */
     public static final double LARGE_TRADE_USDT = 50_000;
     /** 服务端粗筛的时钟余量，见 {@link #getMetrics} 注释 */
     private static final long CLOCK_SKEW_MS = 5_000L;
@@ -58,8 +58,14 @@ public class OrderFlowAggregator {
      * ts 过滤，"不依赖时钟同步"的原语义不变。</p>
      */
     public Metrics getMetrics(String symbol, int windowSeconds) {
+        return getMetrics(symbol, windowSeconds, LARGE_TRADE_USDT);
+    }
+
+    /** 同上，单笔超过 largeTradeUsdt 的算大单 */
+    public Metrics getMetrics(String symbol, int windowSeconds, double largeTradeUsdt) {
         try {
-            long cutoff = System.currentTimeMillis() - windowSeconds * 1000L;
+            long now = System.currentTimeMillis();
+            long cutoff = now - windowSeconds * 1000L;
             List<MapRecord<String, Object, Object>> records = since(symbol, cutoff);
             if (records == null || records.isEmpty()) return null;
 
@@ -75,18 +81,26 @@ public class OrderFlowAggregator {
                 boolean isSell = "1".equals(String.valueOf(v.get(TRADE_BUYER_MAKER)));
                 if (isSell) {
                     sellVol += usdt;
-                    if (usdt > LARGE_TRADE_USDT) largeSellVol += usdt;
+                    if (usdt > largeTradeUsdt) largeSellVol += usdt;
                 } else {
                     buyVol += usdt;
-                    if (usdt > LARGE_TRADE_USDT) largeBuyVol += usdt;
+                    if (usdt > largeTradeUsdt) largeBuyVol += usdt;
                 }
                 count++;
             }
 
-            return new Metrics(buyVol, sellVol, largeBuyVol, largeSellVol, count);
+            return new Metrics(buyVol, sellVol, largeBuyVol, largeSellVol, count, coveredSeconds(symbol, now, cutoff, windowSeconds));
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 这次实际盖住了多少秒：Stream 只留最近约 3 万条，成交密的时候它够不到窗口起点，就从留着的最早那条算起 */
+    private int coveredSeconds(String symbol, long now, long cutoff, int windowSeconds) {
+        List<MapRecord<String, Object, Object>> first = redisTemplate.opsForStream()
+                .range(KEY_PREFIX + symbol, Range.unbounded(), Limit.limit().count(1));
+        long oldest = Long.parseLong(String.valueOf(first.getFirst().getValue().get(TRADE_TS)));
+        return oldest > cutoff ? (int) ((now - oldest) / 1000) : windowSeconds;
     }
 
     /** 按 Stream ID 粗筛 cutoff 以来的记录，起点多退 {@link #CLOCK_SKEW_MS}；精确窗口由调用方按 ts 再筛，见 {@link #getMetrics} */
@@ -105,6 +119,7 @@ public class OrderFlowAggregator {
         }
     }
 
-    /** 窗口内的成交额（USDT）：主动买、主动卖，以及其中单笔超过 {@link #LARGE_TRADE_USDT} 的各多少；外加成交笔数 */
-    public record Metrics(double buyUsdt, double sellUsdt, double largeBuyUsdt, double largeSellUsdt, int tradeCount) {}
+    /** 窗口内的成交额（USDT）：主动买、主动卖，以及其中单笔超过大单门槛的各多少；外加成交笔数，和这次实际盖住了多少秒 */
+    public record Metrics(double buyUsdt, double sellUsdt, double largeBuyUsdt, double largeSellUsdt, int tradeCount,
+                          int coveredSeconds) {}
 }

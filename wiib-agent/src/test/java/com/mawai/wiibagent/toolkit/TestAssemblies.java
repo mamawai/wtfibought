@@ -38,17 +38,28 @@ final class TestAssemblies {
         return build(null, dvolIndex, 0, optionBook, Instant.now());
     }
 
+    /** 没有现货价（算不出基差）、恐贪指数也没取到的版本 */
+    static MarketAssembly withoutBasisAndFearGreed() {
+        return build(new BigDecimal("65000"), null, null, 52.0, 48.0, null, Instant.now());
+    }
+
     private static MarketAssembly build(BigDecimal lastPrice, double dvolIndex, double atmIv,
                                         String optionBook, Instant assembledAt) {
+        return build(lastPrice, 4.2, 72, dvolIndex, atmIv, optionBook, assembledAt);
+    }
+
+    private static MarketAssembly build(BigDecimal lastPrice, Double basisBps, Integer fearGreed, double dvolIndex,
+                                        double atmIv, String optionBook, Instant assembledAt) {
         FeatureSnapshot s = new FeatureSnapshot(
                 "BTCUSDT", LocalDateTime.now(), lastPrice,
-                null, null, 4.2,
-                72, "Greed", new BigDecimal("350"),
+                null, null, basisBps,
+                fearGreed, new BigDecimal("350"),
                 dvolIndex, atmIv, -0.05, 0.02, null);
-        // 原始读数只放两段，够看工具把它们原样并进输出
+        // 原始读数放三段，够看工具把它们原样并进输出
         ObjectNode readings = MAPPER.createObjectNode();
         readings.putObject("accountLongShort").put("ratio", new BigDecimal("1.13"));
         readings.putObject("liquidations").putObject("last30m").put("longUsd", 562).put("shortUsd", 99).put("count", 4);
+        readings.putObject("trades").put("windowSeconds", 180).put("takerBuyUsd", 1_000_000).put("largeThresholdUsd", 50_000);
         return new MarketAssembly("BTCUSDT", true,
                 optionBook == null ? Map.of() : Map.of("option_book_summary", optionBook),
                 Map.of("price_change_map", Map.of("24h", "+2.3%"), "readings", readings),

@@ -7,7 +7,7 @@
  */
 import type { Plugin } from 'vite';
 import type { ServerResponse } from 'node:http';
-import type { TraderExperience, TraderExperienceGroup, TraderExperienceTally } from '../src/types';
+import type { TraderExperience, TraderExperienceGroup, TraderExperienceTally, TraderRuler } from '../src/types';
 import { basePrice, hasFutures, klines, livePrice, roundPrice } from './market';
 import { handleQuotes } from './stompMock';
 import { LEDGER_BIZ_TYPES, LEDGER_ENTRIES, rankingRows } from './account';
@@ -172,6 +172,50 @@ const EXPERIENCE_GROUPS: TraderExperienceGroup[] = [
   { id: 23, roundNo: 3, name: '消息没核实就追单', kind: 'HYPOTHESIS', direction: 'RESTRICTION', status: 'RETIRED', pinned: false, retireReason: '连续 10 篇复盘名下没有新单子，代码退役', idleReviews: 10, createdAt: '2026-09-03 08:00:12', shown: false,
     tally: tally({ under: 2, wins: 1, losses: 1, net: -58.3, days: 2, segmentUnder: 1, segmentNet: -64.1, segmentDays: 1 }) },
 ];
+
+/** 尺子：62 笔里做空占大头，4h 方向和随便选差不多，24h 略差；亏损后同向再开那几笔亏得多 */
+const RULER: TraderRuler = {
+  trades: 62,
+  direction: [
+    { hours: 4, rows: [
+      { side: 'LONG', n: 9, hits: 4, hitPct: 44.4, basePct: 50.8, skillPct: -6.4, sePct: 16.7 },
+      { side: 'SHORT', n: 53, hits: 27, hitPct: 50.9, basePct: 47.5, skillPct: 3.4, sePct: 6.9 },
+      { side: 'ALL', n: 62, hits: 31, hitPct: 50, basePct: 48, skillPct: 2, sePct: 6.4 },
+    ] },
+    { hours: 24, rows: [
+      { side: 'LONG', n: 9, hits: 3, hitPct: 33.3, basePct: 45.8, skillPct: -12.5, sePct: 16.7 },
+      { side: 'SHORT', n: 51, hits: 27, hitPct: 52.9, basePct: 54.2, skillPct: -1.3, sePct: 7 },
+      { side: 'ALL', n: 60, hits: 30, hitPct: 50, basePct: 52.9, skillPct: -2.9, sePct: 6.5 },
+    ] },
+  ],
+  regime: {
+    tiers: [
+      { from: 0.01, to: 0.14, n: 20, wins: 6, net: -1840.2 },
+      { from: 0.14, to: 0.27, n: 20, wins: 11, net: 962.5 },
+      { from: 0.28, to: 0.69, n: 20, wins: 10, net: 118.4 },
+    ],
+    unknown: 2,
+  },
+  stops: { n4h: 60, touched4h: 26, n24h: 58, touched24h: 41, lossExits: 31, back4h: 19, back24h: 25, oneRBase: 30, oneR4h: 11, oneR24h: 18 },
+  watches: [
+    { direction: 'UP', set: 118, fired: 31, openedRounds: 3, movedRounds: 1 },
+    { direction: 'DOWN', set: 124, fired: 42, openedRounds: 9, movedRounds: 4 },
+    { direction: 'TIME', set: 15, fired: 9, openedRounds: 1, movedRounds: 0 },
+  ],
+  reentry: { same: { n: 5, wins: 1, net: -2140.6 }, reverse: { n: 2, wins: 1, net: 85.3 } },
+  views: {
+    views: 214,
+    horizons: [
+      { hours: 4, up: 58, down: 121, unsure: 35, due: 175, hits: 79, hitPct: 45.1, basePct: 48.6, skillPct: -3.5, sePct: 3.8 },
+      { hours: 24, up: 49, down: 102, unsure: 63, due: 140, hits: 58, hitPct: 41.4, basePct: 47.9, skillPct: -6.5, sePct: 4.2 },
+    ],
+    regime: {
+      trending: 92, ranging: 71, unsure: 51, trendingDue: 88, trendingHits: 31, rangingDue: 69, rangingHits: 26,
+      choppyTo: 0.21, trendingFrom: 0.43,
+    },
+    longest: { symbol: 'BTCUSDT', dir: 'DOWN', from: Date.now() - 52 * 3600_000, to: Date.now() - 31 * 3600_000, count: 22 },
+  },
+};
 
 const DEFAULT_INSTRUCTIONS = `## 目标
 净盈亏最大化，不追求交易次数。没有把握的时候空仓是合格的答案。
@@ -1242,7 +1286,11 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (path === '/api/ai/llm-endpoints') return ok(res, ENDPOINTS);
         if (path === '/api/ai/llm-endpoints/bindings') return ok(res, { CHAT_MAIN: 12, CHAT_LIGHT: 13 });
         if (/^\/api\/ai\/trader\/\d+\/experiences$/.test(path)) return ok(res, { groups: EXPERIENCE_GROUPS, entries: EXPERIENCES });
+        if (/^\/api\/ai\/trader\/\d+\/ruler$/.test(path)) return ok(res, RULER);
         if (path === '/api/ai/trader/default-instructions') return ok(res, DEFAULT_INSTRUCTIONS);
+        if (path === '/api/ai/trader/alert-thresholds') {
+          return ok(res, { BNBUSDT: 0.5, BTCUSDT: 0.5, DOGEUSDT: 0.8, ETHUSDT: 0.7, HYPEUSDT: 1.1, SOLUSDT: 0.8, XRPUSDT: 0.8, ZECUSDT: 1.7 });
+        }
         if (path === '/api/ai/trader/agy/models') return ok(res, AGY_MODELS);
         if (path === '/api/ai/trader/prompt-template') return ok(res, SYSTEM_PROMPT);
         if (path === '/api/ai/workbench/prefs') return ok(res, { subAgentsEnabled: true, subAgentLimit: 2, maxLimit: 4 });

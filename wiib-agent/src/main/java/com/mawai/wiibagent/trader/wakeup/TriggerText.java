@@ -61,7 +61,7 @@ class TriggerText {
             // 盯盘条件的时刻带年份，和它条件里的时刻、账户块的 nowSingapore 同一种写法
             case WatchTrigger w -> prompts.get(lang, "trader.wake.watchHeader", Map.of(
                     "time", BeijingTime.format(w.triggeredAt()),
-                    "detail", WatchText.detail(w.watch(), w.price(), prompts, lang),
+                    "detail", WatchText.detail(w.watch(), w.price(), prompts, lang) + WatchText.falsifyTag(w.watch(), prompts, lang),
                     "note", WatchText.note(w.watch(), prompts, lang)));
             case EquityDropTrigger d -> prompts.get(lang, "trader.wake.equityDropHeader", equityDropFacts(d));
         };
@@ -125,11 +125,16 @@ class TriggerText {
                 "interval", trader.getIntervalCode(), "time", BeijingTime.shortFormat(boundary)));
     }
 
-    /** 这条触发问哪一种问题：盯盘命中、波动警报、限价单成交、仓位没了（止损和强平）、权益回落 */
+    /** 止损或强平把它叫醒的：这个币的仓位已经没了 */
+    static boolean stopped(WakeTrigger t) {
+        return "stopped".equals(questionKind(t));
+    }
+
+    /** 这条触发问哪一种问题：盯盘命中（标了证伪线的问复核看法那一版）、波动警报、限价单成交、仓位没了（止损和强平）、权益回落 */
     private static String questionKind(WakeTrigger t) {
         return switch (t) {
             case AlertTrigger _ -> "alert";
-            case WatchTrigger _ -> "watch";
+            case WatchTrigger w -> Boolean.TRUE.equals(w.watch().getFalsifies()) ? "falsified" : "watch";
             case EquityDropTrigger _ -> "equityDrop";
             case EventTrigger e -> TradeEvent.LIMIT_FILLED.equals(e.event().type()) ? "limitFilled" : "stopped";
         };

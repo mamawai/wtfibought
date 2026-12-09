@@ -139,6 +139,8 @@ class ReviewRunnerTest {
                 new ReviewMaterialAssembler.ReviewMaterial(
                         "【战绩表】起始权益 10000.00 → 期末权益 9800.00，期间收益率 -2.00%\n",
                         "————— 本局论点战绩 —————\nPULLBACK：6笔 4胜2负 盈亏合计+7946 USDT\n",
+                        "【尺子】（代码按本局配上计划的已平仓位 6 笔量的）\n",
+                        "【看法对账】（代码按复盘窗口里写下的看法 3 条对的账）\n",
                         "【本批单子】\nPULLBACK（2 笔，1 胜，净 -300）\n- [42] BTCUSDT LONG …\n",
                         "【本期行情】\n- BTCUSDT 81144 → 86579，低到高 8.1%\n",
                         "【盯盘布防】\n- 期间布防 0 条（—）；命中 0 条；复盘时仍在盯 0 条\n",
@@ -328,7 +330,7 @@ class ReviewRunnerTest {
                 .contains("新增 <单子类型代码或 通用>").contains("#<编号> <名下|守|破> <仓位编号>");
         // 窗口行、五块素材、主人指令在场，指令排在素材前
         assertThat(all).contains("复盘窗口").contains("现在是 ");
-        assertThat(all).contains("【战绩表】").contains("本局论点战绩").contains("【本批单子】")
+        assertThat(all).contains("【战绩表】").contains("本局论点战绩").contains("【看法对账】").contains("【本批单子】")
                 .contains("【本期行情】").contains("#1 规律 风险限制");
         assertThat(all).contains("【主人的交易指令】").contains("只做突破，不抄底。");
         assertThat(all.indexOf("只做突破，不抄底。")).isLessThan(all.indexOf("【战绩表】"));
@@ -535,6 +537,8 @@ class ReviewRunnerTest {
         when(assembler.assemble(any(), anyLong(), anyLong(), any())).thenReturn(new ReviewMaterialAssembler.ReviewMaterial(
                 "【战绩表】起始权益 10000.00 → 期末权益 9979.20，期间收益率 -0.21%\n",
                 "————— 本局论点战绩 —————\nPULLBACK：2笔 0胜2负 盈亏合计-20.8 USDT\n",
+                "",
+                "",
                 """
                         【本批单子】
                         PULLBACK（2 笔，0 胜，净 -20.8）

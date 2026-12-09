@@ -28,7 +28,7 @@ import java.util.function.LongSupplier;
  * <p>
  * <b>缓存活不过 K 线边界</b>：TTL 和下一根边界取早的，末根一收盘就得重拉（见 {@link CacheExpiry}）；
  * 在途合并也只在同一根里——边界后来的调用不等边界前发出的请求。
- * 截止时间那根已经收盘的历史窗口例外：一根都不会变，存一天。
+ * 截止时刻已经过去的历史窗口例外：只有那一刻之前收盘的 K 线，一根都不会变，存一天。
  * <p>
  * <b>同一份数据只放一个线程去拉，其余等它</b>：几十个 trader 在同一个 5m 边界一起醒来、
  * 首轮又都被强制调工具，缓存这时必然已过期（TTL 60s < 唤醒周期 300s），
@@ -87,14 +87,16 @@ public class KlineFetcher {
         return fetch(symbol, interval, limit, null);
     }
 
-    /** @param endTimeMs 窗口以这个时刻结尾（含它所在那根）；null 就是截止现在 */
+    /** @param endTimeMs 窗口只要这一刻之前已经收盘的 K 线，它所在的那根不算；null 就是截止现在 */
     public List<KlineBar> fetch(String symbol, String interval, int limit, Long endTimeMs) {
-        String key = symbol + ":" + interval + (endTimeMs == null ? "" : ":" + endTimeMs);
+        long intervalMs = INTERVAL_MS.get(interval);
+        // 币安按开盘时刻截：给它这一刻所在那根开盘前 1 毫秒，回来的末根就是这一刻之前收盘的那根
+        Long until = endTimeMs == null ? null : CacheExpiry.edge(endTimeMs, intervalMs) - 1;
+        String key = symbol + ":" + interval + (until == null ? "" : ":" + until);
         List<KlineBar> hit = fromCache(key, limit);
         if (hit != null) {
             return hit;
         }
-        long intervalMs = INTERVAL_MS.get(interval);
         long now = nowMs.getAsLong();
         // 在途键带 limit：要 192 的和要 120 的各等各的，别让要 120 的先拿到结果又发现不够用；
         // 带边界：边界后来的不等边界前发出的请求，那份回包末根已经收盘了
@@ -112,11 +114,11 @@ public class KlineFetcher {
                 return again;
             }
             List<KlineBar> bars = List.copyOf(KlineHistoryStore.parseRawFuturesKlines(
-                    binanceRestClient.getFuturesKlines(symbol, interval, limit, endTimeMs)));
+                    binanceRestClient.getFuturesKlines(symbol, interval, limit, until)));
             // 空表不进缓存：熔断/网络失败时存进去，接下来 60s 全都拿不到数据。
             // 有效期按发请求那一刻算：请求跨过边界才回来的，回包可能是边界前的
             if (!bars.isEmpty()) {
-                put(key, bars, expireAt(now, intervalMs, endTimeMs));
+                put(key, bars, expireAt(now, intervalMs, until));
             }
             mine.complete(bars);
             return bars;
@@ -129,9 +131,11 @@ public class KlineFetcher {
         }
     }
 
-    /** 截止时间那根已收盘的窗口存一天；没传截止时间、或截止时间落在还在走的这根，按实时规则 */
-    private long expireAt(long now, long intervalMs, Long endTimeMs) {
-        boolean closed = endTimeMs != null && CacheExpiry.edge(endTimeMs, intervalMs) + intervalMs <= now;
+    /**
+     * 窗口末根收盘已经过了 {@link CacheExpiry#EDGE_MS}，每根都定了，存一天；没传截止时间、截止在将来、或末根刚收盘，按实时规则
+     */
+    private long expireAt(long now, long intervalMs, Long until) {
+        boolean closed = until != null && until + CacheExpiry.EDGE_MS < now;
         return closed ? now + CLOSED_WINDOW_TTL_MS : CacheExpiry.at(now, ttlMillis, intervalMs);
     }
 

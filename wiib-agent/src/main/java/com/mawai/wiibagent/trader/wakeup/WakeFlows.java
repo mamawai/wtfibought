@@ -87,10 +87,11 @@ class WakeFlows {
      * @param quotes    开场那一刻拉的各币标记价和资金费率
      * @param overview  单币轮的账户概况；整盘轮是空串
      * @param busyNote  整盘轮里的一句：此刻另有单币轮在处理哪几个币；没有是空串
+     * @param reentry   止损或强平叫醒的单币轮里，本局亏损了结后 60 分钟内再开的单子那一句；别的轮是空串
      */
     record Brief(AiTrader trader, WakeScope scope, AgentLang lang, long wakeTime, List<WakeTrigger> triggers,
                  List<WakeObservation.RecentWake> recent, WakeObservation.Pack pack, String calendar, String ownerNote,
-                 Map<String, JsonNode> quotes, String overview, String busyNote) {
+                 Map<String, JsonNode> quotes, String overview, String busyNote, String reentry) {
 
         boolean triggered() {
             return !triggers.isEmpty();
@@ -245,7 +246,7 @@ class WakeFlows {
                     wakeObservation.coinFacts(b.trader(), symbol, b.pack().lastSeen(), b.wakeTime(), b.quotes(),
                             nowMs.getAsLong(), b.lang()),
                     recentPriceAction.single(symbol, b.wakeTime(), nowMs.getAsLong(), b.lang()),
-                    b.overview(), wakeObservation.coinStats(b.trader(), symbol, b.lang()), b.lang(), webSearch);
+                    b.overview(), wakeObservation.coinStats(b.trader(), symbol, b.lang()), b.reentry(), b.lang(), webSearch);
         }
 
         @Override
@@ -380,17 +381,18 @@ class WakeFlows {
 
     /**
      * 单币轮开场白：把它叫醒的事 → 当前 K 线未收盘 → 这一轮只处理哪个币 → 这个币的观察包和行情 → 近期走势 → 账户概况
-     * → 战绩 → 这一轮分几段 → 每种触发各自的问题 → 四种共用的那一句。
+     * → 战绩 → 这一轮分几段 → 亏损了结后再开的事实（止损或强平叫醒的才有）→ 每种触发各自的问题 → 四种共用的那一句。
      *
      * @param lastSeen  这个币上次被看到的时刻（{@link WakeObservation#lastSeen}），本局还没有为 null
      * @param coinFacts 这个币的走势和现价（{@link WakeObservation#coinFacts}），空串=不带
      * @param moves     这个币（另附大盘参考）的【近期走势】块（{@link RecentPriceAction#single}），空串=不带
      * @param overview  账户概况（{@link WakeObservation#accountOverview}），空串=不带
      * @param stats     这个币的战绩块（{@link WakeObservation#coinStats}），空串=不带
+     * @param reentry   本局亏损了结后 60 分钟内再开的单子（{@link WakeObservation#reentry}），空串=不带
      */
     String singleInstruction(AiTrader trader, String symbol, List<WakeTrigger> triggers, long wakeTime, Long lastSeen,
                              String observation, String coinFacts, String moves, String overview, String stats,
-                             AgentLang lang, boolean webSearch) {
+                             String reentry, AgentLang lang, boolean webSearch) {
         return triggerText.head(trader, triggers, wakeTime, lastSeen, symbol, lang)
                 + prompts.get(lang, "trader.wake.triggerNotice", Map.of("interval", trader.getIntervalCode())) + '\n'
                 + prompts.get(lang, "trader.wake.single.scope", Map.of("symbol", symbol)) + '\n'
@@ -400,6 +402,7 @@ class WakeFlows {
                 + overview
                 + stats
                 + '\n' + prompts.get(lang, webSearch ? "trader.wake.single.flowSearch" : "trader.wake.single.flow") + '\n'
+                + reentry
                 + triggerText.questions(triggers, lang)
                 + prompts.get(lang, "trader.wake.single.actFirst", Map.of("mark", prompts.get(lang, "trader.mark.conclusion")));
     }

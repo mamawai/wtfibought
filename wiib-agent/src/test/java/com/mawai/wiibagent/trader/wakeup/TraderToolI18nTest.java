@@ -8,6 +8,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
+import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibagent.agy.AgyRun;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.agy.RealAgy;
@@ -42,6 +43,8 @@ import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.trade.AccountGate;
 import com.mawai.wiibagent.trader.trade.EntryContext;
+import com.mawai.wiibagent.trader.trade.PriceReach;
+import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
@@ -100,12 +103,13 @@ class TraderToolI18nTest {
 
     private final WakeSession runner = new WakeSession(
             new IndicatorToolkit(new KlineFetcher(binance, 60_000)),
-            new MarketToolkit(mock(MarketDataService.class)),
+            new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
             new DerivativesToolkit(mock(MarketDataService.class)),
             new WhaleToolkit(mock(WhaleQueryService.class)),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             new CrossAssetToolkit(mock(CrossAssetService.class)),
             new EconCalendarToolkit(mock(EconCalendarMapper.class)), new FundFlowToolkit(mock(FundFlowService.class)),
+            new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
             debriefToolkit, new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns(), mock(AgyRunner.class));
 
     /** 只做反射扫描的壳：工具方法一个都不会被调起来，依赖给 null 即可 */
@@ -126,12 +130,13 @@ class TraderToolI18nTest {
     private Set<String> annotatedNames() {
         return Arrays.stream(ToolCallbacks.from(tradeTools,
                         new IndicatorToolkit(new KlineFetcher(binance, 60_000)),
-                        new MarketToolkit(mock(MarketDataService.class)),
+                        new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
                         new DerivativesToolkit(mock(MarketDataService.class)),
                         new WhaleToolkit(mock(WhaleQueryService.class)),
                         new CrossAssetToolkit(mock(CrossAssetService.class)),
                         new EconCalendarToolkit(mock(EconCalendarMapper.class)),
                         new FundFlowToolkit(mock(FundFlowService.class)),
+                        new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
                         new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class))
                                 .boundTo(AgentLang.EN),
                         debriefToolkit.tradeHistoryFor(trader, AgentLang.EN)))

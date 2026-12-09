@@ -67,37 +67,45 @@ class KlineFetcherTest {
         verify(client, times(1)).getFuturesKlines(anyString(), anyString(), anyInt(), isNull());
     }
 
+    /**
+     * 截止时刻按它所在那根归一：同一根里的两个截止时刻共用一份，交给币安的是那根开盘前 1 毫秒（只要那一刻之前收盘的）；
+     * 落在下一根的另拉一份
+     */
     @Test
-    void 截止时间进缓存键_同一截止时间共用一份_不同的各拉各的() {
-        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(1_700_000_000_000L))).thenReturn(rawKlines(192));
-        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(1_700_003_600_000L))).thenReturn(rawKlines(192));
+    void 截止时间按所在那根进缓存键_只要那一刻之前收盘的() {
+        long sameBarA = HOUR_BOUNDARY + 600_000L;
+        long sameBarB = HOUR_BOUNDARY + 1_200_000L;
+        long nextBar = HOUR_BOUNDARY + 3_660_000L;
+        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(HOUR_BOUNDARY - 1))).thenReturn(rawKlines(192));
+        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(HOUR_BOUNDARY + 3_599_999L))).thenReturn(rawKlines(192));
         KlineFetcher f = fetcher();
 
-        f.fetch("BTCUSDT", "1h", 192, 1_700_000_000_000L);
-        f.fetch("BTCUSDT", "1h", 192, 1_700_000_000_000L);
-        f.fetch("BTCUSDT", "1h", 192, 1_700_003_600_000L);
+        f.fetch("BTCUSDT", "1h", 192, sameBarA);
+        f.fetch("BTCUSDT", "1h", 192, sameBarB);
+        f.fetch("BTCUSDT", "1h", 192, nextBar);
 
-        verify(client, times(1)).getFuturesKlines("BTCUSDT", "1h", 192, 1_700_000_000_000L);
-        verify(client, times(1)).getFuturesKlines("BTCUSDT", "1h", 192, 1_700_003_600_000L);
+        verify(client, times(1)).getFuturesKlines("BTCUSDT", "1h", 192, HOUR_BOUNDARY - 1);
+        verify(client, times(1)).getFuturesKlines("BTCUSDT", "1h", 192, HOUR_BOUNDARY + 3_599_999L);
     }
 
+    /** 截止时刻已经过去的窗口每根都收了盘，存一天；截止在还没开始的那根里的，按实时规则到点重拉 */
     @Test
-    void 已收盘的历史窗口存一天_截止时间落在当前这根的按实时规则() {
-        long closedEnd = HOUR_BOUNDARY - 5 * 3_600_000L;   // 5 小时前那根，早收盘了
-        long formingEnd = HOUR_BOUNDARY + 600_000L;         // 落在整点后这根，还在走
-        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(closedEnd))).thenReturn(rawKlines(192));
-        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(formingEnd))).thenReturn(rawKlines(192));
+    void 截止已过去的历史窗口存一天_截止在将来的按实时规则() {
+        long pastEnd = HOUR_BOUNDARY - 5 * 3_600_000L;              // 5 小时前那一刻
+        long futureEnd = HOUR_BOUNDARY + 3_600_000L + 600_000L;      // 下一个整点之后，还没到
+        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(pastEnd - 1))).thenReturn(rawKlines(192));
+        when(client.getFuturesKlines(anyString(), anyString(), anyInt(), eq(HOUR_BOUNDARY + 3_599_999L))).thenReturn(rawKlines(192));
         KlineFetcher f = fetcher();
         f.nowMs = () -> HOUR_BOUNDARY + 10_000L;
 
-        f.fetch("BTCUSDT", "1h", 192, closedEnd);
-        f.fetch("BTCUSDT", "1h", 192, formingEnd);
+        f.fetch("BTCUSDT", "1h", 192, pastEnd);
+        f.fetch("BTCUSDT", "1h", 192, futureEnd);
         f.nowMs = () -> HOUR_BOUNDARY + 3 * 3_600_000L;
-        f.fetch("BTCUSDT", "1h", 192, closedEnd);
-        f.fetch("BTCUSDT", "1h", 192, formingEnd);
+        f.fetch("BTCUSDT", "1h", 192, pastEnd);
+        f.fetch("BTCUSDT", "1h", 192, futureEnd);
 
-        verify(client, times(1)).getFuturesKlines("BTCUSDT", "1h", 192, closedEnd);
-        verify(client, times(2)).getFuturesKlines("BTCUSDT", "1h", 192, formingEnd);
+        verify(client, times(1)).getFuturesKlines("BTCUSDT", "1h", 192, pastEnd - 1);
+        verify(client, times(2)).getFuturesKlines("BTCUSDT", "1h", 192, HOUR_BOUNDARY + 3_599_999L);
     }
 
     @Test

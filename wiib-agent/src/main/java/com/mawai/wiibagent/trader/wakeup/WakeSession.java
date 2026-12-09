@@ -20,6 +20,7 @@ import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
+import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -62,6 +63,7 @@ class WakeSession {
     private final CrossAssetToolkit crossAssetToolkit;
     private final EconCalendarToolkit econCalendarToolkit;
     private final FundFlowToolkit fundFlowToolkit;
+    private final PriceReachToolkit priceReachToolkit;
     /** 只为挂 trade_history：它自己过去的单子是怎么走的 */
     private final DebriefToolkit debriefToolkit;
     private final LocalizedToolCallbacks localizedTools;
@@ -233,8 +235,8 @@ class WakeSession {
      */
     List<ToolCallback> wakeTools(AiTrader trader, AgentLang lang, TradeTools tradeTools, WebSearchTool webSearch) {
         List<Object> toolkits = new ArrayList<>(List.of(tradeTools, indicatorToolkit, marketToolkit, derivativesToolkit,
-                whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, newsToolkit.boundTo(lang),
-                debriefToolkit.tradeHistoryFor(trader, lang)));
+                whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
+                newsToolkit.boundTo(lang), debriefToolkit.tradeHistoryFor(trader, lang)));
         if (webSearch != null) {
             toolkits.add(webSearch);
         }

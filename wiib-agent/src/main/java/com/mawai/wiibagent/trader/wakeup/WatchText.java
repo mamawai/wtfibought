@@ -36,6 +36,12 @@ public final class WatchText {
                 : prompts.get(lang, "trader.wake.watch.forTag", Map.of("symbol", w.getForSymbol()));
     }
 
+    /** 标了证伪线的一句注明：是为哪个币布的那个币看法的证伪线；没标返回空串。命中那一句、承诺块那一条后面接 */
+    public static String falsifyTag(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
+        return Boolean.TRUE.equals(w.getFalsifies())
+                ? prompts.get(lang, "trader.wake.watch.falsifyTag", Map.of("symbol", w.getForSymbol())) : "";
+    }
+
     /** 一条还在盯的价格类条件本身：触及 X 以上 / 1h 收盘站上 X，承诺块用；AT_TIME 另有写法不走这儿 */
     public static String armed(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
         return prompts.get(lang, "trader.wake.armed." + key(w.getKind()), Map.of(

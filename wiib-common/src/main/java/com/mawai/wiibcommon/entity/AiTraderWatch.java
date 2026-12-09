@@ -77,6 +77,9 @@ public class AiTraderWatch {
     /** 预案做成了没有；没带动作或还没命中为 null */
     private Boolean actionOk;
 
+    /** 模型标了这条是为哪个币布的那个币的看法证伪线；没标为 null */
+    private Boolean falsifies;
+
     /** ARMED / FIRED / REPLACED */
     private String status;
 

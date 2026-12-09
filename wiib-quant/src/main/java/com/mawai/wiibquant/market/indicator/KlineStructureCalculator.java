@@ -458,9 +458,10 @@ public final class KlineStructureCalculator {
     /**
      * 波动。两组数不是一回事，别混：
      * <ul>
-     *   <li>{@code atr14} = Wilder RMA，与 indicators 工具同源同值，是"标准波动尺"（止损距离常拿它当单位）</li>
+     *   <li>{@code atr<周期>} = Wilder RMA，周期是 14 时与 indicators 工具同源同值，是"标准波动尺"（止损距离常拿它当单位）</li>
      *   <li>{@code avg_tr_*} = TR 的算术平均，记忆短、贴当下，用来看波动在收缩还是扩张</li>
      * </ul>
+     * 字段名带着周期（atr14、avg_tr_14），换了周期名字跟着换，和 ma_context 的 ma20 一个写法。
      * TR 序列统一从第 1 根起（第 0 根没有前收，算不出真实 TR），与 CryptoIndicatorCalculator 一致——
      * 两组数共用同一条 TR 序列，内部才不会又双轨。
      */
@@ -477,11 +478,12 @@ public final class KlineStructureCalculator {
         int atrP = Math.min(p.atrPeriod(), trN);
         int ln = Math.min(p.lastN(), trN);
 
+        String atrKey = "atr" + p.atrPeriod();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("atr_period", p.atrPeriod());
-        m.put("atr14", atr == null ? null : price(atr));
-        m.put("atr14_pct", atr == null ? null : pct(atr, cN));
-        m.put("avg_tr_14", atrP > 0
+        m.put(atrKey, atr == null ? null : price(atr));
+        m.put(atrKey + "_pct", atr == null ? null : pct(atr, cN));
+        m.put("avg_tr_" + p.atrPeriod(), atrP > 0
                 ? price(divide(sum(trs, trN - atrP, trN), BigDecimal.valueOf(atrP))) : null);
         m.put("avg_tr_all", trN > 0
                 ? price(divide(sum(trs, 0, trN), BigDecimal.valueOf(trN))) : null);
@@ -513,7 +515,6 @@ public final class KlineStructureCalculator {
         BigDecimal cN = closes.getLast();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("close", price(cN));
-        List<BigDecimal> got = new ArrayList<>();
         for (int period : p.maPeriods()) {
             BigDecimal mv = CryptoIndicatorCalculator.ma(closes, period);
             String key = "ma" + period;
@@ -525,16 +526,7 @@ public final class KlineStructureCalculator {
             } else {
                 m.put("close_vs_" + key, price(cN.subtract(mv)));
                 m.put("close_vs_" + key + "_pct", pct(cN.subtract(mv), mv));
-                got.add(mv);
             }
-        }
-        // 位置描述，不是信号：收盘价在全部均线之上/之下/夹在中间
-        if (got.size() == p.maPeriods().size() && !got.isEmpty()) {
-            boolean above = got.stream().allMatch(v -> cN.compareTo(v) > 0);
-            boolean below = got.stream().allMatch(v -> cN.compareTo(v) < 0);
-            m.put("stacked", above ? "above_all" : below ? "below_all" : "mixed");
-        } else {
-            m.put("stacked", null);
         }
         return m;
     }

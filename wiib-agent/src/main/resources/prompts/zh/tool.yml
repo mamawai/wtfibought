@@ -44,7 +44,7 @@ tool:
 
   # ---- 行情/指标数据工具（chat 主 agent 与 trader 唤醒共用）----
   market_snapshot: |-
-    获取加密永续合约标的的实时横截面：各数据源最新的原始读数，不打分。哪一段没出现，就是那个数据源这次没取到。时刻都是新加坡时间。
+    获取加密永续合约标的的实时横截面：各数据源最新的原始读数，不打分。哪一段、哪个字段没出现，就是那个数据源这次没取到或算不出。时刻都是新加坡时间。
     - asOf：这份快照的取数时刻（最多缓存一分钟）
     - lastPrice 现价；atr 是 5m 周期的 atr14，别的周期的在 indicators 里
     - price_change：{5m,15m,30m,1h,4h,24h} 各窗口涨跌幅（%）
@@ -58,16 +58,20 @@ tool:
     - liquidations：last5m、last30m 两个窗口各自的 longUsd（多头被爆的金额）、shortUsd（空头被爆的金额）和 count（笔数）。
       只有 Binance 一家，而且它的强平推送是抽样的、不是全量，所以金额是下限，行情越急少得越多；只有平台在采爆仓的币有这一段
     - futuresBookTop5 / spotBookTop5：合约、现货盘口前 5 档的买量合计 bidQty、卖量合计 askQty（币数）
-    - trades3m：最近 3 分钟的主动买入额 takerBuyUsd、主动卖出额 takerSellUsd（USDT），其中单笔超过 largeThresholdUsd 的各多少
-      （所有币同一个门槛），以及成交笔数；只有平台在采逐笔成交的币有这一段
-    - spotPerpBasisBps：合约相对现货的基差（基点），正=合约升水
-    - fearGreed："数值(标签)"，0=极度恐惧，100=极度贪婪
+    - trades：最近 windowSeconds 秒的主动买入额 takerBuyUsd、主动卖出额 takerSellUsd（USDT），其中单笔超过 largeThresholdUsd 的
+      largeBuyUsd、largeSellUsd，以及成交笔数 count；只有平台在采逐笔成交的币有这一段。
+      默认 180 秒、门槛 5 万 USDT（所有币同一个），随快照缓存；可传 tradesWindowSeconds（30~1800）和 largeTradeUsd（1000~10000000）
+      换窗口和门槛，传了的这一段当场现算，带它自己的 asOf。平台只留着每个币最近约 3 万笔成交，成交密的时候盖不满要的窗口，
+      windowSeconds 写的是这次实际盖住的秒数
+    - spotPerpBasisBps：合约相对现货的基差（基点），正=合约升水；这个币没有现货价时没有这个字段
+    - fearGreed：恐惧贪婪指数（alternative.me），0~100，0 是最恐惧；没取到时没有这个字段
     - qualityFlags：列出的 NO_* 表示该项数据缺失
     要看持仓量和几个多空比是怎么变过来的，用 derivatives_history。
 
   option_iv: |-
     获取标的在 Deribit 的期权隐含波动率上下文。
     覆盖范围：BTC/ETH 有 DVOL 指数与 ATM IV；SOL/XRP 只有 ATM IV（USDC 结算期权，没有 DVOL）；其他币没有期权数据。
+    - asOf：这份期权数据的取数时刻（新加坡时间，和 market_snapshot 同一份取的，最多缓存一分钟）
     - dvolIndex：Deribit 的 30 天隐含波动率指数（年化 %），只有 BTC/ETH 有这个字段
     - expiries：距交割一天以上的各到期日，近的在前，一个到期日一行；没有期权的币是空的。
       expiry 交割时刻（新加坡时间）；daysToExpiry 离交割还有几天；
@@ -77,11 +81,13 @@ tool:
 
   funding_history: |-
     获取永续合约最近的资金费率历史（最近 30 次结算；结算间隔各合约不同，多数 8 小时，也有 4 小时、1 小时的），
-    外加下次结算时间与当前标记价；时刻都是新加坡时间。费率是原始小数、按每期计：0.0001＝0.01%。
+    外加下次结算时间与标记价 markPrice，markPriceTime 是这个标记价的时刻（取不到新的时会给最多 15 分钟前的那份）；
+    时刻都是新加坡时间。费率是原始小数、按每期计：0.0001＝0.01%。
     费率为正是多头付给空头，为负反过来。
 
   orderbook_depth: |-
     合约盘口，按一个价格单位归并后的买卖盘，每边从最优价往外最多 10 行。只有平台上有的合约币能查，别的币回不可用。
+    - asOf：这份盘口最近一帧收到的时刻（新加坡时间，超过 2 秒没更新就回不可用）
     - bestBid / bestAsk：没归并过的买一价、卖一价
     - step：这次用的价格单位；steps：这个币可选的单位（最小价位的 1、10、100、1000 倍）。
       不传 step 时用让价格留 3 位有效数字的那个（几万的币是 100，几百的是 1）
@@ -98,37 +104,40 @@ tool:
     `indicators` 与 `kline_structure` 都只按已收盘的算。
     可选 last（1~192）：只要最近这么多行，不传给全部 192 行。
     interval：5m/15m/1h/4h/1d——192 根分别覆盖 16小时 / 2天 / 8天 / 32天 / 192天。
-    可选 endTime（新加坡时间 yyyy-MM-dd HH:mm）：窗口改为以那个时刻结尾（含它所在那根），看过去某一天、
-    某次事件前后用；不传就是截止现在。三个工具传同一个 endTime 还是同一段数据。
+    可选 endTime（新加坡时间 yyyy-MM-dd HH:mm）：窗口改为那一刻之前已经收盘的 192 根，那一刻所在的那根不算，每一行都已走完；
+    看过去某一天、某次事件前后用；不传就是截止现在。三个工具传同一个 endTime 还是同一段数据。
     这是唯一给全每一根的工具——`kline_structure` 也带原始 K 线，但只有最近的和各关键点附近的。
     同一 symbol+interval 若同时调 `kline_structure`，那边传 includeBars=false，
     免得它的 focus_bars 与这里的行重复。
 
   indicators: |-
     获取标的的全套经典技术指标，按指定周期（5m/15m/1h/4h/1d）用与 `klines` 同一段 192 根窗口里已收盘的 K 线计算；
-    还在走的那根不算进来，下文说的"末根"一律指刚收盘的那根。传了 endTime 就按以它结尾的那段历史窗口算，
-    和传同一个 endTime 的 `klines` 是同一段。字段：
-    ma7/ma25/ma99 + ema12/ema20/ema26（均线）；ma_alignment：1=MA7>MA25>MA99 多头排列，-1=空头排列，0=纠缠；
-    rsi14 + rsi14_trend；
-    macd_dif/dea/hist + macd_hist_trend；macd_cross 只在末根刚发生金叉/死叉时出现（golden/death），没发生就没这个字段；
+    还在走的那根不算进来，下文说的"末根"一律指刚收盘的那根。传了 endTime 就按那一刻之前已收盘的那段历史窗口算，
+    和传同一个 endTime 的 `klines` 是同一段。字段全是数值：
+    time（末根的开盘时刻，新加坡时间）；
+    ma7/ma25/ma99 + ema12/ema20/ema26（均线）；
+    rsi14；
+    macd_dif/dea/hist（根数不够算不出时没有这几个字段）；
     boll_upper/mid/lower + boll_pb（%B，0~100：>100 收在上轨之上，<0 收在下轨之下，50 在中轨）
     + boll_bandwidth（(上轨−下轨)÷中轨×100）；
     atr14（Wilder RMA 波动率）；
     kdj_k/d/j；adx + plus_di/minus_di；
-    obv/obv_ma20/obv_trend + volume_ma20/volume_ratio（volume_ratio=末根量÷20 根均量）；
-    close_trend。各 *_trend 字段取值：rising_5=连续 5 根上行、falling_5=连续 5 根下行、mostly_up/mostly_down=多数上行/下行、sideways=涨跌各半。
+    obv/obv_ma20 + volume_ma20/volume_ratio（volume_ratio=末根量÷20 根均量）。
     传 series（1~48）另带一段 series：最近这么多根已收盘 K 线各自的收盘价和指标值，time 一列（那根 K 线的开盘时刻，新加坡时间）、
-    close 一列（那根的收盘价）加各指标一列，旧在前；指标只有数值型字段，*_trend、ma_alignment、macd_cross 不在里面；
-    fields 给了就只带这几列；点了标签字段不报错，序列里不带它们；别的不认识的名字会报错并列出可用的。
+    close 一列（那根的收盘价）加各指标一列，旧在前；fields 给了就只带这几列，不认识的名字会报错并列出可用的。
     每一根按窗口里截到它为止的那一段算，越早的点用到的 K 线越少（最少 144 根），ATR、ADX 这类记忆长的指标
     和传 endTime 以那一根结尾单查一次的值会有很小的差别。
 
   kline_structure: |-
-    与 `klines` 同一段 192 根窗口里已收盘 K 线的结构摘要——路径、摆动点、三等分的分段量价、量价分布（量能密集带）与关键价位，都替你算好；
+    与 `klines` 同一段 192 根窗口里已收盘 K 线的结构摘要——路径、摆动点、等分的分段量价、量价分布（量能密集带）、均线位置与关键价位，都替你算好；
     `klines` 末行那根在走的不算进来。只给中性事实：不下趋势/反转结论，判断是你的事。
-    传了 endTime 就是以它结尾的那段历史窗口，和传同一个 endTime 的 `klines` 是同一段。
+    传了 endTime 就是那一刻之前已收盘的那段历史窗口，和传同一个 endTime 的 `klines` 是同一段。
+    几个算法参数都能传，不传用默认：swingWindow 摆动点半窗（默认 6）、lastN 近端根数（默认 20）、equalSegments 等分几段（1~12，默认 3）、
+    focusRadius focus_bars 里关键点左右各几根（0~10，默认 3）、topVolumeBars 列几根放量最大的（1~30，默认 8）、
+    maPeriods 均线周期（1~4 个，每个 2~180，默认 [20, 60]）、atrPeriod ATR 周期（2~100，默认 14）、
+    volBinCount 量价分布分几箱（1~96，默认 24）、volBinTop 给量最大的几箱（默认 8）、recentSwingLevels 最近几个摆动高低点（1~20，默认 5）。
     用数字前先读这几条：
-    - atr14 是 Wilder RMA——与 `indicators` 工具报的完全同值。avg_tr_* 是 True Range 的
+    - atr14 是 Wilder RMA——与 `indicators` 工具报的完全同值；换了 atrPeriod，字段名跟着变（atr20、avg_tr_20）。avg_tr_* 是 True Range 的
       简单算术平均：记忆更短、更贴当前波动，但它不是 ATR，两者绝不能混用。
     - swings 是 ±swingWindow 根内的局部极值。最后 swingWindow 根永远不可能入选
       （右侧尚未确认），刚发生的转折不在里面。
@@ -166,7 +175,7 @@ tool:
   # ---- Hyperliquid 大户持仓（chat 主 agent 与 trader 唤醒共用）：Coin 页那份最新快照，分桶只给名义最大的几桶 ----
   whale_positions: |-
     Hyperliquid 大户持仓（只有 BTC / ETH / SOL / XRP / DOGE）：每天认证一次的地址池（账户净值 ≥100 万美元，
-    或持有 ≥100 万美元仓位；poolSize 是池内地址数）在这个币上的大额杠杆永续仓位，每 10 分钟一轮快照
+    或在这五个币上持有名义 ≥10 万美元的仓位；持仓不超过 10 个、不含 vault，最多 1000 个地址；poolSize 是池内地址数）在这个币上的大额杠杆永续仓位，每 10 分钟一轮快照
     （observedAt，新加坡时间）。只算 ≥10 万美元的仓位。是 Hyperliquid 链上数据，不是 Binance。
     - price：快照时的 Hyperliquid 标记价
     - long / short：count 该方向地址数；notional 仓位名义合计（美元）；wavgEntry 按数量加权的开仓均价；
@@ -200,7 +209,18 @@ tool:
       只含 BTC 的 ETF，不含 ETH ETF 的数据。
     - stablecoins：DefiLlama 的美元稳定币流通市值。total 全部美元稳定币合计，usdt / usdc 各自；每个给 mcapMusd 当前市值、
       change7dMusd / change30dMusd 相对 7 天前 / 30 天前的增减。净增发是法币进了圈内，净赎回是离场。
+      fetchedAt 是这份取到的时刻（新加坡时间；取不到新的时会给一天以内的旧数据，那时就是旧的那一刻）。
     哪段没取到就列在 unavailable 里。attribution 是 ETF 数据的出处。
+
+  # ---- 波动够得着（trader 唤醒挂）：本地已收盘 5m 上的计数，和开场白【近期走势】的「够得着」那一行同一个算法 ----
+  price_reach: |-
+    用平台本地存的已收盘 5m K线，数最近 lookbackDays 天（默认 7，可传 1~30）里从任意一根 5m 收盘起，
+    之后 hours 小时（默认 4，可传 1~72）内价格向上、向下走出某个距离的比例。
+    距离二选一：distancePct 直接给百分比（0.05~50），或 atrMultiple 给 1h ATR14 的倍数（0.1~20；两个都不传按 1 倍）。
+    ATR 倍数按最近一根已收盘 5m 的收盘价折成百分比，每个起点按它自己的收盘价算这么远；两个都传会被拒。
+    回包：from / to 是用到的 K线起止（新加坡时间），distancePct 是实际用的距离，传 ATR 倍数时另有 atrMultiple、atr1h、lastClose；
+    starts 是起点个数（后面那段 K线一根不缺的才算），upPct / downPct 是这些起点里 hours 小时内最高价到过起点收盘 ×（1 + 距离）、
+    最低价到过起点收盘 ×（1 − 距离）的比例（%）。本地没存这个币的 K线时 available=false。
 
   # ---- trader 只读档案工具（chat 主 agent 持有；userId 建叶子时烤死）----
   trader_list: |-
@@ -266,7 +286,7 @@ tool:
   get_account: |-
     获取你的完整账户状态：权益、available（扣掉持仓保证金和挂单占用后，还能用来下新单的额度）、钱包余额、
     在场持仓（含 id、方向、数量、开仓价、杠杆、未实现盈亏、强平价、当前止损/止盈）、未成交限价单，
-    和还在盯的盯盘条件（盯哪个币的价格、为哪个币布的、条件、备注，带了预案的还有命中后平台会做的动作 action）。
+    和还在盯的盯盘条件（盯哪个币的价格、为哪个币布的、条件、备注，带了预案的还有命中后平台会做的动作 action，标了证伪线的带 falsifies）。
     这份状态每轮已注入开场白的【当前账户】和承诺块；本轮交易后，或查询期间发生异步成交、别的轮动过账户需要核对时使用。
 
   open_position: |-
@@ -344,6 +364,9 @@ tool:
     百分之几，100 是全平）、CANCEL_ORDER（orderId：撤掉那张挂单）。没有开仓的动作。
     MOVE_STOP 和 CANCEL_ORDER 做成了不叫醒你：下一轮开场白报做了什么，在那之前这个币这个方向没有条件在盯。CLOSE 做成了叫醒你。
     动作没做成（仓位或挂单已经不在、新止损比现挂的松或站到了现价另一侧）也叫醒你并说明原因。
+    falsifies：标 true 就是说这条是你对它挂在名下的那个币现在看法的证伪线。它命中时叫醒的还是只处理那个币的那一轮，开场白里的问题换成先复核看法；
+    命中时刻记进那个币的看法对账；【你的承诺】里这条后面注明是证伪线，get_account 的 watches 里这条带 falsifies。
+    重布这一组时要留着它就照样带上 falsifies，不带就成了普通的盯盘条件。
 
   # 行为分析：一次调用＝7 个内部端点 + 一次大 prompt 的深模型调用。同 run_deep_analysis，
   # 描述保持英文只换触发词——描述给模型读，触发词要匹配用户真会说的话。

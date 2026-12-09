@@ -29,8 +29,8 @@ public final class MarketReadings {
     private static final int POINTS_PER_HOUR = 12;
     /** 盘口合计前几档 */
     private static final int BOOK_LEVELS = 5;
-    /** 逐笔成交看最近多少秒 */
-    private static final int TRADES_WINDOW_SECONDS = 180;
+    /** 逐笔成交默认看最近多少秒；调用方可以另给 */
+    public static final int TRADES_WINDOW_SECONDS = 180;
     /** 逐笔成交少于这么多笔当没有 */
     private static final int MIN_TRADES = 10;
 
@@ -48,7 +48,12 @@ public final class MarketReadings {
         section(out, "liquidations", symbol, () -> liquidations(out, raw(rawData, "force_orders_map", symbol), nowMs));
         section(out, "futuresBookTop5", symbol, () -> book(out, "futuresBookTop5", raw(rawData, "orderbook_map", symbol)));
         section(out, "spotBookTop5", symbol, () -> book(out, "spotBookTop5", raw(rawData, "spot_orderbook_map", symbol)));
-        section(out, "trades3m", symbol, () -> trades(out, symbol, orderFlow));
+        section(out, "trades", symbol, () -> {
+            ObjectNode trades = trades(symbol, orderFlow, TRADES_WINDOW_SECONDS, OrderFlowAggregator.LARGE_TRADE_USDT);
+            if (trades != null) {
+                out.set("trades", trades);
+            }
+        });
         return out;
     }
 
@@ -210,21 +215,26 @@ public final class MarketReadings {
         return sum;
     }
 
-    /** 逐笔成交：最近 3 分钟主动买入额、主动卖出额（USDT），其中单笔过大单门槛的各多少 */
-    private static void trades(ObjectNode out, String symbol, OrderFlowAggregator orderFlow) {
+    /**
+     * 逐笔成交：最近 windowSeconds 秒主动买入额、主动卖出额（USDT），其中单笔超过 largeUsd 的各多少；
+     * 回包里的 windowSeconds 是实际盖住的秒数，成交密、留着的成交够不到窗口起点时比要的短。
+     * 平台没在采这个币的逐笔成交、或这段时间不到 {@value #MIN_TRADES} 笔，给 null
+     */
+    public static ObjectNode trades(String symbol, OrderFlowAggregator orderFlow, int windowSeconds, double largeUsd) {
         if (orderFlow == null || !orderFlow.hasData(symbol)) {
-            return;
+            return null;
         }
-        OrderFlowAggregator.Metrics m = orderFlow.getMetrics(symbol, TRADES_WINDOW_SECONDS);
+        OrderFlowAggregator.Metrics m = orderFlow.getMetrics(symbol, windowSeconds, largeUsd);
         if (m == null || m.tradeCount() < MIN_TRADES) {
-            return;
+            return null;
         }
-        out.putObject("trades3m")
+        return MAPPER.createObjectNode()
+                .put("windowSeconds", m.coveredSeconds())
                 .put("takerBuyUsd", Math.round(m.buyUsdt()))
                 .put("takerSellUsd", Math.round(m.sellUsdt()))
                 .put("largeBuyUsd", Math.round(m.largeBuyUsdt()))
                 .put("largeSellUsd", Math.round(m.largeSellUsdt()))
-                .put("largeThresholdUsd", (long) OrderFlowAggregator.LARGE_TRADE_USDT)
+                .put("largeThresholdUsd", (long) largeUsd)
                 .put("count", m.tradeCount());
     }
 

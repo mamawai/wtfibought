@@ -7,6 +7,7 @@ import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TradeRecordService;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
@@ -53,7 +54,7 @@ import static com.mawai.wiibagent.learning.CaseFileRenderer.signed;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 统一复盘的素材组装（纯代码）：战绩表、本局论点战绩、本批单子（按平仓先后，每笔事实表加它的单笔复盘正文；分组由复盘模型自己定）、
+ * 统一复盘的素材组装（纯代码）：战绩表、本局论点战绩、尺子（{@link Ruler}）、本批单子（按平仓先后，每笔事实表加它的单笔复盘正文；分组由复盘模型自己定）、
  * 本期行情、盯盘布防、经验账本。事实裁定归代码、模型只解读。
  * <p>
  * 本批单子：有成功的单笔复盘、还没进过统一复盘、主人没忽略、平仓不晚于窗口右端的单子。
@@ -94,13 +95,19 @@ public class ReviewMaterialAssembler {
     private final ExperienceOpParser parser;
     /** 只为认每笔单子是哪一轮开的 */
     private final TradeRecordService tradeRecords;
+    /** 盯盘命中后告诉它的是哪一轮、那一轮做了什么 */
+    private final WatchRounds watchRounds;
+    /** 尺子块 */
+    private final Ruler ruler;
+    /** 看法对账块：复盘窗口里写下的看法 */
+    private final TraderViews traderViews;
 
     /**
-     * 六块素材文本，加落账要用的：本批单子（仓位编号 → 净盈亏和平仓日，新增行里的仓位编号只认这些）、
+     * 八块素材文本，加落账要用的：本批单子（仓位编号 → 净盈亏和平仓日，新增行里的仓位编号只认这些）、
      * 各笔单笔复盘写的归类行（仓位编号 → 行）、各笔做单笔复盘时还没有的条目（仓位编号 → 条目编号，由这篇补归类）、
      * 现役条目、本批单子的计划行 id（落账后盖上这篇复盘的编号）
      */
-    public record ReviewMaterial(String statsBlock, String playStatsBlock, String casesBlock,
+    public record ReviewMaterial(String statsBlock, String playStatsBlock, String rulerBlock, String viewBlock, String casesBlock,
                                  String marketBlock, String watchBlock, String ledgerBlock,
                                  Map<Long, ExperienceLedger.PeriodTrade> trades,
                                  Map<Long, List<ExperienceLedger.Classify>> debriefLines,
@@ -200,6 +207,8 @@ public class ReviewMaterialAssembler {
         return new ReviewMaterial(
                 statsBlock(trader, fromMs, toMs, cases, lang),
                 stats == null ? "" : stats,
+                ruler.block(trader, lang),
+                traderViews.reviewBlock(trader, fromMs, toMs, lang),
                 casesBlock(cases, debriefs, gaps, cancelledLimits(trader, plans, fetched, fromMs, toMs),
                         heldOutside(plans, fetched, held, inBatch, fromMs, toMs), lang),
                 marketBlock(trader, fromMs, toMs, lang),
@@ -572,89 +581,28 @@ public class ReviewMaterialAssembler {
                 "armed", armed.size(),
                 "idle", idle.isEmpty() ? ""
                         : prompts.get(lang, "reviewer.label.watchIdle", Map.of("symbols", String.join(", ", idle)))))).append('\n');
-        Coins coins = Coins.of(plans);
+        WatchRounds.Coins coins = WatchRounds.Coins.of(plans);
         for (AiTraderWatch w : fired) {
             sb.append(prompts.get(lang, "reviewer.label.watchHit", Map.of(
                     "firedAt", BeijingTime.shortFormat(w.getFiredAt()),
-                    "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang),
+                    "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang) + WatchText.falsifyTag(w, prompts, lang),
                     "note", WatchText.note(w, prompts, lang),
                     "followUp", followUp(t, w, coins, lang)))).append('\n');
         }
         return sb.toString();
     }
 
-    /** 认动作动的是哪个币：本局各计划绑的仓位编号、入场档的订单号各是哪个币的 */
-    private record Coins(Map<Long, String> byPosition, Map<Long, String> byOrder) {
-        static Coins of(List<AiTraderPlan> plans) {
-            Map<Long, String> byPosition = new HashMap<>();
-            Map<Long, String> byOrder = new HashMap<>();
-            for (AiTraderPlan p : plans) {
-                if (p.getPositionId() != null) {
-                    byPosition.put(p.getPositionId(), p.getSymbol());
-                }
-                PlanEntry.read(p).stream().map(PlanEntry::getOrderId).filter(Objects::nonNull)
-                        .forEach(id -> byOrder.put(id, p.getSymbol()));
-            }
-            return new Coins(byPosition, byOrder);
-        }
-
-        /**
-         * 这条动作动的是哪个币；认不出给 null。盯盘按为哪个币布的认：写了 forSymbol 用它，没写的单币轮是这一轮的币、整盘轮是被盯的币；
-         * 其余看参数里的币，没写币的按仓位编号、订单号查
-         */
-        String of(JsonNode leg, AiTraderDecision d) {
-            JsonNode args = leg.path("args");
-            if ("set_watch".equals(leg.path("tool").asString(null))) {
-                String forSymbol = args.path("forSymbol").asString(null);
-                return forSymbol != null ? forSymbol : d.getSymbol() != null ? d.getSymbol() : args.path("symbol").asString(null);
-            }
-            String symbol = args.path("symbol").asString(null);
-            if (symbol != null) {
-                return symbol;
-            }
-            symbol = byPosition.get(args.path("positionId").asLong(0));
-            if (symbol != null) {
-                return symbol;
-            }
-            // 撤单：看撤的是哪几张单
-            for (JsonNode id : args.path("orderIds")) {
-                symbol = byOrder.get(id.asLong(0));
-                if (symbol != null) {
-                    return symbol;
-                }
-            }
-            return null;
-        }
-    }
-
     /**
      * 得知命中的那轮：时刻、唤醒类型、那轮对该币的交易动作（带做成的时刻）、条件归属那个币的结论段（带那一轮写完的时刻）。
      * 开场白里告诉它的，woke_at 就是那一轮的 wake_time；进行中插话告诉它的，woke_at 是插进去那一刻，找那时在跑的那一轮，换一句写法
      */
-    private String followUp(AiTrader t, AiTraderWatch w, Coins coins, AgentLang lang) {
-        if (w.getWokeAt() == null) {
+    private String followUp(AiTrader t, AiTraderWatch w, WatchRounds.Coins coins, AgentLang lang) {
+        WatchRounds.Told told = watchRounds.told(t, w);
+        if (told == null) {
             return prompts.get(lang, "reviewer.label.watchUnreported");
         }
-        // 日线边界上 REVIEW 行与例行轮同一个 wake_time，只认唤醒轮
-        AiTraderDecision d = decisionMapper.selectOne(new LambdaQueryWrapper<AiTraderDecision>()
-                .eq(AiTraderDecision::getTraderId, t.getId())
-                .eq(AiTraderDecision::getRoundNo, t.getRoundNo())
-                .eq(AiTraderDecision::getWakeTime, w.getWokeAt())
-                .in(AiTraderDecision::getKind, AiTraderDecision.WAKE_KINDS)
-                .last("LIMIT 1"));
-        boolean midRound = d == null;
-        if (midRound) {
-            // 这个币的单币轮和整盘轮都在跑时，命中交给的是单币轮：PG 升序空值排在后面，单币轮在前
-            d = decisionMapper.selectOne(new LambdaQueryWrapper<AiTraderDecision>()
-                    .eq(AiTraderDecision::getTraderId, t.getId())
-                    .eq(AiTraderDecision::getRoundNo, t.getRoundNo())
-                    .in(AiTraderDecision::getKind, AiTraderDecision.WAKE_KINDS)
-                    .and(q -> q.isNull(AiTraderDecision::getSymbol).or().eq(AiTraderDecision::getSymbol, w.getForSymbol()))
-                    .le(AiTraderDecision::getWakeTime, w.getWokeAt())
-                    .ge(AiTraderDecision::getCreatedAt, TradePairing.localOf(w.getWokeAt()))
-                    .orderByAsc(AiTraderDecision::getSymbol)
-                    .last("LIMIT 1"));
-        }
+        AiTraderDecision d = told.round();
+        boolean midRound = told.midRound();
         String none = prompts.get(lang, "reviewer.label.none");
         // 那一轮开始的时刻：开场白里告诉的就是 woke_at
         long roundStart = midRound && d != null ? d.getWakeTime() : w.getWokeAt();
@@ -675,30 +623,19 @@ public class ReviewMaterialAssembler {
      *
      * @param since 插话告诉它的时刻：只列这之后做的；老行的动作没记时刻，照列。开场白里告诉的给 null
      */
-    private String tradeActions(AiTraderDecision d, String symbol, Long since, Coins coins, AgentLang lang) {
+    private String tradeActions(AiTraderDecision d, String symbol, Long since, WatchRounds.Coins coins, AgentLang lang) {
         List<String> out = new ArrayList<>();
-        if (d.getActionsJson() != null && !d.getActionsJson().isBlank()) {
-            for (JsonNode action : MAPPER.readTree(d.getActionsJson())) {
-                if (since != null && action.path("at").asLong(Long.MAX_VALUE) < since) {
-                    continue;
-                }
-                // 反手拆成两条腿，腿上没有时刻，用外层这条的
-                String at = action.has("at") ? BeijingTime.shortFormat(action.path("at").asLong()) + " " : "";
-                for (JsonNode a : TradeActions.legs(action)) {
-                    String tool = a.path("tool").asString(null);
-                    String coin = coins.of(a, d);
-                    if (tool == null || !TradeTools.SERIAL_TOOLS.contains(tool) || coin != null && !coin.equals(symbol)) {
-                        continue;
-                    }
-                    String status = a.path("status").asString("");
-                    String key = a.has("rejected") ? "watchRejected"
-                            : TradeActions.ERROR.equals(status) ? "watchFailed"
-                            : TradeActions.NOT_ATTEMPTED.equals(status) ? "watchNotAttempted"
-                            : TradeActions.LIQUIDATED.equals(status) ? "watchLiquidated"
-                            : TradeActions.UNKNOWN.equals(status) ? "watchUnknown" : null;
-                    out.add(at + (key == null ? tool : prompts.get(lang, "reviewer.label." + key, Map.of("tool", tool))));
-                }
-            }
+        for (WatchRounds.Leg leg : WatchRounds.legs(d, symbol, since, coins)) {
+            JsonNode a = leg.node();
+            String tool = a.path("tool").asString();
+            String status = a.path("status").asString("");
+            String key = a.has("rejected") ? "watchRejected"
+                    : TradeActions.ERROR.equals(status) ? "watchFailed"
+                    : TradeActions.NOT_ATTEMPTED.equals(status) ? "watchNotAttempted"
+                    : TradeActions.LIQUIDATED.equals(status) ? "watchLiquidated"
+                    : TradeActions.UNKNOWN.equals(status) ? "watchUnknown" : null;
+            String at = leg.at() == null ? "" : BeijingTime.shortFormat(leg.at()) + " ";
+            out.add(at + (key == null ? tool : prompts.get(lang, "reviewer.label." + key, Map.of("tool", tool))));
         }
         return out.isEmpty() ? prompts.get(lang, "reviewer.label.watchNoAction") : String.join(", ", out);
     }

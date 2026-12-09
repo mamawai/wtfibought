@@ -51,6 +51,9 @@ public class CaseFileBuilder {
     static final int ENTRY_LOOKBACK_BARS = 12;
     /** 出场后 24 小时那段一共几根：从平仓那一根的下一根起，到平仓那根开盘之后整 24 小时之前开盘的最后一根，和路径行取的一样 */
     static final int AFTER_BARS = (int) (AFTER_LONG_MS / BAR_MS) - 1;
+    /** 行情分档看开仓那根前后各多久 */
+    static final long REGIME_HALF_MS = 12 * 3_600_000L;
+    private static final long HOUR_MS = 3_600_000L;
 
     private final KlineHistoryStore historyStore;
     /** 已平仓位持仓期间的路径事实，按仓位编号存 */
@@ -109,15 +112,29 @@ public class CaseFileBuilder {
     }
 
     /**
-     * 一笔已平仓位进场、离场两头的事实，平仓满 24 小时、K 线齐了之后不再变；战绩块用。
-     * entryAtr：开仓所在那根 5m 之前 {@value #ENTRY_LOOKBACK_BARS} 根已收盘 5m 里逆着这一单方向的极值（做多取最低价、做空取最高价），
-     * 到首批最早成交那一档成交价的距离，是首开时记下的 1h ATR 的几倍（见 {@link CaseFileBuilder#openAtr}）；成交价在那个极值外侧时是负数。
-     * 没有逐档记录、或首批一档都没成交的，成交价用仓位入场价；没有首开那份 ATR、那几根缺一根为 null。
-     * targetIn4h / targetIn24h：出场后 4 小时、24 小时内价格到没到过首批第一档止盈，首批没设止盈都是 false；
-     * 两段和事实表路径行同一个边界：都从平仓那一根的下一根 5m 起，4 小时那段到平仓那根开盘之后整 4 小时开盘的那根为止（含这根），
-     * 24 小时那段到整 24 小时之前开盘的最后一根为止。afterComplete：24 小时那段 {@value #AFTER_BARS} 根一根不缺，不齐时那两项不作数
+     * 一笔已平仓位进场、离场两头的事实，开仓、平仓都满 24 小时、K 线齐了之后不再变；战绩块和尺子用。
+     * 「入场价」是首批最早成交那一档的成交价（没有逐档记录、或首批一档都没成交的用仓位入场价），
+     * 「R」是它到首批原始止损的距离（没有逐档记录的老计划用计划上的止损）。
+     * <ul>
+     *   <li>entryAtr：开仓所在那根 5m 之前 {@value #ENTRY_LOOKBACK_BARS} 根已收盘 5m 里逆着这一单方向的极值（做多取最低价、做空取最高价），
+     *       到入场价的距离，是首开时记下的 1h ATR 的几倍（见 {@link CaseFileBuilder#openAtr}）；入场价在那个极值外侧时是负数。
+     *       没有首开那份 ATR、那几根缺一根为 null</li>
+     *   <li>targetIn4h / targetIn24h：出场后 4 小时、24 小时内价格到没到过首批第一档止盈，首批没设止盈都是 false；
+     *       出场后的几项和事实表路径行同一个边界：都从平仓那一根的下一根 5m 起，4 小时那段到平仓那根开盘之后整 4 小时开盘的那根为止（含这根），
+     *       24 小时那段到整 24 小时之前开盘的最后一根为止。afterComplete：24 小时那段 {@value #AFTER_BARS} 根一根不缺，不齐时出场后那几项不作数</li>
+     *   <li>move4h / move24h：开仓所在那根 5m 的收盘价是基准，开盘晚它整 4 / 24 小时的那根 5m 收盘比基准高是 1、低是 −1、一样是 0；
+     *       那根还没有为 null</li>
+     *   <li>efficiency：开仓那根前后各 12 小时，取每隔 1 小时的收盘价（开仓那根往前往后整小时的那几根 5m），
+     *       首尾净位移 ÷ 逐小时变动绝对值之和；缺一根或一路没动为 null</li>
+     *   <li>stopIn4h / stopIn24h：开仓那根的下一根 5m 起，到开仓后整 4 / 24 小时那根为止，逆着方向从入场价走出过 1R；
+     *       没有原始止损、或那段缺一根为 null</li>
+     *   <li>backIn4h / backIn24h：出场后价格回到过入场价有利一侧（做多最高价高过入场价、做空最低价低过入场价）；
+     *       oneRIn4h / oneRIn24h：出场后顺着方向从入场价走出过 1R，没有原始止损为 null</li>
+     * </ul>
      */
-    public record Timing(BigDecimal entryAtr, boolean targetIn4h, boolean targetIn24h, boolean afterComplete) {
+    public record Timing(BigDecimal entryAtr, boolean targetIn4h, boolean targetIn24h, boolean afterComplete,
+                         Integer move4h, Integer move24h, BigDecimal efficiency, Boolean stopIn4h, Boolean stopIn24h,
+                         boolean backIn4h, boolean backIn24h, Boolean oneRIn4h, Boolean oneRIn24h) {
     }
 
     /** 重放的结局：到过止盈档并且整仓了结、没到过止盈档就被止损、走完仓位还没了结 */
@@ -231,8 +248,9 @@ public class CaseFileBuilder {
     }
 
     /**
-     * 一批已平仓位各自的 {@link Timing}，按仓位编号给。没缓存的按币各取一次 K 线（最早开仓那根之前 {@value #ENTRY_LOOKBACK_BARS} 根
-     * 到最晚平仓那根之后整 24 小时，和事实表取到的一样），再按每笔自己的时段切；开仓前那几根、出场后那段一根不缺的存进缓存，之后不再拉 K 线
+     * 一批已平仓位各自的 {@link Timing}，按仓位编号给。没缓存的按币各取一次 K 线（最早开仓那根之前 12 小时
+     * 到最晚平仓那根之后整 24 小时那根，包住开仓后整 24 小时那根），再按每笔自己的时段切；
+     * 要用的几段一根不缺的存进缓存，之后不再拉 K 线
      *
      * @param planByPos 这些仓位各自配上的计划
      */
@@ -249,10 +267,12 @@ public class CaseFileBuilder {
         }
         uncached.forEach((symbol, list) -> {
             long from = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow()
-                    - ENTRY_LOOKBACK_BARS * BAR_MS;
+                    - REGIME_HALF_MS;
             long to = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow()
-                    + AFTER_LONG_MS;
+                    + AFTER_LONG_MS + BAR_MS;
             List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
+            Map<Long, KlineBar> byOpen = new HashMap<>();
+            all.forEach(b -> byOpen.put(b.openTime(), b));
             for (FuturesPositionDTO pos : list) {
                 long openBar = LadderReplay.floorBar(TradePairing.msOf(pos.getCreatedAt()));
                 long closeBar = LadderReplay.floorBar(TradePairing.msOf(pos.getUpdatedAt()));
@@ -260,8 +280,11 @@ public class CaseFileBuilder {
                         .filter(b -> b.openTime() >= openBar - ENTRY_LOOKBACK_BARS * BAR_MS && b.openTime() < openBar).toList();
                 List<KlineBar> after = all.stream()
                         .filter(b -> b.openTime() > closeBar && b.openTime() < closeBar + AFTER_LONG_MS).toList();
-                Timing timing = timing(pos, planByPos.get(pos), before, after, closeBar);
-                if (before.size() == ENTRY_LOOKBACK_BARS && timing.afterComplete()) {
+                Timing timing = timing(pos, planByPos.get(pos), before, after, byOpen, openBar, closeBar);
+                // 开仓前 12 小时到开仓后 24 小时那段一根不缺，出场后那段也齐了，才不再变
+                long openSide = all.stream()
+                        .filter(b -> b.openTime() >= openBar - REGIME_HALF_MS && b.openTime() <= openBar + DIRECTION_MS).count();
+                if (timing.afterComplete() && openSide == (REGIME_HALF_MS + DIRECTION_MS) / BAR_MS + 1) {
                     timingCache.put(pos.getId(), timing);
                 }
                 out.put(pos.getId(), timing);
@@ -270,17 +293,20 @@ public class CaseFileBuilder {
         return out;
     }
 
-    /** 一笔的 {@link Timing}：before 是开仓那根之前的几根，after 是出场后 24 小时那段里的 */
+    /**
+     * 一笔的 {@link Timing}：before 是开仓那根之前的几根，after 是出场后 24 小时那段里的，byOpen 是这个币取到的全部 5m（按开盘时刻）
+     */
     private static Timing timing(FuturesPositionDTO pos, AiTraderPlan plan, List<KlineBar> before, List<KlineBar> after,
-                                 long closeBar) {
+                                 Map<Long, KlineBar> byOpen, long openBar, long closeBar) {
         boolean isLong = "LONG".equals(pos.getSide());
+        BigDecimal entry = firstFill(plan, pos);
+        BigDecimal oneR = dist(entry, originalStop(plan));
         BigDecimal atr = openAtr(plan);
         BigDecimal entryAtr = null;
         if (atr != null && before.size() == ENTRY_LOOKBACK_BARS) {
-            BigDecimal fill = firstFill(plan, pos);
             BigDecimal distance = isLong
-                    ? fill.subtract(before.stream().map(KlineBar::low).min(Comparator.naturalOrder()).orElseThrow())
-                    : before.stream().map(KlineBar::high).max(Comparator.naturalOrder()).orElseThrow().subtract(fill);
+                    ? entry.subtract(before.stream().map(KlineBar::low).min(Comparator.naturalOrder()).orElseThrow())
+                    : before.stream().map(KlineBar::high).max(Comparator.naturalOrder()).orElseThrow().subtract(entry);
             entryAtr = distance.divide(atr, 4, RoundingMode.HALF_UP);
         }
         BigDecimal best4h = null;
@@ -294,7 +320,72 @@ public class CaseFileBuilder {
         }
         List<TargetRung> initial = initialTargets(plan);
         return new Timing(entryAtr, best4h != null && reached(initial, best4h, isLong) > 0,
-                best24h != null && reached(initial, best24h, isLong) > 0, after.size() == AFTER_BARS);
+                best24h != null && reached(initial, best24h, isLong) > 0, after.size() == AFTER_BARS,
+                move(byOpen, openBar, AFTER_SHORT_MS), move(byOpen, openBar, DIRECTION_MS), efficiency(byOpen, openBar),
+                stopTouched(byOpen, openBar, AFTER_SHORT_MS, entry, oneR, isLong),
+                stopTouched(byOpen, openBar, DIRECTION_MS, entry, oneR, isLong),
+                beyond(best4h, entry, BigDecimal.ZERO, isLong), beyond(best24h, entry, BigDecimal.ZERO, isLong),
+                oneR == null ? null : beyond(best4h, entry, oneR, isLong),
+                oneR == null ? null : beyond(best24h, entry, oneR, isLong));
+    }
+
+    /** 开仓那根之后 ms 那根 5m 的收盘相对开仓那根收盘：高 1、低 −1、一样 0；哪根没有给 null。看法对账（TraderViews）也用它 */
+    public static Integer move(Map<Long, KlineBar> byOpen, long openBar, long ms) {
+        KlineBar base = byOpen.get(openBar);
+        KlineBar later = byOpen.get(openBar + ms);
+        return base == null || later == null ? null : later.close().compareTo(base.close());
+    }
+
+    /** 开仓那根前后各 12 小时、每隔 1 小时取一个收盘价的路径效率，两位小数；缺一根或一路没动给 null。看法对账（TraderViews）也用它 */
+    public static BigDecimal efficiency(Map<Long, KlineBar> byOpen, long openBar) {
+        BigDecimal path = BigDecimal.ZERO;
+        BigDecimal first = null;
+        BigDecimal prev = null;
+        for (long at = openBar - REGIME_HALF_MS; at <= openBar + REGIME_HALF_MS; at += HOUR_MS) {
+            KlineBar b = byOpen.get(at);
+            if (b == null) {
+                return null;
+            }
+            if (prev == null) {
+                first = b.close();
+            } else {
+                path = path.add(b.close().subtract(prev).abs());
+            }
+            prev = b.close();
+        }
+        return path.signum() == 0 ? null : prev.subtract(first).abs().divide(path, 2, RoundingMode.HALF_UP);
+    }
+
+    /** 开仓那根的下一根起到开仓后整 ms 那根，逆着方向从入场价走出过 1R 没有；没有 1R 或缺一根给 null */
+    private static Boolean stopTouched(Map<Long, KlineBar> byOpen, long openBar, long ms, BigDecimal entry, BigDecimal oneR,
+                                       boolean isLong) {
+        if (oneR == null) {
+            return null;
+        }
+        boolean touched = false;
+        for (long at = openBar + BAR_MS; at <= openBar + ms; at += BAR_MS) {
+            KlineBar b = byOpen.get(at);
+            if (b == null) {
+                return null;
+            }
+            touched |= isLong ? entry.subtract(b.low()).compareTo(oneR) >= 0 : b.high().subtract(entry).compareTo(oneR) >= 0;
+        }
+        return touched;
+    }
+
+    /** 这个最有利价顺着方向离入场价超过 distance 没有（distance 是 0 时要严格越过，不是 0 时到了就算）；没有价算没有 */
+    private static boolean beyond(BigDecimal best, BigDecimal entry, BigDecimal distance, boolean isLong) {
+        if (best == null) {
+            return false;
+        }
+        BigDecimal moved = isLong ? best.subtract(entry) : entry.subtract(best);
+        return distance.signum() == 0 ? moved.signum() > 0 : moved.compareTo(distance) >= 0;
+    }
+
+    /** 首批原始止损：首批那一档下单时带的止损；没有逐档记录的老计划用计划上的止损 */
+    private static BigDecimal originalStop(AiTraderPlan plan) {
+        return PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).findFirst().map(PlanEntry::getStop)
+                .orElse(plan == null ? null : plan.getStopLossPrice());
     }
 
     /**

@@ -44,11 +44,13 @@ public class DepthStreamCache {
         write(LADDERS_KEY_PREFIX, symbol, json, atMs);
     }
 
-    /** 归并好的合约盘口；这个币超过 maxAgeMs 没来新帧（feed 的深度流断着，或这个币停推了）或没有，返回 null */
-    public String getFreshLadders(String symbol, long maxAgeMs) {
+    /**
+     * 归并好的合约盘口，带它最近一帧收到的时刻；这个币超过 maxAgeMs 没来新帧（feed 的深度流断着，或这个币停推了）或没有，返回 null
+     */
+    public Snapshot getFreshLadders(String symbol, long maxAgeMs) {
         Snapshot s = read(LADDERS_KEY_PREFIX, symbol);
         if (s == null || System.currentTimeMillis() - s.atMs() > maxAgeMs) return null;
-        return s.json();
+        return s;
     }
 
     /** 写失败降级，不拖垮 WS 线程 */
