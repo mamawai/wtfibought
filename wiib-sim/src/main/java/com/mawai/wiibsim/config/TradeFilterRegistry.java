@@ -177,7 +177,7 @@ public class TradeFilterRegistry {
 
     private void validateReduce(Filter f, String symbol, BigDecimal qty, BigDecimal totalQty) {
         if (f == null) return;
-        if (totalQty != null && qty.compareTo(totalQty) == 0) return;
+        if (qty.compareTo(totalQty) == 0) return;
         if (qty.remainder(f.stepSize()).signum() != 0) {
             throw new BizException(ErrorCode.TRADE_STEP_INVALID.getCode(),
                     symbol + " 数量需为 " + plain(f.stepSize()) + " 的整数倍（全部平出不受限）");

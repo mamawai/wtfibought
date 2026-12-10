@@ -68,7 +68,6 @@ public class WsBroadcastRelay implements MessageListener {
                 case MarketBroadcaster.STREAM_HEALTH_CHANNEL -> messagingTemplate.convertAndSend("/topic/feed/" + code, json);
                 // 进程 JVM：code=进程名 → /topic/monitor/{feed|agent}，与 sim 自推的 /topic/monitor/sim 并列
                 case MarketBroadcaster.MONITOR_CHANNEL -> messagingTemplate.convertAndSend("/topic/monitor/" + code, json);
-                default -> messagingTemplate.convertAndSend("/topic/quote/" + code, json);
             }
         } catch (Exception e) {
             log.error("处理 Redis 广播消息失败", e);

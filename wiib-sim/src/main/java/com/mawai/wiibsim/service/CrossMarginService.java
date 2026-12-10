@@ -40,14 +40,13 @@ public interface CrossMarginService {
 
     /**
      * 余额钱包动钱的唯一额度闸：available ≥ cost，不足抛 FUTURES_CROSS_AVAILABLE_NOT_ENOUGH。
-     * 返回快照供调用方复用（省一次重算）。
      *
      * <p>它只管一件事：这笔钱是不是已经被全仓仓位占着。真要划走现金的场景（逐仓开仓、现货买入、
      * 划转游戏钱包）还得各自过 balance ≥ cost——浮盈算得进 available，但浮盈不是钱包里的现金。</p>
      *
      * <p>必须在落库占用/扣款的同一个事务里调：内部先锁 user 行再取快照，锁到事务提交才放。</p>
      */
-    CrossAccount assertCanAfford(Long userId, BigDecimal cost);
+    void assertCanAfford(Long userId, BigDecimal cost);
 
     /**
      * 全仓资金结算（平仓盈亏/手续费/资金费）：直接加减余额，允许为负；
@@ -64,9 +63,6 @@ public interface CrossMarginService {
      * 套逐仓静态强平价公式即得——其他仓位价格按当下冻结，是 Binance 同款近似。
      */
     BigDecimal estimateLiqPrice(FuturesPosition position, CrossAccount account);
-
-    /** 用户是否持有全仓仓位（查库，事务内能看到本事务刚开/刚平的仓位） */
-    boolean hasCrossPositions(Long userId);
 
     /** 按 DB 实况同步该用户的全仓索引（开/平/强平后调用，幂等自愈）。事务内调用时等提交后才刷 */
     void refreshUserIndex(Long userId);

@@ -77,7 +77,7 @@ public class PublicTradeService {
         dto.setKind(row.getKind());
         dto.setTradeId(row.getTradeId());
         dto.setAlias(alias(row.getUserId()));
-        dto.setIsAi(row.getUsername() != null && row.getUsername().startsWith(QUANT_USERNAME_PREFIX));
+        dto.setIsAi(row.getUsername().startsWith(QUANT_USERNAME_PREFIX));
         dto.setSymbol(row.getSymbol());
         dto.setOrderSide(row.getOrderSide());
         dto.setQuantity(row.getQuantity());

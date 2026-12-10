@@ -1,7 +1,6 @@
 package com.mawai.wiibsim.config;
 
 import cn.dev33.satoken.stp.StpUtil;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -30,7 +29,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * WebSocket配置（STOMP协议）
@@ -38,7 +36,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Slf4j
 @Configuration
 @EnableWebSocketMessageBroker
-@RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Value("${websocket.max-connections:10000}")
@@ -47,7 +44,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${websocket.heartbeat-interval:15}")
     private int heartbeatInterval;
 
-    private static final AtomicInteger connectionCount = new AtomicInteger(0);
     private static final Set<String> connectedSessions = ConcurrentHashMap.newKeySet();
 
     @Bean("wsHeartbeatTaskScheduler")
@@ -76,7 +72,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                                                    @NonNull ServerHttpResponse response,
                                                    @NonNull WebSocketHandler wsHandler,
                                                    @NonNull Map<String, Object> attributes) {
-                        if (connectionCount.get() >= maxConnections) {
+                        if (connectedSessions.size() >= maxConnections) {
                             log.warn("WebSocket连接数已达上限: {}", maxConnections);
                             return false;
                         }
@@ -105,10 +101,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
                     switch (accessor.getCommand()) {
                         case CONNECT:
-                            if (connectedSessions.add(sessionId)) {
-                                connectionCount.incrementAndGet();
-                            }
-                            log.info("WebSocket连接: sessionId={}, 连接数={}", sessionId, connectionCount.get());
+                            connectedSessions.add(sessionId);
+                            log.info("WebSocket连接: sessionId={}, 连接数={}", sessionId, connectedSessions.size());
                             // 身份认在 CONNECT 帧的 token 头上（握手那层看不到它）。
                             // Principal 必须是 userId：convertAndSendToUser 靠它把点对点消息投到具体连接。
                             String token = accessor.getFirstNativeHeader("token");
@@ -147,9 +141,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @EventListener
     public void handleSessionDisconnect(SessionDisconnectEvent event) {
-        if (connectedSessions.remove(event.getSessionId())) {
-            connectionCount.decrementAndGet();
-        }
-        log.info("WebSocket断开: sessionId={}, 连接数={}", event.getSessionId(), connectionCount.get());
+        connectedSessions.remove(event.getSessionId());
+        log.info("WebSocket断开: sessionId={}, 连接数={}", event.getSessionId(), connectedSessions.size());
     }
 }

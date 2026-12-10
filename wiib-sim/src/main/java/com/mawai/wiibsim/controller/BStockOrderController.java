@@ -1,6 +1,5 @@
 package com.mawai.wiibsim.controller;
 
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.mawai.wiibcommon.annotation.CurrentUserId;
 import com.mawai.wiibcommon.dto.CryptoOrderRequest;
 import com.mawai.wiibcommon.dto.CryptoOrderResponse;
@@ -49,23 +48,6 @@ public class BStockOrderController {
     public Result<CryptoOrderResponse> sell(@CurrentUserId Long userId, @RequestBody CryptoOrderRequest request) {
         requireBStock(request.getSymbol());
         return Result.ok(cryptoOrderService.sell(userId, request));
-    }
-
-    @PostMapping("/cancel/{orderId}")
-    @Operation(summary = "取消订单")
-    public Result<CryptoOrderResponse> cancel(@CurrentUserId Long userId, @PathVariable Long orderId) {
-        return Result.ok(cryptoOrderService.cancel(userId, orderId));
-    }
-
-    @GetMapping("/list")
-    @Operation(summary = "查询订单列表")
-    public Result<IPage<CryptoOrderResponse>> list(
-            @CurrentUserId Long userId,
-            @RequestParam(required = false) String status,
-            @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "10") int pageSize,
-            @RequestParam String symbol) {
-        return Result.ok(cryptoOrderService.getUserOrders(userId, status, pageNum, pageSize, symbol));
     }
 
     @GetMapping("/positions")

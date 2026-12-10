@@ -177,17 +177,6 @@ public class BinanceRestClient extends BaseRestClientConfig {
         return MAPPER.writeValueAsString(result);
     }
 
-    /**
-     * 获取最新价格（缓存没热时按 symbol 现取）
-     */
-    public String getTickerPrice(String symbol) {
-        URI uri = UriComponentsBuilder
-                .fromUriString(props.getRestBaseUrl() + "/api/v3/ticker/price")
-                .queryParam("symbol", symbol)
-                .build().toUri();
-        return getGuarded(uri);
-    }
-
     /** 现货 1m K 线，空窗 [fromMs, toMs] 补漏用 */
     public List<KlineBar> spotBars1m(String symbol, long fromMs, long toMs) {
         return bars1m(props.getRestBaseUrl(), "/api/v3/klines", symbol, fromMs, toMs);

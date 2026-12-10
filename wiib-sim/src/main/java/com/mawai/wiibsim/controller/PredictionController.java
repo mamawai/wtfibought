@@ -65,12 +65,6 @@ public class PredictionController {
         return Result.ok(predictionService.getUserPnl(userId));
     }
 
-    @GetMapping("/live")
-    @Operation(summary = "最近20条全站下注记录")
-    public Result<List<PredictionBetLiveResponse>> live() {
-        return Result.ok(predictionService.getLiveActivity());
-    }
-
     @GetMapping("/price-history")
     @Operation(summary = "最近5分钟BTC价格历史")
     public Result<List<Map<String, Object>>> priceHistory() {

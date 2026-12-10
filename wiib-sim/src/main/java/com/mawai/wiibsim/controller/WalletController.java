@@ -67,7 +67,7 @@ public class WalletController {
         }
 
         // 受限与否按"可转 < 余额"判，不按有没有持仓：全仓限价单只占额度不建仓位，
-        // 光看 hasCrossPositions 会说不受限，用户点下去才被 assertCanAfford 拒
+        // 光看有没有全仓仓位会说不受限，用户点下去才被 assertCanAfford 拒
         CrossMarginService.CrossAccount account = crossMarginService.snapshot(userId);
         BigDecimal maxTransferable = account.maxOutflow();
         if (maxTransferable.compareTo(account.balance()) >= 0) {

@@ -4,7 +4,6 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.BCrypt;
-import com.mawai.wiibcommon.dto.UserDTO;
 import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.enums.RateLimiterType;
@@ -263,15 +262,6 @@ public class AuthServiceImpl implements AuthService {
                 .replaceAll("\\s+", "_");
         s = StrUtil.sub(s, 0, USERNAME_MAX);
         return s.isEmpty() || s.startsWith(UserService.TRADER_ACCOUNT_PREFIX) ? "user" : s;
-    }
-
-    /**
-     * 获取当前登录用户信息
-     */
-    @Override
-    public UserDTO getCurrentUser() {
-        Long userId = StpUtil.getLoginIdAsLong();
-        return userService.getUserPortfolio(userId);
     }
 
     /**

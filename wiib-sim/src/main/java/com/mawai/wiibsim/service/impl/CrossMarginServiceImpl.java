@@ -136,14 +136,12 @@ public class CrossMarginServiceImpl implements CrossMarginService {
     }
 
     @Override
-    public CrossAccount assertCanAfford(Long userId, BigDecimal cost) {
+    public void assertCanAfford(Long userId, BigDecimal cost) {
         // 先锁 user 行再读快照，锁持有到调用方事务提交
         userMapper.selectByIdForUpdate(userId);
-        CrossAccount account = snapshot(userId);
-        if (account.available().compareTo(cost) < 0) {
+        if (snapshot(userId).available().compareTo(cost) < 0) {
             throw new BizException(ErrorCode.FUTURES_CROSS_AVAILABLE_NOT_ENOUGH);
         }
-        return account;
     }
 
     @Override
@@ -179,8 +177,8 @@ public class CrossMarginServiceImpl implements CrossMarginService {
         }
     }
 
-    @Override
-    public boolean hasCrossPositions(Long userId) {
+    // 查库，事务内能看到本事务刚开/刚平的仓位
+    private boolean hasCrossPositions(Long userId) {
         return positionMapper.exists(new LambdaQueryWrapper<FuturesPosition>()
                 .eq(FuturesPosition::getUserId, userId)
                 .eq(FuturesPosition::getStatus, "OPEN")

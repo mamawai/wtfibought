@@ -29,11 +29,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import static com.mawai.wiibcommon.enums.LedgerBizType.*;
 
@@ -78,14 +75,6 @@ public class PredictionServiceImpl implements PredictionService {
 
     private PredictionRoundResponse toRoundResponse(PredictionRound round) {
         PredictionRoundResponse resp = new PredictionRoundResponse();
-
-        if (round == null) {
-            resp.setWindowStart(currentWindowStart());
-            resp.setStatus("OPEN");
-            fillOfficialTime(resp);
-            return resp;
-        }
-
         resp.setId(round.getId());
         resp.setWindowStart(round.getWindowStart());
         resp.setStartPrice(round.getStartPrice());
@@ -327,34 +316,6 @@ public class PredictionServiceImpl implements PredictionService {
     }
 
     @Override
-    public List<PredictionBetLiveResponse> getLiveActivity() {
-        Page<PredictionBet> page = new Page<>(1, 20);
-        LambdaQueryWrapper<PredictionBet> wrapper = new LambdaQueryWrapper<PredictionBet>()
-                .orderByDesc(PredictionBet::getCreatedAt);
-        List<PredictionBet> bets = betMapper.selectPage(page, wrapper).getRecords();
-        if (bets.isEmpty()) return List.of();
-
-        // 批量查用户，避免N+1
-        List<Long> userIds = bets.stream().map(PredictionBet::getUserId).distinct().toList();
-        Map<Long, User> userMap = userService.listByIds(userIds).stream()
-                .collect(Collectors.toMap(User::getId, Function.identity()));
-
-        List<PredictionBetLiveResponse> result = new ArrayList<>();
-        for (PredictionBet bet : bets) {
-            User user = userMap.get(bet.getUserId());
-            if (user == null) continue;
-            PredictionBetLiveResponse live = new PredictionBetLiveResponse();
-            live.setUsername(maskUsername(user.getUsername()));
-            live.setAvatar(user.getAvatar());
-            live.setSide(bet.getSide());
-            live.setAmount(bet.getCost());
-            live.setCreatedAt(bet.getCreatedAt());
-            result.add(live);
-        }
-        return result;
-    }
-
-    @Override
     public PredictionPnlResponse getUserPnl(Long userId) {
         List<PredictionBet> bets = betMapper.selectList(
                 new LambdaQueryWrapper<PredictionBet>().eq(PredictionBet::getUserId, userId));
@@ -434,10 +395,8 @@ public class PredictionServiceImpl implements PredictionService {
         roundMapper.insertIfAbsent(ws, startPrice);
         PredictionRound round = roundMapper.selectOne(
                 new LambdaQueryWrapper<PredictionRound>().eq(PredictionRound::getWindowStart, ws));
-        if (round != null) {
-            log.info("新回合已创建: windowStart={}, startPrice={}", ws, round.getStartPrice());
-            broadcastRoundUpdate(round);
-        }
+        log.info("新回合已创建: windowStart={}, startPrice={}", ws, round.getStartPrice());
+        broadcastRoundUpdate(round);
     }
 
     @Override
@@ -446,10 +405,8 @@ public class PredictionServiceImpl implements PredictionService {
         if (affected > 0) {
             PredictionRound round = roundMapper.selectOne(
                     new LambdaQueryWrapper<PredictionRound>().eq(PredictionRound::getWindowStart, windowStart));
-            if (round != null) {
-                log.info("回合已锁定: windowStart={}", windowStart);
-                broadcastRoundUpdate(round);
-            }
+            log.info("回合已锁定: windowStart={}", windowStart);
+            broadcastRoundUpdate(round);
         }
     }
 
@@ -688,7 +645,7 @@ public class PredictionServiceImpl implements PredictionService {
     }
 
     private static String maskUsername(String username) {
-        if (username == null || username.length() <= 2) return username;
+        if (username.length() <= 2) return username;
         return username.substring(0, 2) + "***";
     }
 }

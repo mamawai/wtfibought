@@ -10,7 +10,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -29,12 +28,6 @@ public class BStockController {
     @Operation(summary = "全部上架 bStock（含实时价 + 24h 涨跌）")
     public Result<List<BStockDTO>> list() {
         return Result.ok(bStockService.listAll());
-    }
-
-    @GetMapping("/price")
-    @Operation(summary = "最新价（Redis 优先，回退 REST）")
-    public Result<BigDecimal> price(@RequestParam String symbol) {
-        return Result.ok(bStockService.price(symbol));
     }
 
     @GetMapping("/klines")

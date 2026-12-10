@@ -51,7 +51,7 @@ public class TaskController {
     @PostMapping("/margin/daily-interest-rate")
     @Operation(summary = "修改杠杆日利率（decimal，例如0.0005=0.05%/天）")
     public Result<BigDecimal> setDailyInterestRate(@RequestBody DailyInterestRateRequest request) {
-        if (request == null || request.getDailyInterestRate() == null) {
+        if (request.getDailyInterestRate() == null) {
             throw new IllegalArgumentException("dailyInterestRate不能为空");
         }
         BigDecimal rate = request.getDailyInterestRate();

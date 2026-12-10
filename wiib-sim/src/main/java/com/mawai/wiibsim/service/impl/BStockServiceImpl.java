@@ -10,13 +10,11 @@ import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibsim.mapper.BStockMapper;
 import com.mawai.wiibsim.service.BStockService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,7 +29,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * bStock 读取服务实现。静态信息读 bstock 表；实时价来自 feed 写入的 Redis（{@code market:price:*}），
  * 24h 涨跌/高低走 Binance 批量 ticker（缓存 15s，避免每次 /list 都打接口）。
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BStockServiceImpl extends ServiceImpl<BStockMapper, BStock> implements BStockService {
@@ -68,22 +65,6 @@ public class BStockServiceImpl extends ServiceImpl<BStockMapper, BStock> impleme
         List<String> symbols = lambdaQuery().eq(BStock::getEnabled, true).select(BStock::getSymbol).list()
                 .stream().map(BStock::getSymbol).toList();
         return toDTO(s, loadTicker24h(symbols).get(s.getSymbol()));
-    }
-
-    @Override
-    public BigDecimal price(String symbol) {
-        // 不是 bStock 的符号直接报不存在，不拿它去回退币安
-        if (!isBStockSymbol(symbol)) throw new BizException(ErrorCode.STOCK_NOT_FOUND);
-        BigDecimal p = cacheService.getCryptoPrice(symbol);
-        if (p != null) return p;
-        // Redis 未命中（如刚启动 WS 未推）→ 回退 REST
-        try {
-            String json = binanceRestClient.getTickerPrice(symbol);
-            if (json != null) return MAPPER.readTree(json).path("price").asDecimal(null);
-        } catch (Exception e) {
-            log.warn("获取{}最新价失败: {}", symbol, e.getMessage());
-        }
-        return null;
     }
 
     /** 批量拉 24h 行情（缓存 15s），返回 symbol→ticker JSON。失败降级空 map，DTO 回退 Redis 现价。 */

@@ -38,7 +38,6 @@ import java.time.LocalDateTime;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 import static com.mawai.wiibcommon.enums.LedgerBizType.*;
 import static com.mawai.wiibsim.service.impl.FuturesHelper.*;
@@ -126,7 +125,7 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
                 // 限价同向加仓：挂单按合并后总持仓过档（成交时并入由结算侧处理）
                 BigDecimal bracketQty = sameSide != null ? sameSide.getQuantity().add(request.getQuantity()) : request.getQuantity();
                 validateLeverageByBracket(request.getSymbol(), leverage, limitPrice.multiply(bracketQty));
-                return createLimitOpenOrder(userId, request, leverage);
+                return createLimitOpenOrder(userId, request, leverage, marginMode);
             }
         }
 
@@ -137,7 +136,7 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
         if (sameSide != null) return mergeNow(userId, sameSide, request, price, limitPrice);
         // BTC/ETH 等已配置档位的 symbol 按 Binance 档位二次校验杠杆（按 notional 取档）
         validateLeverageByBracket(request.getSymbol(), leverage, price.multiply(request.getQuantity()));
-        return openNow(userId, request, price, leverage, limitPrice);
+        return openNow(userId, request, price, leverage, marginMode, limitPrice);
     }
 
     private List<FuturesPosition> openPositionsOf(Long userId, String symbol) {
@@ -185,14 +184,14 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
         BigDecimal commission = tradingConfig.calculateFuturesCommission(addValue, false, true);
         BigDecimal totalCost = addMargin.add(commission);
 
+        // 两种模式都先过全仓可用额度：被全仓占着的钱不能再拿来加仓
+        crossMarginService.assertCanAfford(userId, totalCost);
         // 两条分支各一笔、语义不同：全仓只实扣手续费；逐仓 totalCost = 保证金+手续费 一条 SQL 走
         if (position.isCross()) {
-            crossMarginService.assertCanAfford(userId, totalCost);
             LedgerCtx.mark(FUTURES_OPEN_FEE, "POSITION", position.getId());
             userMapper.atomicSettleBalance(userId, commission.negate());
         } else {
-            // 逐仓加仓要真划钱：先过全仓可用额度（占用的钱不能拿来开逐仓），再由条件更新兜住现金够不够
-            crossMarginService.assertCanAfford(userId, totalCost);
+            // 逐仓加仓要真划钱，现金够不够由条件更新兜住
             LedgerCtx.mark(FUTURES_OPEN_MARGIN, "POSITION", position.getId());
             BigDecimal after = userMapper.atomicUpdateBalance(userId, totalCost.negate());
             if (after == null) throw new BizException(ErrorCode.FUTURES_INSUFFICIENT_BALANCE);
@@ -250,30 +249,23 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
 
     /** 当场成交的开仓，limitPrice 为空是市价单 */
     private FuturesOrderResponse openNow(Long userId, FuturesOpenRequest request, BigDecimal price, int leverage,
-                                         BigDecimal limitPrice) {
-        String marginMode = normalizeMarginMode(request.getMarginMode());
+                                         String marginMode, BigDecimal limitPrice) {
         BigDecimal quantity = request.getQuantity();
         BigDecimal positionValue = price.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
         BigDecimal margin = positionValue.divide(BigDecimal.valueOf(leverage), 2, RoundingMode.CEILING);
         BigDecimal commission = tradingConfig.calculateFuturesCommission(positionValue, false, true);
         BigDecimal totalCost = margin.add(commission);
 
+        // 两种模式都先过全仓可用额度（含浮盈亏，浮盈开仓天然成立）：管的是"这钱是不是被全仓占着"
+        crossMarginService.assertCanAfford(userId, totalCost);
         // 两条分支各一笔（新开仓的 refId 给不了：仓位这会儿还没 insert，id 要到下面才有）
         if (FuturesPosition.CROSS.equals(marginMode)) {
-            // 全仓占用制：钱不动，只校验可用额度（含浮盈亏，浮盈开仓天然成立）；手续费实扣
-            crossMarginService.assertCanAfford(userId, totalCost);
+            // 全仓占用制：保证金不动，只实扣手续费
             LedgerCtx.mark(FUTURES_OPEN_FEE);
             userMapper.atomicSettleBalance(userId, commission.negate());
         } else {
-            // 逐仓划扣制：把保证金从余额钱包划走。两道闸语义不同，都得过——
-            // available 管"这钱是不是被全仓占着"，balance 管"钱包里有没有这么多现金"（浮盈进得了前者进不了后者）
-            crossMarginService.assertCanAfford(userId, totalCost);
-            User user = userService.getById(userId);
-            // 允许0.05 USDT的价格滑点容差，避免前后端价格时间差导致误报余额不足
-            BigDecimal tolerance = tradingConfig.getFutures().getBalanceTolerance();
-            if (user.getBalance().add(tolerance).compareTo(totalCost) < 0) {
-                throw new BizException(ErrorCode.FUTURES_INSUFFICIENT_BALANCE);
-            }
+            // 逐仓划扣制：把保证金从余额钱包划走。这是第二道闸，管"钱包里有没有这么多现金"
+            // （浮盈进得了可用额度进不了钱包），现金不够条件更新一行不改
             LedgerCtx.mark(FUTURES_OPEN_MARGIN);
             BigDecimal after = userMapper.atomicUpdateBalance(userId, totalCost.negate());
             if (after == null) throw new BizException(ErrorCode.FUTURES_INSUFFICIENT_BALANCE);
@@ -326,8 +318,8 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
     }
 
     /** 挂着等别人来吃的限价开仓单，按挂单费率收 */
-    private FuturesOrderResponse createLimitOpenOrder(Long userId, FuturesOpenRequest request, int leverage) {
-        String marginMode = normalizeMarginMode(request.getMarginMode());
+    private FuturesOrderResponse createLimitOpenOrder(Long userId, FuturesOpenRequest request, int leverage,
+                                                      String marginMode) {
         BigDecimal limitPrice = request.getLimitPrice();
         BigDecimal quantity = request.getQuantity();
         BigDecimal positionValue = limitPrice.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
@@ -336,12 +328,11 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
         BigDecimal commission = tradingConfig.calculateFuturesCommission(positionValue, false, false);
         BigDecimal frozenAmount = margin.add(commission);
 
-        if (FuturesPosition.CROSS.equals(marginMode)) {
-            // 全仓挂单不物理冻结：frozenAmount 只作"挂单占用"记账，入库后自动进可用余额扣减项
-            crossMarginService.assertCanAfford(userId, frozenAmount);
-        } else {
-            // 逐仓挂单是物理冻结（钱真从余额划到冻结），同样先过全仓可用额度
-            crossMarginService.assertCanAfford(userId, frozenAmount);
+        // 两种模式都先过全仓可用额度。全仓挂单到这儿为止，不物理冻结：
+        // frozenAmount 只作"挂单占用"记账，入库后自动进可用余额扣减项
+        crossMarginService.assertCanAfford(userId, frozenAmount);
+        if (!FuturesPosition.CROSS.equals(marginMode)) {
+            // 逐仓挂单是物理冻结（钱真从余额划到冻结）
             // 覆盖 doOpenPosition 的方法级默认：挂单冻结不是开仓保证金。一条 SQL 两个钱包两行账，一次 mark 全覆盖
             LedgerCtx.mark(FUTURES_LIMIT_FREEZE);
             var frozen = userMapper.atomicFreezeBalance(userId, frozenAmount);
@@ -572,7 +563,6 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
                         .in(FuturesOrder::getOrderSide, "CLOSE_LONG", "CLOSE_SHORT"))
                 .stream()
                 .map(FuturesOrder::getQuantity)
-                .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal availableCloseQty = position.getQuantity().subtract(pendingCloseQty);
         if (closeQty.compareTo(availableCloseQty) > 0) {

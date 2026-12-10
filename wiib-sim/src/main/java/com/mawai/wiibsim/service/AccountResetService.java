@@ -45,7 +45,7 @@ public class AccountResetService {
 
     /** 策略账户（quant-FIBO 这类）是 user 表里的真实行，永不可重置；用户名须逐字匹配，防误点 */
     public static void assertResettable(String actualUsername, String confirmUsername) {
-        if (actualUsername == null || actualUsername.startsWith("quant-")) {
+        if (actualUsername.startsWith("quant-")) {
             throw new BizException(ErrorCode.RESET_NOT_ALLOWED);
         }
         if (!actualUsername.equals(confirmUsername)) {

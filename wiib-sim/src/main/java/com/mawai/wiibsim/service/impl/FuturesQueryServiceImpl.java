@@ -198,7 +198,7 @@ public class FuturesQueryServiceImpl implements FuturesQueryService {
         dto.setMaintenanceMargin(maintenanceMargin);
 
         // 逐仓强平价是静态的；全仓强平价随余额和其他仓位浮盈亏动态变化，按当下账户状态估算
-        BigDecimal liquidationPrice = pos.isCross() && crossAccount != null
+        BigDecimal liquidationPrice = pos.isCross()
                 ? crossMarginService.estimateLiqPrice(pos, crossAccount)
                 : positionIndexService.calcStaticLiqPrice(pos.getSymbol(), pos.getSide(), pos.getEntryPrice(),
                         pos.getMargin(), pos.getQuantity());

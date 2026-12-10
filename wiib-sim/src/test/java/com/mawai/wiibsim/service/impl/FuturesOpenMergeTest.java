@@ -171,8 +171,7 @@ class FuturesOpenMergeTest {
                 .isInstanceOf(BizException.class)
                 .extracting("code").isEqualTo(ErrorCode.FUTURES_INSUFFICIENT_BALANCE.getCode());
 
-        // mock 用户余额 10000 远大于本单成本 2.24，扣款前的余额预检不可能先抛；
-        // verify 确认确实走到了扣款这一步，异常来自 null 判定而不是预检——否则这测试是假绿的
+        // verify 确认确实走到了扣款这一步，异常来自 null 判定——否则这测试是假绿的
         verify(userMapper).atomicUpdateBalance(eq(UID), any());
         verify(positionMapper, never()).insert(any(FuturesPosition.class));
     }

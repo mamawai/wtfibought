@@ -46,6 +46,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -125,7 +126,7 @@ public class CryptoOrderServiceImpl extends ServiceImpl<CryptoOrderMapper, Crypt
         // 交易过滤器（对齐Binance exchangeInfo）：步长对齐 + 名义额≥minNotional（限价按挂单价估）
         tradeFilterRegistry.validateSpotBuy(request.getSymbol(), request.getQuantity(),
                 isMarketBuy ? fillPrice : request.getLimitPrice());
-        int leverageMultiple = marginAccountService.normalizeLeverageMultiple(request.getLeverageMultiple());
+        int leverageMultiple = Objects.requireNonNullElse(request.getLeverageMultiple(), 1);
 
         // 市价
         if (isMarketBuy) {

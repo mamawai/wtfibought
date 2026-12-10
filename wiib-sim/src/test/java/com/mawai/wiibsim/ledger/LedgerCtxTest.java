@@ -10,7 +10,7 @@ class LedgerCtxTest {
 
     @Test
     void 标注被取走一次后失效() {
-        LedgerCtx.mark(LedgerBizType.FUTURES_OPEN_FEE, 42L);
+        LedgerCtx.mark(LedgerBizType.FUTURES_OPEN_FEE, "POSITION", 42L);
 
         var first = LedgerCtx.takeMark();
         var second = LedgerCtx.takeMark();

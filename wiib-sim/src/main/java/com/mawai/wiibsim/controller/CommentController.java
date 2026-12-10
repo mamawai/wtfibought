@@ -2,6 +2,7 @@ package com.mawai.wiibsim.controller;
 
 import com.mawai.wiibcommon.annotation.CurrentUserId;
 import com.mawai.wiibcommon.annotation.RequireAdmin;
+import com.mawai.wiibcommon.aspect.RequireAdminAspect;
 import com.mawai.wiibcommon.dto.CommentDTO;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.exception.BizException;
@@ -32,9 +33,6 @@ import java.util.List;
 @RequestMapping("/api/comments")
 @RequiredArgsConstructor
 public class CommentController {
-
-    /** 管理员固定为 userId=1，与 RequireAdminAspect 同一口径 */
-    private static final long ADMIN_USER_ID = 1L;
 
     private final CommentService commentService;
 
@@ -116,7 +114,7 @@ public class CommentController {
     @DeleteMapping("/{id}")
     @Operation(summary = "删除评论（本人或管理员）")
     public Result<Void> delete(@CurrentUserId Long userId, @PathVariable long id) {
-        commentService.delete(id, userId, userId == ADMIN_USER_ID);
+        commentService.delete(id, userId, userId == RequireAdminAspect.ADMIN_USER_ID);
         return Result.ok(null);
     }
 

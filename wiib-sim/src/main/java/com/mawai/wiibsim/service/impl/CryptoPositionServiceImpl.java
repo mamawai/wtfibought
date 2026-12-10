@@ -36,12 +36,11 @@ public class CryptoPositionServiceImpl extends ServiceImpl<CryptoPositionMapper,
 
     @Override
     public List<CryptoPosition> getUserPositions(Long userId) {
-        List<CryptoPosition> list = baseMapper.selectList(new LambdaQueryWrapper<CryptoPosition>()
+        return baseMapper.selectList(new LambdaQueryWrapper<CryptoPosition>()
                 .eq(CryptoPosition::getUserId, userId)
                 .and(w -> w.gt(CryptoPosition::getQuantity, 0)
                         .or()
                         .gt(CryptoPosition::getFrozenQuantity, 0)));
-        return list.isEmpty() ? Collections.emptyList() : list;
     }
 
     @Override

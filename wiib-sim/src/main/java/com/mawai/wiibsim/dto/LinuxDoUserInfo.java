@@ -10,13 +10,6 @@ public class LinuxDoUserInfo {
 
     private String username;
 
-    private String name;
-
-    @JsonProperty("trust_level")
-    private Integer trustLevel;
-
-    private Boolean active;
-
     @JsonProperty("avatar_url")
     private String avatarUrl;
 }

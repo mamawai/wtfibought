@@ -196,7 +196,7 @@ public class FuturesPositionIndexServiceImpl implements FuturesPositionIndexServ
     public BigDecimal calcStaticLiqPrice(String symbol, String side, BigDecimal entryPrice, BigDecimal margin, BigDecimal quantity) {
         BigDecimal notional = entryPrice.multiply(quantity);
         List<FuturesLeverageBracketRegistry.Bracket> brackets = bracketRegistry.getBrackets(symbol);
-        if (brackets == null || brackets.isEmpty()) {
+        if (brackets == null) {
             throw new BizException(ErrorCode.FUTURES_SYMBOL_NOT_CONFIGURED);
         }
 
@@ -205,7 +205,7 @@ public class FuturesPositionIndexServiceImpl implements FuturesPositionIndexServ
         for (int i = 0; i < brackets.size(); i++) {
             FuturesLeverageBracketRegistry.Bracket bracket = brackets.get(i);
             BigDecimal liqPrice = calcLiqPriceByBracket(side, notional, margin, quantity, bracket);
-            if (entryBracketPrice == null && entryBracket != null && entryBracket.tier() == bracket.tier()) {
+            if (entryBracketPrice == null && entryBracket.tier() == bracket.tier()) {
                 entryBracketPrice = liqPrice;
             }
 
@@ -217,9 +217,7 @@ public class FuturesPositionIndexServiceImpl implements FuturesPositionIndexServ
         }
 
         // 全档位无落点：保证金极大导致强平价为负或越界。返回开仓档位算出值，前端见负值视为"永不强平"展示 N/A。
-        return entryBracketPrice != null
-                ? entryBracketPrice
-                : calcLiqPriceByBracket(side, notional, margin, quantity, brackets.getLast());
+        return entryBracketPrice;
     }
 
     private BigDecimal calcLiqPriceByBracket(String side, BigDecimal notional, BigDecimal margin, BigDecimal quantity,

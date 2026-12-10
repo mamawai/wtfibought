@@ -1,6 +1,5 @@
 package com.mawai.wiibsim.service;
 
-import com.mawai.wiibcommon.dto.UserDTO;
 import com.mawai.wiibsim.dto.AuthModeDTO;
 
 /**
@@ -41,11 +40,6 @@ public interface AuthService {
      * @return 登录Token
      */
     String passwordLogin(String username, String password);
-
-    /**
-     * 获取当前登录用户信息
-     */
-    UserDTO getCurrentUser();
 
     /**
      * 退出登录

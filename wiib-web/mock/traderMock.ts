@@ -1389,7 +1389,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
           return ok(res, SPOT_POSITIONS.find(p => p.symbol === sym) ?? null);
         }
         if (path === '/api/crypto/order/positions') return ok(res, SPOT_POSITIONS);
-        if (path === '/api/crypto/order/list' || path === '/api/bstock/order/list') {
+        if (path === '/api/crypto/order/list') {
           const status = q.get('status'), sym = q.get('symbol') || 'BTCUSDT';
           const rows = spotOrders(sym).filter(o => !status || o.status === status);
           return ok(res, page(rows, Number(q.get('pageSize')) || 10));
@@ -1400,7 +1400,6 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
 
         // ---- 代币化美股 ----
         if (path === '/api/bstock/list') return ok(res, bstockList());
-        if (path === '/api/bstock/price') return ok(res, livePrice(q.get('symbol') || 'NVDABUSDT'));
         const bstockMatch = path.match(/^\/api\/bstock\/([A-Z0-9]+)$/);
         if (bstockMatch) {
           return ok(res, bstockList().find(b => b.symbol === bstockMatch[1]) ?? bstockList()[0]);

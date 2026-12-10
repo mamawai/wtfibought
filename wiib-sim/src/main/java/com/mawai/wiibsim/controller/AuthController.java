@@ -1,11 +1,13 @@
 package com.mawai.wiibsim.controller;
 
+import com.mawai.wiibcommon.annotation.CurrentUserId;
 import com.mawai.wiibcommon.dto.UserDTO;
 import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibsim.dto.AuthModeDTO;
 import com.mawai.wiibsim.dto.PasswordLoginRequest;
 import com.mawai.wiibsim.dto.RegisterRequest;
 import com.mawai.wiibsim.service.AuthService;
+import com.mawai.wiibsim.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final UserService userService;
 
     /**
      * 登录模式：前端据此决定展示哪些登录入口
@@ -86,9 +89,8 @@ public class AuthController {
      */
     @GetMapping("/current")
     @Operation(summary = "获取当前用户信息")
-    public Result<UserDTO> getCurrentUser() {
-        UserDTO user = authService.getCurrentUser();
-        return Result.ok(user);
+    public Result<UserDTO> getCurrentUser(@CurrentUserId Long userId) {
+        return Result.ok(userService.getUserPortfolio(userId));
     }
 
     /**

@@ -9,7 +9,6 @@ import com.mawai.wiibsim.ledger.Ledger;
 import com.mawai.wiibsim.ledger.LedgerTx;
 import com.mawai.wiibsim.mapper.UserMapper;
 import com.mawai.wiibsim.service.MarginAccountService;
-import com.mawai.wiibsim.service.model.MarginRepayResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,14 +31,6 @@ public class MarginAccountServiceImpl implements MarginAccountService {
     private final UserMapper userMapper;
     private final TradingConfig tradingConfig;
     private final LedgerTx ledgerTx;
-
-    @Override
-    public int normalizeLeverageMultiple(Integer leverageMultiple) {
-        if (leverageMultiple == null || leverageMultiple <= 1) {
-            return 1;
-        }
-        return leverageMultiple;
-    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -69,9 +60,9 @@ public class MarginAccountServiceImpl implements MarginAccountService {
     // （SPOT_SETTLE/BSTOCK_SETTLE），标在这里会盖掉调用方的方法级语义
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public MarginRepayResult applyCashInflow(Long userId, BigDecimal amount, String reason) {
+    public void applyCashInflow(Long userId, BigDecimal amount, String reason) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            return new MarginRepayResult(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+            return;
         }
 
         User user = userMapper.selectByIdForUpdate(userId);
@@ -111,8 +102,6 @@ public class MarginAccountServiceImpl implements MarginAccountService {
         log.info("现金流入自动还款 userId={} amount={} paidInterest={} paidPrincipal={} creditBalance={} 余息={} 余本={} 余额={} reason={}",
                 userId, amount, paidInterest, paidPrincipal, creditedToBalance,
                 r.marginInterestAccrued(), r.marginLoanPrincipal(), r.balance(), reason);
-
-        return new MarginRepayResult(paidInterest, paidPrincipal, creditedToBalance);
     }
 
     @Override

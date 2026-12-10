@@ -51,11 +51,6 @@ public final class LedgerCtx {
         ONE_SHOT.set(new Mark(type, null, null, null, null));
     }
 
-    /** 标注下一笔，并关联订单号 */
-    public static void mark(LedgerBizType type, Long refId) {
-        ONE_SHOT.set(new Mark(type, null, refId, null, null));
-    }
-
     /** 标注下一笔，并关联指定类型的对象 */
     public static void mark(LedgerBizType type, String refType, Long refId) {
         ONE_SHOT.set(new Mark(type, refType, refId, null, null));

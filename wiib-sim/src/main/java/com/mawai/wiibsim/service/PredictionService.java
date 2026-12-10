@@ -19,8 +19,6 @@ public interface PredictionService {
 
     IPage<PredictionRoundResponse> getSettledRounds(int pageNum, int pageSize);
 
-    List<PredictionBetLiveResponse> getLiveActivity();
-
     PredictionPnlResponse getUserPnl(Long userId);
 
     List<Map<String, Object>> getPriceHistory();

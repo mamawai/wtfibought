@@ -74,7 +74,7 @@ class LedgerAspectTest {
     void 成功的资金变动消费掉标注并按标注落账() {
         when(target.atomicUpdateBalance(1L, MINUS_TEN)).thenReturn(new BigDecimal("90"));
 
-        LedgerCtx.mark(LedgerBizType.PREDICTION_BUY, 42L);
+        LedgerCtx.mark(LedgerBizType.PREDICTION_BUY, "PREDICTION_BET", 42L);
         proxy.atomicUpdateBalance(1L, MINUS_TEN);
 
         UserLedger entry = captureEntry();
@@ -95,7 +95,7 @@ class LedgerAspectTest {
         when(target.atomicUpdateBalance(1L, MINUS_TEN))
                 .thenThrow(new RuntimeException("deadlock detected"));
 
-        LedgerCtx.mark(LedgerBizType.PREDICTION_BUY, 42L);
+        LedgerCtx.mark(LedgerBizType.PREDICTION_BUY, "PREDICTION_BET", 42L);
         assertThatThrownBy(() -> proxy.atomicUpdateBalance(1L, MINUS_TEN))
                 .hasMessageContaining("deadlock");
 

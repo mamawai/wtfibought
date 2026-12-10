@@ -57,8 +57,6 @@ public class TradingConfig {
          * {@link com.mawai.wiibsim.config.FuturesLeverageBracketRegistry} 按 notional 取档）。
          */
         private int maxLeverage = 150;
-        /** 开仓余额滑点容差（USDT），补偿前后端价格时间差 */
-        private BigDecimal balanceTolerance = new BigDecimal("0.05");
     }
 
     public BigDecimal calculateCryptoCommission(BigDecimal amount) {
