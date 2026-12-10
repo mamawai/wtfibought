@@ -46,7 +46,7 @@ public class FuturesStreamHandler implements StreamHandler {
 
     /** 两条合约连接都连上才算合约行情正常，缺一条前端就该看到断线 */
     private boolean isFuturesConnected() {
-        return conn != null && conn.isConnected() && miniTickConn != null && miniTickConn.isConnected();
+        return conn.isConnected() && miniTickConn.isConnected();
     }
 
     // Binance 2026-04-23起: markPrice走/market端点

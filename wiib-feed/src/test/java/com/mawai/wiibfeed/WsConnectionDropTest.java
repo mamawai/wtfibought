@@ -35,7 +35,7 @@ class WsConnectionDropTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-        }, ws -> { }, () -> { }, null, null, shutdown);
+        }, ws -> { }, () -> { }, null, null, shutdown, 0L);
         CompletableFuture<long[]> reported = new CompletableFuture<>();
         conn.setOnDropped((from, to) -> reported.complete(new long[]{from, to}));
 
@@ -55,7 +55,7 @@ class WsConnectionDropTest {
     void 处理抛错的帧_追上后报它的收到时刻() throws Exception {
         WsConnection conn = new WsConnection("AggTrade", () -> "", msg -> {
             if ("bad".equals(msg)) throw new IllegalStateException("XADD 失败");
-        }, ws -> { }, () -> { }, null, null, shutdown);
+        }, ws -> { }, () -> { }, null, null, shutdown, 0L);
         CompletableFuture<long[]> reported = new CompletableFuture<>();
         conn.setOnDropped((from, to) -> reported.complete(new long[]{from, to}));
 

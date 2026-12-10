@@ -123,7 +123,7 @@ whatifibought/                        # Maven 多 module 聚合 reactor
 │                                     # / KlineHistoryStore / ForceOrder mapper / InternalApiFilter
 │
 ├── wiib-feed/                        # ① 数据流上游进程（:8081）
-│   ├── stream/                       # 16 个 StreamHandler（现货价 / 现货成交 / 现货深度 / 合约 markPrice
+│   ├── stream/                       # 17 个 StreamHandler（现货价 / 现货成交 / 现货深度 / 合约 markPrice
 │   │                                 #   / 合约 miniTicker / 合约深度 / 合约成交 / 强平 / 名单外的币两条
 │   │                                 #   / K 线六条：加密币 5m、非加密 5m、全部合约 15m / 1h / 4h / 1d）
 │   │                                 # + GapTracker 断连空窗记录 + MatchPricePublisher

@@ -35,10 +35,6 @@ public class SpotStreamHandler implements StreamHandler {
         this.conn = conn;
     }
 
-    private boolean isConnected() {
-        return conn != null && conn.isConnected();
-    }
-
     @Override
     public String buildUrl() {
         return StreamUrls.spotUrl(props.getWsUrl(), props.getAllSpotSymbols(), "miniTicker");
@@ -75,7 +71,7 @@ public class SpotStreamHandler implements StreamHandler {
         BigDecimal bd = new BigDecimal(price);
         cacheService.putCryptoPrice(symbol, bd);
         String msg = "{\"price\":\"" + price + "\",\"ts\":" + ts
-                + ",\"ws\":" + isConnected() + "}";
+                + ",\"ws\":" + conn.isConnected() + "}";
         broadcastService.broadcastCryptoQuote(symbol, msg);
     }
 }

@@ -36,7 +36,7 @@ public class FeedInternalClient {
                 .build();
     }
 
-    /** 拉 WS 流健康全量快照（原始 JSON 数组）；feed 不可达时抛。 */
+    /** 拉 WS 流健康全量快照（原始 JSON：版本号 + 各流状态）；feed 不可达时抛。 */
     public String getStreams() {
         return restClient.get().uri("/internal/streams").retrieve().body(String.class);
     }

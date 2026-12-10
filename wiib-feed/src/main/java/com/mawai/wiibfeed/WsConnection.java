@@ -81,13 +81,6 @@ public class WsConnection {
     /** 对外只读连接状态。CONNECTING=正在建连；RECONNECTING=断开后等退避；DISCONNECTED=无活动连接（异常态）；IDLE=按集合订的流没有要订的币，闲着（正常态） */
     public enum Status { CONNECTED, CONNECTING, RECONNECTING, DISCONNECTED, IDLE }
 
-    // 旧签名：默认不启用静默检测，保持向后兼容
-    public WsConnection(String name, Supplier<String> urlBuilder, Consumer<String> messageHandler,
-                        Consumer<WebSocket> onConnected, Runnable onDisconnected,
-                        HttpClient httpClient, ScheduledExecutorService scheduler, AtomicBoolean shutdown) {
-        this(name, urlBuilder, messageHandler, onConnected, onDisconnected, httpClient, scheduler, shutdown, 0L);
-    }
-
     public WsConnection(String name, Supplier<String> urlBuilder, Consumer<String> messageHandler,
                         Consumer<WebSocket> onConnected, Runnable onDisconnected,
                         HttpClient httpClient, ScheduledExecutorService scheduler, AtomicBoolean shutdown,
