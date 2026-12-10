@@ -26,8 +26,8 @@ import java.util.Arrays;
  * 另有一个出口不穿过 user 表：逐仓资金费在余额扣不动时直接吃仓位保证金，
  * 由 {@link #positionMarginMutation()} 单独切（见该方法注释）。
  * <p>
- * 切面切不到的还剩两类，只能由业务代码显式补记，见 UserServiceImpl#recordInitialGrant
- * （建号走 INSERT）与 BankruptcyServiceImpl（爆仓/破产恢复是整体覆写 UPDATE，方法名不是 atomic*）。
+ * 切面切不到的还剩两类，只能由业务代码显式补记，见 UserService#recordInitialGrant
+ * （建号走 INSERT）与 BankruptcyService（爆仓/破产恢复是整体覆写 UPDATE，方法名不是 atomic*）。
  * <p>
  * 记账 INSERT 刻意不 catch：吞掉异常会让事务不回滚，余额变了账没记，
  * 不变量当场破裂且无法自愈。INSERT 本地表失败本身就是系统级故障，让交易失败是对的。

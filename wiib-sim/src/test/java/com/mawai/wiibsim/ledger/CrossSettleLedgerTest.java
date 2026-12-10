@@ -10,9 +10,9 @@ import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
 import com.mawai.wiibsim.service.BankruptcyService;
 import com.mawai.wiibsim.service.CrossBandRegistry;
+import com.mawai.wiibsim.service.CrossMarginService;
 import com.mawai.wiibsim.service.FuturesPositionIndexService;
 import com.mawai.wiibsim.service.FuturesPrices;
-import com.mawai.wiibsim.service.impl.CrossMarginServiceImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,13 +39,13 @@ class CrossSettleLedgerTest {
 
     private final UserMapper target = mock(UserMapper.class);
     private final UserLedgerMapper ledgerMapper = mock(UserLedgerMapper.class);
-    private CrossMarginServiceImpl crossMargin;
+    private CrossMarginService crossMargin;
 
     @BeforeEach
     void setUp() {
         AspectJProxyFactory factory = new AspectJProxyFactory(target);
         factory.addAspect(new LedgerAspect(ledgerMapper));
-        crossMargin = new CrossMarginServiceImpl(factory.getProxy(), mock(FuturesPositionMapper.class),
+        crossMargin = new CrossMarginService(factory.getProxy(), mock(FuturesPositionMapper.class),
                 new FuturesPrices(mock(CacheService.class)), mock(FuturesLeverageBracketRegistry.class),
                 mock(FuturesPositionIndexService.class), mock(BankruptcyService.class),
                 mock(StringRedisTemplate.class), new CrossBandRegistry());

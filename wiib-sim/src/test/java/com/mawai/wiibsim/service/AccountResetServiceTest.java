@@ -24,7 +24,7 @@ import static org.mockito.Mockito.*;
  * 账户重置回归。锁死两件事，每件都是踩过或差点踩的坑：
  * <ol>
  *   <li>必须先注销 Redis 索引再删表。反过来会留幽灵索引，而强平服务命中后处理失败会把索引
- *       原样加回去（FuturesLiquidationServiceImpl 的 catch 里 zAdd 恢复），形成永久重试循环</li>
+ *       原样加回去（FuturesLiquidationService 的 catch 里 zAdd 恢复），形成永久重试循环</li>
  *   <li>删表失败必须把索引重新注册回去。否则仓位还在、触发保护没了，等于静默关掉强平</li>
  * </ol>
  */

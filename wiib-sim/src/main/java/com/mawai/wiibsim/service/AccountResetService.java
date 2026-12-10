@@ -22,7 +22,7 @@ import java.util.Map;
  * 账户重置：清空全部交易与预测数据，账户回到初始状态；另承接量化子账户销户（清完直接删行）。
  * <p>
  * 顺序是先清 Redis 触发索引再删表，且删表失败要把索引装回去。反过来（先删表）会留下
- * 指向已删仓位的幽灵索引，而 {@code FuturesLiquidationServiceImpl} 命中索引后处理失败会
+ * 指向已删仓位的幽灵索引，而 {@code FuturesLiquidationService} 命中索引后处理失败会
  * 把索引原样 zAdd 回去——幽灵会永远复活，每个 tick 重试一次。
  */
 @Slf4j

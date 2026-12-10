@@ -431,7 +431,7 @@ class UserLedgerRealRunTest {
      * 本用例只验账平</b>。
      * <p>
      * <b>刻意不在本轮里的</b>：建号 / 爆仓 / 破产恢复 / 资金费吃仓位保证金。那四条是切面射程外的
-     * 显式补记，各自的不变量断言已经在 LedgerProxyRealRunTest（那个类放在 service.impl 包
+     * 显式补记，各自的不变量断言已经在 LedgerProxyRealRunTest（那个类放在 service 包
      * 就是为了够得着这几个 protected 入口）。在这儿照抄两行 SQL 假装"资金费也覆盖了"没有意义。
      */
     @Test
@@ -535,8 +535,8 @@ class UserLedgerRealRunTest {
      * 别拿这条去排查串行路径。但事务外还有一笔与并发无关的账：UPDATE 已经自动提交，
      * 紧跟的 INSERT 再失败就是余额变了账没记，事后补不回来。两条都只能靠审查看调用点在不在事务里。
      * 现状：全部 {@code atomic*} 调用点都在事务内——要么是 public {@code @Transactional} 入口
-     * （CryptoOrderServiceImpl.buy/sell、UserServiceImpl.transferToGame、
-     * MarginAccountServiceImpl.addLoanPrincipal/applyCashInflow…），
+     * （CryptoOrderService.buy/sell、UserService.transferToGame、
+     * MarginAccountService.addLoanPrincipal/applyCashInflow…），
      * 要么是类内事务段经 TransactionTemplate / LedgerTx 开的编程式事务（预测盘也是 TransactionTemplate）。
      * 但这一点<b>没有任何自动化守卫</b>，只有代码审查兜着；唯一相关的真跑覆盖是
      * {@code LedgerProxyRealRunTest#类内事务段抛异常时资金必须回滚()} 那一条路径。

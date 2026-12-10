@@ -38,7 +38,7 @@ public class User {
 
     /** 余额钱包（交易：现货/B股/合约/杠杆，也是全仓保证金池）。
         updateStrategy=NEVER：资金字段禁止随实体更新——否则 updateById 会把读取时刻的旧值
-        整行写回，覆盖掉期间发生的交易（AuthServiceImpl 登录更新资料时踩过）。
+        整行写回，覆盖掉期间发生的交易（AuthService 登录更新资料时踩过）。
         资金只能走 UserMapper 的原子方法。 */
     @TableField(updateStrategy = FieldStrategy.NEVER)
     private BigDecimal balance;

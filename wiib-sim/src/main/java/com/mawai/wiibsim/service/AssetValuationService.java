@@ -7,7 +7,6 @@ import com.mawai.wiibcommon.entity.PredictionBet;
 import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.PredictionBetMapper;
-import com.mawai.wiibsim.service.impl.PredictionServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -95,7 +94,7 @@ public class AssetValuationService {
         if (bets == null || bets.isEmpty()) {
             return BigDecimal.ZERO;
         }
-        long ws = PredictionServiceImpl.currentWindowStart();
+        long ws = PredictionService.currentWindowStart();
         BigDecimal total = BigDecimal.ZERO;
         for (PredictionBet bet : bets) {
             String side = bet.getSide();

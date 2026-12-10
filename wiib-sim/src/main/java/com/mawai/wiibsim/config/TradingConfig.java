@@ -48,7 +48,7 @@ public class TradingConfig {
 
     @Data
     public static class Futures {
-        /** 持仓卡片"每期预估资金费"用的费率（0.01%/期，FuturesTradingServiceImpl 的 fundingFeePerCycle）。
+        /** 持仓卡片"每期预估资金费"用的费率（0.01%/期，FuturesQueryService 的 fundingFeePerCycle）。
          *  实际结算按 Binance 每个币每期的真实结算记录收（FundingRateService），不用这个值。
          *  符号约定同真实机制：正=多头付、空头收。 */
         private BigDecimal fundingRate = new BigDecimal("0.0001");

@@ -141,7 +141,7 @@ class PositionHistoryRealRunTest {
     }
 
     /**
-     * 破产清零那批仓位（BankruptcyServiceImpl 只改 status、不落平仓单）一单都没有。
+     * 破产清零那批仓位（BankruptcyService 只改 status、不落平仓单）一单都没有。
      * 这时候必须给 null 让前端显示"—"，填 0 会被读成"这仓平在 0 块钱"。
      */
     @Test
