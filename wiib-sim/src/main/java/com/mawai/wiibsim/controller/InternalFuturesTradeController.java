@@ -2,6 +2,7 @@ package com.mawai.wiibsim.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.mawai.wiibcommon.dto.FuturesAdjustLeverageRequest;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesCloseRequest;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
@@ -185,10 +186,10 @@ public class InternalFuturesTradeController {
 
     /** 这些币的档位：表里的照表，表外的 USDT 永续给默认档，不认识的不出 */
     @GetMapping("/brackets")
-    public Result<Map<String, List<FuturesLeverageBracketRegistry.Bracket>>> brackets(@RequestParam List<String> symbols) {
-        Map<String, List<FuturesLeverageBracketRegistry.Bracket>> out = new LinkedHashMap<>();
+    public Result<Map<String, List<FuturesBracket>>> brackets(@RequestParam List<String> symbols) {
+        Map<String, List<FuturesBracket>> out = new LinkedHashMap<>();
         for (String symbol : symbols) {
-            List<FuturesLeverageBracketRegistry.Bracket> brackets = bracketRegistry.getBrackets(symbol);
+            List<FuturesBracket> brackets = bracketRegistry.getBrackets(symbol);
             if (brackets != null) out.put(symbol, brackets);
         }
         return Result.ok(out);

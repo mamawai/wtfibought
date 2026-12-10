@@ -5,7 +5,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.TradeFilterDefaults;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.SGT;
-import com.mawai.wiibquant.external.sim.SimTradeApi;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -94,7 +94,7 @@ public final class TradeGuard {
      * 杠杆分档预检：合计名义额落在哪一档，杠杆就不能超过那一档的上限。通过返回 null。
      * 只是下单前先拦一道，sim 成交时还会复检
      */
-    public static String validateBracket(BigDecimal notional, int leverage, List<SimTradeApi.Bracket> brackets,
+    public static String validateBracket(BigDecimal notional, int leverage, List<FuturesBracket> brackets,
                                          PromptCatalog prompts, AgentLang lang) {
         boolean allowed = brackets.stream().anyMatch(b -> notional.compareTo(b.notionalFloor()) >= 0
                 && notional.compareTo(b.notionalCap()) < 0 && leverage <= b.maxLeverage());
@@ -103,7 +103,7 @@ public final class TradeGuard {
         }
         // 这个杠杆还用得了的最高一档的名义额上界
         BigDecimal cap = brackets.stream().filter(b -> leverage <= b.maxLeverage())
-                .map(SimTradeApi.Bracket::notionalCap).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+                .map(FuturesBracket::notionalCap).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
         return prompts.get(lang, "trader.guard.bracketExceeded",
                 Map.of("leverage", leverage, "notional", plain(notional), "cap", plain(cap)));
     }

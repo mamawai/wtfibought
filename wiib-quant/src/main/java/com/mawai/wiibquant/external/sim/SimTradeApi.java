@@ -1,5 +1,6 @@
 package com.mawai.wiibquant.external.sim;
 
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesCloseRequest;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
@@ -59,10 +60,7 @@ public interface SimTradeApi {
     Result<List<FuturesOrderResponse>> groupOrders(@PathVariable Long userId, @RequestParam String groupId);
 
     @GetExchange("/brackets")
-    Result<Map<String, List<Bracket>>> brackets(@RequestParam List<String> symbols);
-
-    record Bracket(int tier, BigDecimal notionalFloor, BigDecimal notionalCap,
-                   int maxLeverage, BigDecimal mmr, BigDecimal maintAmount) {}
+    Result<Map<String, List<FuturesBracket>>> brackets(@RequestParam List<String> symbols);
 
     @GetExchange("/{userId}/pending-orders")
     Result<List<FuturesOrderResponse>> pendingOrders(@PathVariable Long userId, @RequestParam(required = false) String symbol);

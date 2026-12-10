@@ -20,7 +20,7 @@ import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
-import com.mawai.wiibquant.external.sim.SimTradeApi;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
@@ -117,7 +117,7 @@ class TradeToolsTest {
     void ladderFixtures() {
         when(simTradeClient.getEquity(99L)).thenReturn(new BigDecimal("10000"));
         when(simTradeClient.getBrackets(any())).thenReturn(Map.of("BTCUSDT", List.of(
-                new SimTradeApi.Bracket(1, BigDecimal.ZERO, new BigDecimal("1000000000"), 150, BigDecimal.ZERO, BigDecimal.ZERO))));
+                new FuturesBracket(1, BigDecimal.ZERO, new BigDecimal("1000000000"), 150, BigDecimal.ZERO, BigDecimal.ZERO))));
         when(planMapper.selectByIdForUpdate(anyLong())).thenAnswer(_ -> planMapper.selectOne(null));
     }
 

@@ -1,5 +1,6 @@
 package com.mawai.wiibsim.controller;
 
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibsim.config.FuturesLeverageBracketRegistry;
 import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.service.AccountResetService;
@@ -35,7 +36,7 @@ class InternalFuturesBracketsTest {
 
     @Test
     void 表里的照表_表外的给默认档_不认识的不出() {
-        Map<String, List<FuturesLeverageBracketRegistry.Bracket>> out =
+        Map<String, List<FuturesBracket>> out =
                 controller.brackets(List.of("BTCUSDT", "PEPEUSDT", "BTCUSDC")).getData();
         assertThat(out).containsOnlyKeys("BTCUSDT", "PEPEUSDT");
         assertThat(out.get("BTCUSDT").getFirst().maxLeverage()).isEqualTo(150);

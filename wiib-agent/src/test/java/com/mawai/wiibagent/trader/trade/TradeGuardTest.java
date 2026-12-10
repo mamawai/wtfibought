@@ -2,7 +2,7 @@ package com.mawai.wiibagent.trader.trade;
 
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibquant.external.sim.SimTradeApi;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -140,8 +140,8 @@ class TradeGuardTest {
 
     @Test
     void bracketCapIsExclusiveAndReportsAllowedNotional() {
-        var brackets = List.of(new SimTradeApi.Bracket(1, BigDecimal.ZERO, new BigDecimal("1000"), 20, BigDecimal.ZERO, BigDecimal.ZERO),
-                new SimTradeApi.Bracket(2, new BigDecimal("1000"), new BigDecimal("2000"), 10, BigDecimal.ZERO, BigDecimal.ZERO));
+        var brackets = List.of(new FuturesBracket(1, BigDecimal.ZERO, new BigDecimal("1000"), 20, BigDecimal.ZERO, BigDecimal.ZERO),
+                new FuturesBracket(2, new BigDecimal("1000"), new BigDecimal("2000"), 10, BigDecimal.ZERO, BigDecimal.ZERO));
         assertThat(TradeGuard.validateBracket(new BigDecimal("999"), 20, brackets, PROMPTS, AgentLang.ZH)).isNull();
         assertThat(TradeGuard.validateBracket(new BigDecimal("1000"), 20, brackets, PROMPTS, AgentLang.ZH)).contains("1000");
     }

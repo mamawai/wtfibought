@@ -306,7 +306,7 @@ class TraderWakeupLoopTest {
 
     private void stubHealthyAccount() {
         when(simTradeClient.getBrackets(any())).thenReturn(Map.of("BTCUSDT", List.of(
-                new com.mawai.wiibquant.external.sim.SimTradeApi.Bracket(1, BigDecimal.ZERO, new BigDecimal("1000000000"), 150, BigDecimal.ZERO, BigDecimal.ZERO))));
+                new com.mawai.wiibcommon.dto.FuturesBracket(1, BigDecimal.ZERO, new BigDecimal("1000000000"), 150, BigDecimal.ZERO, BigDecimal.ZERO))));
         when(planMapper.selectByIdForUpdate(anyLong())).thenAnswer(call ->
                 planMapper.selectList((com.baomidou.mybatisplus.core.conditions.Wrapper<AiTraderPlan>) null).stream()
                         .filter(p -> p.getId().equals(call.getArgument(0))).findFirst().orElse(null));

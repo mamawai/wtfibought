@@ -25,7 +25,7 @@ import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
-import com.mawai.wiibquant.external.sim.SimTradeApi;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibquant.whale.WhaleQueryService;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -195,7 +195,7 @@ class TraderToolI18nTest {
     void wakeToolCallbackBindsEntryArrays(String entries) {
         var sim = mock(SimTradeClient.class);
         when(sim.getBrackets(any())).thenReturn(Map.of("BTCUSDT", List.of(
-                new SimTradeApi.Bracket(1, BigDecimal.ZERO, new BigDecimal("1000000000"), 150, BigDecimal.ZERO, BigDecimal.ZERO))));
+                new FuturesBracket(1, BigDecimal.ZERO, new BigDecimal("1000000000"), 150, BigDecimal.ZERO, BigDecimal.ZERO))));
         when(sim.openPosition(anyLong(), any())).thenAnswer(call -> {
             FuturesOpenRequest req = call.getArgument(1);
             var r = new FuturesOrderResponse(); r.setOrderId(1L);

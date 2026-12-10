@@ -6,6 +6,7 @@ import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.exception.BizException;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibsim.config.FuturesLeverageBracketRegistry;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibcommon.cache.CacheService;
@@ -195,15 +196,15 @@ public class FuturesPositionIndexServiceImpl implements FuturesPositionIndexServ
     @Override
     public BigDecimal calcStaticLiqPrice(String symbol, String side, BigDecimal entryPrice, BigDecimal margin, BigDecimal quantity) {
         BigDecimal notional = entryPrice.multiply(quantity);
-        List<FuturesLeverageBracketRegistry.Bracket> brackets = bracketRegistry.getBrackets(symbol);
+        List<FuturesBracket> brackets = bracketRegistry.getBrackets(symbol);
         if (brackets == null) {
             throw new BizException(ErrorCode.FUTURES_SYMBOL_NOT_CONFIGURED);
         }
 
         BigDecimal entryBracketPrice = null;
-        FuturesLeverageBracketRegistry.Bracket entryBracket = bracketRegistry.findBracket(symbol, notional);
+        FuturesBracket entryBracket = bracketRegistry.findBracket(symbol, notional);
         for (int i = 0; i < brackets.size(); i++) {
-            FuturesLeverageBracketRegistry.Bracket bracket = brackets.get(i);
+            FuturesBracket bracket = brackets.get(i);
             BigDecimal liqPrice = calcLiqPriceByBracket(side, notional, margin, quantity, bracket);
             if (entryBracketPrice == null && entryBracket.tier() == bracket.tier()) {
                 entryBracketPrice = liqPrice;
@@ -221,7 +222,7 @@ public class FuturesPositionIndexServiceImpl implements FuturesPositionIndexServ
     }
 
     private BigDecimal calcLiqPriceByBracket(String side, BigDecimal notional, BigDecimal margin, BigDecimal quantity,
-                                             FuturesLeverageBracketRegistry.Bracket bracket) {
+                                             FuturesBracket bracket) {
         BigDecimal mmr = bracket.mmr();
         BigDecimal maintAmount = bracket.maintAmount();
         BigDecimal num;
@@ -236,7 +237,7 @@ public class FuturesPositionIndexServiceImpl implements FuturesPositionIndexServ
         return num.divide(den, PRICE_SCALE, RoundingMode.HALF_UP);
     }
 
-    private boolean isInBracket(BigDecimal notional, FuturesLeverageBracketRegistry.Bracket bracket,
+    private boolean isInBracket(BigDecimal notional, FuturesBracket bracket,
                                 boolean lastBracket) {
         if (notional.compareTo(bracket.notionalFloor()) < 0) {
             return false;

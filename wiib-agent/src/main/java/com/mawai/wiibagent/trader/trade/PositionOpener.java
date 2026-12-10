@@ -2,6 +2,7 @@ package com.mawai.wiibagent.trader.trade;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -10,7 +11,6 @@ import com.mawai.wiibcommon.entity.FuturesPosition;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
-import com.mawai.wiibquant.external.sim.SimTradeApi;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
@@ -107,7 +107,7 @@ class PositionOpener {
         for (FuturesOrderResponse o : pendingOpens) {
             total = total.add(o.getQuantity().multiply(o.getLimitPrice()));
         }
-        List<SimTradeApi.Bracket> brackets = simTradeClient.getBrackets(List.of(req.symbol())).get(req.symbol());
+        List<FuturesBracket> brackets =simTradeClient.getBrackets(List.of(req.symbol())).get(req.symbol());
         return TradeGuard.validateBracket(total, req.leverage(), brackets, prompts, ctx.lang());
     }
 

@@ -1,5 +1,6 @@
 package com.mawai.wiibquant.external.sim;
 
+import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesCloseRequest;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
@@ -84,7 +85,7 @@ public class SimTradeClient {
         return unwrap(api.groupOrders(userId, groupId));
     }
 
-    public Map<String, List<SimTradeApi.Bracket>> getBrackets(List<String> symbols) {
+    public Map<String, List<FuturesBracket>> getBrackets(List<String> symbols) {
         return unwrap(api.brackets(symbols));
     }
 

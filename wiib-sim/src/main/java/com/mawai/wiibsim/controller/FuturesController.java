@@ -198,7 +198,7 @@ public class FuturesController {
 
     /** 永续合约档位表：前端预估强平价/MMR 用，避免与后端两份硬编码 */
     @GetMapping("/brackets")
-    public Result<Map<String, List<FuturesLeverageBracketRegistry.Bracket>>> brackets() {
+    public Result<Map<String, List<FuturesBracket>>> brackets() {
         return Result.ok(bracketRegistry.getAllBrackets());
     }
 
