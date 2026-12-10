@@ -28,7 +28,7 @@ public class ApiKeyCrypto {
 
     public ApiKeyCrypto(@Value("${WIIB_TRADER_KEY_SECRET:}") String secretBase64) {
         SecretKeySpec parsed = null;
-        if (secretBase64 != null && !secretBase64.isBlank()) {
+        if (!secretBase64.isBlank()) {
             byte[] raw = Base64.getDecoder().decode(secretBase64.trim());
             if (raw.length != 32) {
                 throw new IllegalStateException("WIIB_TRADER_KEY_SECRET 必须是 base64 的 32 字节");

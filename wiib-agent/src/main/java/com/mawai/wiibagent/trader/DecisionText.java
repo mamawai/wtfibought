@@ -305,7 +305,7 @@ public class DecisionText {
             if (p.getPositionId() != null && id != null && id.longValue() == p.getPositionId()) {
                 return true;
             }
-            if ("open_position".equals(Objects.requireNonNull(action).path("tool").asString(null))
+            if ("open_position".equals(action.path("tool").asString(null))
                     && Objects.equals(p.getOpenedWakeTime(), wakeTime)
                     && args != null
                     && p.getSymbol().equals(args.path("symbol").asString(null))

@@ -10,7 +10,7 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ReactLoop;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
@@ -173,7 +173,7 @@ public class TradeTools {
                     String line = prompts.get(ctx.lang(), "trader.reject.changedLine", Map.of(
                             "round", ctx.onlySymbol() == null ? prompts.get(ctx.lang(), "trader.reject.roundBook")
                                     : prompts.get(ctx.lang(), "trader.reject.roundSingle", Map.of("symbol", ctx.onlySymbol())),
-                            "time", BeijingTime.shortFormat(System.currentTimeMillis()),
+                            "time", SGT.shortFormat(System.currentTimeMillis()),
                             "action", action.length() > 200 ? action.substring(0, 200) + "…" : action));
                     touched.forEach(symbol -> gate.record(this, symbol, line));
                 }
@@ -294,7 +294,7 @@ public class TradeTools {
         for (AiTraderWatch w : armed) {
             ObjectNode row = watches.addObject().put("symbol", w.getSymbol()).put("forSymbol", w.getForSymbol())
                     .put("kind", w.getKind()).put("level", w.getLevel()).put("period", w.getPeriod())
-                    .put("atTime", w.getAtTime() == null ? null : BeijingTime.format(w.getAtTime())).put("note", w.getNote());
+                    .put("atTime", w.getAtTime() == null ? null : SGT.format(w.getAtTime())).put("note", w.getNote());
             if (w.getActionJson() != null) {
                 row.set("action", MAPPER.readTree(w.getActionJson()));
             }
@@ -320,7 +320,7 @@ public class TradeTools {
         ArrayNode rows = MAPPER.valueToTree(orders);
         rows.forEach(row -> {
             if (row.hasNonNull("createdAt")) {
-                ((ObjectNode) row).put("createdAt", BeijingTime.format(row.get("createdAt").asLong()));
+                ((ObjectNode) row).put("createdAt", SGT.format(row.get("createdAt").asLong()));
             }
         });
         return rows;
@@ -859,7 +859,7 @@ public class TradeTools {
             TraderPlanStore.appendRevision(plan, System.currentTimeMillis(), prompts.get(ctx.lang(), "trader.revise.fileNew"),
                     prompts.get(ctx.lang(), "trader.revise.fileNewNote"), signalsUsed);
             // 前置校验已确认无计划，补立就是新立
-            planStore.open(plan, group -> simTradeClient.getGroupOrders(simUserId, group), ctx.lang());
+            planStore.open(plan, simUserId, ctx.lang());
             return ok("write_plan", args, "{\"ok\":true}");
         } catch (Exception e) {
             return fail("write_plan", args, e);

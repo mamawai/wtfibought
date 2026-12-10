@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.support.ToolCallbacks;
@@ -22,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AgyRunTest {
 
     /** 上限 3 次：第 2 次的回执贴提示，第 3 次起不执行 */
-    private static final AgyRun.Budget BUDGET = new AgyRun.Budget(3, "NOT-EXECUTED", "LAST-CALL");
+    private static final ModelCallLimiter BUDGET = new ModelCallLimiter(3, "NOT-EXECUTED", "LAST-CALL");
 
     static final class Tools {
 

@@ -5,7 +5,7 @@ import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.handover.Start;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.TradeEvent;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibquant.market.domain.KlineClosedEvent;
 import com.mawai.wiibquant.mapper.EconCalendarMapper;
@@ -116,7 +116,7 @@ class TraderSchedulerTest {
 
     /** 新加坡时间 2026-07-27 hh:mm 的 epoch ms（与 DAY_BOUNDARY 同一天；+8 整时区，整点即 UTC 整点） */
     private static long bj(int h, int m) {
-        return ZonedDateTime.of(2026, 7, 27, h, m, 0, 0, BeijingTime.ZONE).toInstant().toEpochMilli();
+        return ZonedDateTime.of(2026, 7, 27, h, m, 0, 0, SGT.ZONE).toInstant().toEpochMilli();
     }
 
     private AiTrader nightTrader() {

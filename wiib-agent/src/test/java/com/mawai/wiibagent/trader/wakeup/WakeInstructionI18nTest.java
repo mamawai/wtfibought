@@ -15,7 +15,7 @@ import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.learning.ExperienceLedger;
@@ -64,7 +64,7 @@ class WakeInstructionI18nTest {
 
     private static final long BOUNDARY = 1785171600000L;
     private static final DateTimeFormatter TIME_FMT =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(BeijingTime.ZONE);
+            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(SGT.ZONE);
 
     private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
@@ -493,7 +493,7 @@ class WakeInstructionI18nTest {
                 "- BTCUSDT（大盘参考，不可交易） 标记价 100000，1h / 4h / 24h 涨跌 +0.42% / -1.30% / —，资金费率 0.0001\n"
                         + "- ZECUSDT 标记价 512.3，1h / 4h / 24h 涨跌 -2.10% / +3.05% / +12.80%，资金费率 -0.0002\n"
                         + prompts.get(AgentLang.ZH, "trader.wake.equitiesHeader") + "\n"
-                        + "- 纳指期货 25000.5，较昨收 -0.85%（" + BeijingTime.format(BOUNDARY) + "）\n");
+                        + "- 纳指期货 25000.5，较昨收 -0.85%（" + SGT.format(BOUNDARY) + "）\n");
         PromptI18nAssertions.assertNoCjk("英文行情快照",
                 wakeObservation.snapshot(quotes, List.of("ZECUSDT"), BOUNDARY, AgentLang.EN));
     }

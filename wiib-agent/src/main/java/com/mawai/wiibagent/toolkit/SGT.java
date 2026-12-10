@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter;
  * 新加坡时间：工具输出、klines 的 endTime、盯盘条件、开场白和复盘素材里的时刻都从这里成文。
  * 带年份的 yyyy-MM-dd HH:mm 能读回；MM-dd HH:mm 是只给看的短写法；MM-dd HH:mm:ss 只给复盘里动作的先后。
  */
-public final class BeijingTime {
+public final class SGT {
 
     /**
      * 写死 Asia/Singapore 而不是 systemDefault：界面和提示词标的是"新加坡时间"，不该随部署环境 TZ 漂移
@@ -21,7 +21,7 @@ public final class BeijingTime {
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZONE);
     private static final DateTimeFormatter SHORT_SECONDS = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZONE);
 
-    private BeijingTime() {
+    private SGT() {
     }
 
     public static String format(long epochMs) {

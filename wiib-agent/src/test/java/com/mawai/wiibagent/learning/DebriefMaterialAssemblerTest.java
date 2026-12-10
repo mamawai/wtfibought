@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TradeRecordService;
@@ -198,7 +198,7 @@ class DebriefMaterialAssemblerTest {
         String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).startsWith("【各轮决策】（这笔从开仓那轮到平仓后第一个看过这个币的那一轮；");
-        assertThat(rounds).contains("\n════ 第 1/2 轮 ｜ 决策 #901 ｜ " + BeijingTime.shortFormat(OPENED) + " ｜ 盯盘触发 ════\n"
+        assertThat(rounds).contains("\n════ 第 1/2 轮 ｜ 决策 #901 ｜ " + SGT.shortFormat(OPENED) + " ｜ 盯盘触发 ════\n"
                 + "〔开场白开头：为什么醒、自上次唤醒以来发生的事〕\n"
                 + "盯盘条件命中：BTCUSDT 触及 101000 以上。你布它时的备注：到这儿看量\n\n【自上次唤醒以来】\n- ETHUSDT LONG 已止损带走\n"
                 + "〔这一轮开始时这笔仓位〕\n"
@@ -221,8 +221,8 @@ class DebriefMaterialAssemblerTest {
                 + "〔第 3 段写的（结论块之前）〕\n先说一句\n\n分析过程\n"
                 + "〔本轮总评〕\n总评：顺势\n"
                 + "〔BTCUSDT 的结论〕\n判断：突破\n动作：开多\n等待：回踩\n"
-                + "\n———— " + BeijingTime.shortFormat(CLOSED) + " 平仓（止损带走）————\n"
-                + "\n════ 第 2/2 轮 ｜ 决策 #910 ｜ " + BeijingTime.shortFormat(CLOSED + M5) + " ｜ 持仓变动 ════\n");
+                + "\n———— " + SGT.shortFormat(CLOSED) + " 平仓（止损带走）————\n"
+                + "\n════ 第 2/2 轮 ｜ 决策 #910 ｜ " + SGT.shortFormat(CLOSED + M5) + " ｜ 持仓变动 ════\n");
     }
 
     /**
@@ -254,14 +254,14 @@ class DebriefMaterialAssemblerTest {
                 + "- open_position(rejected) 参数：{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"}\n  没做成的原因：保证金不够\n"
                 + "- open_position(error) 参数：{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"}\n  没做成的原因：sim 拒了\n"
                 + "〔这一轮给 BTCUSDT 布的盯盘〕\n无\n");
-        assertThat(rounds).contains("决策 #905 ｜ " + BeijingTime.shortFormat(CLOSED - M5) + "–" + BeijingTime.shortFormat(CLOSED + M5)
+        assertThat(rounds).contains("决策 #905 ｜ " + SGT.shortFormat(CLOSED - M5) + "–" + SGT.shortFormat(CLOSED + M5)
                 + " ｜ 持仓变动 ════\n"
                 + "〔这一轮对这笔单子做的动作〕\n无\n"
-                + "（这一轮进行到一半，" + BeijingTime.shortFormat(CLOSED) + " 这笔仓位平仓了：止损带走。这一轮从 "
-                + BeijingTime.shortFormat(CLOSED - M5) + " 跑到 " + BeijingTime.shortFormat(CLOSED + M5) + "）\n"
+                + "（这一轮进行到一半，" + SGT.shortFormat(CLOSED) + " 这笔仓位平仓了：止损带走。这一轮从 "
+                + SGT.shortFormat(CLOSED - M5) + " 跑到 " + SGT.shortFormat(CLOSED + M5) + "）\n"
                 + "〔这一轮给 BTCUSDT 布的盯盘〕\n无\n"
                 + "〔第 1 段写的〕\n看了一眼\n");
-        assertThat(rounds).contains("决策 #910 ｜ " + BeijingTime.shortFormat(CLOSED + M5) + " ｜ 例行唤醒 ════\n"
+        assertThat(rounds).contains("决策 #910 ｜ " + SGT.shortFormat(CLOSED + M5) + " ｜ 例行唤醒 ════\n"
                 + "〔开场白开头：为什么醒、自上次唤醒以来发生的事〕\n新一根 K线已收盘。\n"
                 + "〔这一轮开始时这笔仓位〕\n（这一轮开始时这笔仓位已经平掉）\n账户：{\"equity\":900}\n"
                 + "〔这一轮对这笔单子做的动作〕\n无\n");
@@ -295,23 +295,23 @@ class DebriefMaterialAssemblerTest {
         String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
         assertThat(rounds).doesNotContain("#907");
-        assertThat(rounds).contains("════ 第 1/4 轮 ｜ 决策 #901 ｜ " + BeijingTime.shortFormat(OPENED) + " ｜ 例行唤醒/ERROR ════\n"
+        assertThat(rounds).contains("════ 第 1/4 轮 ｜ 决策 #901 ｜ " + SGT.shortFormat(OPENED) + " ｜ 例行唤醒/ERROR ════\n"
                 + "〔这一轮对这笔单子做的动作〕\n无\n"
                 + "〔这一轮给 BTCUSDT 布的盯盘〕\n无\n"
                 + "〔这一轮写的（结论块之前）〕\n过程\n"
                 + "〔本轮总评〕\n总评：观望\n"
                 + "〔BTCUSDT 的结论〕\n（这一轮的结论里没有写这个币）\n");
-        assertThat(rounds).contains("════ 第 2/4 轮 ｜ 决策 #902 ｜ " + BeijingTime.shortFormat(OPENED + M5) + " ｜ 剧烈波动 ════\n")
+        assertThat(rounds).contains("════ 第 2/4 轮 ｜ 决策 #902 ｜ " + SGT.shortFormat(OPENED + M5) + " ｜ 剧烈波动 ════\n")
                 .contains("〔本轮总评〕\n总评：全部观望\n〔BTCUSDT 的结论〕\n（这一轮的结论没按币分段，全文在上面的总评里）\n");
-        assertThat(rounds).contains("════ 第 3/4 轮 ｜ 决策 #908 ｜ " + BeijingTime.shortFormat(OPENED + 2 * M5) + " ｜ 预案执行 ════\n"
+        assertThat(rounds).contains("════ 第 3/4 轮 ｜ 决策 #908 ｜ " + SGT.shortFormat(OPENED + 2 * M5) + " ｜ 预案执行 ════\n"
                 + "〔这一轮对这笔单子做的动作〕\n"
                 + "- preset 参数：{\"type\":\"CANCEL_ORDER\",\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"orderId\":12}\n  回执：\"撤了\"\n");
-        assertThat(rounds).contains("════ 第 4/4 轮 ｜ 决策 #906 ｜ " + BeijingTime.shortFormat(OPENED + H) + " ｜ 预案执行 ════\n"
+        assertThat(rounds).contains("════ 第 4/4 轮 ｜ 决策 #906 ｜ " + SGT.shortFormat(OPENED + H) + " ｜ 预案执行 ════\n"
                 + "〔这一轮对这笔单子做的动作〕\n"
                 + "- preset 参数：{\"positionId\":42,\"closePercent\":50}\n  回执：\"平了一半\"\n"
                 + "〔这一轮给 BTCUSDT 布的盯盘〕\n无\n"
                 + "〔这一轮写的〕\n到 101000 平一半：已执行\n"
-                + "\n———— " + BeijingTime.shortFormat(CLOSED) + " 平仓（止损带走）————\n");
+                + "\n———— " + SGT.shortFormat(CLOSED) + " 平仓（止损带走）————\n");
     }
 
     /**
@@ -367,18 +367,18 @@ class DebriefMaterialAssemblerTest {
 
         String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
-        String singleTitle = "════ 第 1/2 轮 ｜ 决策 #902 ｜ " + BeijingTime.shortFormat(singleStart) + "–"
-                + BeijingTime.shortFormat(singleStart + 300_000L) + " ｜ 剧烈波动 ｜ 只处理 BTCUSDT ｜ 和第 2 轮同时在跑 ════\n";
-        String bookTitle = "════ 第 2/2 轮 ｜ 决策 #901 ｜ " + BeijingTime.shortFormat(bookStart) + "–"
-                + BeijingTime.shortFormat(bookStart + 600_000L) + " ｜ 例行唤醒 ｜ 和第 1 轮同时在跑 ════\n";
+        String singleTitle = "════ 第 1/2 轮 ｜ 决策 #902 ｜ " + SGT.shortFormat(singleStart) + "–"
+                + SGT.shortFormat(singleStart + 300_000L) + " ｜ 剧烈波动 ｜ 只处理 BTCUSDT ｜ 和第 2 轮同时在跑 ════\n";
+        String bookTitle = "════ 第 2/2 轮 ｜ 决策 #901 ｜ " + SGT.shortFormat(bookStart) + "–"
+                + SGT.shortFormat(bookStart + 600_000L) + " ｜ 例行唤醒 ｜ 和第 1 轮同时在跑 ════\n";
         assertThat(rounds.indexOf(singleTitle)).isPositive().isLessThan(rounds.indexOf(bookTitle));
-        assertThat(rounds).contains(singleTitle + "〔这一轮对这笔单子做的动作〕\n- " + BeijingTime.shortSeconds(OPENED + 60_000L)
+        assertThat(rounds).contains(singleTitle + "〔这一轮对这笔单子做的动作〕\n- " + SGT.shortSeconds(OPENED + 60_000L)
                         + " open_position 参数：{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"}\n")
-                .contains("〔这一轮给 BTCUSDT 布的盯盘〕\n- " + BeijingTime.shortSeconds(OPENED + 200_000L)
+                .contains("〔这一轮给 BTCUSDT 布的盯盘〕\n- " + SGT.shortSeconds(OPENED + 200_000L)
                         + " set_watch 参数：{\"symbol\":\"ETHUSDT\",\"watches\":[]}\n");
         assertThat(rounds).contains(bookTitle + "〔这一轮对这笔单子做的动作〕\n"
-                + "- " + BeijingTime.shortSeconds(OPENED + 400_000L) + " set_stop_loss 参数：{\"positionId\":42,\"stopLossPrice\":99500}\n"
-                + "- " + BeijingTime.shortSeconds(OPENED + 500_000L) + " close_position 参数：{\"positionId\":42}\n"
+                + "- " + SGT.shortSeconds(OPENED + 400_000L) + " set_stop_loss 参数：{\"positionId\":42,\"stopLossPrice\":99500}\n"
+                + "- " + SGT.shortSeconds(OPENED + 500_000L) + " close_position 参数：{\"positionId\":42}\n"
                 + "〔这一轮给 BTCUSDT 布的盯盘〕\n无\n");
     }
 
@@ -395,7 +395,7 @@ class DebriefMaterialAssemblerTest {
 
         String rounds = String.join("", assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts());
 
-        assertThat(rounds).contains("决策 #900").contains("〔这一轮对这笔单子做的动作〕\n- " + BeijingTime.shortSeconds(OPENED + 120_000L)
+        assertThat(rounds).contains("决策 #900").contains("〔这一轮对这笔单子做的动作〕\n- " + SGT.shortSeconds(OPENED + 120_000L)
                 + " set_stop_loss 参数：{\"positionId\":42,\"stopLossPrice\":99000}\n").doesNotContain("open_position(rejected)");
     }
 
@@ -430,7 +430,7 @@ class DebriefMaterialAssemblerTest {
         AiTraderDecision open = row(901L, OPENED, AiTraderDecision.KIND_TRADE, null, "开了");
         AiTraderDecision afterClose = row(910L, CLOSED + M5, AiTraderDecision.KIND_EVENT, null, "已止损");
         stored(afterClose, open, afterClose);
-        String closedMark = "\n———— " + BeijingTime.shortFormat(CLOSED) + " 平仓（止损带走）————\n";
+        String closedMark = "\n———— " + SGT.shortFormat(CLOSED) + " 平仓（止损带走）————\n";
 
         List<String> parts = assembler.assemble(trader(), pos(), plan(), AgentLang.ZH).roundsParts();
 

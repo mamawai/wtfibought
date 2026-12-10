@@ -105,7 +105,6 @@ public abstract class SseChatModel<S extends SseChatModel.StreamState> implement
     /** 日志与报错文案里的协议名，如 Responses */
     protected final String tag;
     protected final String model;
-    protected final Double temperature;
     /** 思考档位，用户自填；null=不传走模型默认。各协议自己决定落到哪个字段 */
     protected final String reasoningEffort;
     protected final ToolCallingManager toolCallingManager;
@@ -119,12 +118,11 @@ public abstract class SseChatModel<S extends SseChatModel.StreamState> implement
      * @param baseUrl 已按该协议的路径约定剥过版本后缀（见 {@link OpenAiBaseUrl#strip}）
      * @param headers 鉴权等固定请求头
      */
-    protected SseChatModel(String tag, String baseUrl, Map<String, String> headers, String model, Double temperature,
+    protected SseChatModel(String tag, String baseUrl, Map<String, String> headers, String model,
                            String reasoningEffort, ToolCallingManager toolCallingManager, boolean webSearch,
                            Duration callTimeout) {
         this.tag = tag;
         this.model = model;
-        this.temperature = temperature;
         this.reasoningEffort = reasoningEffort;
         this.toolCallingManager = toolCallingManager;
         this.webSearch = webSearch;
@@ -158,11 +156,8 @@ public abstract class SseChatModel<S extends SseChatModel.StreamState> implement
      */
     @Override
     public @NonNull ChatOptions getOptions() {
-        ToolCallingChatOptions.Builder<?> builder = ToolCallingChatOptions.builder().model(model);
-        if (temperature != null) {
-            builder.temperature(temperature);
-        }
-        return builder.build();
+        // 不设 temperature：走各模型默认值，思考模型多数拒收或忽略温度
+        return ToolCallingChatOptions.builder().model(model).build();
     }
 
     @Override
@@ -348,12 +343,11 @@ public abstract class SseChatModel<S extends SseChatModel.StreamState> implement
         return new ChatResponse(List.of(new Generation(message)));
     }
 
-    /** 收尾帧：finishReason 按有无工具调用定，metadata 由子类填（id/usage/观测项） */
-    protected ChatResponse finalFrame(boolean sawToolCall, ChatResponseMetadata metadata) {
-        return finalFrame(sawToolCall, metadata, Map.of());
-    }
-
-    /** @param messageProperties 挂在收尾帧消息上的 metadata，会成为最终 AssistantMessage 的 metadata（原始内容块回传靠它） */
+    /**
+     * 收尾帧：finishReason 按有无工具调用定，metadata 由子类填（id/usage/观测项）。
+     *
+     * @param messageProperties 挂在收尾帧消息上的 metadata，会成为最终 AssistantMessage 的 metadata（原始内容块回传靠它）
+     */
     protected ChatResponse finalFrame(boolean sawToolCall, ChatResponseMetadata metadata,
                                       Map<String, Object> messageProperties) {
         AssistantMessage message = AssistantMessage.builder().content("").properties(messageProperties).build();
@@ -384,11 +378,6 @@ public abstract class SseChatModel<S extends SseChatModel.StreamState> implement
     protected String effectiveModel(Prompt prompt) {
         ChatOptions options = prompt.getOptions();
         return options != null && options.getModel() != null ? options.getModel() : model;
-    }
-
-    protected Double effectiveTemperature(Prompt prompt) {
-        ChatOptions options = prompt.getOptions();
-        return options != null && options.getTemperature() != null ? options.getTemperature() : temperature;
     }
 
     /** 服务端搜索双闸门：端点声明支持 ∧ 本次调用捎了许可 */

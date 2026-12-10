@@ -92,7 +92,7 @@ class BehaviorAnalysisWorkflowTest {
 
     @Test
     void 七个端点一个都不能少_且各自的数据都进了prompt() {
-        workflow.run(chatModel, USER, AgentLang.ZH, null);
+        workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
 
         for (String endpoint : ENDPOINTS) {
             verify(simClient).getJson(path(endpoint));
@@ -108,7 +108,7 @@ class BehaviorAnalysisWorkflowTest {
 
     @Test
     void 只调一次LLM() {
-        workflow.run(chatModel, USER, AgentLang.ZH, null);
+        workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
 
         // 精确 1 次：多调一次、或退回循环，都会红
         verify(chatModel, times(1)).call(any(Prompt.class));
@@ -120,7 +120,7 @@ class BehaviorAnalysisWorkflowTest {
         String errorJson = "{\"error\":\"sim internal api 调用失败: Connection refused\"}";
         when(simClient.getJson(path("crypto-stats"))).thenReturn(errorJson);
 
-        String text = workflow.run(chatModel, USER, AgentLang.ZH, null);
+        String text = workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
 
         String prompt = textOf(capturedPrompt(), UserMessage.class);
         // 挂掉那段原样带进去：让模型知道这块没数据，而不是整份报告作废
@@ -137,7 +137,7 @@ class BehaviorAnalysisWorkflowTest {
                         new IOException("stream was reset: CANCEL")))
                 .thenReturn(responseOf(MODEL_REPLY));
 
-        assertThat(workflow.run(chatModel, USER, AgentLang.ZH, null)).isEqualTo(MODEL_REPLY);
+        assertThat(workflow.run(chatModel, USER, AgentLang.ZH, _ -> { })).isEqualTo(MODEL_REPLY);
         verify(chatModel, times(2)).call(any(Prompt.class));
     }
 
@@ -173,7 +173,7 @@ class BehaviorAnalysisWorkflowTest {
     /** 输出结构全靠系统提示里的 JSON Schema，掉了就只剩一段自由发挥的文本 */
     @Test
     void 系统指令带着输出schema一起下发() {
-        workflow.run(chatModel, USER, AgentLang.ZH, null);
+        workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
 
         String system = textOf(capturedPrompt(), SystemMessage.class);
         assertThat(system).contains("用户行为分析师")
@@ -188,7 +188,7 @@ class BehaviorAnalysisWorkflowTest {
      */
     @Test
     void 英文用户的提示词里不许有一个中文字() {
-        workflow.run(chatModel, USER, AgentLang.EN, null);
+        workflow.run(chatModel, USER, AgentLang.EN, _ -> { });
 
         Prompt prompt = capturedPrompt();
         String system = textOf(prompt, SystemMessage.class);

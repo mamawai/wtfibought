@@ -10,6 +10,7 @@ import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRun;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -40,7 +41,7 @@ class DeepAnalysisToolkitTest {
 
     private static final String SESSION = "wb-1-x";
     /** 生产里会话号由 ChatTurnRunner 传给 ReactLoop，循环执行工具时经 ToolContext 交给工具 */
-    private static final ToolContext CTX = new ToolContext(Map.of(ToolRunContext.SESSION_KEY, SESSION));
+    private static final ToolContext CTX = new ToolContext(Map.of(ReactLoop.SESSION_KEY, SESSION));
 
     private final ChatModel model = mock(ChatModel.class);
     private final DeepAnalysisService deepAnalysisService = mock(DeepAnalysisService.class);
@@ -66,7 +67,7 @@ class DeepAnalysisToolkitTest {
         analysis.setScenariosJson("{\"bullPct\":40,\"rangePct\":35,\"bearPct\":25}");
         analysis.setNoDirection(false);
         analysis.setInvalidation("若X则作废");
-        when(deepAnalysisService.judge(any(), eq("BTCUSDT"), anyLong(), eq("chat"),
+        when(deepAnalysisService.judge(any(), eq("BTCUSDT"), anyLong(),
                 eq("ctx"), eq("bull"), eq("bear"), eq(AgentLang.ZH))).thenReturn(analysis);
     }
 
@@ -87,7 +88,7 @@ class DeepAnalysisToolkitTest {
         when(deepAnalysisService.bullArgue(any(), anyString(), anyString(), any())).thenReturn("b");
         when(deepAnalysisService.bearArgue(any(), anyString(), anyString(), any())).thenReturn("b");
         RuntimeException failure = new RuntimeException("LLM down");
-        when(deepAnalysisService.judge(any(), anyString(), anyLong(), anyString(),
+        when(deepAnalysisService.judge(any(), anyString(), anyLong(),
                 anyString(), anyString(), anyString(), any())).thenThrow(failure);
 
         assertThatThrownBy(() -> toolkit.execute(run(), "BTCUSDT")).isSameAs(failure);
@@ -106,7 +107,7 @@ class DeepAnalysisToolkitTest {
 
         assertThat(toolkit.execute(run, "BTCUSDT")).isNull();
 
-        verify(deepAnalysisService, never()).judge(any(), anyString(), anyLong(), anyString(),
+        verify(deepAnalysisService, never()).judge(any(), anyString(), anyLong(),
                 anyString(), anyString(), anyString(), any());
     }
 
@@ -146,7 +147,7 @@ class DeepAnalysisToolkitTest {
 
         verify(deepAnalysisService, timeout(5_000)).bullArgue(any(), eq(gateSymbol), eq("ctx"), eq(AgentLang.ZH));
         verify(deepAnalysisService, timeout(5_000)).bearArgue(any(), eq(gateSymbol), eq("ctx"), eq(AgentLang.ZH));
-        verify(deepAnalysisService, timeout(5_000)).judge(any(), eq(gateSymbol), anyLong(), eq("chat"),
+        verify(deepAnalysisService, timeout(5_000)).judge(any(), eq(gateSymbol), anyLong(),
                 anyString(), any(), any(), any());
     }
 

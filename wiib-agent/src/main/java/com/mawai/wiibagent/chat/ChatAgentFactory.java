@@ -103,10 +103,6 @@ public class ChatAgentFactory {
     private final LocalizedToolCallbacks localizedTools;
     /** 主 agent 与每个 worker 各自一轮 ReAct 的模型调用上限：到数即收尾，防死转烧钱 */
     private final int runModelCallLimit;
-    /** 补充源在回答里的标签，如 [X]；源名可配，见构造参数 supplementSource 的说明 */
-    private final String supplementTag;
-    /** 两边都有的事件合并后的标签，如 [BlockBeats+X] */
-    private final String mergedTag;
 
     /**
      * 叶子缓存上限：与 {@link ChatModelFactory#MAX_ENTRIES} 同口径（一个配置指纹一份），
@@ -125,12 +121,6 @@ public class ChatAgentFactory {
                         }
                     });
 
-    /**
-     * @param supplementSource 补充源名。BlockBeats 之外那一路是主 agent 联网搜的
-     *                         （端点勾选开启，见 {@link #toolsWithSearch}），搜到什么平台随上游走。
-     *                         所以提示词里一律只说"联网搜索"不点名平台，只有输出标签用这个名字——
-     *                         换源改配置一处，提示词不用动；留空标 [Web]
-     */
     public ChatAgentFactory(ChatModelFactory chatModelFactory,
                             MarketToolkit marketToolkit,
                             IndicatorToolkit indicatorToolkit,
@@ -149,8 +139,7 @@ public class ChatAgentFactory {
                             ApprovalRegistry approvalRegistry,
                             PromptCatalog prompts,
                             LocalizedToolCallbacks localizedTools,
-                            @Value("${agent.workbench.run-model-call-limit:8}") int runModelCallLimit,
-                            @Value("${agent.workbench.news-supplement-source:}") String supplementSource) {
+                            @Value("${agent.workbench.run-model-call-limit:8}") int runModelCallLimit) {
         this.chatModelFactory = chatModelFactory;
         this.marketToolkit = marketToolkit;
         this.indicatorToolkit = indicatorToolkit;
@@ -170,10 +159,6 @@ public class ChatAgentFactory {
         this.prompts = prompts;
         this.localizedTools = localizedTools;
         this.runModelCallLimit = runModelCallLimit;
-        // 不配就用中性的 Web：标签总得有个名字，但代码里不该替某个平台站队
-        String source = supplementSource == null || supplementSource.isBlank() ? "Web" : supplementSource.trim();
-        this.supplementTag = "[" + source + "]";
-        this.mergedTag = "[BlockBeats+" + source + "]";
     }
 
     /**
@@ -254,8 +239,7 @@ public class ChatAgentFactory {
      */
     // 包私有非 private：ChatAgentFactoryTest 要直接断言两版文案
     String mainInstruction(AgentLang lang, boolean webSearch) {
-        String newsRule = prompts.get(lang, webSearch ? "chat.newsRule.search" : "chat.newsRule.noSearch",
-                Map.of("supplementTag", supplementTag, "mergedTag", mergedTag));
+        String newsRule = prompts.get(lang, webSearch ? "chat.newsRule.search" : "chat.newsRule.noSearch");
         return prompts.get(lang, "chat.main", Map.of("newsRule", newsRule));
     }
 
@@ -288,8 +272,7 @@ public class ChatAgentFactory {
         LlmClient.Builder client = LlmClient.builder()
                 .model(deep)
                 .systemPrompt(mainInstruction(lang, LlmEndpointService.searches(endpoint)))
-                .origin(origin(endpoint))
-                .maxAttempts(3).initialDelay(500).maxDelay(4000);
+                .origin(origin(endpoint));
         // 工具的模型在这一层绑死："当前用的是谁的 key"只有这里知道
         toolsWithSearch(client, endpoint, deep, lang,
                 // 行情 ×4 / K线与指标 ×3 / 衍生品序列 / 新闻 / 财经日历 / 大户持仓 / 跨资产快照 / 资金流 / 深研判 / trader 只读 ×6 / trader 动作表单 ×3 / 行为分析 / 派子 agent
@@ -331,8 +314,7 @@ public class ChatAgentFactory {
         UsageTrackingChatModel model = new UsageTrackingChatModel(lightBase);
         LlmClient.Builder client = LlmClient.builder()
                 .model(model)
-                .systemPrompt(prompts.get(lang, kind.promptKey()))
-                .maxAttempts(3).initialDelay(500).maxDelay(4000);
+                .systemPrompt(prompts.get(lang, kind.promptKey()));
         switch (kind) {
             case RESEARCHER -> toolsWithSearch(client, light, model, lang, newsToolkit.boundTo(lang));
             case ANALYST -> client.tools(localizedTools.of(lang, marketToolkit, indicatorToolkit));

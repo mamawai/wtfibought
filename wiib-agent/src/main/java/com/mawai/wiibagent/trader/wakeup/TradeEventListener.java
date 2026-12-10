@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.RedisStreamReader;
 import com.mawai.wiibcommon.market.TradeEvent;
@@ -110,7 +110,7 @@ public class TradeEventListener extends RedisStreamReader {
         unreported.add(trader.getId(), List.of(new UnreportedEvents.Line(event.symbol(),
                 prompts.get(userLangResolver.of(trader.getUserId()), "trader.wake.eventTakeProfit", Map.of(
                         "symbol", event.symbol(), "side", event.side(),
-                        "time", BeijingTime.shortFormat(event.at()),
+                        "time", SGT.shortFormat(event.at()),
                         "qty", WatchText.num(event.quantity()), "price", WatchText.num(event.price()))) + '\n')));
     }
 }

@@ -151,7 +151,7 @@ class PromptI18nTest {
                 "pendingEntries", "account", "roundActions", "actionArgs", "actionReceipt", "actionFailed", "closedMidRound",
                 "roundWatches", "stageText", "wholeText", "beforeConclusion", "roundOverall", "roundSymbol",
                 "symbolAbsent", "notSegmented", "closedMark")) {
-            assertNoCjk("英文 debrief.label." + key, prompts.find(AgentLang.EN, "debrief.label." + key));
+            assertNoCjk("英文 debrief.label." + key, prompts.bundle.find(AgentLang.EN, "debrief.label." + key));
         }
     }
 
@@ -431,16 +431,15 @@ class PromptI18nTest {
                 // 上游异常归类后的那一句：chat 与 coach 共用，既上屏也喂回模型
                 "llm.error.unauthorized", "llm.error.quota", "llm.error.modelNotFound",
                 "llm.error.unreachable", "llm.error.transient", "llm.error.fallback")) {
-            assertThat(prompts.find(AgentLang.EN, key))
+            assertThat(prompts.bundle.find(AgentLang.EN, key))
                     .as("英文词表缺 %s，回落成中文了", key)
-                    .isNotEqualTo(prompts.find(AgentLang.ZH, key));
+                    .isNotEqualTo(prompts.bundle.find(AgentLang.ZH, key));
         }
     }
 
     /** 生产同款两步渲染：先按变体键出新闻条款，再填进主 agent 提示词的 {{newsRule}} 槽位 */
     private String main(AgentLang lang, String newsRuleKey) {
-        String newsRule = prompts.get(lang, newsRuleKey,
-                Map.of("supplementTag", "[X]", "mergedTag", "[BlockBeats+X]"));
+        String newsRule = prompts.get(lang, newsRuleKey);
         return prompts.get(lang, "chat.main", Map.of("newsRule", newsRule));
     }
 

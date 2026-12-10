@@ -54,7 +54,7 @@ public class WhaleToolkit {
         }
         ObjectNode out = MAPPER.createObjectNode();
         out.put("available", true);
-        out.put("observedAt", BeijingTime.format(d.observedAt()));
+        out.put("observedAt", SGT.format(d.observedAt()));
         out.put("poolSize", d.poolSize());
         out.setAll((ObjectNode) MAPPER.valueToTree(d.view()));
         BigDecimal price = d.view().price();

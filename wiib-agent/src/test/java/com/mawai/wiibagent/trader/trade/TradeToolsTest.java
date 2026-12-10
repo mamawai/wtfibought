@@ -97,7 +97,8 @@ class TradeToolsTest {
     private final AiTraderWatchMapper watchMapper = mock(AiTraderWatchMapper.class);
     private final EntryContext entryContext = mock(EntryContext.class);
     private final TraderWatchStore watchStore = new TraderWatchStore(watchMapper, mock(ApplicationEventPublisher.class));
-    private final TraderPlanStore planStore = new TraderPlanStore(planMapper, PROMPTS, new TransactionTemplate(mock(PlatformTransactionManager.class)));
+    private final TraderPlanStore planStore = new TraderPlanStore(planMapper, PROMPTS,
+            new TransactionTemplate(mock(PlatformTransactionManager.class)), simTradeClient);
     private final AtomicBoolean openingAllowed = new AtomicBoolean(true);
     private final AccountGate gate = new AccountGate();
     private final TradeTools tools = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),

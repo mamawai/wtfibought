@@ -5,6 +5,7 @@ import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisReport;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisService;
+import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.model.ChatModel;
@@ -68,7 +69,7 @@ class BehaviorToolkitTest {
 
     /** 生产里会话号由 ChatTurnRunner 传给 ReactLoop，循环执行工具时经 ToolContext 交给工具；这里手动摆一个 */
     private static ToolContext ctx(String sessionId) {
-        return new ToolContext(sessionId == null ? Map.of() : Map.of(ToolRunContext.SESSION_KEY, sessionId));
+        return new ToolContext(sessionId == null ? Map.of() : Map.of(ReactLoop.SESSION_KEY, sessionId));
     }
 
     @Test

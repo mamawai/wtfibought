@@ -48,12 +48,12 @@ public class ResponsesChatModel extends SseChatModel<ResponsesChatModel.State> {
     /** 消息 metadata 键：本轮 output 原始 item 数组的 JSON 串 */
     public static final String ITEMS_KEY = "wiib_responses_items";
 
-    public ResponsesChatModel(String apiKey, String baseUrl, String model, Double temperature,
+    public ResponsesChatModel(String apiKey, String baseUrl, String model,
                               String reasoningEffort, ToolCallingManager toolCallingManager,
                               boolean webSearch, Duration callTimeout) {
         super("Responses", OpenAiBaseUrl.strip(baseUrl, "/v1"),
                 Map.of(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey),
-                model, temperature, reasoningEffort, toolCallingManager, webSearch, callTimeout);
+                model, reasoningEffort, toolCallingManager, webSearch, callTimeout);
     }
 
     @Override
@@ -74,10 +74,6 @@ public class ResponsesChatModel extends SseChatModel<ResponsesChatModel.State> {
         ChatOptions options = prompt.getOptions();
 
         body.put("model", effectiveModel(prompt));
-        Double temp = effectiveTemperature(prompt);
-        if (temp != null) {
-            body.put("temperature", temp);
-        }
         if (reasoningEffort != null) {
             body.set("reasoning", MAPPER.createObjectNode().put("effort", reasoningEffort));
         }

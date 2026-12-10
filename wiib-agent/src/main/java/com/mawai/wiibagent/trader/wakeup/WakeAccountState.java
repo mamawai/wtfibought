@@ -7,7 +7,7 @@ import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.trade.StopOrders;
 import com.mawai.wiibagent.trader.trade.TargetRung;
@@ -56,7 +56,7 @@ final class WakeAccountState {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("equity", equity.setScale(2, RoundingMode.HALF_UP));
         // 当前新加坡时间，带年份：set_watch 的 AT_TIME 按这个写法填
-        out.put("nowSingapore", BeijingTime.format(wakeTime));
+        out.put("nowSingapore", SGT.format(wakeTime));
         // 全部持仓的止损同时被打掉，合计亏权益的百分之几
         out.put("lossAtAllStopsPctOfEquity", pctOfEquity(
                 positions.stream().map(StopOrders::lossAtStops).reduce(BigDecimal.ZERO, BigDecimal::add), equity));
@@ -111,13 +111,13 @@ final class WakeAccountState {
             CaseFileBuilder.MarketWindow w = paths.get(p.getId());
             if (w != null) {
                 row.set("sinceLastWake", MAPPER.createObjectNode()
-                        .put("from", BeijingTime.shortFormat(w.from()))
-                        .put("to", BeijingTime.shortFormat(w.to()))
+                        .put("from", SGT.shortFormat(w.from()))
+                        .put("to", SGT.shortFormat(w.to()))
                         .put("open", w.open())
                         .put("high", w.high())
-                        .put("highAt", BeijingTime.shortFormat(w.highAt()))
+                        .put("highAt", SGT.shortFormat(w.highAt()))
                         .put("low", w.low())
-                        .put("lowAt", BeijingTime.shortFormat(w.lowAt()))
+                        .put("lowAt", SGT.shortFormat(w.lowAt()))
                         .put("close", w.close())
                         .put("changePct", w.changePct()));
             }
@@ -143,7 +143,7 @@ final class WakeAccountState {
                         .put("targetBasis", plan.getTargetBasis())
                         .put("entryPrice", plan.getEntryPrice())
                         .put("originalStop", plan.getStopLossPrice())
-                        .put("openedAt", BeijingTime.shortFormat(opened))
+                        .put("openedAt", SGT.shortFormat(opened))
                         .put("heldFor", humanizeHeld(prompts, lang, wakeTime - opened));
                 // 开仓时设的止盈分档；没设就没有这一项
                 List<TargetRung> targets = TargetRung.of(plan);
@@ -155,7 +155,7 @@ final class WakeAccountState {
                     ArrayNode revisions = MAPPER.readValue(plan.getRevisionsJson(), ArrayNode.class);
                     for (JsonNode r : revisions) {
                         // 库里存 epoch 毫秒，给模型看要时刻
-                        ((ObjectNode) r).put("time", BeijingTime.shortFormat(r.path("time").asLong(0)));
+                        ((ObjectNode) r).put("time", SGT.shortFormat(r.path("time").asLong(0)));
                     }
                     planJson.set("revisions", revisions);
                 }
@@ -199,7 +199,7 @@ final class WakeAccountState {
                             .put("marketState", plan.getMarketState())
                             .put("marketView", plan.getMarketView())
                             .put("targetBasis", plan.getTargetBasis())
-                            .put("placedAt", BeijingTime.shortFormat(placed))
+                            .put("placedAt", SGT.shortFormat(placed))
                             .put("pendingFor", humanizeHeld(prompts, lang, wakeTime - placed));
                     if (plan.getEntriesJson() != null) {
                         planJson.set("entries", PlanEntry.summary(plan));

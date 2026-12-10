@@ -261,7 +261,7 @@ class DebriefRunnerTest {
         assertThat(ok.refusal()).isNull();
         assertThat(ok.due().position().getId()).isEqualTo(42L);
         assertThat(ok.due().plan()).isSameAs(live);
-        verify(planStore).overlayEntries(eq(List.of(live)), eq(Set.of()), any(), eq(AgentLang.ZH));
+        verify(planStore).overlayEntries(List.of(live), Set.of(), 99L, AgentLang.ZH);
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaQueryWrapper<AiTraderDecision>> counted = ArgumentCaptor.forClass((Class) LambdaQueryWrapper.class);
         verify(decisionMapper).selectCount(counted.capture());
@@ -290,7 +290,7 @@ class DebriefRunnerTest {
         when(decisionMapper.selectCount(any())).thenReturn(0L);
 
         assertThat(runner.manualDue(trader(), 42L, NOW).due().plan()).isSameAs(closed);
-        verify(planStore, never()).overlayEntries(any(), any(), any(), any());
+        verify(planStore, never()).overlayEntries(any(), any(), anyLong(), any());
     }
 
     /** 手动复盘最早的时刻：平仓那根 5m 收盘后再过一根，14:03 平仓的 14:10 才能做 */

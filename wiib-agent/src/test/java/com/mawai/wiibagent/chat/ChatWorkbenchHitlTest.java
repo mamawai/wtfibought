@@ -43,7 +43,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -150,7 +149,7 @@ class ChatWorkbenchHitlTest {
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class), deepAnalysisService, mock(BehaviorAnalysisService.class),
                 mock(TraderChatService.class), mock(SessionTraderLocator.class), mock(WorkbenchRunRegistry.class), childRuns,
                 registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                PRODUCTION_LIMIT, "X")
+                PRODUCTION_LIMIT)
                 .leavesFor(llmConfig, AgentLang.ZH);
     }
 
@@ -177,8 +176,7 @@ class ChatWorkbenchHitlTest {
                 registry, mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, mock(ChatTurnRewinder.class),
                 runRegistry, childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), Executors.newVirtualThreadPerTaskExecutor(),
-                mock(PeerRelay.class));
+                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
     }
 
     /** 跑一轮，返回这一轮发出去的全部 SSE 事件 */

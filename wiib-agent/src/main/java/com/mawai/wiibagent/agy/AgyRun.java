@@ -21,15 +21,11 @@ import java.util.concurrent.locks.ReentrantLock;
  * agy 跑的一轮在 wiib-agent 这头的样子。循环在 agy 进程里：它经 MCP 来调工具、经钩子来报"要调模型了"，
  * 两边都按令牌找到这个对象。这里只做三件事：执行它要的工具、数它调了几次模型、记下调过哪些工具。
  * <p>
- * 预算的规矩和 {@link ModelCallLimiter} 一样：只剩最后一次时在工具回执末尾贴一句提示，到上限后工具不再执行、回未执行占位。
+ * 预算的规矩和 ReactLoop 那条路一样，用的是同一个 {@link ModelCallLimiter}：只剩最后一次时在工具回执末尾贴一句提示，到上限后工具不再执行、回未执行占位。
  * <p>
  * agy 把同一条回复里的几个工具调用按顺序一个一个发过来，不并发，所以这里不排先后。
  */
 public final class AgyRun {
-
-    /** 模型调用预算：上限、到上限后回的未执行占位、只剩最后一次时贴的提示 */
-    public record Budget(int limit, String notExecuted, String lastCall) {
-    }
 
     /** agy 那头打过来的事：要调模型了、要调工具了 */
     public interface Listener {
@@ -52,7 +48,8 @@ public final class AgyRun {
 
     private final String token;
     private final Map<String, ToolCallback> tools = new LinkedHashMap<>();
-    private final Budget budget;
+    /** 模型调用预算：上限、到上限后回的未执行占位、只剩最后一次时贴的提示 */
+    private final ModelCallLimiter limiter;
     private final Listener listener;
     private final ToolCallTraceHook trace = new ToolCallTraceHook();
     /** 模型已经被调了几次，钩子每报一次加一 */
@@ -65,10 +62,10 @@ public final class AgyRun {
     private int inFlight;
     private boolean closed;
 
-    AgyRun(String token, List<ToolCallback> tools, Budget budget, Listener listener) {
+    AgyRun(String token, List<ToolCallback> tools, ModelCallLimiter limiter, Listener listener) {
         this.token = token;
         tools.forEach(tool -> this.tools.put(tool.getToolDefinition().name(), tool));
-        this.budget = budget;
+        this.limiter = limiter;
         this.listener = listener;
     }
 
@@ -116,14 +113,14 @@ public final class AgyRun {
             trace.record(name, callId, arguments);
             listener.toolCalled(callId, name, arguments);
             int calls = modelCalls.get();
-            if (calls >= budget.limit()) {
-                listener.toolSkipped(callId, name, budget.notExecuted());
-                return Optional.of(budget.notExecuted());
+            if (calls >= limiter.limit()) {
+                listener.toolSkipped(callId, name, limiter.notExecuted());
+                return Optional.of(limiter.notExecuted());
             }
             String result = ReactLoop.callTool(tools, name, callId, arguments, NO_CONTEXT);
             // 哪一个是这次回复的最后一个工具调用这里看不出来，所以这一批的每条回执都贴
-            if (calls == budget.limit() - 1) {
-                result = result + "\n\n" + budget.lastCall();
+            if (calls == limiter.limit() - 1) {
+                result = limiter.withLastCallNotice(result);
             }
             listener.toolResult(callId, name, result);
             return Optional.of(result);

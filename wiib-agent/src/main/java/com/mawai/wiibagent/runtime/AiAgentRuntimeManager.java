@@ -34,6 +34,10 @@ public class AiAgentRuntimeManager {
     /** 可空位：Admin 能清空 */
     private static final Set<String> OPTIONAL_FUNCTIONS = Set.of(AiFunctions.NEWS_TRANSLATION_FALLBACK);
 
+    /** 一个建好的模型和它的名字。模型名随译文落库（news_event.translated_model） */
+    public record NamedModel(String name, ChatModel chatModel) {
+    }
+
     /** 建一个模型用到的全部字段，本身就是缓存键：哪个字段变了都对不上，就重建 */
     private record Spec(String protocol, String baseUrl, String apiKey, String model, String effort) {
         static Spec of(AiRuntimeConfig c) {
@@ -60,7 +64,7 @@ public class AiAgentRuntimeManager {
      * 现查库组装快讯翻译要用的模型：主位在前，备用选了排在后面，主位那批抛错才轮到它。
      * 「快讯翻译」没选 LLM 就是空列表；选了但指向的配置没了、缺模型名时抛 IllegalStateException
      */
-    public AiAgentRuntime current() {
+    public List<NamedModel> newsTranslation() {
         List<AiRuntimeConfig> used = new ArrayList<>();
         AiModelAssignment primary = assignmentMapper.selectByFunction(AiFunctions.NEWS_TRANSLATION);
         if (primary != null) {
@@ -71,15 +75,15 @@ public class AiAgentRuntimeManager {
             }
         }
         models.keySet().retainAll(used.stream().map(Spec::of).toList());
-        return new AiAgentRuntime(used.stream()
-                .map(c -> new AiAgentRuntime.NamedModel(c.getModel(), models.computeIfAbsent(Spec.of(c), this::build)))
-                .toList());
+        return used.stream()
+                .map(c -> new NamedModel(c.getModel(), models.computeIfAbsent(Spec.of(c), this::build)))
+                .toList();
     }
 
     /** 管理页改完配置后校验一遍组装得起来（没选 LLM 也算通过）；组装不起来返回 false，原因打日志 */
     public boolean check() {
         try {
-            current();
+            newsTranslation();
             return true;
         } catch (Exception e) {
             log.error("快讯翻译的模型组装不起来", e);

@@ -130,7 +130,7 @@ class ChatTurnRunnerTest {
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), traderChatService,
                 ChatTestEndpoints.oneTrader(1L, mine, traderChatService), mock(WorkbenchRunRegistry.class), childRuns,
                 registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                LIMIT, "X")
+                LIMIT)
                 .leavesFor(llmConfig, AgentLang.ZH);
     }
 
@@ -151,7 +151,7 @@ class ChatTurnRunnerTest {
             }
             return true;
         }, new CompletableFuture<>());
-        runner().run(leaves(), 1L, SESSION, message, intent, answer::append, search::add, null);
+        runner().run(leaves(), 1L, SESSION, message, intent, answer::append, search::add, new CompletableFuture<>());
     }
 
     private static String textOf(Prompt prompt) {

@@ -45,8 +45,8 @@ import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -102,7 +102,7 @@ class ChatWakeTest {
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), traderChatService,
                 ChatTestEndpoints.oneTrader(1L, mine, traderChatService),
                 mock(WorkbenchRunRegistry.class), childRuns, registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                8, "X")
+                8)
                 .leavesFor(ChatTestEndpoints.eps(1L, "gpt-5"), AgentLang.ZH);
     }
 
@@ -120,7 +120,7 @@ class ChatWakeTest {
     private ChatTurnRunner.TurnResult turn(String message) {
         return new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, mock(WorkbenchRunRegistry.class),
                 ChatTestEndpoints.compactor())
-                .run(leaves(), 1L, SESSION, message, null, answer::append, s -> { }, null);
+                .run(leaves(), 1L, SESSION, message, null, answer::append, s -> { }, new CompletableFuture<>());
     }
 
     private String savedText() {
@@ -227,8 +227,8 @@ class ChatWakeTest {
                 mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, mock(ChatTurnRewinder.class), mock(WorkbenchRunRegistry.class),
                 childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(), ChatTestEndpoints.PROMPTS,
-                ChatTestEndpoints.zhLang(), Executors.newVirtualThreadPerTaskExecutor(), mock(PeerRelay.class));
-        ChatWorkbenchController.WakeRequest request = new ChatWorkbenchController.WakeRequest();
+                ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
+        ChatWorkbenchController.SessionRequest request = new ChatWorkbenchController.SessionRequest();
         request.setSessionId(SESSION);
 
         // 不欠：2208，名额没被碰过

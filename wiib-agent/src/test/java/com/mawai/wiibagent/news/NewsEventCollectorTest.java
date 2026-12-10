@@ -1,8 +1,7 @@
 package com.mawai.wiibagent.news;
 
-import com.mawai.wiibagent.runtime.AiAgentRuntime;
-import com.mawai.wiibagent.runtime.AiAgentRuntime.NamedModel;
 import com.mawai.wiibagent.runtime.AiAgentRuntimeManager;
+import com.mawai.wiibagent.runtime.AiAgentRuntimeManager.NamedModel;
 import com.mawai.wiibquant.external.blockbeats.BlockBeatsNewsClient;
 import com.mawai.wiibquant.market.domain.news.NewsFlash;
 import com.mawai.wiibquant.market.service.NewsCache;
@@ -65,7 +64,7 @@ class NewsEventCollectorTest {
     }
 
     private void runtimeReady() {
-        when(runtimeManager.current()).thenReturn(new AiAgentRuntime(models));
+        when(runtimeManager.newsTranslation()).thenReturn(models);
     }
 
     @Test
@@ -155,7 +154,7 @@ class NewsEventCollectorTest {
 
     @Test
     void 翻译模型取不到时中文照存只是不译() {
-        when(runtimeManager.current()).thenThrow(new RuntimeException("数据库连不上"));
+        when(runtimeManager.newsTranslation()).thenThrow(new RuntimeException("数据库连不上"));
         when(newsCache.getFlashes()).thenReturn(List.of(flash(1, "新闻")));
         when(mapper.selectExistingSourceIds(anyList())).thenReturn(List.of());
         when(mapper.selectUntranslated(anyInt())).thenReturn(List.of(pending(1)));
@@ -168,7 +167,7 @@ class NewsEventCollectorTest {
 
     @Test
     void 快讯翻译没选LLM时中文照存只是不译() {
-        when(runtimeManager.current()).thenReturn(new AiAgentRuntime(List.of()));
+        when(runtimeManager.newsTranslation()).thenReturn(List.of());
         when(newsCache.getFlashes()).thenReturn(List.of(flash(1, "新闻")));
         when(mapper.selectExistingSourceIds(anyList())).thenReturn(List.of());
         when(mapper.selectUntranslated(anyInt())).thenReturn(List.of(pending(1)));

@@ -56,11 +56,11 @@ public class AnthropicChatModel extends SseChatModel<AnthropicChatModel.State> {
     static final String CACHE_CONTROL = "cache_control";
     private static final Duration LIST_TIMEOUT = Duration.ofSeconds(30);
 
-    public AnthropicChatModel(String apiKey, String baseUrl, String model, Double temperature,
+    public AnthropicChatModel(String apiKey, String baseUrl, String model,
                               String reasoningEffort, ToolCallingManager toolCallingManager, boolean webSearch,
                               Duration callTimeout) {
         super("Anthropic", OpenAiBaseUrl.strip(baseUrl, "/v1"), headers(apiKey),
-                model, temperature, reasoningEffort, toolCallingManager, webSearch, callTimeout);
+                model, reasoningEffort, toolCallingManager, webSearch, callTimeout);
     }
 
     private static Map<String, String> headers(String apiKey) {
@@ -102,10 +102,6 @@ public class AnthropicChatModel extends SseChatModel<AnthropicChatModel.State> {
         body.put("model", effectiveModel(prompt));
         body.put("max_tokens", MAX_TOKENS);
         body.put("stream", true);
-        Double temp = effectiveTemperature(prompt);
-        if (temp != null) {
-            body.put("temperature", temp);
-        }
         if (reasoningEffort != null) {
             body.set("thinking", MAPPER.createObjectNode().put("type", "adaptive"));
             // none 按 medium 发：新一代模型关不掉思考，发 disabled 会被 400

@@ -132,7 +132,7 @@ public class IndicatorToolkit {
         }
         // 末根是哪一根：它的开盘时刻，和序列、klines 的 time 同一种写法
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("time", BeijingTime.format(bars.getLast().openTime()));
+        out.put("time", SGT.format(bars.getLast().openTime()));
         out.putAll(last);
         if (series == null) {
             return MAPPER.writeValueAsString(out);
@@ -159,7 +159,7 @@ public class IndicatorToolkit {
     private static ObjectNode seriesColumns(List<KlineBar> bars, List<Map<String, BigDecimal>> points, List<String> fields) {
         ObjectNode out = MAPPER.createObjectNode();
         ArrayNode time = out.putArray("time");
-        bars.forEach(b -> time.add(BeijingTime.format(b.openTime())));
+        bars.forEach(b -> time.add(SGT.format(b.openTime())));
         if (kept(fields, SERIES_CLOSE)) {
             ArrayNode close = out.putArray(SERIES_CLOSE);
             bars.forEach(b -> close.add(plain(b.close())));
@@ -268,7 +268,7 @@ public class IndicatorToolkit {
         ArrayNode out = MAPPER.createArrayNode();
         for (KlineBar b : bars) {
             ArrayNode row = out.addArray();
-            row.add(BeijingTime.format(b.openTime()));
+            row.add(SGT.format(b.openTime()));
             for (BigDecimal v : List.of(b.open(), b.high(), b.low(), b.close(), b.volume())) {
                 row.add(plain(v));
             }
@@ -285,7 +285,7 @@ public class IndicatorToolkit {
 
     /** 模型传的截止时间 → 毫秒；没传就是截止现在。格式不对抛出，由 FailureAsResult 原样报给模型 */
     private static Long endTimeMs(String endTime) {
-        return endTime == null || endTime.isBlank() ? null : BeijingTime.parse(endTime);
+        return endTime == null || endTime.isBlank() ? null : SGT.parse(endTime);
     }
 
     /** 返回 null=合法；否则给模型看的错误说明。 */

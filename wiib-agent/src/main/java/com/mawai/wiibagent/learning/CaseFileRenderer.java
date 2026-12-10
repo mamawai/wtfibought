@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.learning;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TargetRung;
@@ -37,7 +37,7 @@ public class CaseFileRenderer {
     static final int MAX_HOURLY = 24;
     /** 时刻按新加坡时间写，与入场上下文的 hourBj 同一时区 */
     private static final DateTimeFormatter HM_FMT =
-            DateTimeFormatter.ofPattern("HH:mm").withZone(BeijingTime.ZONE);
+            DateTimeFormatter.ofPattern("HH:mm").withZone(SGT.ZONE);
 
     private final PromptCatalog prompts;
 
@@ -191,8 +191,8 @@ public class CaseFileRenderer {
                 Map.entry("id", pos.getId()),
                 Map.entry("symbol", pos.getSymbol()),
                 Map.entry("side", pos.getSide()),
-                Map.entry("opened", BeijingTime.shortFormat(TradePairing.msOf(pos.getCreatedAt()))),
-                Map.entry("closed", BeijingTime.shortFormat(TradePairing.msOf(pos.getUpdatedAt()))),
+                Map.entry("opened", SGT.shortFormat(TradePairing.msOf(pos.getCreatedAt()))),
+                Map.entry("closed", SGT.shortFormat(TradePairing.msOf(pos.getUpdatedAt()))),
                 Map.entry("held", humanize(prompts, TradePairing.msOf(pos.getUpdatedAt()) - TradePairing.msOf(pos.getCreatedAt()), lang)),
                 Map.entry("entry", price(pos.getEntryPrice())),
                 Map.entry("stop", plan == null ? none : price(plan.getStopLossPrice())),
@@ -214,10 +214,10 @@ public class CaseFileRenderer {
                 case "FILLED" -> {
                     filled = filled.add(entry.getQuantity());
                     yield prompts.get(lang, "reviewer.label.entryFilled", Map.of("price", price(entry.getFilledPrice()),
-                            "time", BeijingTime.shortFormat(entry.getClosedAt())));
+                            "time", SGT.shortFormat(entry.getClosedAt())));
                 }
                 case "CANCELLED" -> prompts.get(lang, "reviewer.label.entryCancelled",
-                        Map.of("time", BeijingTime.shortFormat(entry.getClosedAt()), "reason",
+                        Map.of("time", SGT.shortFormat(entry.getClosedAt()), "reason",
                                 entry.getReason() == null ? prompts.get(lang, "trader.cancelReason.unknown") : entry.getReason()));
                 case "UNKNOWN" -> prompts.get(lang, "reviewer.label.entryUnknown");
                 default -> prompts.get(lang, "reviewer.label.entryPending");

@@ -81,7 +81,7 @@ class MainLeafTest {
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class), deepAnalysisService, mock(BehaviorAnalysisService.class),
                 traderChatService, mock(SessionTraderLocator.class), runRegistry,
                 ChatTestEndpoints.childRuns(mock(ChatContextStore.class)),
-                registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, limit, "X")
+                registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, limit)
                 .leavesFor(llmConfig, AgentLang.ZH);
     }
 

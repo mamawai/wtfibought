@@ -96,7 +96,7 @@ public class ChatTurnRunner {
      * @param intent          功能按钮直发的意图，可空（用户自己打字的普通一轮就是空）
      * @param answerTokenSink 答案增量，逐帧
      * @param searchSink      搜索过程：原生搜索取自帧 metadata，web_search 的按调用与回执合成（见 {@link SearchEvent}）
-     * @param cancel          中断信号，可空；完成即中断，在途答案流一并掐断
+     * @param cancel          中断信号；完成即中断，在途答案流一并掐断
      */
     public TurnResult run(ChatAgentFactory.Leaves leaves, long userId, String sessionId, String enrichedMessage,
                           ChatIntent intent, Consumer<String> answerTokenSink, Consumer<SearchEvent> searchSink,
@@ -125,14 +125,14 @@ public class ChatTurnRunner {
             contextTokens = null;
         }
         // 整理也是一次模型调用：开跑前就点了停的不整理
-        boolean compacting = !cancelled(cancel) && compactor.shouldCompact(leaves, contextTokens, history);
+        boolean compacting = !cancel.isDone() && compactor.shouldCompact(leaves, contextTokens, history);
         if (compacting) {
             runRegistry.publishProgress(sessionId, prompts.get(lang, "chat.compact.progress"));
             history = compactor.compact(leaves, history, cancel).orElse(history);
         }
         List<Message> working = new ArrayList<>(history);
         working.add(new UserMessage(enrichedMessage));
-        if (cancelled(cancel)) {
+        if (cancel.isDone()) {
             if (compacting) {
                 // 整理那次调用可能被掐在半路，用量没收齐
                 leaves.deep().markAbandoned();
@@ -150,7 +150,7 @@ public class ChatTurnRunner {
             emitted.append(chunk);
             answerTokenSink.accept(chunk);
         }, searchSink, cancel, measured);
-        if (cancelled(cancel)) {
+        if (cancel.isDone()) {
             // 在途那条流已被中断信号掐断、循环在检查点退出了，但收尾帧没到、
             // 这次调用的 token 未知——账本就此不可信，标记让它退化成只报耗时
             leaves.deep().markAbandoned();
@@ -178,10 +178,6 @@ public class ChatTurnRunner {
         childRuns.cancelAll(sessionId);
         // 收件箱这轮收尾时已经摘了，这里只剩在会话锁里整体覆盖、清掉 pending
         childRuns.settle(sessionId, userId, state);
-    }
-
-    private static boolean cancelled(CompletableFuture<Void> cancel) {
-        return cancel != null && cancel.isDone();
     }
 
     /**

@@ -32,21 +32,19 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 @Component
 public class WorkbenchRunRegistry implements InFlight {
 
-    /**
-     * 事件出口：返回 true=真推出去了。用 BiPredicate 为了把"推没推出去"答给调用方。
-     */
-    public interface Emitter extends BiPredicate<String, ObjectNode> {
-    }
-
-    /** 一轮在跑的现场 */
-    private record Run(Emitter emitter, CompletableFuture<Void> cancel) {
+    /** 一轮在跑的现场。emitter 是事件出口（事件名、数据），返回 true=真推出去了 */
+    private record Run(BiPredicate<String, ObjectNode> emitter, CompletableFuture<Void> cancel) {
     }
 
     /** key 存在即"运行中" */
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
 
-    /** 一轮对话开跑：登记运行中 + 挂事件出口 + 挂中断信号 */
-    public void start(String sessionId, Emitter emitter, CompletableFuture<Void> cancel) {
+    /**
+     * 一轮对话开跑：登记运行中 + 挂事件出口 + 挂中断信号
+     *
+     * @param emitter 事件出口（事件名、数据），返回 true=真推出去了
+     */
+    public void start(String sessionId, BiPredicate<String, ObjectNode> emitter, CompletableFuture<Void> cancel) {
         runs.put(sessionId, new Run(emitter, cancel));
     }
 

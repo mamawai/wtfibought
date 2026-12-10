@@ -2,7 +2,7 @@ package com.mawai.wiibagent.news;
 
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.runtime.AiAgentRuntime.NamedModel;
+import com.mawai.wiibagent.runtime.AiAgentRuntimeManager.NamedModel;
 import com.mawai.wiibquant.mapper.NewsEventMapper.Untranslated;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

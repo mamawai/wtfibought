@@ -63,7 +63,7 @@ public class MarketToolkit {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("available", true);
         out.put("symbol", s.symbol());
-        out.put("asOf", BeijingTime.format(a.assembledAt().toEpochMilli()));
+        out.put("asOf", SGT.format(a.assembledAt().toEpochMilli()));
         out.put("lastPrice", s.lastPrice());
         out.put("atr", s.atr());
         out.set("price_change", MAPPER.valueToTree(a.featureOutput().get("price_change_map")));
@@ -79,7 +79,7 @@ public class MarketToolkit {
             if (trades == null) {
                 out.remove("trades");
             } else {
-                out.set("trades", trades.put("asOf", BeijingTime.format(System.currentTimeMillis())));
+                out.set("trades", trades.put("asOf", SGT.format(System.currentTimeMillis())));
             }
         }
         if (s.spotPerpBasisBps() != null) {
@@ -104,7 +104,7 @@ public class MarketToolkit {
         out.put("available", true);
         out.put("symbol", a.snapshot().symbol());
         // 期权簿随整份快照一起取的，这是取数的时刻
-        out.put("asOf", BeijingTime.format(a.assembledAt().toEpochMilli()));
+        out.put("asOf", SGT.format(a.assembledAt().toEpochMilli()));
         // 没有 DVOL 的币（SOL/XRP）不出这个字段，0 不是读数
         if (a.snapshot().dvolIndex() > 0) {
             out.put("dvolIndex", a.snapshot().dvolIndex());
@@ -119,7 +119,7 @@ public class MarketToolkit {
                         .expiryIvs(lastPrice.doubleValue(), now.plus(Duration.ofDays(1)));
         for (DeribitOptionBook.ExpiryIv e : readings) {
             ObjectNode row = expiries.addObject();
-            row.put("expiry", BeijingTime.format(e.settlesAt().toEpochMilli()));
+            row.put("expiry", SGT.format(e.settlesAt().toEpochMilli()));
             row.put("daysToExpiry", round(Duration.between(now, e.settlesAt()).toMinutes() / 1440.0, 1));
             row.put("atmIv", round(e.atmIv(), 1));
             // 虚值档位不够算不出的不出这个字段，0 不是读数
@@ -146,7 +146,7 @@ public class MarketToolkit {
             ArrayNode compact = MAPPER.createArrayNode();
             for (JsonNode h : MAPPER.readValue(raw, ArrayNode.class)) {
                 ObjectNode row = MAPPER.createObjectNode();
-                row.put("time", h.hasNonNull("fundingTime") ? BeijingTime.format(h.get("fundingTime").asLong()) : null);
+                row.put("time", h.hasNonNull("fundingTime") ? SGT.format(h.get("fundingTime").asLong()) : null);
                 row.put("rate", h.path("fundingRate").asString(null));
                 compact.add(row);
             }
@@ -159,12 +159,12 @@ public class MarketToolkit {
             }
             JsonNode premium = MAPPER.readTree(premiumRaw);
             out.put("nextFundingTime", premium.hasNonNull("nextFundingTime")
-                    ? BeijingTime.format(premium.get("nextFundingTime").asLong()) : null);
+                    ? SGT.format(premium.get("nextFundingTime").asLong()) : null);
             out.put("lastFundingRate", premium.path("lastFundingRate").asString(null));
             out.put("markPrice", premium.path("markPrice").asString(null));
             // 标记价是哪一刻的：币安回包自带的时刻，取不到新的、兜了旧数据时它就是旧的那一刻
             if (premium.hasNonNull("time")) {
-                out.put("markPriceTime", BeijingTime.format(premium.get("time").asLong()));
+                out.put("markPriceTime", SGT.format(premium.get("time").asLong()));
             }
             return MAPPER.writeValueAsString(out);
         } catch (Exception e) {
@@ -197,7 +197,7 @@ public class MarketToolkit {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("available", true);
         // 这份盘口是 feed 什么时候收到的
-        out.put("asOf", BeijingTime.format(snapshot.atMs()));
+        out.put("asOf", SGT.format(snapshot.atMs()));
         out.put("bestBid", bestBid);
         out.put("bestAsk", bestAsk);
         out.put("step", stepOf(ladder));
@@ -208,7 +208,7 @@ public class MarketToolkit {
         // 20 档以外是 feed 从这个时刻起一档档攒的；还没开始攒就没有这一项
         long farSince = book.get("since").asLong();
         if (farSince > 0) {
-            out.put("farLevelsSince", BeijingTime.format(farSince));
+            out.put("farLevelsSince", SGT.format(farSince));
         }
         return MAPPER.writeValueAsString(out);
     }

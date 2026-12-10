@@ -54,7 +54,7 @@ public class BehaviorAnalysisService {
 
     /**
      * @param model      这个用户 BYOK 的深模型（对话轨叶子上绑的那个）
-     * @param onProgress 阶段文案，推给对话的 SSE 通道；可空
+     * @param onProgress 阶段文案，推给对话的 SSE 通道
      */
     public Result<BehaviorAnalysisReport> analyze(long userId, AgentLang lang, ChatModel model,
                                                   Consumer<String> onProgress) {

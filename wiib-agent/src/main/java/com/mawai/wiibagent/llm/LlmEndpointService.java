@@ -65,8 +65,9 @@ public class LlmEndpointService {
     private static final String NOT_SEARCHED = "the search-only request came back without groundingMetadata (no search was run)";
 
     /**
+     * 保存、探测端点的入参，接口直接收它。reasoningEffort 留空=不传给上游走模型默认；
      * apiKey 传空=沿用已存的 key（只在 update/探测已有端点、且地址的 scheme/主机/端口没变时合法）；webSearch 只在能声明服务端搜索的协议下入库；
-     * antigravity 只在 gemini 协议且勾了搜索时入库；contextWindow 传空=默认 256K
+     * antigravity 只在 gemini 协议且勾了搜索时入库；contextWindow 单位 token，传空=默认 256K
      */
     public record SaveReq(String name, String apiProtocol, String baseUrl, String model,
                           String reasoningEffort, String apiKey, Boolean webSearch, Boolean antigravity,

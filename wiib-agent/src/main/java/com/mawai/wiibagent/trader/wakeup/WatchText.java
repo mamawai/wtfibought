@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.enums.AgentLang;
 import tools.jackson.databind.JsonNode;
@@ -26,7 +26,7 @@ public final class WatchText {
                 "symbol", w.getSymbol(),
                 "level", num(w.getLevel()),
                 "period", String.valueOf(w.getPeriod()),
-                "at", w.getAtTime() == null ? "" : BeijingTime.format(w.getAtTime()),
+                "at", w.getAtTime() == null ? "" : SGT.format(w.getAtTime()),
                 "price", num(price))) + forTag(w, prompts, lang);
     }
 

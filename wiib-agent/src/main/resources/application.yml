@@ -66,9 +66,6 @@ agent:
     # 上一轮结束时的上下文用量达到对话主模型端点窗口的这个比例，下一轮开始前整理上下文
     # （前端计量条变色的线在 ChatComposer 的 COMPACT_RATIO 另写了一份，改了要一起改）
     compact-trigger-ratio: 0.9
-    # 主 agent 在 BlockBeats 之外补的新闻来自服务端 web_search 工具(端点勾选开启)，搜到什么平台随上游走。
-    # 这里配的是来源标签名，只影响补充条目怎么标；换源改这里，提示词不用动。留空标 [Web]
-    news-supplement-source:
     # 后台子运行（深研判、delegate 派出的子 agent）：全站同时在跑上限 / 单个超时 / 报告回灌主 agent 的字数上限
     max-concurrent-children: 20
     child-timeout-seconds: 300

@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.PriceReach;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -143,7 +143,7 @@ class RecentPriceAction {
         Map<String, Object> vars = new HashMap<>();
         vars.put("price", price == null ? none : WatchText.num(price));
         // 最后一根已收盘 5m 在窗口终点收盘
-        vars.put("time", BeijingTime.shortFormat(toBar));
+        vars.put("time", SGT.shortFormat(toBar));
         for (long range : RANGES) {
             List<KlineBar> w = window(bars, toBar, range);
             vars.put("p" + range / HOUR_MS, w == null ? none : percentile(price, w, none));

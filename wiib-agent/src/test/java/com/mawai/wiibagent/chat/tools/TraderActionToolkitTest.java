@@ -3,6 +3,7 @@ package com.mawai.wiibagent.chat.tools;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.ChatTestEndpoints;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
+import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,7 @@ class TraderActionToolkitTest {
 
     private static final String SESSION = "wb-42-x";
     /** 生产里会话号由 ChatTurnRunner 传给 ReactLoop，循环执行工具时经 ToolContext 交给工具 */
-    private static final ToolContext CTX = new ToolContext(Map.of(ToolRunContext.SESSION_KEY, SESSION));
+    private static final ToolContext CTX = new ToolContext(Map.of(ReactLoop.SESSION_KEY, SESSION));
 
     /** 推出去的每一张卡的 data（form + prefill） */
     private final List<JsonNode> pushed = new ArrayList<>();

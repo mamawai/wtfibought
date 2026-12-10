@@ -29,7 +29,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
-import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -50,8 +49,6 @@ public class PromptGenController {
     private final ChatConcurrencyGate concurrencyGate;
     private final PromptCatalog prompts;
     private final UserLangResolver userLangResolver;
-    /** 与工作台共用的虚拟线程执行器 */
-    private final ExecutorService streamExecutor;
 
     /**
      * @param traderId   为哪个 trader 写（页面地址里的 ?trader），不带=没有 trader；不归这个人的当没带
@@ -134,7 +131,7 @@ public class PromptGenController {
         }
     }
 
-    /** 建流并把这一轮丢给执行器；名额在任务的 finally 里还，提交失败就地还 */
+    /** 建流并起一个虚拟线程跑这一轮；名额在任务的 finally 里还 */
     private SseEmitter stream(long userId, Consumer<SseChannel> round) {
         SseEmitter emitter = new SseEmitter(600_000L);
         SseChannel channel = new SseChannel(emitter);
@@ -145,26 +142,21 @@ public class PromptGenController {
             emitter.complete();
         });
         emitter.onError(_ -> channel.markClosed());
-        try {
-            streamExecutor.execute(() -> {
-                try {
-                    round.accept(channel);
-                } catch (Throwable e) {
-                    log.error("[PromptGen] 任务异常退出 userId={}", userId, e);
-                    // 那边只兜 Exception，Error 穿到这里时通道还开着：不收口前端要挂到超时
-                    if (!channel.isClosed()) {
-                        channel.send("error", MAPPER.createObjectNode()
-                                .put("message", prompts.get(userLangResolver.of(userId), "llm.error.fallback")));
-                        channel.complete();
-                    }
-                } finally {
-                    concurrencyGate.release(userId);
+        Thread.startVirtualThread(() -> {
+            try {
+                round.accept(channel);
+            } catch (Throwable e) {
+                log.error("[PromptGen] 任务异常退出 userId={}", userId, e);
+                // 那边只兜 Exception，Error 穿到这里时通道还开着：不收口前端要挂到超时
+                if (!channel.isClosed()) {
+                    channel.send("error", MAPPER.createObjectNode()
+                            .put("message", prompts.get(userLangResolver.of(userId), "llm.error.fallback")));
+                    channel.complete();
                 }
-            });
-        } catch (Throwable e) {
-            concurrencyGate.release(userId);
-            throw e;
-        }
+            } finally {
+                concurrencyGate.release(userId);
+            }
+        });
         return emitter;
     }
 }

@@ -78,15 +78,15 @@ chat:
     输出精炼中文。
 
   # ---- 原则2（新闻条款）二选一，按端点能力填进主 agent 的 {{newsRule}} 槽位 ----
-  # {{supplementTag}}/{{mergedTag}} 是补充源标签，源名可配（news-supplement-source，留空标 [Web]）
+  # [Web] / [BlockBeats+Web] 是联网搜到的那一路的标签：搜到什么平台随上游走，所以不点名平台
   newsRule:
     search: |-
       新闻先调 news_search 拿 BlockBeats 快讯（中文源原文，约20条），再用你的联网搜索收集约20条最新加密要闻并合并：
       快讯条目一条不丢、每条标 [BlockBeats]，格式为 事件一句话 + 可能影响一句话；
-      你搜到的独有条目一律标 {{supplementTag}} 并尽量附出处；同一事件两边都有则合并为一条标 {{mergedTag}}。
+      你搜到的独有条目一律标 [Web] 并尽量附出处；同一事件两边都有则合并为一条标 [BlockBeats+Web]。
       按市场影响力排序取前30条，不足30就全部输出，除去重外不删减。只列真实搜到的，搜不到就只用快讯。
       快讯是中文原文，你搜到的多半是英文报道：同一件事换门语言仍是同一件事，按事件去重不按措辞去重。
-      [BlockBeats]/{{supplementTag}}/{{mergedTag}} 是内部标签，原样保留，不翻译不改写。
+      [BlockBeats]/[Web]/[BlockBeats+Web] 是内部标签，原样保留，不翻译不改写。
       不评价真伪、不给投资建议；快讯为空就如实说"暂无快讯"，绝不编造
     noSearch: |-
       新闻只用 news_search 返回的 BlockBeats 快讯（中文源原文，约20条）：每条标 [BlockBeats]，

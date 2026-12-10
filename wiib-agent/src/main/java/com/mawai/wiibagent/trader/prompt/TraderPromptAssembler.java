@@ -125,11 +125,8 @@ public class TraderPromptAssembler {
         if (note == null || note.isBlank()) {
             return "";
         }
-        // 正文非空才叫"有待读留言"，轮次异常一律当 1 轮：迁移时 ALTER 跑了而回填 UPDATE 漏跑，
-        // 库里就会出现"有正文、轮次是 0/null"。当 1 处理最坏只是退化回一次性留言，不炸也不吞
-        Integer raw = trader.getOwnerNoteRounds();
-        int rounds = raw == null || raw <= 0 ? 1 : raw;
-        int left = rounds - 1;
+        // 正文和轮次是一起写的：有正文时轮次至少是 1
+        int left = trader.getOwnerNoteRounds() - 1;
         String roundsText = left == 0 ? prompts.get(lang, "trader.label.ownerNoteOnce")
                 : prompts.get(lang, "trader.label.ownerNoteMore", Map.of("left", left));
         // 明说还剩几次：持续叮嘱，不是"现在就执行一次"；footer 里的反重放防"平 ETH"念三次平三次。

@@ -38,7 +38,7 @@ public class FundFlowToolkit {
         }
         out.put("available", true);
         out.put("timezone", "UTC+8");
-        out.put("now", BeijingTime.format(System.currentTimeMillis()));
+        out.put("now", SGT.format(System.currentTimeMillis()));
         List<String> unavailable = new ArrayList<>();
         if (etf == null) {
             unavailable.add("btcSpotEtf");
@@ -50,7 +50,7 @@ public class FundFlowToolkit {
         } else {
             ObjectNode s = MAPPER.valueToTree(stables);
             // 这份是什么时候取到的：兜了旧数据时是旧的那一刻
-            s.put("fetchedAt", BeijingTime.format(stables.fetchedAt()));
+            s.put("fetchedAt", SGT.format(stables.fetchedAt()));
             out.set("stablecoins", s);
         }
         if (!unavailable.isEmpty()) {

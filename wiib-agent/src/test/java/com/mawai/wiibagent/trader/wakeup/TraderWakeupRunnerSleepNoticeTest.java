@@ -2,7 +2,7 @@ package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import org.junit.jupiter.api.Test;
 
 import java.time.ZonedDateTime;
@@ -17,7 +17,7 @@ class TraderWakeupRunnerSleepNoticeTest {
     private static final long H1 = 3_600_000L;
 
     private static long bj(int h, int m) {
-        return ZonedDateTime.of(2026, 7, 27, h, m, 0, 0, BeijingTime.ZONE).toInstant().toEpochMilli();
+        return ZonedDateTime.of(2026, 7, 27, h, m, 0, 0, SGT.ZONE).toInstant().toEpochMilli();
     }
 
     /** 21:00-08:00 的 08:00 是末次：说清到哪根为止、下次时刻（新加坡 21:00）与约 13 小时，反偏置两个方向都堵 */

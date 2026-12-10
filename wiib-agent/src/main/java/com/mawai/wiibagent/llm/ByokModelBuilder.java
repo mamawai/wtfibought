@@ -85,11 +85,11 @@ public class ByokModelBuilder {
                            boolean webSearch) {
         String effort = reasoningEffort == null || reasoningEffort.isBlank() ? null : reasoningEffort;
         return switch (AiProtocols.normalize(protocol)) {
-            case AiProtocols.RESPONSES -> new ResponsesChatModel(apiKey, baseUrl, model, null, effort,
+            case AiProtocols.RESPONSES -> new ResponsesChatModel(apiKey, baseUrl, model, effort,
                     toolCallingManager, webSearch, CALL_TIMEOUT);
-            case AiProtocols.ANTHROPIC -> new AnthropicChatModel(apiKey, baseUrl, model, null, effort,
+            case AiProtocols.ANTHROPIC -> new AnthropicChatModel(apiKey, baseUrl, model, effort,
                     toolCallingManager, webSearch, CALL_TIMEOUT);
-            case AiProtocols.GEMINI -> new GeminiChatModel(apiKey, baseUrl, model, null, effort,
+            case AiProtocols.GEMINI -> new GeminiChatModel(apiKey, baseUrl, model, effort,
                     toolCallingManager, webSearch, CALL_TIMEOUT);
             default -> openAiModel(baseUrl, apiKey, model, effort);
         };

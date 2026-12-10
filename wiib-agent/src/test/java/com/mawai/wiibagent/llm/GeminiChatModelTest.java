@@ -107,7 +107,7 @@ class GeminiChatModelTest {
         httpStatus = 0;
         // 用户手滑带上的 /v1beta 要被剥掉，否则拼成 /v1beta/v1beta/models
         return new GeminiChatModel("AIza-test", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1beta/",
-                "gemini-test", null, effort, tcm, webSearch, ByokModelBuilder.CALL_TIMEOUT);
+                "gemini-test", effort, tcm, webSearch, ByokModelBuilder.CALL_TIMEOUT);
     }
 
     private static GeminiChatModel model() {
@@ -259,7 +259,7 @@ class GeminiChatModelTest {
                 .inputSchema("{\"type\":\"object\",\"properties\":{\"qty\":{\"type\":\"number\",\"minimum\":0.010}},"
                         + "\"required\":[\"qty\"],\"additionalProperties\":false}").build()));
         GeminiChatModel m = new GeminiChatModel("AIza-test", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1beta",
-                "gemini-test", 0.30, "low", tcm, true, ByokModelBuilder.CALL_TIMEOUT);
+                "gemini-test", "low", tcm, true, ByokModelBuilder.CALL_TIMEOUT);
         String parts = """
                 [{"text":"想一下","thought":true,"thoughtSignature":"c2ln/+="},
                  {"functionCall":{"id":"call_real","name":"get_price","args":{"qty":0.010,"n":3,"note":null}},"thoughtSignature":"c2ln2"}]""";
@@ -279,7 +279,7 @@ class GeminiChatModelTest {
                 plain, result0, new UserMessage("再问"), new SystemMessage("【摘要】第1段"), inLoop, result1),
                 allowWebSearch(m)));
 
-        assertThat(lastRequestBody).isEqualTo("{\"generationConfig\":{\"temperature\":0.3,\"thinkingConfig\":{\"thinkingLevel\":\"LOW\",\"includeThoughts\":true}},\"systemInstruction\":{\"parts\":[{\"text\":\"你是助手\\n\\n【摘要】第1段\"}]},"
+        assertThat(lastRequestBody).isEqualTo("{\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"LOW\",\"includeThoughts\":true}},\"systemInstruction\":{\"parts\":[{\"text\":\"你是助手\\n\\n【摘要】第1段\"}]},"
                 + "\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"问题 📈 \\\"引号\\\" \\\\ /\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"旧答\\n第二行\"},"
                 + "{\"functionCall\":{\"name\":\"get_price\",\"args\":{\"qty\":1.50}}},{\"functionCall\":{\"name\":\"get_price\","
                 + "\"args\":{},\"id\":\"call_0\"}}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"get_price\","

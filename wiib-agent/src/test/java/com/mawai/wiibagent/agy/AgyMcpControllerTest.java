@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.annotation.Tool;
@@ -17,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** agy 调工具的入口：只认本机来的本轮令牌，各轮只看得到自己的工具，agy 实际会发的那几种请求各怎么答 */
 class AgyMcpControllerTest {
 
-    private static final AgyRun.Budget BUDGET = new AgyRun.Budget(16, "NOT-EXECUTED", "LAST-CALL");
+    private static final ModelCallLimiter BUDGET = new ModelCallLimiter(16, "NOT-EXECUTED", "LAST-CALL");
 
     private static final AgyRun.Listener QUIET = new AgyRun.Listener() {
         @Override

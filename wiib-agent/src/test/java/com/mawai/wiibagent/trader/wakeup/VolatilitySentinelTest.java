@@ -3,7 +3,7 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.Start;
@@ -146,18 +146,16 @@ class VolatilitySentinelTest {
         assertThat(errors).isEmpty();
     }
 
-    /** 生效阈值 = 币基准 × 系数；系数 null/低于 1 回落 1.0（只能调高的兜底）；还没重算过用兜底那张表 */
+    /** 生效阈值 = 币基准 × 系数；还没重算过用兜底那张表 */
     @Test
-    void effectiveThresholdOnlyRaisable() {
+    void effectiveThresholdIsBaseTimesMult() {
         VolatilitySentinel sentinel = sentinel(mock(AiTraderMapper.class), mock(SimTradeClient.class),
                 mock(ApplicationEventPublisher.class));
-        assertThat(sentinel.effectiveThreshold("BTCUSDT", null))
+        assertThat(sentinel.effectiveThreshold("BTCUSDT", BigDecimal.ONE))
                 .isEqualByComparingTo("0.6");
         assertThat(sentinel.effectiveThreshold("BTCUSDT", new BigDecimal("2")))
                 .isEqualByComparingTo("1.2");
-        assertThat(sentinel.effectiveThreshold("BTCUSDT", new BigDecimal("0.5")))
-                .isEqualByComparingTo("0.6");
-        assertThat(sentinel.effectiveThreshold("DOGEUSDT", null))
+        assertThat(sentinel.effectiveThreshold("DOGEUSDT", BigDecimal.ONE))
                 .isEqualByComparingTo("0.9");
     }
 
@@ -172,7 +170,7 @@ class VolatilitySentinelTest {
                 mock(AiTraderMapper.class), mock(SimTradeClient.class), mock(ApplicationEventPublisher.class), store);
         long now = 1_786_200_000_000L;
         sentinel.nowMs = () -> now;
-        long to = BeijingTime.dayStart(now);
+        long to = SGT.dayStart(now);
         long from = to - 14 * 86_400_000L;
         List<KlineBar> bars = new ArrayList<>();
         for (long at = from; at < to; at += 300_000L) {

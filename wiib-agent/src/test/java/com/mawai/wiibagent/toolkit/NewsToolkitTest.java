@@ -124,7 +124,7 @@ class NewsToolkitTest {
 
     /** 带起止时刻的存档视图：两头按新加坡时间读成毫秒传给查询，右端不含 */
     @Test
-    void archiveViewSearchesBetweenTwoBeijingTimes() {
+    void archiveViewSearchesBetweenTwoSGTs() {
         NewsEventItem hit = new NewsEventItem();
         hit.setId(9L);
         hit.setTitle("ZEC 减半临近");

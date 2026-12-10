@@ -9,9 +9,9 @@ import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibcommon.market.OrderFlowAggregator;
-import com.mawai.wiibagent.agy.AgyRun;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.agy.RealAgy;
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
@@ -116,7 +116,8 @@ class TraderToolI18nTest {
     private final TradeTools tradeTools = new TradeTools(
             mock(SimTradeClient.class), 1L, Set.of("BTCUSDT"), Set.of("BTCUSDT"),
             sym -> BigDecimal.ONE,
-            new TraderPlanStore(mock(AiTraderPlanMapper.class), prompts, new TransactionTemplate(mock(PlatformTransactionManager.class))),
+            new TraderPlanStore(mock(AiTraderPlanMapper.class), prompts,
+                    new TransactionTemplate(mock(PlatformTransactionManager.class)), mock(SimTradeClient.class)),
             new TraderWatchStore(mock(AiTraderWatchMapper.class), mock(ApplicationEventPublisher.class)),
             new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE, null, AgentLang.ZH, null), prompts, new MessageCatalog(),
             mock(EntryContext.class), _ -> true, new AccountGate());
@@ -234,7 +235,7 @@ class TraderToolI18nTest {
         List<ToolCallback> tools = runner.wakeTools(t, AgentLang.ZH, tradeTools, null);
         try (RealAgy agy = new RealAgy(workspaces)) {
             AgyRunner.Round round = agy.runner().open(new AgyRunner.Job(t.getUserId(), "t7/board", t.getAgyModel(), system, false, tools,
-                    new AgyRun.Budget(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"),
+                    new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"),
                             prompts.get(AgentLang.ZH, "llm.callLimit.lastCall")),
                     prompts.get(AgentLang.ZH, "agy.builtinResult")), mock(AgyRunner.Trace.class), List::of);
             List<String> replies;

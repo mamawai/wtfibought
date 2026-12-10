@@ -30,7 +30,7 @@ public class BaseUrlGuard {
     public BaseUrlGuard(@Value("${WIIB_TRADER_BASEURL_ALLOWLIST:}") String allowlistCsv,
                         MessageCatalog messages) {
         this.messages = messages;
-        this.allowlist = allowlistCsv == null || allowlistCsv.isBlank()
+        this.allowlist = allowlistCsv.isBlank()
                 ? Set.of()
                 : Arrays.stream(allowlistCsv.split(","))
                         .map(s -> s.trim().toLowerCase(Locale.ROOT))

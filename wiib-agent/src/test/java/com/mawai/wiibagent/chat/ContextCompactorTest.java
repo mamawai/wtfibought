@@ -113,7 +113,7 @@ class ContextCompactorTest {
         List<Message> history = List.of(turnStart("更早的问"), new AssistantMessage("更早的答"),
                 turnStart("上一问"), toolCall(), toolResult("{}"), answer, report, wake, new AssistantMessage("补充回答"));
 
-        List<Message> compacted = compactor.compact(leaves(), history, null).orElseThrow();
+        List<Message> compacted = compactor.compact(leaves(), history, new CompletableFuture<>()).orElseThrow();
 
         List<Message> sent = requests.getFirst().getInstructions();
         assertThat(sent.getFirst().getText()).isEqualTo("你是助手");
@@ -136,7 +136,7 @@ class ContextCompactorTest {
                 .properties(Map.of(AnthropicChatModel.BLOCKS_KEY, "[{\"type\":\"thinking\"}]")).build();
         List<Message> history = List.of(turnStart("问"), call, toolResult("行".repeat(5000)), new AssistantMessage("答"));
 
-        assertThat(compactor.compact(leaves(), history, null)).isPresent();
+        assertThat(compactor.compact(leaves(), history, new CompletableFuture<>())).isPresent();
 
         List<Message> slim = requests.get(1).getInstructions();
         assertThat(slim.get(2).getMetadata()).doesNotContainKey(AnthropicChatModel.BLOCKS_KEY);
@@ -147,7 +147,8 @@ class ContextCompactorTest {
     void 精简后还失败就沿用原历史() {
         modelReplies(n -> Flux.error(new NonTransientAiException("prompt is too long")));
 
-        assertThat(compactor.compact(leaves(), List.of(turnStart("问"), new AssistantMessage("答")), null)).isEmpty();
+        assertThat(compactor.compact(leaves(), List.of(turnStart("问"), new AssistantMessage("答")),
+                new CompletableFuture<>())).isEmpty();
         assertThat(requests).hasSize(2);
     }
 
@@ -156,7 +157,8 @@ class ContextCompactorTest {
     void 模型只回工具调用时沿用原历史() {
         modelReplies(n -> Flux.just(frame(toolCall())));
 
-        assertThat(compactor.compact(leaves(), List.of(turnStart("问"), new AssistantMessage("答")), null)).isEmpty();
+        assertThat(compactor.compact(leaves(), List.of(turnStart("问"), new AssistantMessage("答")),
+                new CompletableFuture<>())).isEmpty();
         assertThat(requests).hasSize(1);
     }
 

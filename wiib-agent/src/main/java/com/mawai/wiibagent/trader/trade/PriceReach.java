@@ -53,11 +53,6 @@ public class PriceReach {
         return historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, to - days * DAY_MS, to);
     }
 
-    /** 本地最近 days 天的 5m 上算 {@link #reach}；本地没有 K 线时每个距离都是 0 个起点 */
-    public List<Reach> recent(String symbol, int days, int hours, List<BigDecimal> fractions, long nowMs) {
-        return reach(recentBars(symbol, days, nowMs), hours, fractions);
-    }
-
     /**
      * 从每一根收盘起，往后 hours 小时那些根（下一根起，一根不缺的才算这个起点）的最高价有没有到起点收盘 ×（1 + 距离），
      * 最低价有没有到起点收盘 ×（1 − 距离）；按 fractions 的顺序给。bars 按开盘时刻排好

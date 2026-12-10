@@ -62,9 +62,7 @@ public class BehaviorDataCollector {
 
     private Section fetch(long userId, String endpoint, AtomicInteger done, ProgressSink onProgress) {
         String json = simClient.getJson("/internal/behavior/" + userId + "/" + endpoint);
-        if (onProgress != null) {
-            onProgress.onCollected(done.incrementAndGet(), ENDPOINTS.size());
-        }
+        onProgress.onCollected(done.incrementAndGet(), ENDPOINTS.size());
         return new Section(endpoint, json);
     }
 }

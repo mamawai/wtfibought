@@ -80,8 +80,6 @@ public class TraderScheduler implements Intake, InFlight, Carried {
 
     /** 每 trader 最近已触发的边界时刻：多个 watch 币在同一刻收盘会各发一次事件，靠它去重 */
     private final Map<Long, Long> firedBoundary = new ConcurrentHashMap<>();
-    /** 起新轮的口 */
-    private volatile boolean open;
 
     /** 墙钟注入点：手动唤醒的预算预检、休眠时段判断要可测 */
     java.util.function.LongSupplier nowMs = System::currentTimeMillis;
@@ -89,7 +87,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
     /** 开口：不再替对端持有任何 trader；口关着时交还来、停着的事现在分发 */
     @Override
     public void open(Start how) {
-        open = true;
+        desks.setOpen(true);
         desks.clearHeldHere();
         desks.drainParked().forEach(this::redispatch);
     }
@@ -97,7 +95,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
     /** 关口：有轮在跑、被占着、有预案在做的 trader 记成"还持有"，只有预案在做的等预案做完就放手 */
     @Override
     public void close() {
-        open = false;
+        desks.setOpen(false);
         desks.markHeldHere(presets.busyTraders());
         for (long id : desks.heldHere()) {
             presets.whenIdle(id).thenRun(() -> releaseIfIdle(id));
@@ -206,7 +204,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
      */
     private void fireRoutine(AiTrader trader, long boundary, boolean fresh) {
         long id = trader.getId();
-        Desks.Placement p = desks.routine(id, WakeScope.book(trader), boundary, () -> open, nowMs.getAsLong());
+        Desks.Placement p = desks.routine(id, WakeScope.book(trader), boundary, nowMs.getAsLong());
         switch (p.place()) {
             case STARTED -> run(trader, p, round -> runner.wake(trader, boundary, round));
             case TAKEN -> log.info("[TraderSched] 整盘轮在跑，例行插进去 traderId={} boundary={}", id, boundary);
@@ -214,7 +212,6 @@ public class TraderScheduler implements Intake, InFlight, Carried {
             case CLOSED -> handBack(id, new Arrival.Routine(boundary), fresh);
             // 收盘事件线程上逐个 trader 发例行，调对端不占它
             case HELD_BY_OLD -> Thread.startVirtualThread(() -> toOld(id, new Arrival.Routine(boundary)));
-            default -> throw new IllegalStateException("例行不会落到 " + p.place());
         }
     }
 
@@ -259,7 +256,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
         }
         WakeScope scope = WakeScope.of(trader, trigger.symbol());
         // 别的轮已经把这条盯盘命中告诉过模型的，不再单独叫
-        Desks.Placement p = desks.trigger(traderId, scope, trigger, () -> open,
+        Desks.Placement p = desks.trigger(traderId, scope, trigger,
                 t -> t instanceof WatchTrigger hit && !watchStore.wokenIds(List.of(hit.watch().getId())).isEmpty(),
                 nowMs.getAsLong());
         switch (p.place()) {
@@ -287,12 +284,8 @@ public class TraderScheduler implements Intake, InFlight, Carried {
             try {
                 work.accept(placement.round());
             } finally {
-                WakeRound.Arrivals unread = desks.finish(id, placement.key(), placement.round());
                 // 这一轮已经在写结论、没再调模型，插进去的它读不到：例行重新发，触发重新分发
-                if (unread.routineBoundary() != null) {
-                    redispatch(id, new Arrival.Routine(unread.routineBoundary()));
-                }
-                unread.triggers().forEach(t -> dispatch(id, t));
+                redispatch(id, desks.finish(id, placement.key(), placement.round()));
                 releaseIfIdle(id);
             }
         });
@@ -346,11 +339,12 @@ public class TraderScheduler implements Intake, InFlight, Carried {
         }
     }
 
-    private void redispatch(long traderId, Desks.Parked parked) {
-        if (parked.routine() != null) {
-            redispatch(traderId, new Arrival.Routine(parked.routine()));
+    /** 一批到来的事重新处理：例行边界和几条触发 */
+    private void redispatch(long traderId, WakeRound.Arrivals arrivals) {
+        if (arrivals.routineBoundary() != null) {
+            redispatch(traderId, new Arrival.Routine(arrivals.routineBoundary()));
         }
-        parked.triggers().forEach(t -> dispatch(traderId, t));
+        arrivals.triggers().forEach(t -> dispatch(traderId, t));
     }
 
     // ---------- 对端打进来的 ----------
@@ -374,14 +368,14 @@ public class TraderScheduler implements Intake, InFlight, Carried {
             log.info("[TraderSched] 交还来的例行这里已经发过 traderId={} boundary={}", traderId, r.boundary());
             return;
         }
-        if (!desks.parkHandedBack(traderId, arrival, () -> open)) {
+        if (!desks.parkHandedBack(traderId, arrival)) {
             redispatch(traderId, arrival);
         }
     }
 
     /** 新实例：旧实例放手了这个 trader，停着的例行和触发现在分发；重复收到或本来就不被持有忽略 */
     public void releasedByOld(long traderId) {
-        Desks.Parked parked = desks.releaseFromOld(traderId);
+        WakeRound.Arrivals parked = desks.releaseFromOld(traderId);
         if (parked != null) {
             log.info("[TraderSched] 旧实例放手 traderId={}，分发停着的 {}", traderId, parked);
             redispatch(traderId, parked);
@@ -454,7 +448,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
             return messages.get(lang, "trader.wake.budgetTooTight",
                     Map.of("seconds", TraderWakeupRunner.MIN_WAKE_SECONDS));
         }
-        return desks.manualBlocked(trader.getId(), () -> open) ? messages.get(lang, "trader.wake.busy") : null;
+        return desks.manualBlocked(trader.getId()) ? messages.get(lang, "trader.wake.busy") : null;
     }
 
     /**
@@ -516,7 +510,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
         long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
         long boundary = WakeIntervals.align(nowMs.getAsLong(), intervalMs);
         // 预检只是"看一眼"不占位；预检到现在之间可能有别的整盘轮先起来了，起新轮的口也可能刚关上
-        Desks.Placement p = desks.manual(trader.getId(), WakeScope.book(trader), () -> open, nowMs.getAsLong());
+        Desks.Placement p = desks.manual(trader.getId(), WakeScope.book(trader), nowMs.getAsLong());
         if (p.place() != Desks.Place.STARTED) {
             return messages.get("trader.wake.busy");
         }

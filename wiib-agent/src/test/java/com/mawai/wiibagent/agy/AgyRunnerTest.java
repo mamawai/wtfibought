@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.agy;
 
 import com.mawai.wiibagent.llm.BoundedRuns;
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.support.ToolCallbacks;
@@ -83,7 +84,7 @@ class AgyRunnerTest {
     /** 主人（1 号）的一轮 */
     private AgyRunner.Job job(int limit, boolean webSearch) {
         return new AgyRunner.Job(1L, "t7/board", "gemini-4-neon-high", "SYSTEM", webSearch,
-                List.of(ToolCallbacks.from(tools)), new AgyRun.Budget(limit, "NOT-EXECUTED", "LAST-CALL"), "BUILTIN-RESULT");
+                List.of(ToolCallbacks.from(tools)), new ModelCallLimiter(limit, "NOT-EXECUTED", "LAST-CALL"), "BUILTIN-RESULT");
     }
 
     private static long in(Duration budget) {

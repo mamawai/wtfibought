@@ -33,6 +33,7 @@ import com.mawai.wiibagent.trader.TraderActionService;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.wakeup.TraderLiveHub;
@@ -96,6 +97,7 @@ public class TraderController {
     private final ExperienceLedger ledger;
     private final TraderScheduler scheduler;
     private final TraderWatchStore watchStore;
+    private final TraderPlanStore planStore;
     private final Ruler ruler;
     private final VolatilitySentinel volatilitySentinel;
 
@@ -119,24 +121,10 @@ public class TraderController {
      */
     public record TraderOwnerView(TraderPublicView pub, Long llmEndpointId, String agyModel,
                                   String customPrompt,
-                                  TraderSpec spec, boolean alertEnabled, BigDecimal alertThresholdMult,
+                                  TraderRiskConfig spec, boolean alertEnabled, BigDecimal alertThresholdMult,
                                   BigDecimal equityDropPct,
                                   boolean reviewEnabled, boolean learnedRestrictionHold,
                                   boolean webSearchEnabled, String wakeWindow) {
-    }
-
-    /** 仓位规格：配置回显与提示词预览共用一个形状，前端改一处两边同步。 */
-    public record TraderSpec(int leverageMin, int leverageMax, BigDecimal marginPctMax,
-                             boolean allowMultiPosition, boolean allowHedge) {
-        TraderRiskConfig toConfig() {
-            return new TraderRiskConfig(leverageMin, leverageMax, marginPctMax, allowMultiPosition, allowHedge);
-        }
-
-        static TraderSpec of(AiTrader t) {
-            TraderRiskConfig c = TraderRiskConfig.of(t);
-            return new TraderSpec(c.leverageMin(), c.leverageMax(), c.marginPctMax(),
-                    c.allowMultiPosition(), c.allowHedge());
-        }
     }
 
     @GetMapping("/mine")
@@ -148,7 +136,7 @@ public class TraderController {
     private TraderOwnerView ownerView(AiTrader t, long userId) {
         return new TraderOwnerView(publicView(t, userId, modelName(t)),
                 t.getLlmEndpointId(), t.getAgyModel(),
-                t.getCustomPrompt(), TraderSpec.of(t),
+                t.getCustomPrompt(), TraderRiskConfig.of(t),
                 !Boolean.FALSE.equals(t.getAlertEnabled()),
                 t.getAlertThresholdMult() == null ? BigDecimal.ONE : t.getAlertThresholdMult(),
                 t.getEquityDropPct(),
@@ -158,8 +146,8 @@ public class TraderController {
                 t.getWakeWindow());
     }
 
-    /** 提示词预览的入参：规格项太多，走 POST 带 body 比堆十个 query 参数干净。 */
-    public record PromptPreviewRequest(String intervalCode, String symbols, TraderSpec spec, String wakeWindow) {
+    /** 提示词预览的入参：规格项太多，走 POST 带 body 比堆十个 query 参数干净。spec 和配置回显是同一个形状，前端改一处两边同步 */
+    public record PromptPreviewRequest(String intervalCode, String symbols, TraderRiskConfig spec, String wakeWindow) {
     }
 
     @PostMapping("/prompt-template")
@@ -167,8 +155,7 @@ public class TraderController {
     public Result<String> promptTemplate(@CurrentUserId long userId, @RequestBody PromptPreviewRequest req) {
         String interval = req.intervalCode() == null || req.intervalCode().isBlank() ? WakeIntervals.DEFAULT : req.intervalCode();
         String symbols = req.symbols() == null || req.symbols().isBlank() ? "BTCUSDT" : req.symbols();
-        TraderRiskConfig cfg = req.spec() == null
-                ? TraderRiskConfig.of(new AiTrader()) : req.spec().toConfig();
+        TraderRiskConfig cfg = req.spec() == null ? TraderRiskConfig.of(new AiTrader()) : req.spec();
         String windowText;
         try {
             WakeWindow w = WakeWindow.parse(req.wakeWindow());
@@ -201,12 +188,12 @@ public class TraderController {
      * equityDropPct：权益回落警报的比例%，空=不启用
      */
     public record UpsertRequest(String name, String symbols, String intervalCode, String customPrompt,
-                                Long llmEndpointId, String agyModel, TraderSpec spec,
+                                Long llmEndpointId, String agyModel, TraderRiskConfig spec,
                                 Boolean alertEnabled, BigDecimal alertThresholdMult, BigDecimal equityDropPct,
                                 Boolean reviewEnabled, Boolean learnedRestrictionHold,
                                 Boolean webSearchEnabled, String wakeWindow) {
         TraderService.UpsertReq toReq() {
-            TraderSpec s = spec;
+            TraderRiskConfig s = spec;
             return new TraderService.UpsertReq(name, symbols, intervalCode, customPrompt,
                     llmEndpointId, agyModel,
                     s == null ? null : s.leverageMin(), s == null ? null : s.leverageMax(),
@@ -543,7 +530,8 @@ public class TraderController {
         }
         List<FuturesPositionDTO> positions = List.of();
         List<FuturesOrderResponse> pending = List.of();
-        List<AiTraderPlan> plans = traderService.plans(t);
+        // 当前局的持仓交易计划，随持仓一并展示
+        List<AiTraderPlan> plans = planStore.list(t.getId(), t.getRoundNo());
         try {
             positions = simTradeClient.getAllPositions(t.getSimUserId());
             pending = simTradeClient.getPendingOrders(t.getSimUserId(), null);

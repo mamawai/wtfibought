@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.trader.trade;
 
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.constant.QuantConstants;
 import com.mawai.wiibcommon.market.KlineBar;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +12,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.function.LongSupplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -38,9 +37,6 @@ public class PriceReachToolkit {
     /** ATR 倍数那种按 1h ATR14 换成距离，和 indicators 工具 1h 的 atr14 同一个数 */
     private final EntryContext entryContext;
 
-    /** 墙钟注入点 */
-    LongSupplier nowMs = System::currentTimeMillis;
-
     // 描述在词表 tool.price_reach（见 LocalizedToolCallbacks）
     @Tool(name = "price_reach")
     public String priceReach(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
@@ -58,7 +54,7 @@ public class PriceReachToolkit {
         String sym = QuantConstants.normalizeSymbolLenient(symbol);
         int h = hours == null ? DEFAULT_HOURS : Math.clamp(hours, 1, MAX_HOURS);
         int days = lookbackDays == null ? DEFAULT_DAYS : Math.clamp(lookbackDays, 1, MAX_DAYS);
-        long now = nowMs.getAsLong();
+        long now = System.currentTimeMillis();
         List<KlineBar> bars = priceReach.recentBars(sym, days, now);
         if (bars.isEmpty()) {
             return error("no local 5m candles for " + sym);
@@ -66,8 +62,8 @@ public class PriceReachToolkit {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("available", true);
         out.put("symbol", sym);
-        out.put("from", BeijingTime.format(bars.getFirst().openTime()));
-        out.put("to", BeijingTime.format(bars.getLast().openTime() + PriceReach.BAR_MS));
+        out.put("from", SGT.format(bars.getFirst().openTime()));
+        out.put("to", SGT.format(bars.getLast().openTime() + PriceReach.BAR_MS));
         out.put("lookbackDays", days);
         out.put("hours", h);
         BigDecimal fraction;

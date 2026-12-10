@@ -70,8 +70,8 @@ class AiAgentRuntimeManagerTest {
         builderReturnsMocks();
         primaryIs(1, config(1, "grok"));
 
-        assertThat(manager.current().newsTranslation())
-                .extracting(AiAgentRuntime.NamedModel::name).containsExactly("grok");
+        assertThat(manager.newsTranslation())
+                .extracting(AiAgentRuntimeManager.NamedModel::name).containsExactly("grok");
     }
 
     @Test
@@ -81,22 +81,22 @@ class AiAgentRuntimeManagerTest {
         when(assignmentMapper.selectByFunction(AiFunctions.NEWS_TRANSLATION_FALLBACK))
                 .thenReturn(assign(AiFunctions.NEWS_TRANSLATION_FALLBACK, 2));
 
-        assertThat(manager.current().newsTranslation())
-                .extracting(AiAgentRuntime.NamedModel::name).containsExactly("grok", "deepseek");
+        assertThat(manager.newsTranslation())
+                .extracting(AiAgentRuntimeManager.NamedModel::name).containsExactly("grok", "deepseek");
     }
 
     @Test
     void 配置没变复用同一个模型_改了就重建() {
         builderReturnsMocks();
         primaryIs(1, config(1, "grok"));
-        ChatModel first = manager.current().newsTranslation().getFirst().chatModel();
-        assertThat(manager.current().newsTranslation().getFirst().chatModel()).isSameAs(first);
+        ChatModel first = manager.newsTranslation().getFirst().chatModel();
+        assertThat(manager.newsTranslation().getFirst().chatModel()).isSameAs(first);
 
         AiRuntimeConfig newKey = config(1, "grok");
         newKey.setApiKey("sk-new");
         when(configMapper.selectById(1L)).thenReturn(newKey);
 
-        assertThat(manager.current().newsTranslation().getFirst().chatModel()).isNotSameAs(first);
+        assertThat(manager.newsTranslation().getFirst().chatModel()).isNotSameAs(first);
         verify(modelBuilder, times(2)).build(any(), anyString(), anyString(), anyString(), any(), anyBoolean());
     }
 
@@ -105,7 +105,7 @@ class AiAgentRuntimeManagerTest {
         when(assignmentMapper.selectByFunction(AiFunctions.NEWS_TRANSLATION_FALLBACK))
                 .thenReturn(assign(AiFunctions.NEWS_TRANSLATION_FALLBACK, 2));
 
-        assertThat(manager.current().newsTranslation()).isEmpty();
+        assertThat(manager.newsTranslation()).isEmpty();
         assertThat(manager.check()).isTrue();
         verify(modelBuilder, never()).build(any(), any(), any(), any(), any(), anyBoolean());
     }
@@ -117,7 +117,7 @@ class AiAgentRuntimeManagerTest {
         when(assignmentMapper.selectByFunction(AiFunctions.NEWS_TRANSLATION_FALLBACK))
                 .thenReturn(assign(AiFunctions.NEWS_TRANSLATION_FALLBACK, 2));
 
-        assertThatThrownBy(manager::current).isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(manager::newsTranslation).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("缺模型名");
         assertThat(manager.check()).isFalse();
     }

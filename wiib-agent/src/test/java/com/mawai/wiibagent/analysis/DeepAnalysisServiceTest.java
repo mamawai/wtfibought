@@ -83,11 +83,11 @@ class DeepAnalysisServiceTest {
         // 和=130 的大偏差：按比例缩到 100，涨跌向下取整、余数给震荡
         when(model.call(any(Prompt.class))).thenReturn(responseOf(judgeJson(70, 20, 40, false)));
 
-        QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 123L, "cron_1h",
+        QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 123L,
                 "无新闻上下文", "bull论据", "bear论据", AgentLang.ZH);
 
         assertThat(analysis).isNotNull();
-        assertThat(analysis.getTriggerSource()).isEqualTo("cron_1h");
+        assertThat(analysis.getTriggerSource()).isEqualTo("chat");
         JsonNode scenarios = MAPPER.readTree(analysis.getScenariosJson());
         assertThat(scenarios.path("bullPct").asInt(0)).isEqualTo(53);
         assertThat(scenarios.path("rangePct").asInt(0)).isEqualTo(17);
@@ -101,7 +101,7 @@ class DeepAnalysisServiceTest {
         marketUnavailable();
         when(model.call(any(Prompt.class))).thenThrow(new RuntimeException("LLM down"));
 
-        assertThatThrownBy(() -> service.judge(model, "BTCUSDT", 123L, "cron_1h",
+        assertThatThrownBy(() -> service.judge(model, "BTCUSDT", 123L,
                 "无新闻上下文", "bull", "bear", AgentLang.ZH))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("LLM down");
@@ -128,7 +128,7 @@ class DeepAnalysisServiceTest {
         when(model.call(argThat((Prompt p) -> p.getContents().contains("Judge"))))
                 .thenReturn(responseOf(judgeJson(33, 34, 33, true)));
 
-        QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 1L, "sentinel",
+        QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 1L,
                 "无新闻上下文", "bull", "bear", AgentLang.ZH);
 
         assertThat(analysis).isNotNull();
@@ -153,7 +153,7 @@ class DeepAnalysisServiceTest {
         assertThat(service.bullArgue(model, "BTCUSDT", "无新闻上下文", AgentLang.ZH)).isEqualTo("看多理由");
         assertThat(service.bearArgue(model, "BTCUSDT", "无新闻上下文", AgentLang.ZH)).isEqualTo("看空理由");
 
-        QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 1L, "chat",
+        QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 1L,
                 "无新闻上下文", "看多理由", "看空理由", AgentLang.ZH);
         assertThat(analysis).isNotNull();
         assertThat(analysis.getNarrative()).contains("下行脆弱");

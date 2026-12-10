@@ -20,6 +20,9 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  */
 final class AgyWorkspace {
 
+    /** custom agent 的名字，也是工作目录里那个 agent 文件的名字 */
+    static final String AGENT = "wiib-trader";
+
     /** MCP 服务在 agy 那头的名字：工具在模型那边叫 mcp_wiib_<工具名>，放行规则写 mcp(wiib/*) */
     static final String MCP_SERVER = "wiib";
 
@@ -36,7 +39,7 @@ final class AgyWorkspace {
     static void write(AgyLaunch launch, String baseUrl) throws IOException {
         Path agents = launch.workspace().resolve(".agents");
         Files.createDirectories(agents.resolve("agents"));
-        Files.writeString(agents.resolve("agents").resolve(launch.agent() + ".md"), agentFile(launch));
+        Files.writeString(agents.resolve("agents").resolve(AGENT + ".md"), agentFile(launch));
         Files.writeString(agents.resolve("mcp_config.json"), MAPPER.writeValueAsString(mcpConfig(launch.run(), baseUrl)));
         Files.writeString(agents.resolve("hooks.json"), MAPPER.writeValueAsString(hooks(launch.run(), baseUrl)));
     }
@@ -44,8 +47,8 @@ final class AgyWorkspace {
     /** frontmatter 里 name、description 必填；tools 是白名单，空表就只剩 agy 硬带的那一两个，没有跑命令、读写文件的 */
     private static String agentFile(AgyLaunch launch) {
         StringBuilder md = new StringBuilder("---\n")
-                .append("name: ").append(launch.agent()).append('\n')
-                .append("description: ").append(launch.agent()).append('\n');
+                .append("name: ").append(AGENT).append('\n')
+                .append("description: ").append(AGENT).append('\n');
         if (launch.builtinTools().isEmpty()) {
             md.append("tools: []\n");
         } else {

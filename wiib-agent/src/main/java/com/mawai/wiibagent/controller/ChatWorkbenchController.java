@@ -50,7 +50,6 @@ import org.springframework.web.util.UriUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
 import java.util.function.Predicate;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -92,8 +91,6 @@ public class ChatWorkbenchController {
     private final PromptCatalog prompts;
     /** chat 是实时请求：语言走 @CurrentUserId → user.lang，与 trader 同一条路 */
     private final UserLangResolver userLangResolver;
-    /** 一轮对话跑在它上面（虚拟线程，见 {@code AgentExecutorConfig}）；名额泄漏那条钉子传一个已关的进来制造提交失败 */
-    private final ExecutorService streamExecutor;
     /** 交接期间删会话前问一下在收尾的对端 */
     private final PeerRelay peerRelay;
 
@@ -111,18 +108,9 @@ public class ChatWorkbenchController {
         private ChatIntent intent;
     }
 
+    /** 只带会话号的请求：重新生成、停止、唤醒共用 */
     @Data
-    public static class RegenerateRequest {
-        private String sessionId;
-    }
-
-    @Data
-    public static class CancelRequest {
-        private String sessionId;
-    }
-
-    @Data
-    public static class WakeRequest {
+    public static class SessionRequest {
         private String sessionId;
     }
 
@@ -140,8 +128,10 @@ public class ChatWorkbenchController {
     public static final class UnknownHere implements Predicate<Object> {
         @Override
         public boolean test(Object returned) {
-            return returned instanceof Result<?> r && r.getData() instanceof SessionStatus s
-                    && !s.running() && !s.pending() && s.children().isEmpty();
+            return returned instanceof Result<?> r && r.getData() instanceof SessionStatus(
+                    boolean running, boolean pending, List<ChildRun.View> children
+            )
+                    && !running && !pending && children.isEmpty();
         }
     }
 
@@ -218,7 +208,7 @@ public class ChatWorkbenchController {
      */
     @PostMapping(value = "/wake", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "唤醒轮：据已回来的子运行报告补充回答（SSE，事件协议同 /chat）")
-    public SseEmitter wake(@CurrentUserId long userId, @RequestBody WakeRequest request, HttpServletResponse response) {
+    public SseEmitter wake(@CurrentUserId long userId, @RequestBody SessionRequest request, HttpServletResponse response) {
         SseChannel.noProxyBuffering(response);
         String sessionId = request.getSessionId();
         if (sessionId == null || !sessionId.startsWith("wb-" + userId + "-")
@@ -248,7 +238,7 @@ public class ChatWorkbenchController {
 
     @PostMapping(value = "/regenerate", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "重新生成会话最后一条回答（SSE，事件协议同 /chat）")
-    public SseEmitter regenerate(@CurrentUserId long userId, @RequestBody RegenerateRequest request,
+    public SseEmitter regenerate(@CurrentUserId long userId, @RequestBody SessionRequest request,
                                  HttpServletResponse response) {
         SseChannel.noProxyBuffering(response);
         String sessionId = request.getSessionId();
@@ -274,7 +264,7 @@ public class ChatWorkbenchController {
     }
 
     /**
-     * 建流并把这一轮丢给执行器。/chat、/regenerate、/wake 共用。
+     * 建流并起一个虚拟线程跑这一轮。/chat、/regenerate、/wake 共用。
      *
      * @param rollback null=普通轮；非空=重新生成轮：顶替哪条旧答案、回退前的上下文，用法见 {@link ChatTurnStreamer#run}
      * @param wake     唤醒轮：message 为 null，用户侧消息是唤醒指令
@@ -292,34 +282,29 @@ public class ChatWorkbenchController {
         });
         emitter.onError(_ -> channel.markClosed());
 
-        try {
-            streamExecutor.execute(() -> {
-                // 名额在这一层 try/finally 归还
-                try {
-                    turnStreamer.run(channel, userId, sessionId, message, leaves, rollback, intent, wake);
-                } catch (Throwable e) {
-                    log.error("[Workbench] 对话任务异常退出 sessionId={}", sessionId, e);
-                    // 那边只兜 Exception，Error 穿到这里时通道还开着：不收口前端要挂到 10 分钟超时
-                    if (!channel.isClosed()) {
-                        channel.send("error", MAPPER.createObjectNode().put("message", prompts.get(leaves.lang(), "llm.error.fallback")));
-                        channel.complete();
-                    }
-                } finally {
-                    concurrencyGate.release(userId);
+        // 一轮一个虚拟线程：全程阻塞在上游 HTTP 上
+        Thread.startVirtualThread(() -> {
+            // 名额在这一层 try/finally 归还
+            try {
+                turnStreamer.run(channel, userId, sessionId, message, leaves, rollback, intent, wake);
+            } catch (Throwable e) {
+                log.error("[Workbench] 对话任务异常退出 sessionId={}", sessionId, e);
+                // 那边只兜 Exception，Error 穿到这里时通道还开着：不收口前端要挂到 10 分钟超时
+                if (!channel.isClosed()) {
+                    channel.send("error", MAPPER.createObjectNode().put("message", prompts.get(leaves.lang(), "llm.error.fallback")));
+                    channel.complete();
                 }
-            });
-        } catch (Throwable e) {
-            // 任务提交失败 lambda 里那个 finally 不触发，名额只能在这还
-            concurrencyGate.release(userId);
-            throw e;
-        }
+            } finally {
+                concurrencyGate.release(userId);
+            }
+        });
         return emitter;
     }
 
     @PeerFallback
     @PostMapping("/cancel")
     @Operation(summary = "中断在跑的这一轮与它派出的后台子运行（轮跑到下一个检查点收尾，半截答案照落库）")
-    public Result<Boolean> cancel(@CurrentUserId long userId, @RequestBody CancelRequest request) {
+    public Result<Boolean> cancel(@CurrentUserId long userId, @RequestBody SessionRequest request) {
         String sessionId = request.getSessionId();
         if (sessionId == null || !sessionId.startsWith("wb-" + userId + "-")) {
             return Result.ok(false);

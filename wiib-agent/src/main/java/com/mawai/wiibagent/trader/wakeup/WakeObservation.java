@@ -12,7 +12,7 @@ import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.Ruler;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
@@ -210,7 +210,7 @@ public class WakeObservation {
                 "h24", equityAt(rows, wakeTime - 24 * 3_600_000L, lang),
                 "h72", equityAt(rows, wakeTime - 72 * 3_600_000L, lang),
                 "peak", usdt(peak),
-                "peakTime", BeijingTime.shortFormat(peakAt))) + "\n";
+                "peakTime", SGT.shortFormat(peakAt))) + "\n";
     }
 
     /** 那一刻或更早最近的一次唤醒记下的权益，带它的时刻；没有写占位。rows 按时刻升序 */
@@ -223,7 +223,7 @@ public class WakeObservation {
             hit = d;
         }
         return hit == null ? prompts.get(lang, "trader.wake.noData") : prompts.get(lang, "trader.wake.equityTrackAt", Map.of(
-                "equity", usdt(hit.getEquity()), "time", BeijingTime.shortFormat(hit.getWakeTime())));
+                "equity", usdt(hit.getEquity()), "time", SGT.shortFormat(hit.getWakeTime())));
     }
 
     private static String usdt(BigDecimal v) {
@@ -248,7 +248,7 @@ public class WakeObservation {
             return "";
         }
         Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(positions, plans);
-        long dayStart = BeijingTime.dayStart(wakeTime);
+        long dayStart = SGT.dayStart(wakeTime);
         // 值是 [亏损了结几次, 其中止损单触发几次]
         Map<String, int[]> counts = new TreeMap<>();
         for (FuturesPositionDTO p : positions) {
@@ -357,7 +357,7 @@ public class WakeObservation {
                         "name", prompts.get(lang, "trader.wake.equity." + EQUITY_NAMES.get(e.symbol())),
                         "price", WatchText.num(e.price()),
                         "change", signed(e.changePct1d()),
-                        "time", BeijingTime.format(e.timeMs())))).append('\n');
+                        "time", SGT.format(e.timeMs())))).append('\n');
             }
         }
         return sb.toString();
@@ -386,13 +386,13 @@ public class WakeObservation {
             sb.append(prompts.get(lang, "trader.wake.symbolsRow", Map.ofEntries(
                     Map.entry("tag", referenceTag(symbol, tradable, lang)),
                     Map.entry("symbol", symbol),
-                    Map.entry("from", BeijingTime.shortFormat(w.from())),
-                    Map.entry("to", BeijingTime.shortFormat(w.to())),
+                    Map.entry("from", SGT.shortFormat(w.from())),
+                    Map.entry("to", SGT.shortFormat(w.to())),
                     Map.entry("open", WatchText.num(w.open())),
                     Map.entry("high", WatchText.num(w.high())),
-                    Map.entry("highAt", BeijingTime.shortFormat(w.highAt())),
+                    Map.entry("highAt", SGT.shortFormat(w.highAt())),
                     Map.entry("low", WatchText.num(w.low())),
-                    Map.entry("lowAt", BeijingTime.shortFormat(w.lowAt())),
+                    Map.entry("lowAt", SGT.shortFormat(w.lowAt())),
                     Map.entry("close", WatchText.num(w.close())),
                     Map.entry("changePct", w.changePct().toPlainString())))).append('\n');
         }
@@ -505,7 +505,7 @@ public class WakeObservation {
         StringBuilder sb = new StringBuilder("\n").append(prompts.get(lang, "trader.wake.eventsHeader")).append('\n');
         for (AiTraderWatch w : firedQuietly) {
             sb.append(prompts.get(lang, "trader.wake.eventWatchFired", Map.of(
-                    "time", BeijingTime.format(w.getFiredAt()),
+                    "time", SGT.format(w.getFiredAt()),
                     "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang) + WatchText.falsifyTag(w, prompts, lang),
                     "note", WatchText.note(w, prompts, lang)))).append('\n');
         }
@@ -641,7 +641,7 @@ public class WakeObservation {
             sb.append(prompts.get(lang, "trader.wake.lastSegmentNone", Map.of("symbol", symbol))).append('\n');
         } else {
             sb.append(prompts.get(lang, "trader.wake.lastSegment", Map.of(
-                            "symbol", symbol, "time", BeijingTime.shortFormat(segment.wakeTime()))))
+                            "symbol", symbol, "time", SGT.shortFormat(segment.wakeTime()))))
                     .append('\n').append(segment.body()).append('\n');
         }
         return sb.append(viewFacts.getOrDefault(symbol, "")).toString();
@@ -664,13 +664,13 @@ public class WakeObservation {
             String intro = DecisionText.intro(c.body(book.reasoning()));
             if (!intro.isEmpty()) {
                 sb.append(prompts.get(lang, "trader.wake.lastBookIntro", Map.of(
-                        "time", BeijingTime.shortFormat(book.wakeTime()),
+                        "time", SGT.shortFormat(book.wakeTime()),
                         "equity", book.equity().setScale(0, RoundingMode.HALF_UP)))).append('\n')
                         .append(intro).append('\n');
             }
         }
         segments.forEach((symbol, s) -> sb.append(prompts.get(lang, "trader.wake.lastSegment", Map.of(
-                "symbol", symbol, "time", BeijingTime.shortFormat(s.wakeTime()))))
+                "symbol", symbol, "time", SGT.shortFormat(s.wakeTime()))))
                 .append('\n').append(s.body()).append('\n').append(viewFacts.getOrDefault(symbol, "")));
         symbols.stream().sorted().filter(s -> !segments.containsKey(s)).forEach(s ->
                 sb.append(prompts.get(lang, "trader.wake.lastSegmentNone", Map.of("symbol", s))).append('\n')
@@ -724,7 +724,7 @@ public class WakeObservation {
             String tags = WatchText.forTag(w, prompts, lang) + WatchText.falsifyTag(w, prompts, lang);
             if (AiTraderWatch.AT_TIME.equals(w.getKind())) {
                 lines.add(prompts.get(lang, "trader.wake.commitWatchTime", Map.of(
-                        "symbol", w.getSymbol(), "at", BeijingTime.format(w.getAtTime()), "note", w.getNote(),
+                        "symbol", w.getSymbol(), "at", SGT.format(w.getAtTime()), "note", w.getNote(),
                         "forTag", tags,
                         "minutes", Math.max(0, (w.getAtTime() - wakeTime + 59_999) / 60_000)))
                         + WatchText.action(w, prompts, lang));
@@ -795,7 +795,7 @@ public class WakeObservation {
         }
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.trajectoryHeader")).append('\n');
         for (RecentWake w : recent.subList(0, Math.min(RECENT_DECISIONS, recent.size()))) {
-            sb.append("- ").append(BeijingTime.shortFormat(w.wakeTime()))
+            sb.append("- ").append(SGT.shortFormat(w.wakeTime()))
                     .append(" [").append(w.status()).append(']');
             if (w.symbol() != null) {
                 sb.append(' ').append(prompts.get(lang, "trader.wake.trajectorySingle", Map.of("symbol", w.symbol())));

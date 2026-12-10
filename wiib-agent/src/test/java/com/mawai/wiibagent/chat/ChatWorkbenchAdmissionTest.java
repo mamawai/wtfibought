@@ -19,9 +19,6 @@ import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,10 +45,6 @@ class ChatWorkbenchAdmissionTest {
     private final ChatTurnRunner turnRunner = mock(ChatTurnRunner.class);
 
     private ChatWorkbenchController controller(ChatConcurrencyGate gate) {
-        return controller(gate, Executors.newVirtualThreadPerTaskExecutor());
-    }
-
-    private ChatWorkbenchController controller(ChatConcurrencyGate gate, ExecutorService streamExecutor) {
         // mock runner 默认返回 null，streamer 会在 result.cancelled() 上 NPE——真跑到 run 的用例要正常收尾
         when(turnRunner.run(any(), anyLong(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(ChatTurnRunner.TurnResult.COMPLETED);
@@ -65,7 +58,7 @@ class ChatWorkbenchAdmissionTest {
                 mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, mock(ChatTurnRewinder.class),
                 runRegistry, ChatTestEndpoints.childRuns(contextStore), ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), streamExecutor, mock(PeerRelay.class));
+                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
     }
 
     private static void chat(ChatWorkbenchController controller, long userId) {
@@ -125,24 +118,6 @@ class ChatWorkbenchAdmissionTest {
         gate.tryAcquire(2L, ChatConcurrencyGate.Owner.WORKBENCH); // 唯一的名额被别人占着
 
         assertRejectedWithCode(2204, () -> chat(controller(gate), 1L));
-    }
-
-    /**
-     * 名额漏了是全套设计里唯一不可恢复的失败模式：漏满就对所有人永久拒绝。
-     * 这条钉的是那个唯一的泄漏窗口——名额已经拿到、任务却没提交出去。
-     */
-    @Test
-    void 任务提交失败时当场还回名额() {
-        when(llmConfigService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
-        when(factory.leavesFor(any(), any())).thenReturn(null); // 跑不到用它的那一步
-        ChatConcurrencyGate gate = ChatTestEndpoints.openGate(1);
-        ExecutorService closed = Executors.newVirtualThreadPerTaskExecutor();
-        closed.shutdown(); // 关掉的执行器 execute 必被拒
-        ChatWorkbenchController controller = controller(gate, closed);
-
-        assertThatThrownBy(() -> chat(controller, 1L)).isInstanceOf(RejectedExecutionException.class);
-
-        assertThat(gate.tryAcquire(1L, ChatConcurrencyGate.Owner.WORKBENCH)).isEqualTo(ChatConcurrencyGate.Acquire.OK);
     }
 
     /** 一轮正常跑完也要还，否则同一个人第二句话就再也发不出去了 */

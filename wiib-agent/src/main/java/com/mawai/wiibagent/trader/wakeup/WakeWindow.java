@@ -1,8 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
-import lombok.extern.slf4j.Slf4j;
 
 import java.time.Instant;
 import java.time.LocalTime;
@@ -13,7 +12,6 @@ import java.util.regex.Pattern;
  * 唤醒时段（新加坡时间，5 分钟粒度，两端闭区间，可跨午夜）："21:00-08:30"；null=全天。
  * 只管交易类唤醒（例行/警报）；单笔复盘和统一复盘不看它——夜里交易了就该复盘夜里的交易。
  */
-@Slf4j
 public record WakeWindow(int fromMin, int toMin) {
 
     private static final Pattern FORMAT = Pattern.compile("^(\\d{2}):(\\d{2})-(\\d{2}):(\\d{2})$");
@@ -50,22 +48,14 @@ public record WakeWindow(int fromMin, int toMin) {
         return h * 60 + min;
     }
 
-    /**
-     * 运行时取 trader 的时段。写路径已校验，坏值只可能来自手改库：按全天处理并 warn——
-     * 一个 trader 的坏数据不许把同一 K 线事件里其他 trader 的唤醒一起炸掉；每次唤醒 warn 一次正好逼人去修
-     */
+    /** 运行时取 trader 的时段，null=全天。存进库的都是写入时校验过的 */
     public static WakeWindow of(AiTrader trader) {
-        try {
-            return parse(trader.getWakeWindow());
-        } catch (IllegalArgumentException e) {
-            log.warn("[WakeWindow] traderId={} wake_window 非法'{}'，按全天处理", trader.getId(), trader.getWakeWindow());
-            return null;
-        }
+        return parse(trader.getWakeWindow());
     }
 
     /** 该时刻是否在时段内：换成新加坡时间的"当日第几分钟"再比；跨午夜时段是"两头"的并集 */
     public boolean contains(long epochMs) {
-        LocalTime t = Instant.ofEpochMilli(epochMs).atZone(BeijingTime.ZONE).toLocalTime();
+        LocalTime t = Instant.ofEpochMilli(epochMs).atZone(SGT.ZONE).toLocalTime();
         int m = t.getHour() * 60 + t.getMinute();
         return fromMin <= toMin
                 ? m >= fromMin && m <= toMin

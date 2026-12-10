@@ -22,15 +22,10 @@ import static org.mockito.Mockito.when;
 class PriceReachToolkitTest {
 
     private static final long T0 = 1_786_000_000_000L;
-    private static final long NOW = T0 + 60 * PriceReach.BAR_MS;
 
     private final PriceReach priceReach = mock(PriceReach.class);
     private final EntryContext entryContext = mock(EntryContext.class);
     private final PriceReachToolkit toolkit = new PriceReachToolkit(priceReach, entryContext);
-
-    {
-        toolkit.nowMs = () -> NOW;
-    }
 
     private static List<KlineBar> bars() {
         List<KlineBar> bars = new ArrayList<>();
@@ -64,7 +59,7 @@ class PriceReachToolkitTest {
     /** 按百分比给距离：默认看 4h、回看 7 天 */
     @Test
     void distanceInPercent() {
-        when(priceReach.recentBars("BTCUSDT", 7, NOW)).thenReturn(bars());
+        when(priceReach.recentBars(eq("BTCUSDT"), eq(7), anyLong())).thenReturn(bars());
 
         JsonNode out = MAPPER.readTree(toolkit.priceReach("btcusdt", 1.0, null, null, null));
 
@@ -79,7 +74,7 @@ class PriceReachToolkitTest {
     /** 按 ATR 倍数给：0.5 倍 1h ATR(2) 按最后收盘 100 折成 1%；回看天数夹到 30 */
     @Test
     void distanceInAtrMultiplesUsesTheLastClose() {
-        when(priceReach.recentBars("BTCUSDT", 30, NOW)).thenReturn(bars());
+        when(priceReach.recentBars(eq("BTCUSDT"), eq(30), anyLong())).thenReturn(bars());
         when(entryContext.atr14(eq("BTCUSDT"), eq("1h"), anyLong())).thenReturn(BigDecimal.TWO);
 
         JsonNode out = MAPPER.readTree(toolkit.priceReach("BTCUSDT", null, 0.5, 4, 99));
@@ -95,7 +90,7 @@ class PriceReachToolkitTest {
     void rejectsBothDistancesAndMissingCandles() {
         assertThat(MAPPER.readTree(toolkit.priceReach("BTCUSDT", 1.0, 1.0, null, null)).path("available").asBoolean())
                 .isFalse();
-        when(priceReach.recentBars("ETHUSDT", 7, NOW)).thenReturn(List.of());
+        when(priceReach.recentBars(eq("ETHUSDT"), eq(7), anyLong())).thenReturn(List.of());
         assertThat(MAPPER.readTree(toolkit.priceReach("ETHUSDT", 1.0, null, null, null)).path("available").asBoolean())
                 .isFalse();
     }

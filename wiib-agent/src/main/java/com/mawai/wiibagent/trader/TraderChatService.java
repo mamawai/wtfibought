@@ -8,7 +8,7 @@ import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
@@ -331,7 +331,7 @@ public class TraderChatService {
     // ===== 内部 =====
 
     private static String time(Long epochMs) {
-        return epochMs == null ? null : BeijingTime.shortFormat(epochMs);
+        return epochMs == null ? null : SGT.shortFormat(epochMs);
     }
 
     private static ObjectNode planJson(AiTraderPlan p) {

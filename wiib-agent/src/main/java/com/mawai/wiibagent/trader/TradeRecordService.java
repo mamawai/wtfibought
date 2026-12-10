@@ -244,9 +244,6 @@ public class TradeRecordService {
             } catch (Exception e) {
                 continue;
             }
-            if (actions == null) {
-                continue;
-            }
             for (JsonNode action : actions) {
                 // 反手拆成两条腿，腿上没有时刻，用外层这条的
                 long at = action.path("at").asLong(d.getWakeTime());

@@ -3,7 +3,7 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -117,7 +117,7 @@ public class DebriefToolkit {
         }
         ObjectNode out = MAPPER.createObjectNode()
                 .put("decisionId", d.getId())
-                .put("time", BeijingTime.format(d.getWakeTime()))
+                .put("time", SGT.format(d.getWakeTime()))
                 .put("kind", d.getKind())
                 .put("status", d.getStatus());
         if (d.getSymbol() != null) {
@@ -125,7 +125,7 @@ public class DebriefToolkit {
         }
         if (d.getLatencyMs() != null) {
             DebriefMaterialAssembler.Span span = DebriefMaterialAssembler.Span.of(d);
-            out.put("ranFrom", BeijingTime.format(span.from())).put("ranTo", BeijingTime.format(span.to()));
+            out.put("ranFrom", SGT.format(span.from())).put("ranTo", SGT.format(span.to()));
         }
         if (d.getError() != null) {
             out.put("error", d.getError());
@@ -218,8 +218,8 @@ public class DebriefToolkit {
                         .put("side", p.getSide())
                         .put("playType", plan == null ? null : plan.getPlayType())
                         .put("marketState", plan == null ? null : plan.getMarketState())
-                        .put("opened", BeijingTime.format(TradePairing.msOf(p.getCreatedAt())))
-                        .put("closed", BeijingTime.format(TradePairing.msOf(p.getUpdatedAt())))
+                        .put("opened", SGT.format(TradePairing.msOf(p.getCreatedAt())))
+                        .put("closed", SGT.format(TradePairing.msOf(p.getUpdatedAt())))
                         .put("closeManner", TradePairing.closeMannerKey(p))
                         .put("net", p.getClosedPnl())
                         .put("maxFavorableR", held == null ? null : held.maxFavorableR())

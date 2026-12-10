@@ -20,7 +20,8 @@ import java.util.Map;
 @Component
 public class PromptCatalog {
 
-    private final LangBundle bundle;
+    /** 包私有：同包的测试要取原文（不填占位符、取不到给 null） */
+    final LangBundle bundle;
 
     public PromptCatalog() {
         // classpath*: 与 mybatis mapper-locations 同款——打成 Boot fat jar 后照样枚举得到目录里的条目
@@ -35,10 +36,5 @@ public class PromptCatalog {
     /** 取一条提示词并填 {{占位符}}。少给一个值就抛——留着 {{xxx}} 发给模型是纯事故 */
     public String get(AgentLang lang, String key, Map<String, Object> vars) {
         return bundle.get(lang, key, vars);
-    }
-
-    /** 取原文，不填占位符；取不到返回 null，不抛。提示词正文一律走 {@link #get} */
-    public String find(AgentLang lang, String key) {
-        return bundle.find(lang, key);
     }
 }

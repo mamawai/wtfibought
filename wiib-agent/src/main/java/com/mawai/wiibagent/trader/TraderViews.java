@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.wakeup.WatchText;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -301,7 +301,7 @@ public class TraderViews {
             StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.view.header")).append('\n');
             if (current != null) {
                 sb.append(prompts.get(lang, "trader.wake.view.current", Map.of(
-                        "dir", dirWord(current.dir(), lang), "since", BeijingTime.shortFormat(current.from()),
+                        "dir", dirWord(current.dir(), lang), "since", SGT.shortFormat(current.from()),
                         "n", current.count(), "change", change(bars, bar(current.from()), toBar - BAR_MS, lang)))).append('\n');
             }
             sb.append(prompts.get(lang, "trader.wake.view.recent", Map.of(
@@ -318,7 +318,7 @@ public class TraderViews {
                 }
                 List<String> hits = fired.stream().filter(w -> symbol.equals(w.getForSymbol()) && w.getFiredAt() >= current.from())
                         .map(w -> prompts.get(lang, "trader.wake.view.falsifiedRow", Map.of(
-                                "time", BeijingTime.shortFormat(w.getFiredAt()),
+                                "time", SGT.shortFormat(w.getFiredAt()),
                                 "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang)))).toList();
                 if (!hits.isEmpty()) {
                     sb.append(prompts.get(lang, "trader.wake.view.falsified", Map.of(
@@ -390,8 +390,8 @@ public class TraderViews {
                 for (List<Checked> run : runs(sameSymbol, Checked::view)) {
                     Streak s = streak(run, Checked::view);
                     sb.append(prompts.get(lang, "reviewer.label.viewRun", Map.ofEntries(
-                            Map.entry("symbol", s.symbol()), Map.entry("from", BeijingTime.shortFormat(s.from())),
-                            Map.entry("to", BeijingTime.shortFormat(s.to())), Map.entry("dir", dirWord(s.dir(), lang)),
+                            Map.entry("symbol", s.symbol()), Map.entry("from", SGT.shortFormat(s.from())),
+                            Map.entry("to", SGT.shortFormat(s.to())), Map.entry("dir", dirWord(s.dir(), lang)),
                             Map.entry("n", s.count()),
                             Map.entry("due4", run.stream().filter(c -> c.due(4)).count()),
                             Map.entry("hits4", run.stream().filter(c -> c.hit(4)).count()),

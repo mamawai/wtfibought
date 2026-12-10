@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ul>
  * 上游拒收服务端搜索工具时原样上抛，同一会话里的工具列表保持不变。
  * 端点保存时已经探测过支不支持（{@link LlmEndpointService}），运行时的提示见 {@link LlmErrorMessages}。
- * 工具一律不传 tool_choice（auto），"先调工具再答"靠各 agent 的系统提示词；为什么不强制见 {@link ToolOptions} 类头。
+ * 工具一律不传 tool_choice（auto），"先调工具再答"靠各 agent 的系统提示词；为什么不强制见 {@link #withTools}。
  * <b>中断</b>：{@link #streamingExecute} 的 cancel 完成时掐断整条流水线，取消传到模型层。
  * <p>
  * 不做兜底模型：BYOK 只有用户自己那一个端点，切"同端点另一个模型"没意义（端点挂了两个一起挂）。
@@ -54,10 +54,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public class LlmClient {
 
+    /** 流式调用的退避重试：最多试几次、首次等多久、最长等多久 */
+    private static final int MAX_ATTEMPTS = 3;
+    private static final long INITIAL_DELAY_MS = 500;
+    private static final long MAX_DELAY_MS = 4000;
+
     private final ChatModel model;
-    private final int maxAttempts;
-    private final long initialDelayMs;
-    private final long maxDelayMs;
     private final ChatOptions chatOptions;
     private final SystemMessage systemMessage;
     /** 工具表：既挂进 options 给模型看，也是 {@link ReactLoop} 执行工具时的查表处 */
@@ -67,13 +69,9 @@ public class LlmClient {
 
     private LlmClient(Builder builder) {
         this.model = builder.model;
-        this.maxAttempts = builder.maxAttempts;
-        this.initialDelayMs = builder.initialDelayMs;
-        this.maxDelayMs = builder.maxDelayMs;
         this.tools = List.copyOf(builder.tools);
-        // 工具挂进 options：没挂工具时保持 null 走模型默认。
-        // 从模型自己的 options 派生而非泛型 builder：具体类型必须跟着模型走，理由见 ToolOptions 类头
-        ChatOptions base = tools.isEmpty() ? null : ToolOptions.withTools(model, tools);
+        // 工具挂进 options：没挂工具时保持 null 走模型默认
+        ChatOptions base = tools.isEmpty() ? null : withTools(model, tools);
         this.chatOptions = builder.webSearch ? withWebSearch(base, model) : base;
         this.systemMessage = SystemMessage.builder().text(builder.systemPrompt).build();
         this.webSearch = builder.webSearch;
@@ -82,6 +80,24 @@ public class LlmClient {
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    /**
+     * 挂工具的 options：从模型自己的 options 派生，具体类型跟着模型走（OpenAiChatOptions / DefaultToolCallingChatOptions）。
+     * <p>
+     * <b>一律从 {@code model.getOptions().mutate()} 派生，不许用泛型 builder 另起炉灶</b>：
+     * Spring AI 2.0 的 OpenAiChatModel 不再把运行时 options 合并进默认 options，而是把
+     * {@code prompt.getOptions()} 直接硬转 {@code OpenAiChatOptions}——塞个 {@code ToolCallingChatOptions.builder()}
+     * 造的 DefaultToolCallingChatOptions 进去当场 ClassCastException。真跑实证过：那一次调用当场抛，
+     * 整轮一个工具都没跑（openai 协议端点全中，responses 协议无感）。
+     * <p>
+     * 不带 tool_choice，一律 auto：Opus 5.5 / Sonnet 5.5 / Fable 5.1 这类模型不收 any / required。
+     */
+    private static ToolCallingChatOptions withTools(ChatModel model, List<ToolCallback> tools) {
+        if (!(model.getOptions() instanceof ToolCallingChatOptions base)) {
+            throw new IllegalStateException("模型 " + model.getClass().getSimpleName() + " 的 options 不支持挂工具");
+        }
+        return base.mutate().toolCallbacks(tools).build();
     }
 
     /**
@@ -136,11 +152,11 @@ public class LlmClient {
         AtomicBoolean emitted = new AtomicBoolean(false);
         Flux<ChatResponse> stream = model.stream(promptOf(model, withSystem(messages), chatOptions))
                 .doOnNext(_ -> emitted.set(true))
-                .retryWhen(Retry.backoff(maxAttempts - 1, Duration.ofMillis(initialDelayMs))
-                        .maxBackoff(Duration.ofMillis(maxDelayMs))
+                .retryWhen(Retry.backoff(MAX_ATTEMPTS - 1, Duration.ofMillis(INITIAL_DELAY_MS))
+                        .maxBackoff(Duration.ofMillis(MAX_DELAY_MS))
                         .filter(e -> !emitted.get() && !(e instanceof NonTransientAiException))
                         .doBeforeRetry(signal -> log.warn("模型流式调用失败，退避重试 {}/{}: {}",
-                                signal.totalRetries() + 2, maxAttempts, String.valueOf(signal.failure())))
+                                signal.totalRetries() + 2, MAX_ATTEMPTS, String.valueOf(signal.failure())))
                         // 耗尽时抛原始异常而非 RetryExhausted 包装，让上层归类拿到真实原因
                         .onRetryExhaustedThrow((_, signal) -> signal.failure()));
         if (cancel == null) {
@@ -188,9 +204,6 @@ public class LlmClient {
         private ChatModel model;
         private String systemPrompt;
         private List<ToolCallback> tools = List.of();
-        private int maxAttempts = 3;
-        private long initialDelayMs = 500;
-        private long maxDelayMs = 4000;
         private boolean webSearch;
         private String origin;
 
@@ -224,21 +237,6 @@ public class LlmClient {
         /** 工具表，缺省不挂工具 */
         public Builder tools(List<ToolCallback> tools) {
             this.tools = tools;
-            return this;
-        }
-
-        public Builder maxAttempts(int maxAttempts) {
-            this.maxAttempts = maxAttempts;
-            return this;
-        }
-
-        public Builder initialDelay(long initialDelayMs) {
-            this.initialDelayMs = initialDelayMs;
-            return this;
-        }
-
-        public Builder maxDelay(long maxDelayMs) {
-            this.maxDelayMs = maxDelayMs;
             return this;
         }
 

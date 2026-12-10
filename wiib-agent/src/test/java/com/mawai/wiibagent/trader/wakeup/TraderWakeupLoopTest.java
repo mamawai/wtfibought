@@ -24,7 +24,7 @@ import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibcommon.market.TradeEvent;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.toolkit.CrossAssetToolkit;
 import com.mawai.wiibagent.toolkit.DerivativesToolkit;
 import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
@@ -174,7 +174,9 @@ class TraderWakeupLoopTest {
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
 
     private final PromptCatalog prompts = new PromptCatalog();
-    private final TraderPlanStore planStore = spy(new TraderPlanStore(planMapper, prompts, new org.springframework.transaction.support.TransactionTemplate(mock(org.springframework.transaction.PlatformTransactionManager.class))));
+    private final TraderPlanStore planStore = spy(new TraderPlanStore(planMapper, prompts,
+            new org.springframework.transaction.support.TransactionTemplate(mock(org.springframework.transaction.PlatformTransactionManager.class)),
+            simTradeClient));
     private final DecisionText decisionText = new DecisionText(prompts);
     /** 默认（未打桩）返回 null = 本局无统计不注入 */
     private final PlayStatsAssembler playStats = mock(PlayStatsAssembler.class);
@@ -511,7 +513,7 @@ class TraderWakeupLoopTest {
         assertThat(actions).hasSize(1);
         assertThat(actions.get(0).path("tool").asString()).isEqualTo("web_search");
         assertThat(saved.getValue().getTraceJson()).contains("https://example.com/notice", "暂时无法确认");
-        verify(planStore).reconcile(eq(7L), eq(1), any(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
+        verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
     }
 
     /** 预算在哪一段、哪一次调用上用完：几个数都跟着上限走 */
@@ -585,7 +587,7 @@ class TraderWakeupLoopTest {
             });
             server.start();
             ResponsesChatModel transport = new ResponsesChatModel("test-key", "http://127.0.0.1:" + server.getAddress().getPort(),
-                    "test-model", null, null, mock(ToolCallingManager.class), true, Duration.ofSeconds(30));
+                    "test-model", null, mock(ToolCallingManager.class), true, Duration.ofSeconds(30));
             ChatModel model = onlineModel(n -> n < 3 ? new AssistantMessage("本段完成。")
                     : AssistantMessage.builder().content("").toolCalls(List.of(
                             new AssistantMessage.ToolCall("search", "function", "web_search", "{\"query\":\"核实公告\"}"),
@@ -842,7 +844,7 @@ class TraderWakeupLoopTest {
         // 被忽略的那段剔掉之后，BTC 就没有结论段了
         assertThat(injected).contains("站上 1925").doesNotContain("回踩 63400").contains("[BTCUSDT] 还没有结论段");
         // 行头时刻保留：警报开场白的"上次唤醒在X"要用真时刻，剔的是内容不是行
-        assertThat(injected).contains(BeijingTime.shortFormat(prevWake));
+        assertThat(injected).contains(SGT.shortFormat(prevWake));
     }
 
     /**
@@ -998,7 +1000,7 @@ class TraderWakeupLoopTest {
         assertThat(dec.getValue().getReasoning()).contains("爆仓终局");
         verify(traderMapper).update(any(), any()); // LIQUIDATED 列级更新
         // 爆仓后不会再有下一轮来对账：这一轮就把计划对一遍，了结的单子才归得了档、进得了复盘
-        verify(planStore).reconcile(eq(7L), eq(1), any(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
+        verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
     }
 
     /** 权益要在动作落地后记录：本轮的开平仓立刻体现在净值曲线上，不许滞后一根K线。 */
@@ -1202,11 +1204,11 @@ class TraderWakeupLoopTest {
                 .map(Message::getText).reduce("", String::concat);
         assertThat(injected)
                 .contains("【上一轮结论】每个币最近一次写下的")
-                .contains("上一次看整盘的一轮（" + BeijingTime.shortFormat(boundary - 3600_000L) + "，当时权益10123）写下的：\n"
+                .contains("上一次看整盘的一轮（" + SGT.shortFormat(boundary - 3600_000L) + "，当时权益10123）写下的：\n"
                         + "总评：只动了两个币").doesNotContain("旧总评")
-                .contains("[BTCUSDT]（" + BeijingTime.shortFormat(boundary - 3600_000L) + " 写下）\n判断：" + "x".repeat(400))
+                .contains("[BTCUSDT]（" + SGT.shortFormat(boundary - 3600_000L) + " 写下）\n判断：" + "x".repeat(400))
                 .contains("ETH等待B")
-                .contains("[SOLUSDT]（" + BeijingTime.shortFormat(boundary - 7200_000L) + " 写下）\n动作：HOLD\n等待：SOL等待C")
+                .contains("[SOLUSDT]（" + SGT.shortFormat(boundary - 7200_000L) + " 写下）\n动作：HOLD\n等待：SOL等待C")
                 .contains("[XRPUSDT] 还没有结论段")
                 .doesNotContain("旧等待条件XYZ")
                 // 等待行也按每币最近一段取：SOL 的来自更早那轮
@@ -1251,10 +1253,10 @@ class TraderWakeupLoopTest {
         String injected = prompt.getAllValues().getLast().getInstructions().stream()
                 .map(Message::getText).reduce("", String::concat);
         assertThat(injected)
-                .contains("上一次看整盘的一轮（" + BeijingTime.shortFormat(boundary - 3600_000L) + "，当时权益10123）写下的：\n"
+                .contains("上一次看整盘的一轮（" + SGT.shortFormat(boundary - 3600_000L) + "，当时权益10123）写下的：\n"
                         + "主人留言：已执行，止损上移到保本\n总评：整盘轮写的")
-                .contains("[SOLUSDT]（" + BeijingTime.shortFormat(boundary - 600_000L) + " 写下）\n判断：单币轮写的")
-                .contains("[BTCUSDT]（" + BeijingTime.shortFormat(boundary - 3600_000L) + " 写下）\n判断：整盘轮写的BTC")
+                .contains("[SOLUSDT]（" + SGT.shortFormat(boundary - 600_000L) + " 写下）\n判断：单币轮写的")
+                .contains("[BTCUSDT]（" + SGT.shortFormat(boundary - 3600_000L) + " 写下）\n判断：整盘轮写的BTC")
                 .doesNotContain("整盘轮写的旧SOL");
     }
 
@@ -1285,7 +1287,7 @@ class TraderWakeupLoopTest {
                 .map(Message::getText).reduce("", String::concat);
         assertThat(injected)
                 .contains("【上一轮结论】每个币最近一次写下的")
-                .contains("[SOLUSDT]（" + BeijingTime.shortFormat(boundary - 600_000L) + " 写下）\n判断：单币轮写的")
+                .contains("[SOLUSDT]（" + SGT.shortFormat(boundary - 600_000L) + " 写下）\n判断：单币轮写的")
                 .contains("[BTCUSDT] 还没有结论段")
                 .doesNotContain("本局还没有上一轮结论").doesNotContain("上一次看整盘的一轮");
     }
@@ -1538,7 +1540,7 @@ class TraderWakeupLoopTest {
 
         String opening = flows.routineInstruction(trader(), List.of(), pressed, null, "", "", "", "", "", null, AgentLang.ZH);
 
-        assertThat(opening).contains("已收盘（" + BeijingTime.shortFormat(boundary) + "）");
+        assertThat(opening).contains("已收盘（" + SGT.shortFormat(boundary) + "）");
     }
 
     /** 持仓事件开场白：首行报事件本身（币/方向/量/价），提醒未收盘，但不说"止损单仍在保护你"——仓位可能已经没了 */
@@ -1936,7 +1938,7 @@ class TraderWakeupLoopTest {
         plan.setSide("LONG");
         doReturn(new TraderPlanStore.Reconcile(List.of(), List.of(new TraderPlanStore.Cancelled(plan))),
                 new TraderPlanStore.Reconcile(List.of(), List.of()))
-                .when(planStore).reconcile(anyLong(), anyInt(), any(), any(), any(), any(), anyLong(), any());
+                .when(planStore).reconcile(anyLong(), anyInt(), anyLong(), any(), any(), any(), anyLong(), any());
         ChatModel failing = modelFailing();
         ChatModel ok = modelCheckingThenSummary();
         when(modelFactory.roundModel(any())).thenReturn(new TraderModelFactory.RoundModel(failing, false),

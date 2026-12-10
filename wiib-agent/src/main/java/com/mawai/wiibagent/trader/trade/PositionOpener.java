@@ -319,7 +319,7 @@ class PositionOpener {
             if (coversPlan) {
                 planStore.cover(plan, ctx.lang());
             } else {
-                planStore.open(plan, group -> simTradeClient.getGroupOrders(simUserId, group), ctx.lang());
+                planStore.open(plan, simUserId, ctx.lang());
             }
             // 入场上下文要出网取，异步抓完按列补写到这条计划（覆盖时 id 是旧条目的，plan 已换成库里那一行，带着旧上下文）
             long nowMs = System.currentTimeMillis();

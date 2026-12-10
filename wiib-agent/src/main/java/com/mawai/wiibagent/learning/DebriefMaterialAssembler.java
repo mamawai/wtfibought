@@ -3,7 +3,7 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TradeRecordService;
@@ -136,7 +136,7 @@ public class DebriefMaterialAssembler {
         rows.sort(Comparator.comparingLong((AiTraderDecision d) -> Span.of(d).from()).thenComparing(AiTraderDecision::getId));
         List<Span> spans = rows.stream().map(Span::of).toList();
         String closedMark = "\n" + prompts.get(lang, "debrief.label.closedMark", Map.of(
-                "time", BeijingTime.shortFormat(closeMs), "manner", TradePairing.closeManner(prompts, pos, lang))) + "\n";
+                "time", SGT.shortFormat(closeMs), "manner", TradePairing.closeManner(prompts, pos, lang))) + "\n";
         List<String> parts = new ArrayList<>();
         parts.add(header);
         boolean closed = false;
@@ -220,8 +220,8 @@ public class DebriefMaterialAssembler {
                          FuturesPositionDTO pos, Set<Long> planOrders, long closeMs, AgentLang lang) {
         JsonNode trace = d.getTraceJson() == null ? null : MAPPER.readTree(d.getTraceJson());
         String kind = prompts.get(lang, "debrief.label.kind." + d.getKind().toLowerCase(Locale.ROOT));
-        String time = span.from() == span.to() ? BeijingTime.shortFormat(span.from())
-                : BeijingTime.shortFormat(span.from()) + "–" + BeijingTime.shortFormat(span.to());
+        String time = span.from() == span.to() ? SGT.shortFormat(span.from())
+                : SGT.shortFormat(span.from()) + "–" + SGT.shortFormat(span.to());
         StringBuilder sb = new StringBuilder(prompts.get(lang, "debrief.label.roundTitle", Map.of(
                 "no", no, "total", total, "id", d.getId(), "time", time,
                 "kind", AiTraderDecision.STATUS_OK.equals(d.getStatus()) ? kind : kind + "/" + d.getStatus(),
@@ -245,8 +245,8 @@ public class DebriefMaterialAssembler {
         // 这一轮跑到一半这笔仓位平掉了
         if (d.getLatencyMs() != null && span.from() <= closeMs && closeMs <= span.to()) {
             sb.append(prompts.get(lang, "debrief.label.closedMidRound", Map.of(
-                    "time", BeijingTime.shortFormat(closeMs), "manner", TradePairing.closeManner(prompts, pos, lang),
-                    "from", BeijingTime.shortFormat(span.from()), "to", BeijingTime.shortFormat(span.to())))).append('\n');
+                    "time", SGT.shortFormat(closeMs), "manner", TradePairing.closeManner(prompts, pos, lang),
+                    "from", SGT.shortFormat(span.from()), "to", SGT.shortFormat(span.to())))).append('\n');
         }
         sb.append(prompts.get(lang, "debrief.label.roundWatches", Map.of("symbol", pos.getSymbol()))).append('\n')
                 .append(listOrNone(acted.watches(), lang));
@@ -344,7 +344,7 @@ public class DebriefMaterialAssembler {
         for (JsonNode action : MAPPER.readTree(d.getActionsJson())) {
             // 反手拆成两条腿，腿上没有时刻，用外层这条的。老行没记，按这一轮的 wake_time 算、不写出来
             long atMs = action.path("at").asLong(d.getWakeTime());
-            String at = action.has("at") ? BeijingTime.shortSeconds(atMs) + " " : "";
+            String at = action.has("at") ? SGT.shortSeconds(atMs) + " " : "";
             for (JsonNode leg : TradeActions.legs(action)) {
                 if (!leg.hasNonNull("tool")) {
                     continue;

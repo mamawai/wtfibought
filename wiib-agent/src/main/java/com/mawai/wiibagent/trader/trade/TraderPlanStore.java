@@ -9,6 +9,7 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
@@ -32,7 +33,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -57,6 +57,8 @@ public class TraderPlanStore {
     /** 覆盖/续立的修订留痕按 trader 主人语言写（trader.revise.*），与 TradeTools 的其余修订同源 */
     private final PromptCatalog prompts;
     private final TransactionTemplate transactionTemplate;
+    /** 对各档要看订单事实：按订单组查 sim 里的订单 */
+    private final SimTradeClient simTradeClient;
 
     /**
      * 改已有计划行的唯一入口：短事务里锁住这一行、重读、把本次变更合并进去再写回，写完把最新的行抄回调用方手里那份。
@@ -112,13 +114,15 @@ public class TraderPlanStore {
      * 市价单响应带仓位 id 直接绑上；限价挂单 id 为空，成交后对账补。
      * 同键还有 LIVE 旧计划＝唤醒中平掉后重开（了结要到下轮开头对账才发现）：旧计划先归档，
      * 新计划仓龄从头算、修订史不继承。
+     *
+     * @param simUserId 这个 trader 的 sim 子账户，查旧计划的订单用
      */
-    public void open(AiTraderPlan plan, Function<String, List<FuturesOrderResponse>> groupOrders, AgentLang lang) {
+    public void open(AiTraderPlan plan, long simUserId, AgentLang lang) {
         plan.setStatus(AiTraderPlan.STATUS_LIVE);
         AiTraderPlan old = liveFor(plan.getTraderId(), plan.getRoundNo(), plan.getSymbol(), plan.getSide());
         if (old != null) {
             // 旧计划的各档先按订单事实对一遍再归档，归档行里不留还标着挂着的档
-            syncEntries(old, groupOrders, new ArrayList<>(), lang);
+            syncEntries(old, simUserId, new ArrayList<>(), lang);
             archive(old, plan.getOpenedWakeTime() == null ? 0 : plan.getOpenedWakeTime());
             log.info("[TraderPlan] 同轮重开归档旧计划 traderId={} {} {}",
                     plan.getTraderId(), plan.getSymbol(), plan.getSide());
@@ -280,11 +284,12 @@ public class TraderPlanStore {
      * <li>没有结局：键上有仓＝限价成交，绑上报 Filled；还挂着单，原样活着；无仓无挂单＝挂单没了，报 Cancelled 归档。</li>
      * </ol>
      * 已平仓位懒取一次：持仓都活着的轮次一次都不查。
+     *
+     * @param simUserId 这个 trader 的 sim 子账户，查订单组用
      */
-    public Reconcile reconcile(long traderId, int roundNo, List<FuturesPositionDTO> positions,
+    public Reconcile reconcile(long traderId, int roundNo, long simUserId, List<FuturesPositionDTO> positions,
                                List<FuturesOrderResponse> pendingOrders,
                                Supplier<List<FuturesPositionDTO>> closedPositions,
-                               Function<String, List<FuturesOrderResponse>> groupOrders,
                                long wakeTime, AgentLang lang) {
         Map<String, FuturesPositionDTO> openByKey = new HashMap<>();
         positions.forEach(p -> openByKey.put(key(p.getSymbol(), p.getSide()), p));
@@ -311,7 +316,7 @@ public class TraderPlanStore {
                 continue;
             }
             // 分档计划先按订单事实同步各档；它还有没有挂着的档看同步结果，没有订单组的旧计划看键上有没有挂单
-            EntrySync sync = syncEntries(p, groupOrders, events, lang);
+            EntrySync sync = syncEntries(p, simUserId, events, lang);
             String k = key(p.getSymbol(), p.getSide());
             boolean hasPending = p.getOrderGroup() == null ? pendingKeys.contains(k) : !sync.pendingIds().isEmpty();
             FuturesPositionDTO open = openByKey.get(k);
@@ -388,15 +393,14 @@ public class TraderPlanStore {
      * 分不清的候选单都已成交或撤掉，不挡归档；还有活单、查询失败或订单在触发中，等下一轮。
      * 新定论的成交和撤单各加一条事件。没有订单组的旧计划、各档都已定论的计划不查
      */
-    private EntrySync syncEntries(AiTraderPlan plan, Function<String, List<FuturesOrderResponse>> groupOrders,
-                                  List<Event> events, AgentLang lang) {
+    private EntrySync syncEntries(AiTraderPlan plan, long simUserId, List<Event> events, AgentLang lang) {
         if (plan.getOrderGroup() == null || PlanEntry.read(plan).stream().noneMatch(TraderPlanStore::unsettled)) {
             return new EntrySync(false, Set.of(), false);
         }
         // 查订单在锁行事务外面
         List<FuturesOrderResponse> orders;
         try {
-            orders = groupOrders.apply(plan.getOrderGroup());
+            orders = simTradeClient.getGroupOrders(simUserId, plan.getOrderGroup());
         } catch (Exception e) {
             log.warn("[TraderPlan] 订单组查询失败 group={} msg={}", plan.getOrderGroup(), e.toString());
             return new EntrySync(true, Set.of(), false);
@@ -641,8 +645,7 @@ public class TraderPlanStore {
      * 把计划各档盖上 sim 订单的最新状态，给页面和手动单笔复盘看。只改传进来的这几份，不写库：新成交和撤单留给唤醒开头的对账去报。
      * 标着挂着的档，订单号不在 pendingIds 里了才去查它的订单组；撤掉的档没写原因的，按 lang 照对账的写法补上
      */
-    public void overlayEntries(List<AiTraderPlan> plans, Set<Long> pendingIds,
-                               Function<String, List<FuturesOrderResponse>> groupOrders, AgentLang lang) {
+    public void overlayEntries(List<AiTraderPlan> plans, Set<Long> pendingIds, long simUserId, AgentLang lang) {
         for (AiTraderPlan plan : plans) {
             List<PlanEntry> entries = PlanEntry.read(plan);
             List<PlanEntry> gone = entries.stream()
@@ -652,7 +655,7 @@ public class TraderPlanStore {
                 continue;
             }
             Map<Long, FuturesOrderResponse> orderById = new HashMap<>();
-            groupOrders.apply(plan.getOrderGroup()).forEach(o -> orderById.put(o.getOrderId(), o));
+            simTradeClient.getGroupOrders(simUserId, plan.getOrderGroup()).forEach(o -> orderById.put(o.getOrderId(), o));
             for (PlanEntry e : gone) {
                 FuturesOrderResponse order = orderById.get(e.getOrderId());
                 // 查不到的、还在触发中的照旧显示挂着

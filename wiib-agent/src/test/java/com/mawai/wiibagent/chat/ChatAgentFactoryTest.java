@@ -62,7 +62,7 @@ class ChatAgentFactoryTest {
                 mock(SessionTraderLocator.class), mock(WorkbenchRunRegistry.class),
                 ChatTestEndpoints.childRuns(mock(ChatContextStore.class)),
                 new ApprovalRegistry(), ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                12, "X");
+                12);
     }
 
     /** worker 真跑一次（阻塞调用），抓它挂给模型的那个 Prompt */
@@ -256,7 +256,7 @@ class ChatAgentFactoryTest {
         String withSearch = factory.mainInstruction(AgentLang.ZH, true);
         String withoutSearch = factory.mainInstruction(AgentLang.ZH, false);
 
-        assertThat(withSearch).contains("用你的联网搜索").contains("[X]");
+        assertThat(withSearch).contains("用你的联网搜索").contains("[Web]");
         assertThat(withoutSearch).doesNotContain("用你的联网搜索");
         assertThat(withoutSearch).contains("没有联网检索能力");
         // 其余原则两版共有：拼装只换新闻那一条，别的不许跟着丢

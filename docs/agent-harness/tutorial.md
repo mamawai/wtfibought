@@ -14,7 +14,7 @@
 
 1. **装置之间只经 PostgreSQL 咬合**。没有任何一个直接调用另一个——chat 想知道 trader 干了什么，读的是 trader 自己写下的表。
 2. **选型只有一条准则**：固定步骤写死成代码，开放决策才交给模型循环。同一条准则也管形态内部——chat 一轮的**骨架**（读历史 → 主 agent 跑 → 落库）是几行普通 Java（`ChatTurnRunner`），长活不在轮里等、派成后台子运行（`ChildRunRegistry`）；取什么数、派不派子 agent 这类**开放决策**全在主 agent 那一个 `ReactLoop` 里。
-3. **模型来源两条轨**：面向用户的全部 BYOK（用户自带 key，AES-GCM 加密存库）；平台自己只剩 `newsTranslation` 一个功能位（外加可空备用位）买单（见 `runtime/AiAgentRuntime`）——行为分析已在 2026-08 切到用户自己的 key。
+3. **模型来源两条轨**：面向用户的全部 BYOK（用户自带 key，AES-GCM 加密存库）；平台自己只剩 `newsTranslation` 一个功能位（外加可空备用位）买单（见 `runtime/AiAgentRuntimeManager`）——行为分析已在 2026-08 切到用户自己的 key。
 
 ### 六处装置速查
 

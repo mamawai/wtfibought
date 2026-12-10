@@ -2,6 +2,7 @@ package com.mawai.wiibagent.agy;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,7 +78,7 @@ class AgyRunnerRealRunTest {
 
     private AgyRunner.Job job(String workspace, int limit, boolean webSearch) {
         return new AgyRunner.Job(1L, workspace, MODEL, SYSTEM, webSearch, List.of(ToolCallbacks.from(tools)),
-                new AgyRun.Budget(limit, "NOT EXECUTED: the model-call limit for this run was reached.",
+                new ModelCallLimiter(limit, "NOT EXECUTED: the model-call limit for this run was reached.",
                         "(System notice: the tool budget is used up - give your final answer now and call no more tools.)"),
                 "(built-in tool: the result went to the model only)");
     }

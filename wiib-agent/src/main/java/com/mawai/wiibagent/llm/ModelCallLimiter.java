@@ -13,7 +13,7 @@ import java.util.List;
  * 倒数第二次（最后一次能执行工具）的回执末尾贴一句预算已尽，让模型下一次调用直接收尾，
  * 而不是撞上限硬切、这轮连结论块都没有。
  * <p>
- * 三个纯函数，不持有任何状态：计数在 {@link ReactLoop} 手里，"这次是第几次调用"由它判、由它决定调哪个。
+ * 几个纯函数，不持有任何状态：计数在调用方手里（{@link ReactLoop}，agy 那条路是 AgyRun），"这次是第几次调用"由它判、由它决定调哪个。
  */
 @Slf4j
 public class ModelCallLimiter {
@@ -34,6 +34,11 @@ public class ModelCallLimiter {
     /** 本轮模型调用上限 */
     public int limit() {
         return runLimit;
+    }
+
+    /** 占位回执正文：这次调用没执行 */
+    public String notExecuted() {
+        return notExecuted;
     }
 
     /**
@@ -59,7 +64,12 @@ public class ModelCallLimiter {
         List<ToolResponseMessage.ToolResponse> list = new ArrayList<>(responses.getResponses());
         ToolResponseMessage.ToolResponse tail = list.getLast();
         list.set(list.size() - 1, new ToolResponseMessage.ToolResponse(
-                tail.id(), tail.name(), tail.responseData() + "\n\n" + lastCall));
+                tail.id(), tail.name(), withLastCallNotice(tail.responseData())));
         return ToolResponseMessage.builder().responses(list).build();
+    }
+
+    /** 一条回执正文的末尾贴上预算收尾提示 */
+    public String withLastCallNotice(String result) {
+        return result + "\n\n" + lastCall;
     }
 }

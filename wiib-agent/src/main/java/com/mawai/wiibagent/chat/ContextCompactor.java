@@ -63,7 +63,7 @@ public class ContextCompactor {
         } catch (RuntimeException e) {
             log.warn("[Compact] 整理请求失败，去掉原始内容、截短工具回执再试一次 messages={}", history.size(), e);
             try {
-                summary = cancelled(cancel) ? Optional.empty() : summarize(leaves, slim(request), cancel);
+                summary = cancel.isDone() ? Optional.empty() : summarize(leaves, slim(request), cancel);
             } catch (RuntimeException again) {
                 log.warn("[Compact] 精简后还是失败，沿用原历史 messages={}", history.size(), again);
                 return Optional.empty();
@@ -95,7 +95,7 @@ public class ContextCompactor {
                     }
                 })
                 .blockLast();
-        if (cancelled(cancel)) {
+        if (cancel.isDone()) {
             return Optional.empty();
         }
         if (toolCalls.get() || text.toString().isBlank()) {
@@ -142,9 +142,5 @@ public class ContextCompactor {
 
     private static String clip(String text) {
         return text.length() <= SLIM_TOOL_RESULT_CHARS ? text : text.substring(0, SLIM_TOOL_RESULT_CHARS) + "…";
-    }
-
-    private static boolean cancelled(CompletableFuture<Void> cancel) {
-        return cancel != null && cancel.isDone();
     }
 }

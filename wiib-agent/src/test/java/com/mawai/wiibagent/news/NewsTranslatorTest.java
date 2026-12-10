@@ -2,7 +2,7 @@ package com.mawai.wiibagent.news;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.news.NewsTranslator.Translated;
-import com.mawai.wiibagent.runtime.AiAgentRuntime.NamedModel;
+import com.mawai.wiibagent.runtime.AiAgentRuntimeManager.NamedModel;
 import com.mawai.wiibquant.mapper.NewsEventMapper.Untranslated;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;

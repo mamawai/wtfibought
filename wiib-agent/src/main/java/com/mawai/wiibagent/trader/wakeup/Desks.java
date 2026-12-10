@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BooleanSupplier;
 import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 
@@ -23,6 +22,7 @@ import java.util.function.Predicate;
  * "起新轮的口"关没关在 desk 锁里判：一轮要么在出持有名单之前登记上（被数进去），要么被拒（交还新实例）
  */
 @Component
+@SuppressWarnings("SynchronizationOnLocalVariableOrMethodParameter")
 public class Desks {
 
     /** 整盘轮在 {@link Desk#rounds} 里的键；单币轮的键是币码 */
@@ -55,13 +55,6 @@ public class Desks {
         }
     }
 
-    /** 停着的事：例行边界（只留最近一根）和触发 */
-    record Parked(Long routine, List<WakeTrigger> triggers) {
-        boolean isEmpty() {
-            return routine == null && triggers.isEmpty();
-        }
-    }
-
     /** 一个 trader 的现场。读写都锁这个对象 */
     private static final class Desk {
         /** 正在跑的轮，整盘轮至多一轮，每个币的单币轮至多一轮 */
@@ -77,8 +70,9 @@ public class Desks {
         /** 旧实例上：我还持有，跑完要放手 */
         boolean heldHere;
 
-        Parked takeParked() {
-            Parked out = new Parked(parkedRoutine, List.copyOf(parked));
+        /** 取出停着的事：例行边界和触发 */
+        WakeRound.Arrivals takeParked() {
+            WakeRound.Arrivals out = new WakeRound.Arrivals(List.copyOf(parked), parkedRoutine);
             parked.clear();
             parkedRoutine = null;
             return out;
@@ -93,13 +87,19 @@ public class Desks {
     }
 
     private final Map<Long, Desk> desks = new ConcurrentHashMap<>();
+    /** 起新轮的口：调度器开关，这里在 desk 锁里读 */
+    private volatile boolean open;
 
     private Desk desk(long traderId) {
         return desks.computeIfAbsent(traderId, _ -> new Desk());
     }
 
+    void setOpen(boolean open) {
+        this.open = open;
+    }
+
     /** 例行到点：旧实例持有 → 转；占着 → 不发；有整盘轮在跑 → 插进去；没有就登记一轮整盘的（口关着不登记） */
-    Placement routine(long traderId, WakeScope book, long boundary, BooleanSupplier open, long now) {
+    Placement routine(long traderId, WakeScope book, long boundary, long now) {
         Desk d = desk(traderId);
         synchronized (d) {
             if (d.heldByOld) {
@@ -113,7 +113,7 @@ public class Desks {
                 running.offerRoutine(boundary);
                 return Placement.of(Place.TAKEN);
             }
-            return register(d, book, open, now);
+            return register(d, book, now);
         }
     }
 
@@ -121,8 +121,7 @@ public class Desks {
      * 一条触发：旧实例持有 → 转；占着 → 停着；有能接的轮（这个币的单币轮，没有就整盘轮）→ 插进去；
      * told 说别的轮已经告诉过模型 → 跳过；都不是就登记一轮（口关着不登记）
      */
-    Placement trigger(long traderId, WakeScope scope, WakeTrigger trigger, BooleanSupplier open,
-                      Predicate<WakeTrigger> told, long now) {
+    Placement trigger(long traderId, WakeScope scope, WakeTrigger trigger, Predicate<WakeTrigger> told, long now) {
         Desk d = desk(traderId);
         synchronized (d) {
             if (d.heldByOld) {
@@ -140,36 +139,36 @@ public class Desks {
             if (told.test(trigger)) {
                 return Placement.of(Place.SKIPPED);
             }
-            return register(d, scope, open, now);
+            return register(d, scope, now);
         }
     }
 
     /** 手动唤醒：被持有、被占着、已有整盘轮在跑、口关着都挡；不挡就登记一轮整盘的 */
-    Placement manual(long traderId, WakeScope book, BooleanSupplier open, long now) {
+    Placement manual(long traderId, WakeScope book, long now) {
         Desk d = desk(traderId);
         synchronized (d) {
-            if (manualBlocked(d, open)) {
+            if (manualBlocked(d)) {
                 return Placement.of(Place.BUSY);
             }
-            return register(d, book, open, now);
+            return register(d, book, now);
         }
     }
 
     /** 手动唤醒会不会被挡（只看不登记） */
-    boolean manualBlocked(long traderId, BooleanSupplier open) {
+    boolean manualBlocked(long traderId) {
         Desk d = desk(traderId);
         synchronized (d) {
-            return manualBlocked(d, open);
+            return manualBlocked(d);
         }
     }
 
-    private static boolean manualBlocked(Desk d, BooleanSupplier open) {
-        return d.heldByOld || d.occupied || d.rounds.containsKey(BOOK) || !open.getAsBoolean();
+    private boolean manualBlocked(Desk d) {
+        return d.heldByOld || d.occupied || d.rounds.containsKey(BOOK) || !open;
     }
 
     /** 登记一轮。调用方已经锁着 desk */
-    private Placement register(Desk d, WakeScope scope, BooleanSupplier open, long now) {
-        if (!open.getAsBoolean()) {
+    private Placement register(Desk d, WakeScope scope, long now) {
+        if (!open) {
             return Placement.of(Place.CLOSED);
         }
         String key = scope.single() ? scope.symbol() : BOOK;
@@ -385,16 +384,16 @@ public class Desks {
      * 旧实例交还来的：还被持有、或者口还关着（接手还没开口）就停着；被占着的触发停着、例行不发。
      * 停着或丢了返回 true；返回 false 调用方按平时分发
      */
-    boolean parkHandedBack(long traderId, Arrival arrival, BooleanSupplier open) {
+    boolean parkHandedBack(long traderId, Arrival arrival) {
         Desk d = desk(traderId);
         synchronized (d) {
             if (d.occupied) {
-                if (arrival instanceof Arrival.Trigger t) {
-                    d.parked.add(t.trigger());
+                if (arrival instanceof Arrival.Trigger(WakeTrigger trigger)) {
+                    d.parked.add(trigger);
                 }
                 return true;
             }
-            if (d.heldByOld || !open.getAsBoolean()) {
+            if (d.heldByOld || !open) {
                 d.park(arrival);
                 return true;
             }
@@ -403,7 +402,7 @@ public class Desks {
     }
 
     /** 旧实例放手了：清掉持有标记，取出停着的；本来就不被持有返回 null */
-    Parked releaseFromOld(long traderId) {
+    WakeRound.Arrivals releaseFromOld(long traderId) {
         Desk d = desks.get(traderId);
         if (d == null) {
             return null;
@@ -418,12 +417,12 @@ public class Desks {
     }
 
     /** 开口时：没被持有也没被占着、却停着东西的（口关着时交还来的），取出来 */
-    Map<Long, Parked> drainParked() {
-        Map<Long, Parked> out = new HashMap<>();
+    Map<Long, WakeRound.Arrivals> drainParked() {
+        Map<Long, WakeRound.Arrivals> out = new HashMap<>();
         desks.forEach((id, d) -> {
             synchronized (d) {
                 if (!d.heldByOld && !d.occupied) {
-                    Parked p = d.takeParked();
+                    WakeRound.Arrivals p = d.takeParked();
                     if (!p.isEmpty()) {
                         out.put(id, p);
                     }

@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.news;
 
-import com.mawai.wiibagent.runtime.AiAgentRuntime;
 import com.mawai.wiibagent.runtime.AiAgentRuntimeManager;
 import com.mawai.wiibcommon.handover.Paced;
 import com.mawai.wiibquant.external.blockbeats.BlockBeatsNewsClient;
@@ -129,18 +128,18 @@ public class NewsEventCollector {
         if (pending.isEmpty()) {
             return;
         }
-        AiAgentRuntime runtime;
+        List<AiAgentRuntimeManager.NamedModel> models;
         try {
-            runtime = runtimeManager.current();
+            models = runtimeManager.newsTranslation();
         } catch (Exception e) {
             log.warn("[NewsCollect] 翻译模型取不到（{}），{} 条先存中文待译", e.getMessage(), pending.size());
             return;
         }
-        if (runtime.newsTranslation().isEmpty()) {
+        if (models.isEmpty()) {
             log.info("[NewsCollect] 快讯翻译没选 LLM，{} 条先存中文", pending.size());
             return;
         }
-        Map<Long, NewsTranslator.Translated> translated = translator.translate(runtime.newsTranslation(), pending);
+        Map<Long, NewsTranslator.Translated> translated = translator.translate(models, pending);
         int withText = 0;
         for (Map.Entry<Long, NewsTranslator.Translated> e : translated.entrySet()) {
             NewsTranslator.Translated t = e.getValue();

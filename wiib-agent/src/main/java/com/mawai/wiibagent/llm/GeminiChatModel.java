@@ -54,11 +54,11 @@ public class GeminiChatModel extends SseChatModel<GeminiChatModel.State> {
 
     private static final Duration LIST_TIMEOUT = Duration.ofSeconds(30);
 
-    public GeminiChatModel(String apiKey, String baseUrl, String model, Double temperature,
+    public GeminiChatModel(String apiKey, String baseUrl, String model,
                            String reasoningEffort, ToolCallingManager toolCallingManager, boolean webSearch,
                            Duration callTimeout) {
         super("Gemini", OpenAiBaseUrl.strip(baseUrl, "/v1beta"), Map.of("x-goog-api-key", apiKey),
-                model, temperature, reasoningEffort, toolCallingManager, webSearch, callTimeout);
+                model, reasoningEffort, toolCallingManager, webSearch, callTimeout);
     }
 
     /** 模型清单：GET /v1beta/models → models[].name（形如 models/gemini-xxx，去掉前缀）；pageSize 给上限一页拿完 */
@@ -96,10 +96,6 @@ public class GeminiChatModel extends SseChatModel<GeminiChatModel.State> {
         ChatOptions options = prompt.getOptions();
 
         ObjectNode generation = MAPPER.createObjectNode();
-        Double temp = effectiveTemperature(prompt);
-        if (temp != null) {
-            generation.put("temperature", temp);
-        }
         // 思考期间上游一个帧都不发，首帧要等想完才来；带 includeThoughts 让它边想边吐思考摘要帧，
         // SSE 的首帧/帧间隔超时才不会把长思考当挂死。摘要帧 toFrames 里直接跳过，不进正文也不回传
         ObjectNode thinking = MAPPER.createObjectNode();

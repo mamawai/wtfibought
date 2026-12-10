@@ -2,6 +2,7 @@ package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibagent.chat.gate.TraderPickRegistry;
 import com.mawai.wiibagent.chat.tools.TraderLocator.Located;
+import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -30,7 +31,7 @@ class SessionTraderLocatorTest {
 
     private static final long ME = 1L;
     private static final String SESSION = "wb-1-x";
-    private static final ToolContext CTX = new ToolContext(Map.of(ToolRunContext.SESSION_KEY, SESSION));
+    private static final ToolContext CTX = new ToolContext(Map.of(ReactLoop.SESSION_KEY, SESSION));
 
     private final TraderService traderService = mock(TraderService.class);
     private final TraderChatService chat = mock(TraderChatService.class);

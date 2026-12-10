@@ -12,10 +12,10 @@ import java.util.function.Supplier;
 public final class WakeRound {
 
     /**
-     * 这一轮进行中到来的事。
+     * 一批到来的事：一轮进行中插进来的，或者现场里停着等分发的。
      *
      * @param triggers        几条触发，按到来的先后
-     * @param routineBoundary 到点的那根例行边界；没有为 null
+     * @param routineBoundary 到点的那根例行边界（停着的只留最近一根）；没有为 null
      */
     public record Arrivals(List<WakeTrigger> triggers, Long routineBoundary) {
         public boolean isEmpty() {

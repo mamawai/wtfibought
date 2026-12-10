@@ -51,7 +51,7 @@ public class DerivativesToolkit {
             }
             for (JsonNode pt : pts) {
                 ObjectNode row = rows.computeIfAbsent(pt.get("timestamp").asLong(),
-                        ts -> MAPPER.createObjectNode().put("time", BeijingTime.format(ts)));
+                        ts -> MAPPER.createObjectNode().put("time", SGT.format(ts)));
                 switch (kind) {
                     case OPEN_INTEREST -> {
                         put(row, "oi", pt, "sumOpenInterest");

@@ -77,7 +77,7 @@ class ChatCancelTest {
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class),
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), mock(TraderChatService.class),
                 mock(SessionTraderLocator.class), mock(WorkbenchRunRegistry.class), childRuns, registry,
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, LIMIT, "X")
+                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, LIMIT)
                 .leavesFor(eps, AgentLang.ZH);
     }
 

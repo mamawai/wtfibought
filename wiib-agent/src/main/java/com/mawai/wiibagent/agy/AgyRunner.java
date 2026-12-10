@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.agy;
 
 import com.mawai.wiibagent.llm.BoundedRuns;
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,8 +26,6 @@ import java.util.function.Supplier;
 @Component
 public class AgyRunner {
 
-    /** custom agent 的名字，也是工作目录里那个 agent 文件的名字 */
-    private static final String AGENT = "wiib-trader";
     /** agy 自带的联网搜索 */
     private static final String SEARCH_TOOL = "search_web";
     /** 一条消息最多装多少字节。agy 把单条消息里超过约 19 万字节的部分从尾部截掉，这里留了余量 */
@@ -54,10 +53,11 @@ public class AgyRunner {
      * @param model         agy 的模型名，自带思考档位
      * @param webSearch     许不许用 agy 自带的联网搜索
      * @param tools         经 MCP 给它的工具
+     * @param limiter       模型调用预算，和 ReactLoop 那条路用的是同一种
      * @param builtinResult agy 自带的工具做完时记进过程的那句话：它的结果只给模型，我们拿不到
      */
     public record Job(long userId, String workspace, String model, String systemPrompt, boolean webSearch,
-                      List<ToolCallback> tools, AgyRun.Budget budget, String builtinResult) {
+                      List<ToolCallback> tools, ModelCallLimiter limiter, String builtinResult) {
     }
 
     /** 一段答完问一次：返回下一段的话，空就结束 */
@@ -169,7 +169,7 @@ public class AgyRunner {
      */
     public String ask(long userId, String workspace, String model, String systemPrompt, String question, Meter usage,
                       String label, long deadline) throws Exception {
-        AgyLaunch launch = new AgyLaunch(userId, root.resolve(workspace), AGENT, model, systemPrompt, List.of(), null);
+        AgyLaunch launch = new AgyLaunch(userId, root.resolve(workspace), model, systemPrompt, List.of(), null);
         AgySession.Listener listener = new AgySession.Listener() {
             @Override
             public void modelCallDone(AgySession.Usage done) {
@@ -222,7 +222,7 @@ public class AgyRunner {
             this.job = job;
             this.trace = trace;
             this.inbox = inbox;
-            this.run = runs.open(job.tools(), job.budget(), this);
+            this.run = runs.open(job.tools(), job.limiter(), this);
         }
 
         /**
@@ -234,10 +234,10 @@ public class AgyRunner {
          * @param deadline 截止的墙钟时刻
          */
         public List<String> run(String label, String opening, Stages stages, long deadline, Duration stopWait) throws Exception {
-            AgyLaunch launch = new AgyLaunch(job.userId(), root.resolve(job.workspace()), AGENT, job.model(), job.systemPrompt(),
+            AgyLaunch launch = new AgyLaunch(job.userId(), root.resolve(job.workspace()), job.model(), job.systemPrompt(),
                     job.webSearch() ? List.of(SEARCH_TOOL) : List.of(), run);
             return bounded.run(label, stop -> session.run(launch, opening, reply -> {
-                Optional<String> next = stages.next(reply, run.modelCalls() >= job.budget().limit() - 1);
+                Optional<String> next = stages.next(reply, run.modelCalls() >= job.limiter().limit() - 1);
                 next.ifPresent(trace::stage);
                 return next;
             }, this, stop), deadline, stopWait);
@@ -263,7 +263,7 @@ public class AgyRunner {
          */
         @Override
         public List<String> beforeModelCall(int number) {
-            List<String> arrived = number >= job.budget().limit() ? List.of() : inbox.get();
+            List<String> arrived = number >= job.limiter().limit() ? List.of() : inbox.get();
             synchronized (this) {
                 arrived.forEach(trace::stage);
                 if (usage.calls() == number - 1) {

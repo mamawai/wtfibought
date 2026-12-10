@@ -74,11 +74,6 @@ public class CaseFileBuilder {
         public boolean win() {
             return net() != null && net().signum() > 0;
         }
-
-        /** 持仓期间那几项路径事实 */
-        public Held held() {
-            return Held.of(path, plan);
-        }
     }
 
     /**

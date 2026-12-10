@@ -119,7 +119,7 @@ public class DeepAnalysisService {
     }
 
     /** Judge 裁决：综合数据+双方论据产研判；调用失败、空响应、解析不了都直接抛 */
-    public QuantDeepAnalysis judge(ChatModel model, String symbol, long closeTime, String triggerSource,
+    public QuantDeepAnalysis judge(ChatModel model, String symbol, long closeTime,
                                    String newsContext, String bullArgument, String bearArgument,
                                    AgentLang lang) {
         String prompt = prompts.get(lang, "chat.deepAnalysis.judgePrompt", Map.of(
@@ -132,12 +132,11 @@ public class DeepAnalysisService {
             throw new IllegalStateException("Judge 空响应 symbol=" + symbol);
         }
         DeepAnalysisResponse parsed = JUDGE_CONVERTER.convert(JsonUtils.extractJson(response));
-        return toEntity(symbol, closeTime, triggerSource, newsContext, bullArgument, bearArgument, parsed);
+        return toEntity(symbol, closeTime, newsContext, bullArgument, bearArgument, parsed);
     }
 
-    public Long persist(QuantDeepAnalysis analysis) {
+    public void persist(QuantDeepAnalysis analysis) {
         mapper.insert(analysis);
-        return analysis.getId();
     }
 
     /** 数据上下文：实时微结构 + 期权IV + 新闻；重对象来自共享组装（60s 缓存）。 */
@@ -156,7 +155,7 @@ public class DeepAnalysisService {
                 "micro", micro, "iv", iv, "news", newsContext));
     }
 
-    private QuantDeepAnalysis toEntity(String symbol, long closeTime, String triggerSource,
+    private QuantDeepAnalysis toEntity(String symbol, long closeTime,
                                        String newsContext, String bull, String bear, DeepAnalysisResponse r) {
         // 情景分布归一化到 100
         ObjectNode scenarios = getScenarios(r);
@@ -164,7 +163,8 @@ public class DeepAnalysisService {
         QuantDeepAnalysis entity = new QuantDeepAnalysis();
         entity.setSymbol(symbol);
         entity.setCloseTime(closeTime);
-        entity.setTriggerSource(triggerSource);
+        // 深研判现在只由对话里的工具发起
+        entity.setTriggerSource("chat");
         entity.setNarrative(r.narrative());
         entity.setScenariosJson(MAPPER.writeValueAsString(scenarios));
         entity.setNoDirection(Boolean.TRUE.equals(r.noDirection()));

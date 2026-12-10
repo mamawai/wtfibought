@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.TradeEvent;
@@ -47,7 +47,7 @@ class TriggerText {
 
     /** 一条触发的一句话：警报报振幅/方向/现价，事件报币/方向/量/价，盯盘命中报条件与命中价和备注，权益回落报现在多少、最高到过多少、回落百分之几，都带自己的时刻 */
     String line(WakeTrigger t, AgentLang lang) {
-        String time = BeijingTime.shortFormat(t.triggeredAt());
+        String time = SGT.shortFormat(t.triggeredAt());
         return switch (t) {
             case AlertTrigger a -> prompts.get(lang, "trader.wake.alertHeader", Map.of(
                     "time", time,
@@ -60,7 +60,7 @@ class TriggerText {
                     "detail", eventDetail(e.event(), lang)));
             // 盯盘条件的时刻带年份，和它条件里的时刻、账户块的 nowSingapore 同一种写法
             case WatchTrigger w -> prompts.get(lang, "trader.wake.watchHeader", Map.of(
-                    "time", BeijingTime.format(w.triggeredAt()),
+                    "time", SGT.format(w.triggeredAt()),
                     "detail", WatchText.detail(w.watch(), w.price(), prompts, lang) + WatchText.falsifyTag(w.watch(), prompts, lang),
                     "note", WatchText.note(w.watch(), prompts, lang)));
             case EquityDropTrigger d -> prompts.get(lang, "trader.wake.equityDropHeader", equityDropFacts(d));
@@ -74,10 +74,10 @@ class TriggerText {
 
     private static Map<String, Object> equityDropFacts(EquityDropTrigger d) {
         return Map.of(
-                "time", BeijingTime.shortFormat(d.triggeredAt()),
+                "time", SGT.shortFormat(d.triggeredAt()),
                 "equity", WatchText.num(d.equity().setScale(2, RoundingMode.HALF_UP)),
                 "peak", WatchText.num(d.peak().setScale(2, RoundingMode.HALF_UP)),
-                "peakTime", BeijingTime.shortFormat(d.peakAt()),
+                "peakTime", SGT.shortFormat(d.peakAt()),
                 "drop", d.dropPct().stripTrailingZeros().toPlainString(),
                 "threshold", d.thresholdPct().stripTrailingZeros().toPlainString());
     }
@@ -122,7 +122,7 @@ class TriggerText {
     /** 整盘轮进行中例行到点了，插进对话的那段 */
     String routineDue(AiTrader trader, long boundary, AgentLang lang) {
         return prompts.get(lang, "trader.wake.interject.routine", Map.of(
-                "interval", trader.getIntervalCode(), "time", BeijingTime.shortFormat(boundary)));
+                "interval", trader.getIntervalCode(), "time", SGT.shortFormat(boundary)));
     }
 
     /** 止损或强平把它叫醒的：这个币的仓位已经没了 */
@@ -177,7 +177,7 @@ class TriggerText {
         }
         String lastWake = lastWakeTime == null ? prompts.get(lang, "trader.wake.alertNoWake")
                 : prompts.get(lang, "trader.wake.alertWakeAt", Map.of(
-                        "time", BeijingTime.shortFormat(lastWakeTime),
+                        "time", SGT.shortFormat(lastWakeTime),
                         "minutes", Math.max(1, (triggeredAt - lastWakeTime) / 60_000)));
         return symbol == null
                 ? prompts.get(lang, "trader.wake.alertLastWake", Map.of("lastWake", lastWake, "minutes", toNextMin))

@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.support.ToolCallbacks;
@@ -35,10 +36,10 @@ class AgyWorkspaceTest {
     Path workspace;
 
     private final AgyRun run = new AgyRuns().open(List.of(ToolCallbacks.from(new TwoTools())),
-            new AgyRun.Budget(16, "NOT-EXECUTED", "LAST-CALL"), null);
+            new ModelCallLimiter(16, "NOT-EXECUTED", "LAST-CALL"), null);
 
     private AgyLaunch launch(List<String> builtinTools, AgyRun run) {
-        return new AgyLaunch(1L, workspace, "wiib-trader", "gemini-4-neon-high", "第一行\n第二行", builtinTools, run);
+        return new AgyLaunch(1L, workspace, "gemini-4-neon-high", "第一行\n第二行", builtinTools, run);
     }
 
     private JsonNode json(String file) throws Exception {

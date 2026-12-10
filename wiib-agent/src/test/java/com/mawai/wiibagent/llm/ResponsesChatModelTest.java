@@ -105,7 +105,7 @@ class ResponsesChatModelTest {
 
     private ResponsesChatModel model(boolean webSearch, Duration callTimeout) {
         return new ResponsesChatModel("key", "http://127.0.0.1:" + server.getAddress().getPort(),
-                "grok-test", null, null, mock(ToolCallingManager.class), webSearch, callTimeout);
+                "grok-test", null, mock(ToolCallingManager.class), webSearch, callTimeout);
     }
 
     /** 主 agent 那样的调用方：本次调用允许服务端搜索（经 toolContext 捎给模型） */
@@ -161,7 +161,7 @@ class ResponsesChatModelTest {
         model().call(new Prompt("问题"));
         assertThat(MAPPER.readTree(lastRequestBody).has("include")).isFalse();
 
-        new ResponsesChatModel("key", "http://127.0.0.1:" + server.getAddress().getPort(), "grok-test", null, "none",
+        new ResponsesChatModel("key", "http://127.0.0.1:" + server.getAddress().getPort(), "grok-test", "none",
                 mock(ToolCallingManager.class), false, ByokModelBuilder.CALL_TIMEOUT).call(new Prompt("问题"));
         assertThat(MAPPER.readTree(lastRequestBody).has("include")).isFalse();
     }
@@ -266,7 +266,7 @@ class ResponsesChatModelTest {
                 .inputSchema("{\"type\":\"object\",\"properties\":{\"qty\":{\"type\":\"number\",\"minimum\":0.010}},"
                         + "\"required\":[\"qty\"],\"additionalProperties\":false}").build()));
         ResponsesChatModel m = new ResponsesChatModel("key", "http://127.0.0.1:" + server.getAddress().getPort(),
-                "grok-test", 0.30, "medium", tcm, true, ByokModelBuilder.CALL_TIMEOUT);
+                "grok-test", "medium", tcm, true, ByokModelBuilder.CALL_TIMEOUT);
         String items = """
                 [{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA/+=="},
                  {"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_price","arguments":"{\\"qty\\":0.010}","status":"completed","extra":null,"score":0.50}]""";
@@ -284,7 +284,7 @@ class ResponsesChatModelTest {
                 plain, result0, new UserMessage("再问"), new SystemMessage("【摘要】第1段"), inLoop, result1),
                 allowWebSearch(m)));
 
-        assertThat(lastRequestBody).isEqualTo("{\"model\":\"grok-test\",\"temperature\":0.3,\"reasoning\":{\"effort\":\"medium\"},"
+        assertThat(lastRequestBody).isEqualTo("{\"model\":\"grok-test\",\"reasoning\":{\"effort\":\"medium\"},"
                 + "\"include\":[\"reasoning.encrypted_content\"],\"store\":false,\"stream\":true,"
                 + "\"instructions\":\"你是助手\\n\\n【摘要】第1段\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\","
                 + "\"text\":\"问题 📈 \\\"引号\\\" \\\\ /\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\","

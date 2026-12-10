@@ -2,7 +2,7 @@ package com.mawai.wiibagent.trader.prompt;
 
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibquant.mapper.EconCalendarMapper;
 import lombok.RequiredArgsConstructor;
@@ -59,7 +59,7 @@ public class EconCalendarAssembler {
 
     /** 新加坡时间当天 24:00 */
     static long endOfDay(long nowMs) {
-        return BeijingTime.dayStart(nowMs) + 86_400_000L;
+        return SGT.dayStart(nowMs) + 86_400_000L;
     }
 
     /** @param justPublished 刚公布段：数字型事件（有预测或前值）到点了实际值还没到，明写"暂缺"，别让模型当成讲话类 */
@@ -71,7 +71,7 @@ public class EconCalendarAssembler {
         sb.append(prompts.get(lang, labelKey)).append('\n');
         for (EconCalendarMapper.Row r : rows) {
             boolean numeric = r.getForecast() != null || r.getPrevious() != null;
-            sb.append("- ").append(BeijingTime.shortFormat(r.getEventTime()))
+            sb.append("- ").append(SGT.shortFormat(r.getEventTime()))
                     .append(' ').append(r.getTitle());
             if (r.getActual() != null) {
                 sb.append(' ').append(prompts.get(lang, "trader.calendar.actual")).append(r.getActual());

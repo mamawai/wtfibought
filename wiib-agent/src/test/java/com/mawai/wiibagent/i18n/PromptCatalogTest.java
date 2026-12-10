@@ -30,9 +30,9 @@ class PromptCatalogTest {
         // 英文缺 key 会静默回落中文，看 get 有没有返回是查不出漏翻译的：两边一字不差才是没翻
         for (String key : List.of("behavior.system", "behavior.intro",
                 "behavior.section.user-profile", "behavior.section.futures-stats")) {
-            assertThat(production.find(AgentLang.EN, key))
+            assertThat(production.bundle.find(AgentLang.EN, key))
                     .as("英文词表缺 %s，回落成中文了", key)
-                    .isNotEqualTo(production.find(AgentLang.ZH, key));
+                    .isNotEqualTo(production.bundle.find(AgentLang.ZH, key));
         }
     }
 
@@ -60,9 +60,9 @@ class PromptCatalogTest {
         states.add(null);
         for (String state : states) {
             String key = "trader.label.marketState." + CaseFileRenderer.marketKey(state);
-            assertThat(production.find(AgentLang.ZH, key)).as(key).isNotBlank();
-            assertThat(production.find(AgentLang.EN, key)).as("英文词表缺 %s，回落成中文了", key)
-                    .isNotEqualTo(production.find(AgentLang.ZH, key));
+            assertThat(production.bundle.find(AgentLang.ZH, key)).as(key).isNotBlank();
+            assertThat(production.bundle.find(AgentLang.EN, key)).as("英文词表缺 %s，回落成中文了", key)
+                    .isNotEqualTo(production.bundle.find(AgentLang.ZH, key));
         }
     }
 }

@@ -94,8 +94,8 @@ class WakeBriefing {
         return gate.exclusive(() -> {
             List<FuturesPositionDTO> positions = simTradeClient.getAllPositions(trader.getSimUserId());
             List<FuturesOrderResponse> pendingOrders = simTradeClient.getPendingOrders(trader.getSimUserId(), null);
-            TraderPlanStore.Reconcile reconcile = planStore.reconcile(trader.getId(), trader.getRoundNo(), positions,
-                    pendingOrders, closed, group -> simTradeClient.getGroupOrders(trader.getSimUserId(), group), wakeTime, lang);
+            TraderPlanStore.Reconcile reconcile = planStore.reconcile(trader.getId(), trader.getRoundNo(),
+                    trader.getSimUserId(), positions, pendingOrders, closed, wakeTime, lang);
             unreported.add(trader.getId(), wakeObservation.planEvents(reconcile.events(), lang));
             return new Ledger(positions, pendingOrders, reconcile.live(), closed, gate.lastNo());
         });

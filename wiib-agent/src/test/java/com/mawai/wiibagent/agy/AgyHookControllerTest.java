@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,7 +43,7 @@ class AgyHookControllerTest {
     private final AgyRuns runs = new AgyRuns();
     private final AgyHookController controller = new AgyHookController(runs);
     private final Interjecting listener = new Interjecting();
-    private final AgyRun run = runs.open(List.of(), new AgyRun.Budget(16, "NOT-EXECUTED", "LAST-CALL"), listener);
+    private final AgyRun run = runs.open(List.of(), new ModelCallLimiter(16, "NOT-EXECUTED", "LAST-CALL"), listener);
 
     private ResponseEntity<String> post(String authorization) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", AgyHookController.PATH);

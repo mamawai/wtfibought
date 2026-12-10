@@ -36,7 +36,7 @@ public class CrossAssetToolkit {
         }
         out.put("available", true);
         out.put("timezone", "UTC+8");
-        out.put("now", BeijingTime.format(System.currentTimeMillis()));
+        out.put("now", SGT.format(System.currentTimeMillis()));
         ArrayNode arr = out.putArray("quotes");
         for (Quote q : quotes) {
             arr.addObject()
@@ -45,7 +45,7 @@ public class CrossAssetToolkit {
                     .put("price", q.price())
                     .put("changePct1d", q.changePct1d())
                     .put("changePct5d", q.changePct5d())
-                    .put("time", BeijingTime.format(q.timeMs()));
+                    .put("time", SGT.format(q.timeMs()));
         }
         return MAPPER.writeValueAsString(out);
     }

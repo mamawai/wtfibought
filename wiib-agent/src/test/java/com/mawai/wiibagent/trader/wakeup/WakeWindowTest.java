@@ -3,7 +3,7 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import org.junit.jupiter.api.Test;
 
 import java.time.ZonedDateTime;
@@ -18,9 +18,9 @@ class WakeWindowTest {
     private static final long H1 = 3_600_000L;
     private static final long H4 = 14_400_000L;
 
-    /** 新加坡时间 2026-07-27 hh:mm 的 epoch ms（时区跟 BeijingTime.ZONE 走，测试与机器 TZ 无关） */
+    /** 新加坡时间 2026-07-27 hh:mm 的 epoch ms（时区跟 SGT.ZONE 走，测试与机器 TZ 无关） */
     private static long bj(int h, int m) {
-        return ZonedDateTime.of(2026, 7, 27, h, m, 0, 0, BeijingTime.ZONE).toInstant().toEpochMilli();
+        return ZonedDateTime.of(2026, 7, 27, h, m, 0, 0, SGT.ZONE).toInstant().toEpochMilli();
     }
 
     @Test
@@ -115,14 +115,11 @@ class WakeWindowTest {
     }
 
     @Test
-    void ofTreatsBadStoredValueAsAllDay() {
+    void ofReadsTheStoredWindow() {
         AiTrader t = new AiTrader();
-        t.setId(1L);
-        t.setWakeWindow("garbage");
-        assertThat(WakeWindow.of(t)).isNull();
         t.setWakeWindow(null);
         assertThat(WakeWindow.of(t)).isNull();
         t.setWakeWindow("21:00-08:30");
-        assertThat(WakeWindow.of(t)).isNotNull();
+        assertThat(WakeWindow.of(t)).isEqualTo(WakeWindow.parse("21:00-08:30"));
     }
 }

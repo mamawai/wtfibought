@@ -9,6 +9,7 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibquant.external.sim.SimTradeClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,8 +63,18 @@ class TraderPlanStoreTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderPlan.class);
     }
 
+    /** 这个 trader 的 sim 子账户 */
+    private static final long SIM = 100L;
+
     private final AiTraderPlanMapper mapper = mock(AiTraderPlanMapper.class);
-    private final TraderPlanStore store = new TraderPlanStore(mapper, PROMPTS, new TransactionTemplate(mock(PlatformTransactionManager.class)));
+    private final SimTradeClient sim = mock(SimTradeClient.class);
+    private final TraderPlanStore store = new TraderPlanStore(mapper, PROMPTS,
+            new TransactionTemplate(mock(PlatformTransactionManager.class)), sim);
+
+    /** sim 里那个订单组现在有哪些订单；不设就是一张都没有 */
+    private void groupOrders(FuturesOrderResponse... orders) {
+        when(sim.getGroupOrders(SIM, "group")).thenReturn(List.of(orders));
+    }
 
     @BeforeEach
     void lockedRows() {
@@ -101,7 +112,7 @@ class TraderPlanStoreTest {
             row.set(updated);
             return 1;
         });
-        var concurrent = new TraderPlanStore(mapper, PROMPTS, tx);
+        var concurrent = new TraderPlanStore(mapper, PROMPTS, tx, sim);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var a = pool.submit(() -> concurrent.appendRevision(21L, 1L, "stop", "95→96", "preset"));
             var b = pool.submit(() -> concurrent.appendRevision(21L, 2L, "target", "110→112", "wake"));
@@ -205,11 +216,10 @@ class TraderPlanStoreTest {
     void groupReconcileReportsEachFillAndCancellation(String cancelCode) {
         AiTraderPlan plan = grouped(null, entry(1L, "PENDING"), entry(2L, "PENDING"), entry(3L, "PENDING"));
         FuturesOrderResponse cancelled = groupOrder(2L, "CANCELLED"); cancelled.setCancelReason(cancelCode);
-        AtomicInteger calls = new AtomicInteger();
-        var result = store.reconcile(7, 1, List.of(position(42, "BTCUSDT", "LONG", FILED)), List.of(), NEVER,
-                group -> { assertThat(group).isEqualTo("group"); calls.incrementAndGet();
-                    return List.of(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "PENDING")); }, BOUNDARY, AgentLang.ZH);
-        assertThat(calls.get()).isEqualTo(1);
+        groupOrders(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "PENDING"));
+        var result = store.reconcile(7, 1, SIM, List.of(position(42, "BTCUSDT", "LONG", FILED)), List.of(), NEVER,
+                BOUNDARY, AgentLang.ZH);
+        verify(sim, times(1)).getGroupOrders(SIM, "group");
         assertThat(result.events()).hasSize(2);
         assertThat(result.events().getFirst()).isInstanceOf(TraderPlanStore.EntryFilled.class);
         var event = (TraderPlanStore.EntryCancelled) result.events().getLast();
@@ -225,7 +235,8 @@ class TraderPlanStoreTest {
         AiTraderPlan plan = grouped(null, entry(null, "UNKNOWN"));
         List<FuturesOrderResponse> orders = IntStream.range(0, matches)
                 .mapToObj(i -> groupOrder(i + 1, "PENDING")).toList();
-        var result = store.reconcile(7, 1, List.of(), List.of(), closed(), _ -> orders, BOUNDARY, AgentLang.EN);
+        when(sim.getGroupOrders(SIM, "group")).thenReturn(orders);
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.EN);
         if (matches == 0) {
             assertThat(PlanEntry.read(plan)).isEmpty();
             assertThat(result.live()).isEmpty();
@@ -242,8 +253,8 @@ class TraderPlanStoreTest {
     void ambiguousEntriesOnlyWaitForActiveCandidates(String secondStatus) {
         AiTraderPlan plan = grouped(42L, entry(null, "UNKNOWN"));
         FuturesPositionDTO ended = position(42L, "BTCUSDT", "LONG", FILED + 1000);
-        var result = store.reconcile(7, 1, List.of(), List.of(), closed(ended),
-                _ -> List.of(groupOrder(1, "FILLED"), groupOrder(2, secondStatus)), BOUNDARY, AgentLang.EN);
+        groupOrders(groupOrder(1, "FILLED"), groupOrder(2, secondStatus));
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(ended), BOUNDARY, AgentLang.EN);
         assertThat(PlanEntry.read(plan)).singleElement().satisfies(e -> {
             assertThat(e.getStatus()).isEqualTo("UNKNOWN");
             assertThat(e.getOrderId()).isNull();
@@ -262,10 +273,12 @@ class TraderPlanStoreTest {
     @ValueSource(strings = {"TRIGGERED", "PROCESSING", "QUERY_FAILED"})
     void unresolvedEntriesAreNotArchived(String state) {
         AiTraderPlan plan = grouped(null, entry(1L, "PENDING"));
-        var result = store.reconcile(7, 1, List.of(), List.of(), closed(), _ -> {
-            if ("QUERY_FAILED".equals(state)) throw new IllegalStateException("offline");
-            return List.of(groupOrder(1, state));
-        }, BOUNDARY, AgentLang.ZH);
+        if ("QUERY_FAILED".equals(state)) {
+            when(sim.getGroupOrders(SIM, "group")).thenThrow(new IllegalStateException("offline"));
+        } else {
+            groupOrders(groupOrder(1, state));
+        }
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.ZH);
         assertThat(result.live()).containsExactly(plan);
         assertThat(result.events()).isEmpty();
         assertThat(PlanEntry.read(plan).getFirst().getStatus()).isEqualTo("PENDING");
@@ -274,8 +287,8 @@ class TraderPlanStoreTest {
     @Test
     void fillBindsFromOrderWhenPositionSnapshotPredatesFill() {
         AiTraderPlan plan = grouped(null, entry(1L, "PENDING"));
-        var result = store.reconcile(7, 1, List.of(), List.of(), closed(),
-                _ -> List.of(groupOrder(1, "FILLED")), BOUNDARY, AgentLang.ZH);
+        groupOrders(groupOrder(1, "FILLED"));
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.ZH);
         assertThat(plan.getPositionId()).isEqualTo(42);
         assertThat(result.live()).containsExactly(plan);
         assertThat(result.events()).singleElement().isInstanceOf(TraderPlanStore.EntryFilled.class);
@@ -285,8 +298,9 @@ class TraderPlanStoreTest {
     void closedGroupArchivesSettledEntriesAndCarriesOnlyStillPending() {
         AiTraderPlan plan = grouped(42L, entry(1L, "FILLED"), entry(2L, "PENDING"), entry(3L, "PENDING"));
         FuturesOrderResponse cancelled = groupOrder(2L, "CANCELLED"); cancelled.setCancelReason("GROUP_CLOSED");
-        var result = store.reconcile(7, 1, List.of(), List.of(), closed(position(42, "BTCUSDT", "LONG", FILED)),
-                _ -> List.of(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "PENDING")), BOUNDARY, AgentLang.ZH);
+        groupOrders(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "PENDING"));
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(position(42, "BTCUSDT", "LONG", FILED)),
+                BOUNDARY, AgentLang.ZH);
         assertThat(plan.getStatus()).isEqualTo(AiTraderPlan.STATUS_CLOSED);
         assertThat(PlanEntry.read(plan)).extracting(PlanEntry::getStatus).containsExactly("FILLED", "CANCELLED");
         assertThat(result.live()).hasSize(1);
@@ -301,7 +315,8 @@ class TraderPlanStoreTest {
         when(mapper.selectOne(any())).thenReturn(old);
         FuturesOrderResponse cancelled = groupOrder(2L, "CANCELLED"); cancelled.setCancelReason("GROUP_CLOSED");
         AiTraderPlan next = livePlan("BTCUSDT", "LONG", 43L); next.setId(null); next.setOrderGroup("new");
-        store.open(next, _ -> List.of(cancelled), AgentLang.ZH);
+        groupOrders(cancelled);
+        store.open(next, SIM, AgentLang.ZH);
         assertThat(PlanEntry.read(old)).extracting(PlanEntry::getStatus).containsExactly("FILLED", "CANCELLED");
         assertThat(PlanEntry.read(old).getLast().getReason()).isEqualTo("仓位了结，平台撤单");
         assertThat(old.getStatus()).isEqualTo(AiTraderPlan.STATUS_CLOSED);
@@ -314,8 +329,8 @@ class TraderPlanStoreTest {
     void overlayShowsSettledEntriesWithoutSaving() {
         AiTraderPlan plan = grouped(42L, entry(1L, "PENDING"), entry(2L, "PENDING"), entry(3L, "PENDING"), entry(4L, "PENDING"));
         FuturesOrderResponse cancelled = groupOrder(2, "CANCELLED"); cancelled.setCancelReason("GROUP_CLOSED");
-        store.overlayEntries(List.of(plan), Set.of(4L), _ -> List.of(
-                groupOrder(1, "FILLED"), cancelled, groupOrder(3, "TRIGGERED"), groupOrder(4, "PENDING")), AgentLang.ZH);
+        groupOrders(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "TRIGGERED"), groupOrder(4, "PENDING"));
+        store.overlayEntries(List.of(plan), Set.of(4L), SIM, AgentLang.ZH);
         List<PlanEntry> entries = PlanEntry.read(plan);
         assertThat(entries).extracting(PlanEntry::getStatus).containsExactly("FILLED", "CANCELLED", "PENDING", "PENDING");
         assertThat(entries.getFirst().getFilledPrice()).isEqualByComparingTo("98990");
@@ -328,10 +343,9 @@ class TraderPlanStoreTest {
     @Test
     void overlaySkipsOrderQueryWhileEntriesStillPending() {
         AiTraderPlan plan = grouped(42L, entry(1L, "FILLED"), entry(2L, "PENDING"));
-        store.overlayEntries(List.of(plan), Set.of(2L), _ -> {
-            throw new AssertionError("订单组不该被查");
-        }, AgentLang.ZH);
+        store.overlayEntries(List.of(plan), Set.of(2L), SIM, AgentLang.ZH);
         assertThat(PlanEntry.read(plan)).extracting(PlanEntry::getStatus).containsExactly("FILLED", "PENDING");
+        verify(sim, never()).getGroupOrders(anyLong(), any());
     }
 
     // ==================== 对账：没事 / 成交 / 挂着 ====================
@@ -341,8 +355,8 @@ class TraderPlanStoreTest {
     void boundPlanWithOpenPositionStaysLive() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1,
-                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), NEVER, _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
+                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), NEVER, BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).hasSize(1);
         assertThat(r.events()).isEmpty();
@@ -355,8 +369,8 @@ class TraderPlanStoreTest {
     void limitFilledBindsPosition() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", null)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1,
-                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), closed(), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
+                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), closed(), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).hasSize(1);
         assertThat(r.live().getFirst().getPositionId()).isEqualTo(42L);
@@ -373,8 +387,8 @@ class TraderPlanStoreTest {
     void pendingOrderPlanStaysAliveUnbound() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("ETHUSDT", "SHORT", null)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1,
-                List.of(), List.of(pendingOpen("ETHUSDT", "SHORT")), closed(), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
+                List.of(), List.of(pendingOpen("ETHUSDT", "SHORT")), closed(), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).hasSize(1);
         assertThat(r.live().getFirst().getPositionId()).isNull();
@@ -390,7 +404,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
         FuturesPositionDTO closedPos = position(42L, "BTCUSDT", "LONG", FILED + 600_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(), closed(closedPos), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(closedPos), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).hasSize(1);
@@ -411,8 +425,8 @@ class TraderPlanStoreTest {
     void boundGoneWithRestingOrderCarriesOver() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
-                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
+                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.events()).singleElement().isInstanceOf(TraderPlanStore.Closed.class);
         ArgumentCaptor<AiTraderPlan> archived = ArgumentCaptor.forClass(AiTraderPlan.class);
@@ -437,9 +451,9 @@ class TraderPlanStoreTest {
     void boundGoneAndNewPositionOnKeyCarriesOverAndFills() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1,
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
                 List.of(position(43L, "BTCUSDT", "LONG", BOUNDARY - 600_000L)), List.of(),
-                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.events()).hasSize(2);
         assertThat(r.events().get(0)).isInstanceOf(TraderPlanStore.Closed.class);
@@ -456,7 +470,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO first = position(42L, "BTCUSDT", "LONG", FILED + 600_000L);
         FuturesPositionDTO second = position(43L, "BTCUSDT", "LONG", FILED + 2400_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(), closed(second, first), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(second, first), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).hasSize(2);
@@ -481,8 +495,8 @@ class TraderPlanStoreTest {
     void missingClosedPositionStillArchivesAndCarries() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
-                closed(), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
+                closed(), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.events()).isEmpty();
         ArgumentCaptor<AiTraderPlan> archived = ArgumentCaptor.forClass(AiTraderPlan.class);
@@ -502,7 +516,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO stopped = position(42L, "BTCUSDT", "LONG", FILED + 300_000L);
         FuturesPositionDTO open = position(43L, "BTCUSDT", "LONG", FILED + 1800_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(open), List.of(), closed(stopped), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(open), List.of(), closed(stopped), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.events()).hasSize(2);
         assertThat(closedOf(r.events().get(0)).position()).isSameAs(stopped);
@@ -524,8 +538,8 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", null)));
         FuturesPositionDTO stopped = position(42L, "BTCUSDT", "LONG", FILED + 300_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
-                closed(stopped), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
+                closed(stopped), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.events()).hasSize(1);
         assertThat(closedOf(r.events().getFirst()).position()).isSameAs(stopped);
@@ -552,7 +566,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO older = position(1059L, "BTCUSDT", "SHORT", filed - 60_000L);
         FuturesPositionDTO mine = position(1060L, "BTCUSDT", "SHORT", filed + 240_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(), closed(older, mine), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(older, mine), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).hasSize(1);
@@ -575,8 +589,8 @@ class TraderPlanStoreTest {
         live.setCreatedAt(at(BOUNDARY - 1800_000L));
         when(mapper.selectList(any())).thenReturn(List.of(archived, live));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(),
-                closed(position(41L, "BTCUSDT", "LONG", BOUNDARY - 1500_000L)), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(),
+                closed(position(41L, "BTCUSDT", "LONG", BOUNDARY - 1500_000L)), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.events()).singleElement().isInstanceOf(TraderPlanStore.Cancelled.class);
         verify(mapper, times(1)).updateById(any(AiTraderPlan.class));
@@ -588,7 +602,7 @@ class TraderPlanStoreTest {
     void unboundNoExposureWithoutPositionsIsCancelled() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", null)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, List.of(), List.of(), closed(), _ -> List.of(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.ZH);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).singleElement().isInstanceOf(TraderPlanStore.Cancelled.class);
@@ -607,11 +621,11 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(btc, eth));
         AtomicInteger fetches = new AtomicInteger();
 
-        store.reconcile(7L, 1, List.of(), List.of(pendingOpen("BTCUSDT", "LONG"), pendingOpen("ETHUSDT", "SHORT")),
+        store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG"), pendingOpen("ETHUSDT", "SHORT")),
                 () -> {
                     fetches.incrementAndGet();
                     return List.of();
-                }, _ -> List.of(), BOUNDARY, AgentLang.ZH);
+                }, BOUNDARY, AgentLang.ZH);
 
         assertThat(fetches.get()).isEqualTo(1);
     }
@@ -628,7 +642,7 @@ class TraderPlanStoreTest {
         neu.setSignalsUsed("重新突破，独立新仓");
         neu.setOpenedWakeTime(BOUNDARY);
 
-        store.open(neu, _ -> List.of(), AgentLang.ZH);
+        store.open(neu, SIM, AgentLang.ZH);
 
         ArgumentCaptor<AiTraderPlan> archived = ArgumentCaptor.forClass(AiTraderPlan.class);
         verify(mapper).updateById(archived.capture());

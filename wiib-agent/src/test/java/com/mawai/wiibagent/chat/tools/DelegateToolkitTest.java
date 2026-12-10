@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
 class DelegateToolkitTest {
 
     private static final String SESSION = "wb-1-delegate";
-    private static final ToolContext CTX = new ToolContext(Map.of(ToolRunContext.SESSION_KEY, SESSION));
+    private static final ToolContext CTX = new ToolContext(Map.of(ReactLoop.SESSION_KEY, SESSION));
 
     private final ChatContextStore contextStore = ChatTestEndpoints.contextStore();
     private final ChatModel model = mock(ChatModel.class);

@@ -12,14 +12,11 @@ import org.springframework.ai.chat.model.ToolContext;
  */
 public final class ToolRunContext {
 
-    /** ToolContext 里的会话号键 */
-    public static final String SESSION_KEY = ReactLoop.SESSION_KEY;
-
     private ToolRunContext() {
     }
 
     /** 工具方法体内读当前会话号；没带就是 null */
     public static String sessionId(ToolContext context) {
-        return (String) context.getContext().get(SESSION_KEY);
+        return (String) context.getContext().get(ReactLoop.SESSION_KEY);
     }
 }

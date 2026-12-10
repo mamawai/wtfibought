@@ -2,7 +2,6 @@ package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.agy.AgyFailure;
-import com.mawai.wiibagent.agy.AgyRun;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
@@ -16,7 +15,7 @@ import com.mawai.wiibagent.llm.ToolCallTraceHook;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.trader.TradePairing;
@@ -247,8 +246,7 @@ public class DebriefRunner {
             return new ManualDue(null, "trader.debrief.done");
         }
         if (AiTraderPlan.STATUS_LIVE.equals(plan.getStatus())) {
-            planStore.overlayEntries(List.of(plan), Set.of(),
-                    group -> simTradeClient.getGroupOrders(trader.getSimUserId(), group), userLangResolver.of(trader.getUserId()));
+            planStore.overlayEntries(List.of(plan), Set.of(), trader.getSimUserId(), userLangResolver.of(trader.getUserId()));
         }
         return new ManualDue(new Due(pos, plan), null);
     }
@@ -380,7 +378,7 @@ public class DebriefRunner {
         // 前面每条它各答一次，这几次不占复盘本身的调用次数
         AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), "t" + trader.getId() + "/review",
                 trader.getAgyModel(), systemPrompt, false, tools(trader, lang),
-                new AgyRun.Budget(MAX_MODEL_CALLS + messages.size() - 1, prompts.get(lang, "llm.callLimit.notExecuted"),
+                new ModelCallLimiter(MAX_MODEL_CALLS + messages.size() - 1, prompts.get(lang, "llm.callLimit.notExecuted"),
                         prompts.get(lang, "llm.callLimit.lastCall")),
                 prompts.get(lang, "agy.builtinResult")), new Traced(trace), List::of);
         trace.prompt(systemPrompt, messages.getFirst());
@@ -475,10 +473,10 @@ public class DebriefRunner {
         StringBuilder head = new StringBuilder();
         head.append(prompts.get(lang, "debrief.label.subject", Map.of(
                 "id", pos.getId(), "symbol", pos.getSymbol(), "side", pos.getSide(),
-                "opened", BeijingTime.format(TradePairing.msOf(pos.getCreatedAt())),
-                "closed", BeijingTime.format(closeMs),
+                "opened", SGT.format(TradePairing.msOf(pos.getCreatedAt())),
+                "closed", SGT.format(closeMs),
                 "since", CaseFileRenderer.humanize(prompts, nowMs - closeMs, lang),
-                "now", BeijingTime.format(nowMs)))).append("\n\n");
+                "now", SGT.format(nowMs)))).append("\n\n");
         // 主人亲笔原样注入不翻译
         head.append(prompts.get(lang, "debrief.label.ownerInstructions")).append('\n');
         head.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()

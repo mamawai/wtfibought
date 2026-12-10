@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.Carried;
 import com.mawai.wiibcommon.handover.Intake;
@@ -144,7 +144,7 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
     /** 每天新加坡时间 0 点 5 分，按刚过完的 14 天重算各币的基准阈值 */
     @Scheduled(cron = "0 5 0 * * *", zone = "Asia/Singapore")
     public void recalibrate() {
-        long to = BeijingTime.dayStart(nowMs.getAsLong());
+        long to = SGT.dayStart(nowMs.getAsLong());
         long from = to - CALIBRATION_DAYS * DAY_MS;
         Map<String, BigDecimal> out = new HashMap<>();
         for (String symbol : FALLBACK_THRESHOLD_PCT.keySet()) {
@@ -310,7 +310,7 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
             if (Boolean.FALSE.equals(t.getAlertEnabled())) {
                 continue;
             }
-            if (t.getSymbols() == null || !Arrays.asList(t.getSymbols().split(",")).contains(symbol)) {
+            if (!Arrays.asList(t.getSymbols().split(",")).contains(symbol)) {
                 continue;
             }
             out.add(new Candidate(t, effectiveThreshold(symbol, t.getAlertThresholdMult())));
@@ -318,10 +318,9 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
         return new Incident(out);
     }
 
-    /** 生效阈值 = 币基准 × 灵敏度系数；null/低于 1 回落 1.0（入口有校验，这里兜手工插库）。 */
+    /** 生效阈值 = 币基准 × 灵敏度系数。系数只能调高：存进库的都 ≥ 1 */
     BigDecimal effectiveThreshold(String symbol, BigDecimal mult) {
-        BigDecimal m = mult == null || mult.compareTo(BigDecimal.ONE) < 0 ? BigDecimal.ONE : mult;
-        return baseThreshold(symbol).multiply(m);
+        return baseThreshold(symbol).multiply(mult);
     }
 
     /** 持有该币仓位/挂单才惊动：空仓者被惊醒只有追单一个动作可做，正撞纪律枪口。 */

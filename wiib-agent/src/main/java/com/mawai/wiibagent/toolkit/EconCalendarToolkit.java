@@ -47,7 +47,7 @@ public class EconCalendarToolkit {
         out.put("available", true);
         out.put("country", COUNTRY);
         out.put("timezone", "UTC+8");
-        out.put("now", BeijingTime.format(nowMs));
+        out.put("now", SGT.format(nowMs));
         if (keyword == null) {
             List<EconCalendarMapper.Row> rows = mapper.selectWindow(nowMs - PAST_MS, nowMs + AHEAD_MS).stream()
                     .filter(r -> COUNTRY.equals(r.getCountry())).toList();
@@ -68,7 +68,7 @@ public class EconCalendarToolkit {
         ArrayNode arr = MAPPER.createArrayNode();
         for (EconCalendarMapper.Row r : rows) {
             ObjectNode o = arr.addObject();
-            o.put("time", BeijingTime.format(r.getEventTime()));
+            o.put("time", SGT.format(r.getEventTime()));
             o.put("title", r.getTitle());
             putIfPresent(o, "actual", r.getActual());
             putIfPresent(o, "forecast", r.getForecast());

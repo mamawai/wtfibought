@@ -14,7 +14,7 @@ import com.mawai.wiibagent.learning.ReviewRunner;
 import com.mawai.wiibagent.learning.ReviewScheduler;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.wakeup.TraderScheduler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -296,7 +296,7 @@ public class TraderActionService {
 
     /** 今天（新加坡时间零点起）本局醒了几次，按叫醒原因分，多的在前；复盘不算醒来，跳过的不算 */
     private Map<String, Long> todayWakes(AiTrader t) {
-        long dayStart = BeijingTime.dayStart(System.currentTimeMillis());
+        long dayStart = SGT.dayStart(System.currentTimeMillis());
         List<Map<String, Object>> rows = decisionMapper.selectMaps(new QueryWrapper<AiTraderDecision>()
                 .select("kind", "COUNT(*) AS n")
                 .eq("trader_id", t.getId())

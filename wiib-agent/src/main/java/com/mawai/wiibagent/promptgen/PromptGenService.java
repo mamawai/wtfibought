@@ -232,7 +232,6 @@ public class PromptGenService implements InFlight {
             LlmClient writer = LlmClient.builder()
                     .model(model)
                     .systemPrompt(system.writer())
-                    .maxAttempts(3).initialDelay(500).maxDelay(4000)
                     .build();
             LlmClient agent = LlmClient.builder()
                     .model(model)
@@ -242,7 +241,6 @@ public class PromptGenService implements InFlight {
                             new TraderQueryToolkit(traderChatService, userId, lang,
                                     TraderLocator.fixed(trader, traderChatService, lang)),
                             new PromptGenToolkit(run, writer, playStats, prompts)))
-                    .maxAttempts(3).initialDelay(500).maxDelay(4000)
                     .build();
             ReactLoop loop = ReactLoop.builder().client(agent)
                     .streaming(true)

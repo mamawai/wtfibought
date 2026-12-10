@@ -6,7 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -128,8 +128,8 @@ class DebriefToolkitTest {
         when(decisionMapper.selectOne(any())).thenReturn(single);
 
         assertThat(toolkit.roundDetail(trader(), 901L, null, null)).contains("\"onlySymbol\":\"SOLUSDT\"")
-                .contains("\"ranFrom\":\"" + BeijingTime.format(T0 + 30_000L) + "\"")
-                .contains("\"ranTo\":\"" + BeijingTime.format(T0 + 630_000L) + "\"");
+                .contains("\"ranFrom\":\"" + SGT.format(T0 + 30_000L) + "\"")
+                .contains("\"ranTo\":\"" + SGT.format(T0 + 630_000L) + "\"");
         // 这几列查询里得点名要
         ArgumentCaptor<LambdaQueryWrapper<AiTraderDecision>> q = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(decisionMapper).selectOne(q.capture());

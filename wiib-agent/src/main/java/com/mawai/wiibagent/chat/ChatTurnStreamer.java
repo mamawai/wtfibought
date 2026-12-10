@@ -9,7 +9,7 @@ import com.mawai.wiibagent.llm.ContextUsage;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
 import com.mawai.wiibagent.llm.SearchEvent;
 import com.mawai.wiibagent.llm.SseChannel;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -159,7 +159,7 @@ public class ChatTurnStreamer {
                 } else {
                     // 补充时间信息（带年份：模型没有时钟，年份是它最容易错的一位）。轮起始标记按语言取自词表（chat.turn.*），认的一侧在 turnLang
                     enriched = prompts.get(leaves.lang(), "chat.turn.timeMark",
-                            Map.of("time", BeijingTime.format(System.currentTimeMillis()))) + "\n"
+                            Map.of("time", SGT.format(System.currentTimeMillis()))) + "\n"
                             + prompts.get(leaves.lang(), "chat.turn.questionPrefix") + message;
                 }
 

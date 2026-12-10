@@ -41,7 +41,7 @@ class FundFlowToolkitTest {
         assertThat(out.get("btcSpotEtf").get("daily").get(0).get("netFlowMusd").asDouble()).isEqualTo(137.3);
         assertThat(out.get("btcSpotEtf").get("latestPerEtfMusd").get("IBIT").asDouble()).isEqualTo(136.0);
         assertThat(out.get("stablecoins").get("usdt").get("change7dMusd").asDouble()).isEqualTo(-2210.0);
-        assertThat(out.get("stablecoins").get("fetchedAt").asString()).isEqualTo(BeijingTime.format(1793172600000L));
+        assertThat(out.get("stablecoins").get("fetchedAt").asString()).isEqualTo(SGT.format(1793172600000L));
         // 没找到的币不出现
         assertThat(out.get("stablecoins").has("usdc")).isFalse();
         assertThat(out.has("unavailable")).isFalse();

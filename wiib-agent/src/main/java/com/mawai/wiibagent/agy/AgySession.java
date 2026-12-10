@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.agy;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -17,7 +17,10 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 唤醒、单笔复盘、统一复盘共用；每次都是新起的进程、全新的会话。
  */
 @Component
+@RequiredArgsConstructor
 public class AgySession {
+
+    private final AgyCli cli;
 
     /** 经 MCP 的工具在 agy 那头的名字前缀。它们的调用和结果由 MCP 入口那边报，这里略过 */
     private static final String MCP_TOOL_PREFIX = "mcp_";
@@ -54,25 +57,6 @@ public class AgySession {
         }
     }
 
-    /** 起进程的。单测里换掉它，就不用真的起 agy */
-    @FunctionalInterface
-    interface Launcher {
-        AgyProcess start(AgyLaunch launch) throws IOException;
-    }
-
-    /** 真跑时是 {@link AgyCli}；单测里换成喂录好输出的假进程 */
-    private final Launcher launcher;
-
-    @Autowired
-    public AgySession(AgyCli cli) {
-        this(cli::start);
-    }
-
-    /** 单测用：换一个起进程的 */
-    AgySession(Launcher launcher) {
-        this.launcher = launcher;
-    }
-
     /**
      * 跑完返回各段的正文，一段一条。任何一段没成（状态不是成功、正文是空的、输出断了）抛 {@link AgyFailure}。
      * 返回或抛出时进程一定已经不在了。不是为主人起的直接抛，进程不起。
@@ -86,7 +70,7 @@ public class AgySession {
         if (!AgyOwner.is(launch.userId())) {
             throw new IllegalStateException("agy 只给主人的 trader 用，userId=" + launch.userId());
         }
-        AgyProcess process = launcher.start(launch);
+        AgyProcess process = cli.start(launch);
         // 这条线程卡在读输出上，打断叫不醒它；杀掉进程输出就断，才往下走
         stop.thenRun(process::kill);
         try {

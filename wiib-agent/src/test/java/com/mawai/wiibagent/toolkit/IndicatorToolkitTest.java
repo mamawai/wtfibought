@@ -220,7 +220,7 @@ class IndicatorToolkitTest {
     private static String expectedIndicators(int bars) {
         List<KlineBar> all = KlineHistoryStore.parseRawFuturesKlines(syntheticKlines(192));
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("time", BeijingTime.format(all.get(bars - 1).openTime()));
+        out.put("time", SGT.format(all.get(bars - 1).openTime()));
         out.putAll(CryptoIndicatorCalculator.calcAll(IndicatorToolkit.toCalcRows(all.subList(0, bars))));
         return MAPPER.writeValueAsString(out);
     }
@@ -308,7 +308,7 @@ class IndicatorToolkitTest {
 
         JsonNode structure = MAPPER.readTree(structure(toolkit, "5m", null, null, false, null));
         assertThat(structure.get("meta").path("bar_count").asInt(0)).isEqualTo(191);
-        assertThat(structure.get("meta").path("end_time").asString()).isEqualTo(BeijingTime.format(LAST_OPEN - 300_000L));
+        assertThat(structure.get("meta").path("end_time").asString()).isEqualTo(SGT.format(LAST_OPEN - 300_000L));
         assertThat(MAPPER.readTree(toolkit.klines("BTCUSDT", "5m", null, null))).hasSize(192);
     }
 
@@ -322,7 +322,7 @@ class IndicatorToolkitTest {
 
         assertThat(tail).hasSize(3);
         assertThat(tail.get(2)).isEqualTo(all.get(191));
-        assertThat(tail.get(2).get(0).asString()).isEqualTo(BeijingTime.format(LAST_OPEN));
+        assertThat(tail.get(2).get(0).asString()).isEqualTo(SGT.format(LAST_OPEN));
         // 合成数据里第 i 根的主动买入量是 4 + i
         assertThat(tail.get(2).get(6).decimalValue()).isEqualByComparingTo("195");
     }

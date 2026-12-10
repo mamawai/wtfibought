@@ -10,7 +10,7 @@ import com.mawai.wiibagent.llm.LlmClient;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.wakeup.WakeIntervals;
@@ -290,10 +290,10 @@ public class ReviewRunner {
     String userPrompt(AiTrader trader, ReviewMaterialAssembler.ReviewMaterial m, long fromMs, long toMs, long nowMs,
                       AgentLang lang) {
         String from = fromMs == 0 ? prompts.get(lang, "reviewer.label.windowStart")
-                : BeijingTime.shortFormat(fromMs);
+                : SGT.shortFormat(fromMs);
         StringBuilder sb = new StringBuilder();
         sb.append(prompts.get(lang, "reviewer.label.window", Map.of(
-                "from", from, "to", BeijingTime.shortFormat(toMs), "now", BeijingTime.shortFormat(nowMs)))).append("\n\n");
+                "from", from, "to", SGT.shortFormat(toMs), "now", SGT.shortFormat(nowMs)))).append("\n\n");
         // 主人的交易指令是目标与边界，排在硬事实之前；主人亲笔原样注入不翻译
         sb.append(prompts.get(lang, "reviewer.label.ownerInstructions")).append('\n');
         sb.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()

@@ -114,7 +114,7 @@ chat:
     Keep the output tight, in English.
 
   # ---- Principle 2 (the news clause), one of two variants filled into the main agent's {{newsRule}} slot by endpoint capability ----
-  # {{supplementTag}}/{{mergedTag}} are the supplement-source labels (source name configurable via news-supplement-source; empty = [Web])
+  # [Web] / [BlockBeats+Web] label the entries found by web search: which site they came from depends on the upstream, so no site is named
   newsRule:
     search: |-
       News: first call news_search for the BlockBeats flashes (a Chinese-language source, about 20
@@ -122,12 +122,12 @@ chat:
       put the gist in English yourself), then use your web search to collect about 20 more of the
       latest crypto headlines and merge them in: keep every flash, tagged [BlockBeats], one entry per
       event as one sentence on what happened + one sentence on the likely market impact; tag every
-      entry only your search found with {{supplementTag}} and add a source where you can; where both
-      sides have the same event, merge into one entry tagged {{mergedTag}}. Order by market impact and
+      entry only your search found with [Web] and add a source where you can; where both
+      sides have the same event, merge into one entry tagged [BlockBeats+Web]. Order by market impact and
       take the top 30, or all of them if there are fewer than 30, dropping nothing except duplicates.
       List only what you really found; if you found nothing, use the flashes alone. The flashes come
       from a Chinese-language source and your search mostly returns English coverage: dedupe by event,
-      not by wording. [BlockBeats] / {{supplementTag}} / {{mergedTag}} are internal labels — keep them
+      not by wording. [BlockBeats] / [Web] / [BlockBeats+Web] are internal labels — keep them
       exactly as they are, never translate or reword them. Do not judge whether a story is true and do
       not give investment advice; if there are no flashes, say so plainly and never invent any
     noSearch: |-

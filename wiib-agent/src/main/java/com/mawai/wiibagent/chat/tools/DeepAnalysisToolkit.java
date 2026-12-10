@@ -94,17 +94,17 @@ public class DeepAnalysisToolkit {
     String execute(ChildRun run, String symbol) {
         long closeTime = System.currentTimeMillis();
         UsageTrackingChatModel model = new UsageTrackingChatModel(base);   // 这一次研判自己的账
-        progress(run, prompts.get(lang, "chat.deepAnalysis.progress.start", Map.of("symbol", symbol)));
+        childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.start", Map.of("symbol", symbol)));
         String newsContext = deepAnalysisService.buildNewsContext(lang);
         // Bull∥Bear 虚拟线程并行（对话场景无图结构，服务级并行等价）
         CompletableFuture<String> bullF = CompletableFuture.supplyAsync(() -> {
             String r = deepAnalysisService.bullArgue(model, symbol, newsContext, lang);
-            progress(run, prompts.get(lang, "chat.deepAnalysis.progress.bullDone"));
+            childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.bullDone"));
             return r;
         }, DEBATE_EXECUTOR);
         CompletableFuture<String> bearF = CompletableFuture.supplyAsync(() -> {
             String r = deepAnalysisService.bearArgue(model, symbol, newsContext, lang);
-            progress(run, prompts.get(lang, "chat.deepAnalysis.progress.bearDone"));
+            childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.bearDone"));
             return r;
         }, DEBATE_EXECUTOR);
         String bull = bullF.join();
@@ -114,16 +114,16 @@ public class DeepAnalysisToolkit {
             log.info("[DeepTool] #{} 已取消，不裁决 symbol={} usage={}", run.id(), symbol, model.snapshot());
             return null;
         }
-        progress(run, prompts.get(lang, "chat.deepAnalysis.progress.judging"));
+        childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.judging"));
         QuantDeepAnalysis analysis;
         try {
-            analysis = deepAnalysisService.judge(model, symbol, closeTime, "chat", newsContext, bull, bear, lang);
+            analysis = deepAnalysisService.judge(model, symbol, closeTime, newsContext, bull, bear, lang);
         } finally {
             // 裁决失败也记一笔用量
             log.info("[DeepTool] #{} 研判跑完 symbol={} usage={}", run.id(), symbol, model.snapshot());
         }
         deepAnalysisService.persist(analysis);
-        progress(run, prompts.get(lang, "chat.deepAnalysis.progress.judged"));
+        childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.judged"));
 
         ObjectNode out = MAPPER.createObjectNode();
         out.put("status", "OK");
@@ -134,9 +134,5 @@ public class DeepAnalysisToolkit {
         out.put("invalidation", analysis.getInvalidation());
         out.put("judgeReasoning", analysis.getJudgeReasoning());
         return MAPPER.writeValueAsString(out);
-    }
-
-    private void progress(ChildRun run, String text) {
-        childRuns.phase(run, text);
     }
 }

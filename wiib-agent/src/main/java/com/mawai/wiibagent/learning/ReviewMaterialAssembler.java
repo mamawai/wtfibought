@@ -13,7 +13,7 @@ import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.wakeup.WatchText;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -279,7 +279,7 @@ public class ReviewMaterialAssembler {
                 AiTraderDecision open = openByPlan.get(c.plan().getId());
                 DebriefMaterialAssembler.Span round = open == null ? null : DebriefMaterialAssembler.Span.of(open);
                 out.put(c.pos().getId(), new ExperienceLedger.PeriodTrade(c.net(),
-                        Instant.ofEpochMilli(TradePairing.msOf(c.pos().getUpdatedAt())).atZone(BeijingTime.ZONE).toLocalDate(),
+                        Instant.ofEpochMilli(TradePairing.msOf(c.pos().getUpdatedAt())).atZone(SGT.ZONE).toLocalDate(),
                         round == null ? null : round.from(), round == null ? null : round.to()));
             }
         }
@@ -393,7 +393,7 @@ public class ReviewMaterialAssembler {
                         "limit", price(c.limit()),
                         "stop", price(c.stop()),
                         "target", caseRenderer.targets(c.targets(), lang),
-                        "closed", BeijingTime.shortFormat(c.cancelledAt()),
+                        "closed", SGT.shortFormat(c.cancelledAt()),
                         "reason", c.entry() == null ? prompts.get(lang, "trader.cancelReason.unknown") : nullSafe(c.entry().getReason()),
                         "after", cancelledAfter(c, lang)))).append('\n');
             }
@@ -407,7 +407,7 @@ public class ReviewMaterialAssembler {
                     "id", h.pos().getId(),
                     "symbol", h.pos().getSymbol(), "side", h.pos().getSide(),
                     "play", h.plan().getPlayType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : h.plan().getPlayType(),
-                    "opened", BeijingTime.shortFormat(TradePairing.msOf(h.pos().getCreatedAt())),
+                    "opened", SGT.shortFormat(TradePairing.msOf(h.pos().getCreatedAt())),
                     "entry", entryPrice(h.plan(), h.pos(), lang),
                     "state", prompts.get(lang, h.closedInWindow() ? "reviewer.label.heldClosed" : "reviewer.label.heldOpen"))))
                     .append('\n');
@@ -501,7 +501,7 @@ public class ReviewMaterialAssembler {
             return prompts.get(lang, "reviewer.label.cancelledNotCrossed", Map.of("targetsAfter", targets));
         }
         return prompts.get(lang, "reviewer.label.cancelledCrossed", Map.of(
-                "at", BeijingTime.shortFormat(c.crossedAt()),
+                "at", SGT.shortFormat(c.crossedAt()),
                 "end", prompts.get(lang, switch (c.end()) {
                     case STOPPED -> "reviewer.label.cancelledStopped";
                     case TARGETS_DONE -> "reviewer.label.cancelledTargetsDone";
@@ -544,8 +544,8 @@ public class ReviewMaterialAssembler {
             sb.append(prompts.get(lang, "reviewer.label.marketRow", Map.of(
                     "symbol", symbol,
                     "open", price(w.open()), "close", price(w.close()),
-                    "low", price(w.low()), "lowAt", BeijingTime.shortFormat(w.lowAt()),
-                    "high", price(w.high()), "highAt", BeijingTime.shortFormat(w.highAt()),
+                    "low", price(w.low()), "lowAt", SGT.shortFormat(w.lowAt()),
+                    "high", price(w.high()), "highAt", SGT.shortFormat(w.highAt()),
                     "range", w.lowToHighPct()))).append('\n');
         }
         return sb.toString();
@@ -584,7 +584,7 @@ public class ReviewMaterialAssembler {
         WatchRounds.Coins coins = WatchRounds.Coins.of(plans);
         for (AiTraderWatch w : fired) {
             sb.append(prompts.get(lang, "reviewer.label.watchHit", Map.of(
-                    "firedAt", BeijingTime.shortFormat(w.getFiredAt()),
+                    "firedAt", SGT.shortFormat(w.getFiredAt()),
                     "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang) + WatchText.falsifyTag(w, prompts, lang),
                     "note", WatchText.note(w, prompts, lang),
                     "followUp", followUp(t, w, coins, lang)))).append('\n');
@@ -607,13 +607,13 @@ public class ReviewMaterialAssembler {
         // 那一轮开始的时刻：开场白里告诉的就是 woke_at
         long roundStart = midRound && d != null ? d.getWakeTime() : w.getWokeAt();
         return prompts.get(lang, midRound ? "reviewer.label.watchFollowUpMid" : "reviewer.label.watchFollowUp", Map.of(
-                "wokeAt", BeijingTime.shortFormat(roundStart),
-                "toldAt", BeijingTime.shortFormat(w.getWokeAt()),
+                "wokeAt", SGT.shortFormat(roundStart),
+                "toldAt", SGT.shortFormat(w.getWokeAt()),
                 "kind", d == null ? none : d.getKind(),
                 "actions", d == null ? none : tradeActions(d, w.getForSymbol(), midRound ? w.getWokeAt() : null, coins, lang),
                 // 结论是那一轮最后写的，落库时刻就是写完的时刻
                 "written", d == null ? "" : prompts.get(lang, "reviewer.label.watchWritten",
-                        Map.of("time", BeijingTime.shortFormat(TradePairing.msOf(d.getCreatedAt())))),
+                        Map.of("time", SGT.shortFormat(TradePairing.msOf(d.getCreatedAt())))),
                 "section", d == null ? none : symbolSection(d.getReasoning(), w.getForSymbol(), none)));
     }
 
@@ -634,7 +634,7 @@ public class ReviewMaterialAssembler {
                     : TradeActions.NOT_ATTEMPTED.equals(status) ? "watchNotAttempted"
                     : TradeActions.LIQUIDATED.equals(status) ? "watchLiquidated"
                     : TradeActions.UNKNOWN.equals(status) ? "watchUnknown" : null;
-            String at = leg.at() == null ? "" : BeijingTime.shortFormat(leg.at()) + " ";
+            String at = leg.at() == null ? "" : SGT.shortFormat(leg.at()) + " ";
             out.add(at + (key == null ? tool : prompts.get(lang, "reviewer.label." + key, Map.of("tool", tool))));
         }
         return out.isEmpty() ? prompts.get(lang, "reviewer.label.watchNoAction") : String.join(", ", out);
@@ -757,7 +757,7 @@ public class ReviewMaterialAssembler {
                     "id", c.pos().getId(),
                     "symbol", c.pos().getSymbol(), "side", c.pos().getSide(),
                     "play", c.playType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : c.playType(),
-                    "opened", BeijingTime.shortFormat(TradePairing.msOf(c.pos().getCreatedAt())),
+                    "opened", SGT.shortFormat(TradePairing.msOf(c.pos().getCreatedAt())),
                     "net", signed(c.net()))));
         }
         return prompts.get(lang, "reviewer.label.ledgerSorted", Map.of("marks", byMark.entrySet().stream()

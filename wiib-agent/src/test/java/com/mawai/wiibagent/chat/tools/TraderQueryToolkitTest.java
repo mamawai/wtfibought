@@ -2,6 +2,7 @@ package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.trader.TraderChatService;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
@@ -29,7 +30,7 @@ import static org.mockito.Mockito.when;
  */
 class TraderQueryToolkitTest {
 
-    private static final ToolContext CTX = new ToolContext(Map.of(ToolRunContext.SESSION_KEY, "wb-1-x"));
+    private static final ToolContext CTX = new ToolContext(Map.of(ReactLoop.SESSION_KEY, "wb-1-x"));
 
     private final TraderChatService service = mock(TraderChatService.class);
 

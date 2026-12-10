@@ -28,14 +28,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 /**
  * 尺子（纯代码）：拿本局配上计划的已平仓位量几样东西——开仓后 4h、24h 方向对没对、比同样多空比例随便选好多少，
  * 行情分档下的赚亏，止损和亏损离场之后的走势，盯盘按方向，亏损了结后 60 分钟内再开。只给主人页和统一复盘素材，不给 trader
- * （亏损后再开那一项止损叫醒的那一轮也给）。主人页那份另带本局写下的看法对账（{@link TraderViews#summary}）。
- * 取数和战绩块同一个入口（{@link PlayStatsAssembler#settled}），每笔的路径事实在 {@link CaseFileBuilder.Timing}
+ * （亏损后再开那一项止损叫醒的那一轮也给）。主人页那份另带本局写下的看法对账（{@link TraderViews#summary(AiTrader, long, long)}）。
+ * 取数和战绩块同一个入口（{@link PlayStatsAssembler#settled(AiTrader, int)}），每笔的路径事实在 {@link CaseFileBuilder.Timing}
  */
 @Slf4j
 @Component
@@ -63,9 +62,6 @@ public class Ruler {
     private final PromptCatalog prompts;
     /** 主人页那份带上本局写下的看法对账 */
     private final TraderViews traderViews;
-
-    /** 墙钟注入点：主人页的看法对账数到这一刻 */
-    LongSupplier nowMs = System::currentTimeMillis;
 
     /**
      * 一把尺子量出来的全部。trades 是样本笔数；direction 是 4h、24h 两段；views 是本局写下的看法对账（主人页才有，复盘素材里另有一块）
@@ -117,7 +113,7 @@ public class Ruler {
 
     /** 主人页：量这个 trader 本局的单子，连同本局写下的看法对账 */
     public Report measure(AiTrader t) {
-        return report(t, traderViews.summary(t, 0, nowMs.getAsLong()));
+        return report(t, traderViews.summary(t, 0, System.currentTimeMillis()));
     }
 
     private Report report(AiTrader t, TraderViews.Summary views) {

@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.llm.ModelCallLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
@@ -24,10 +25,10 @@ public class AgyRuns {
     private final SecureRandom random = new SecureRandom();
 
     /** 开一轮：发一个随机令牌并登记 */
-    public AgyRun open(List<ToolCallback> tools, AgyRun.Budget budget, AgyRun.Listener listener) {
+    public AgyRun open(List<ToolCallback> tools, ModelCallLimiter limiter, AgyRun.Listener listener) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
-        AgyRun run = new AgyRun(HexFormat.of().formatHex(bytes), tools, budget, listener);
+        AgyRun run = new AgyRun(HexFormat.of().formatHex(bytes), tools, limiter, listener);
         byToken.put(run.token(), run);
         return run;
     }

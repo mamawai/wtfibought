@@ -40,10 +40,10 @@ class BehaviorNegativeCacheTest {
 
     @Test
     void 失败负缓存_TTL内重试不再烧分析() {
-        var first = service.analyze(7L, AgentLang.ZH, model, null);
+        var first = service.analyze(7L, AgentLang.ZH, model, _ -> { });
         assertThat(first.getCode()).isNotZero();
 
-        var second = service.analyze(7L, AgentLang.ZH, model, null);
+        var second = service.analyze(7L, AgentLang.ZH, model, _ -> { });
         assertThat(second.getCode()).isNotZero();
         assertThat(second.getMsg()).isNotBlank();
 
@@ -53,8 +53,8 @@ class BehaviorNegativeCacheTest {
 
     @Test
     void 负缓存按用户隔离_不互相污染() {
-        service.analyze(7L, AgentLang.ZH, model, null);
-        service.analyze(8L, AgentLang.ZH, model, null);
+        service.analyze(7L, AgentLang.ZH, model, _ -> { });
+        service.analyze(8L, AgentLang.ZH, model, _ -> { });
         // 各自烧各自的一次，7 的失败不挡 8
         verify(workflow, times(2)).run(any(), anyLong(), any(), any());
     }
@@ -62,8 +62,8 @@ class BehaviorNegativeCacheTest {
     /** 缓存按语言分格：报告正文是模型用某门语言写的，中文那份不能拿去答英文用户 */
     @Test
     void 负缓存按语言分格() {
-        service.analyze(7L, AgentLang.ZH, model, null);
-        service.analyze(7L, AgentLang.EN, model, null);
+        service.analyze(7L, AgentLang.ZH, model, _ -> { });
+        service.analyze(7L, AgentLang.EN, model, _ -> { });
         verify(workflow, times(2)).run(any(), anyLong(), any(), any());
     }
 
@@ -74,9 +74,9 @@ class BehaviorNegativeCacheTest {
      */
     @Test
     void 失败回执按语言取词() {
-        assertThat(service.analyze(7L, AgentLang.ZH, model, null).getMsg())
+        assertThat(service.analyze(7L, AgentLang.ZH, model, _ -> { }).getMsg())
                 .startsWith("分析执行失败：");
-        assertThat(service.analyze(8L, AgentLang.EN, model, null).getMsg())
+        assertThat(service.analyze(8L, AgentLang.EN, model, _ -> { }).getMsg())
                 .startsWith("Analysis failed to run: ");
     }
 }

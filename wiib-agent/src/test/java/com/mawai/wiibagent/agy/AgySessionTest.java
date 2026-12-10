@@ -150,7 +150,7 @@ class AgySessionTest {
 
     /** 主人是管理员，1 号 */
     private static AgyLaunch launchFor(long userId) {
-        return new AgyLaunch(userId, Path.of("ws"), "wiib-trader", "gemini-4-neon-high", "SYSTEM", List.of(), null);
+        return new AgyLaunch(userId, Path.of("ws"), "gemini-4-neon-high", "SYSTEM", List.of(), null);
     }
 
     private static final AgyLaunch LAUNCH = launchFor(1L);
@@ -159,9 +159,13 @@ class AgySessionTest {
     private final Recorder recorder = new Recorder();
     /** 起过几次进程 */
     private final AtomicInteger started = new AtomicInteger();
-    private final AgySession session = new AgySession(_ -> {
-        started.incrementAndGet();
-        return process;
+    /** 起进程那一步换成给假进程；AgyCli 的构造参数用不上 */
+    private final AgySession session = new AgySession(new AgyCli("agy", 0) {
+        @Override
+        AgyProcess start(AgyLaunch launch) {
+            started.incrementAndGet();
+            return process;
+        }
     });
 
     private static String contentOf(String stdinLine) {

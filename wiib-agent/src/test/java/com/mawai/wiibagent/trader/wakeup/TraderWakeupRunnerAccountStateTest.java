@@ -5,7 +5,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
@@ -32,7 +32,7 @@ class TraderWakeupRunnerAccountStateTest {
 
     private static final long BOUNDARY = 1_787_000_400_000L;
     private static final DateTimeFormatter FMT =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(BeijingTime.ZONE);
+            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(SGT.ZONE);
 
     private final PromptCatalog prompts = new PromptCatalog();
 
@@ -264,6 +264,6 @@ class TraderWakeupRunnerAccountStateTest {
                 + "\",\"close\":99880,\"changePct\":-0.31}");
         assertThat(MAPPER.readTree(json).get("positions").get(1).has("sinceLastWake")).isFalse();
         // set_watch 的 AT_TIME 按它写
-        assertThat(MAPPER.readTree(json).get("nowSingapore").asString(null)).isEqualTo(BeijingTime.format(BOUNDARY));
+        assertThat(MAPPER.readTree(json).get("nowSingapore").asString(null)).isEqualTo(SGT.format(BOUNDARY));
     }
 }

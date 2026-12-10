@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.agy.AgyRun;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
@@ -196,7 +195,7 @@ class WakeSession {
         String workspace = "t" + trader.getId() + "/" + (decision.getSymbol() == null ? "board" : decision.getSymbol());
         AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), workspace, trader.getAgyModel(), systemPrompt,
                         webSearch, wakeTools(trader, lang, tradeTools, null),
-                        new AgyRun.Budget(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(lang, "llm.callLimit.notExecuted"),
+                        new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(lang, "llm.callLimit.notExecuted"),
                                 prompts.get(lang, "llm.callLimit.lastCall")),
                         prompts.get(lang, "agy.builtinResult")),
                 run, () -> inbox.get().stream().map(Message::getText).toList());

@@ -4,6 +4,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.exception.BizException;
+import com.mawai.wiibcommon.handover.Start;
 import com.mawai.wiibagent.chat.gate.ApprovalRegistry;
 import com.mawai.wiibagent.chat.gate.ChatConcurrencyGate;
 import com.mawai.wiibagent.chat.gate.TraderPickRegistry;
@@ -39,8 +40,7 @@ import reactor.core.publisher.Flux;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -134,8 +134,7 @@ class ChatRegenerateTest {
                 approvals, mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, rewinder, runRegistry,
                 ChatTestEndpoints.childRuns(contextStore), ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(),
-                Executors.newVirtualThreadPerTaskExecutor(), mock(PeerRelay.class));
+                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
         return new Harness(controller, history, contextStore, turnRunner, gate);
     }
 
@@ -144,7 +143,7 @@ class ChatRegenerateTest {
     }
 
     private static void regenerate(Harness h, String sessionId) {
-        ChatWorkbenchController.RegenerateRequest r = new ChatWorkbenchController.RegenerateRequest();
+        ChatWorkbenchController.SessionRequest r = new ChatWorkbenchController.SessionRequest();
         r.setSessionId(sessionId);
         h.controller().regenerate(1L, r, mock(HttpServletResponse.class));
     }
@@ -312,19 +311,26 @@ class ChatRegenerateTest {
         ApprovalRegistry approvals = new ApprovalRegistry();
         ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, approvals,
                 ChatTestEndpoints.PROMPTS);
-        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+        // 名额是这一轮最后才还的：等到它还了，这一轮就收完尾了
+        CountDownLatch released = new CountDownLatch(1);
+        ChatConcurrencyGate gate = new ChatConcurrencyGate(ChatTestEndpoints.userSlotRedis(), "", 10) {
+            @Override
+            public void release(long userId) {
+                super.release(userId);
+                released.countDown();
+            }
+        };
+        gate.open(Start.COLD);
         ChatWorkbenchController controller = new ChatWorkbenchController(agentFactory, endpointService,
                 approvals, mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, new ChatTurnRewinder(history, contextStore, ChatTestEndpoints.PROMPTS),
-                runRegistry, childRuns, ChatTestEndpoints.prefs(), ChatTestEndpoints.openGate(10), new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), executor, mock(PeerRelay.class));
-        ChatWorkbenchController.RegenerateRequest request = new ChatWorkbenchController.RegenerateRequest();
+                runRegistry, childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
+                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
+        ChatWorkbenchController.SessionRequest request = new ChatWorkbenchController.SessionRequest();
         request.setSessionId(SESSION);
 
         controller.regenerate(1L, request, mock(HttpServletResponse.class));
-        // 等这一轮彻底收完尾
-        executor.shutdown();
-        assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(released.await(5, TimeUnit.SECONDS)).as("这一轮收完尾").isTrue();
         return new RealRun(history, contextStore.load(SESSION).messages().stream().map(Message::getText).toList());
     }
 

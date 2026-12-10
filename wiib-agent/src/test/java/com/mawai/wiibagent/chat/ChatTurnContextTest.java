@@ -113,7 +113,7 @@ class ChatTurnContextTest {
                 mock(FundFlowToolkit.class), mock(DeepAnalysisService.class),
                 mock(BehaviorAnalysisService.class), mock(TraderChatService.class), mock(SessionTraderLocator.class),
                 runRegistry, childRuns,
-                new ApprovalRegistry(), ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, 8, "X")
+                new ApprovalRegistry(), ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, 8)
                 .leavesFor(ChatTestEndpoints.eps(1L, "gpt-5"), AgentLang.ZH);
     }
 
@@ -124,7 +124,7 @@ class ChatTurnContextTest {
     }
 
     private ChatTurnRunner.TurnResult runTurn() {
-        return runTurn(null);
+        return runTurn(new CompletableFuture<>());
     }
 
     private ChatTurnRunner.TurnResult runTurn(CompletableFuture<Void> cancel) {

@@ -38,19 +38,6 @@ public class LlmEndpointController {
                                String apiKeyTail, boolean isDefault) {
     }
 
-    /**
-     * reasoningEffort 留空=不传给上游走模型默认；apiKey 更新时留空=不换；webSearch 只在能声明服务端搜索的协议下入库；
-     * antigravity 只在 gemini 协议且勾了搜索时入库；contextWindow 单位 token，留空=默认 256K
-     */
-    public record SaveRequest(String name, String apiProtocol, String baseUrl, String model,
-                              String reasoningEffort, String apiKey, Boolean webSearch, Boolean antigravity,
-                              Integer contextWindow) {
-        LlmEndpointService.SaveReq toReq() {
-            return new LlmEndpointService.SaveReq(name, apiProtocol, baseUrl, model, reasoningEffort, apiKey,
-                    webSearch, antigravity, contextWindow);
-        }
-    }
-
     /** endpointId 传 null = 解绑（跟随默认） */
     public record BindRequest(String purpose, Long endpointId) {
     }
@@ -69,15 +56,16 @@ public class LlmEndpointController {
 
     @PostMapping
     @Operation(summary = "新增端点（首条自动成默认）")
-    public Result<Void> create(@CurrentUserId long userId, @RequestBody SaveRequest req) {
-        String err = service.create(userId, req.toReq());
+    public Result<Void> create(@CurrentUserId long userId, @RequestBody LlmEndpointService.SaveReq req) {
+        String err = service.create(userId, req);
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "更新端点（apiKey 传空=不换）")
-    public Result<Void> update(@CurrentUserId long userId, @PathVariable long id, @RequestBody SaveRequest req) {
-        String err = service.update(userId, id, req.toReq());
+    public Result<Void> update(@CurrentUserId long userId, @PathVariable long id,
+                               @RequestBody LlmEndpointService.SaveReq req) {
+        String err = service.update(userId, id, req);
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
@@ -112,8 +100,8 @@ public class LlmEndpointController {
     @Operation(summary = "拉取端点可用模型清单（id 非空且 apiKey 传空=用该端点已存 key）")
     public Result<List<String>> listModels(@CurrentUserId long userId,
                                            @RequestParam(required = false) Long id,
-                                           @RequestBody SaveRequest req) {
-        LlmEndpointService.ListModelsResult r = service.listModels(userId, id, req.toReq());
+                                           @RequestBody LlmEndpointService.SaveReq req) {
+        LlmEndpointService.ListModelsResult r = service.listModels(userId, id, req);
         return r.error() == null ? Result.ok(r.models()) : Result.fail(r.error());
     }
 
@@ -122,8 +110,8 @@ public class LlmEndpointController {
     @Operation(summary = "测试端点连通性（id 非空且 apiKey 传空=用该端点已存 key）")
     public Result<Void> test(@CurrentUserId long userId,
                              @RequestParam(required = false) Long id,
-                             @RequestBody SaveRequest req) {
-        String err = service.testConnection(userId, id, req.toReq());
+                             @RequestBody LlmEndpointService.SaveReq req) {
+        String err = service.testConnection(userId, id, req);
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 }

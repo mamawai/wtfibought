@@ -53,11 +53,14 @@ public final class FakeAgy {
         return this;
     }
 
-    /** 起的是这个假进程的 AgyRunner */
+    /** 起的是这个假进程的 AgyRunner；AgyCli 的构造参数用不上 */
     public AgyRunner runner(BoundedRuns bounded) {
-        return new AgyRunner(new AgyRuns(), new AgySession(launch -> {
-            this.launch = launch;
-            return new Process();
+        return new AgyRunner(new AgyRuns(), new AgySession(new AgyCli("agy", 0) {
+            @Override
+            AgyProcess start(AgyLaunch launch) {
+                FakeAgy.this.launch = launch;
+                return new Process();
+            }
         }), bounded, "agy-ws");
     }
 

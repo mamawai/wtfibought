@@ -182,24 +182,6 @@ class TraderPromptAssemblerTest {
                 .doesNotContain("try to act on it").doesNotContain("does not hold").doesNotContain("not a standing rule");
     }
 
-    /**
-     * 迁移半途的存量行：ALTER 跑了、回填 UPDATE 漏跑，库里就是"有正文、轮次 0/null"。
-     * 必须退化成一次性留言——拆箱 NPE 会让唤醒抛异常，每轮唤醒写一条 ERROR 行、
-     * 连败 5 次后 trader 被自动暂停，用户看到的是"它莫名其妙停了"。
-     */
-    @Test
-    void 轮次缺失的存量留言当一次性处理() {
-        AiTrader t = trader();
-        t.setId(7L);
-        t.setOwnerNote("存量留言");
-        t.setOwnerNoteRounds(null);
-
-        String block = assembler.ownerNoteBlock(t, AgentLang.ZH);
-
-        assertThat(block).contains("存量留言").contains("只在本次唤醒出现");
-        assertThat(t.getOwnerNote()).isNull();
-    }
-
     /** 没留言就别去动库：每轮唤醒都白写一次 UPDATE 是纯浪费 */
     @Test
     void 没有留言时不写库() {

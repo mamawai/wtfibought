@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -66,7 +67,8 @@ class ChatWorkbenchRealRunTest {
     private String ask(ChatAgentFactory.Leaves leaves, String question) {
         String sessionId = "wb-1-realrun-" + UUID.randomUUID();
         StringBuilder answer = new StringBuilder();
-        chatTurnRunner.run(leaves, ADMIN_USER_ID, sessionId, question, null, answer::append, s -> { }, null);
+        chatTurnRunner.run(leaves, ADMIN_USER_ID, sessionId, question, null, answer::append, s -> { },
+                new CompletableFuture<>());
         log.info("[RealRun] 最终回答（{}字）：{}", answer.length(), answer);
         return answer.toString();
     }

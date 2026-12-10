@@ -4,7 +4,7 @@ import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.TradeFilterDefaults;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibquant.external.sim.SimTradeApi;
 
 import java.math.BigDecimal;
@@ -120,12 +120,12 @@ public final class TradeGuard {
     /**
      * 返回 null=放行；否则给出拒因（回给模型，同时公开在竞技场时间线上，故跟 trader 主人的语言）。
      *
-     * @param cfg      主人设的仓位规格（区间是允许集合，越界拒不截断）
-     * @param existing 当前账户占位：已成交持仓 + 未成交挂单
+     * @param cfg   主人设的仓位规格（区间是允许集合，越界拒不截断）
+     * @param snaps 当前账户占位：已成交持仓 + 未成交挂单
      */
     public static String validateOpen(OpenReq req, BigDecimal equity, BigDecimal markPrice,
                                       Set<String> symbolWhitelist, TraderRiskConfig cfg,
-                                      List<PosSnap> existing, PromptCatalog prompts, AgentLang lang) {
+                                      List<PosSnap> snaps, PromptCatalog prompts, AgentLang lang) {
         if (req.symbol() == null || !symbolWhitelist.contains(req.symbol())) {
             return prompts.get(lang, "trader.guard.symbolNotWhitelisted", Map.of("whitelist", symbolWhitelist));
         }
@@ -178,7 +178,6 @@ public final class TradeGuard {
                 }
             }
         }
-        List<PosSnap> snaps = existing == null ? List.of() : existing;
         // 只有已成交持仓才算加仓：sim 不会与挂单并仓，把挂单算进来等于送出一条绕过保证金区间的路
         boolean isAddOn = snaps.stream().filter(PosSnap::filled)
                 .anyMatch(p -> p.symbol().equals(req.symbol()) && p.side().equals(req.side()));
@@ -360,11 +359,11 @@ public final class TradeGuard {
                 Long at = parseWatchTime(s.at());
                 if (at == null) {
                     return prompts.get(lang, "trader.guard.watchTimeInvalid",
-                            Map.of("given", String.valueOf(s.at()), "now", BeijingTime.format(now)));
+                            Map.of("given", String.valueOf(s.at()), "now", SGT.format(now)));
                 }
                 if (at <= now) {
                     return prompts.get(lang, "trader.guard.watchTimePast",
-                            Map.of("given", s.at(), "now", BeijingTime.format(now)));
+                            Map.of("given", s.at(), "now", SGT.format(now)));
                 }
                 continue;
             }
@@ -423,7 +422,7 @@ public final class TradeGuard {
             return null;
         }
         try {
-            return BeijingTime.parse(text);
+            return SGT.parse(text);
         } catch (DateTimeParseException e) {
             return null;
         }

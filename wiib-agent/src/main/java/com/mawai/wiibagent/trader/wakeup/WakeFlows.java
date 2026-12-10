@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.toolkit.BeijingTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
@@ -412,7 +412,7 @@ class WakeFlows {
         AgentLang lang = b.lang();
         String snapshot = freshSnapshot(b);
         return prompts.get(lang, "trader.wake.tradingHeader",
-                Map.of("time", BeijingTime.shortFormat(nowMs.getAsLong()))) + '\n'
+                Map.of("time", SGT.shortFormat(nowMs.getAsLong()))) + '\n'
                 + account + '\n'
                 + (snapshot.isEmpty() ? "" : prompts.get(lang, "trader.wake.snapshotHeader") + '\n' + snapshot)
                 + prompts.get(lang, "trader.wake.routineScope") + '\n'
@@ -427,7 +427,7 @@ class WakeFlows {
         if (triggers.isEmpty()) {
             return prompts.get(lang, "trader.wake.routineHeader", Map.of(
                     "interval", trader.getIntervalCode(),
-                    "time", BeijingTime.shortFormat(WakeIntervals.align(wakeTime, WakeIntervals.MS.get(trader.getIntervalCode())))));
+                    "time", SGT.shortFormat(WakeIntervals.align(wakeTime, WakeIntervals.MS.get(trader.getIntervalCode())))));
         }
         return triggerText.head(trader, triggers, wakeTime, lastWakeTime, null, lang)
                 + prompts.get(lang, "trader.wake.triggerNotice", Map.of("interval", trader.getIntervalCode())) + '\n';
@@ -462,8 +462,8 @@ class WakeFlows {
         double hours = (next - now) / 3_600_000.0;
         return "\n" + prompts.get(lang, "trader.wake.sleepNotice", Map.of(
                 "window", window.text(),
-                "lastBar", BeijingTime.shortFormat(boundaryTime),
-                "next", BeijingTime.shortFormat(next),
+                "lastBar", SGT.shortFormat(boundaryTime),
+                "next", SGT.shortFormat(next),
                 "hours", String.format(Locale.ROOT, "%.1f", hours))) + "\n";
     }
 }

@@ -74,7 +74,7 @@ public class NewsToolkit {
     public String newsArchive(AgentLang lang, String from, String to, String keyword) {
         boolean hasKeyword = keyword != null && !keyword.isBlank();
         Found found = archived(hasKeyword ? keyword.strip() : null,
-                BeijingTime.parse(from), BeijingTime.parse(to), ARCHIVE_LIMIT, lang);
+                SGT.parse(from), SGT.parse(to), ARCHIVE_LIMIT, lang);
         log.info("[NewsTool] news_archive 被调用（{}，{} → {} keyword={}），共 {} 条，给了 {} 条",
                 lang.code(), from, to, keyword, found.matched(), found.flashes().size());
         return reply(found.matched(), found.flashes(), false);
