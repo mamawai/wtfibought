@@ -31,7 +31,7 @@ public class AssetValuationService {
      */
     public BigDecimal futuresEquity(User user) {
         BigDecimal equity = user.getBalance()
-                .add(user.getFrozenBalance() == null ? BigDecimal.ZERO : user.getFrozenBalance());
+                .add(user.getFrozenBalance());
         List<FuturesPosition> open = futuresPositionMapper.selectList(new LambdaQueryWrapper<FuturesPosition>()
                 .eq(FuturesPosition::getUserId, user.getId())
                 .eq(FuturesPosition::getStatus, "OPEN"));

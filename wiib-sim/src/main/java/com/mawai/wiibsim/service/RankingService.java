@@ -137,17 +137,17 @@ public class RankingService {
         for (User user : users) {
             Long uid = user.getId();
 
-            BigDecimal balance = nz(user.getBalance());
-            BigDecimal frozen = nz(user.getFrozenBalance());
-            BigDecimal loanPrincipal = nz(user.getMarginLoanPrincipal());
-            BigDecimal loanInterest = nz(user.getMarginInterestAccrued());
+            BigDecimal balance = user.getBalance();
+            BigDecimal frozen = user.getFrozenBalance();
+            BigDecimal loanPrincipal = user.getMarginLoanPrincipal();
+            BigDecimal loanInterest = user.getMarginInterestAccrued();
 
             BigDecimal cryptoMarketValue = cryptoMarketValue(cryptoPositionMap.get(uid), cryptoPriceMap);
             FuturesPnL futures = futuresPnL(futuresPositionMap.get(uid), futuresMarkPriceMap);
 
             BigDecimal predictionValue = assetValuationService.predictionMarketValue(activeBetMap.get(uid), predictionBidCache);
 
-            BigDecimal totalAssets = balance.add(frozen).add(nz(user.getGameBalance()))
+            BigDecimal totalAssets = balance.add(frozen).add(user.getGameBalance())
                     .add(cryptoMarketValue)
                     .add(futures.value()).add(predictionValue)
                     .subtract(loanPrincipal).subtract(loanInterest);
@@ -291,11 +291,11 @@ public class RankingService {
 
     /** 余额钱包 = 可用 + 冻结。冻结的钱（限价买单占用）仍属余额钱包，漏加会显示得比实际少 */
     static BigDecimal balanceWalletOf(User user) {
-        return nz(user.getBalance()).add(nz(user.getFrozenBalance())).setScale(2, RoundingMode.HALF_UP);
+        return user.getBalance().add(user.getFrozenBalance()).setScale(2, RoundingMode.HALF_UP);
     }
 
     static BigDecimal gameWalletOf(User user) {
-        return nz(user.getGameBalance()).setScale(2, RoundingMode.HALF_UP);
+        return user.getGameBalance().setScale(2, RoundingMode.HALF_UP);
     }
 
     /** 把 List<Map<"user_id"/"amount">> 转成 Map<userId, amount>，供批量聚合查询使用 */
@@ -307,7 +307,7 @@ public class RankingService {
         return map;
     }
 
-    /** null 兜 0，避免 user 字段或聚合 map 缺值时反复写三元 */
+    /** null 兜 0，聚合 map 缺值时用 */
     private static BigDecimal nz(BigDecimal v) {
         return v != null ? v : BigDecimal.ZERO;
     }

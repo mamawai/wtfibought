@@ -69,6 +69,9 @@ class BankruptcyServiceTest {
         u.setIsBankrupt(false);
         u.setBalance(new BigDecimal(balance));
         u.setMarginLoanPrincipal(new BigDecimal(principal));
+        u.setFrozenBalance(BigDecimal.ZERO);
+        u.setGameBalance(BigDecimal.ZERO);
+        u.setMarginInterestAccrued(BigDecimal.ZERO);
         return u;
     }
 

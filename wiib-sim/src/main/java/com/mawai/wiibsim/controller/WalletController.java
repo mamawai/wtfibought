@@ -48,7 +48,7 @@ public class WalletController {
         User updated = userService.getById(userId);
         return Result.ok(Map.of(
                 "balance", updated.getBalance(),
-                "gameBalance", updated.getGameBalance() == null ? BigDecimal.ZERO : updated.getGameBalance()));
+                "gameBalance", updated.getGameBalance()));
     }
 
     /**

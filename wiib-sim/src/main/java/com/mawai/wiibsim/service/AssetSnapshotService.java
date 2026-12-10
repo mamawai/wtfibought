@@ -292,7 +292,7 @@ public class AssetSnapshotService {
         for (CryptoPosition cp : cryptoPositions) {
             BigDecimal price = cryptoPriceMap.get(cp.getSymbol());
             if (price != null) {
-                BigDecimal totalQty = cp.getQuantity().add(cp.getFrozenQuantity() != null ? cp.getFrozenQuantity() : BigDecimal.ZERO);
+                BigDecimal totalQty = cp.getQuantity().add(cp.getFrozenQuantity());
                 BigDecimal mv = price.multiply(totalQty);
                 cryptoMarketValue = cryptoMarketValue.add(mv);
                 heldMv.merge(sets.classify(cp.getSymbol()), mv, BigDecimal::add);
@@ -334,10 +334,10 @@ public class AssetSnapshotService {
         // 预测持仓按 bid 可变现价值计入总资产（与资产页/排行榜/破产判定同口径）
         BigDecimal predictionValue = assetValuationService.predictionMarketValue(userId);
 
-        BigDecimal frozenBalance = user.getFrozenBalance() != null ? user.getFrozenBalance() : BigDecimal.ZERO;
-        BigDecimal gameBalance = user.getGameBalance() != null ? user.getGameBalance() : BigDecimal.ZERO;
-        BigDecimal marginLoan = user.getMarginLoanPrincipal() != null ? user.getMarginLoanPrincipal() : BigDecimal.ZERO;
-        BigDecimal marginInterest = user.getMarginInterestAccrued() != null ? user.getMarginInterestAccrued() : BigDecimal.ZERO;
+        BigDecimal frozenBalance = user.getFrozenBalance();
+        BigDecimal gameBalance = user.getGameBalance();
+        BigDecimal marginLoan = user.getMarginLoanPrincipal();
+        BigDecimal marginInterest = user.getMarginInterestAccrued();
         BigDecimal totalAssets = user.getBalance()
                 .add(frozenBalance)
                 .add(gameBalance)

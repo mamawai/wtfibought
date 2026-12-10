@@ -163,9 +163,9 @@ public class UserService extends ServiceImpl<UserMapper, User> {
         // 现货持仓市值（crypto + bStock，均在 crypto_position）
         BigDecimal marketValue = cryptoPositionService.calculateCryptoMarketValue(userId);
 
-        BigDecimal frozenBalance = user.getFrozenBalance() != null ? user.getFrozenBalance() : BigDecimal.ZERO;
-        BigDecimal marginLoanPrincipal = user.getMarginLoanPrincipal() != null ? user.getMarginLoanPrincipal() : BigDecimal.ZERO;
-        BigDecimal marginInterestAccrued = user.getMarginInterestAccrued() != null ? user.getMarginInterestAccrued() : BigDecimal.ZERO;
+        BigDecimal frozenBalance = user.getFrozenBalance();
+        BigDecimal marginLoanPrincipal = user.getMarginLoanPrincipal();
+        BigDecimal marginInterestAccrued = user.getMarginInterestAccrued();
 
         // 合约仓位: margin + unrealizedPnl（统一口径见 AssetValuationService）
         BigDecimal futuresValue = BigDecimal.ZERO;
@@ -181,7 +181,7 @@ public class UserService extends ServiceImpl<UserMapper, User> {
         // 预测持仓按 bid 可变现价值计入总资产
         BigDecimal predictionValue = assetValuationService.predictionMarketValue(userId);
 
-        BigDecimal gameBalance = user.getGameBalance() != null ? user.getGameBalance() : BigDecimal.ZERO;
+        BigDecimal gameBalance = user.getGameBalance();
         BigDecimal totalAssets = user.getBalance()
                 .add(frozenBalance)
                 .add(gameBalance)
@@ -209,12 +209,12 @@ public class UserService extends ServiceImpl<UserMapper, User> {
         dto.setAvatar(user.getAvatar());
         dto.setBalance(user.getBalance());
         dto.setFrozenBalance(frozenBalance);
-        dto.setGameBalance(user.getGameBalance() != null ? user.getGameBalance() : BigDecimal.ZERO);
+        dto.setGameBalance(user.getGameBalance());
         dto.setPositionMarketValue(positionMarketValue);
         dto.setMarginLoanPrincipal(marginLoanPrincipal);
         dto.setMarginInterestAccrued(marginInterestAccrued);
         dto.setBankrupt(Boolean.TRUE.equals(user.getIsBankrupt()));
-        dto.setBankruptCount(user.getBankruptCount() != null ? user.getBankruptCount() : 0);
+        dto.setBankruptCount(user.getBankruptCount());
         dto.setBankruptResetDate(user.getBankruptResetDate());
         dto.setTotalAssets(totalAssets);
         dto.setProfit(profit);

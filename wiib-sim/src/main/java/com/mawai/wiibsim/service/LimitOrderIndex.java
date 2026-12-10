@@ -131,9 +131,8 @@ public class LimitOrderIndex {
 
     private static String key(FuturesOrder order) {
         String prefix = switch (order.getOrderSide()) {
-            // INCREASE_* 仅存量历史挂单路由（重建/过期/撤单），触发即自清撤单，不再产生新单
-            case "OPEN_LONG", "INCREASE_LONG" -> FUTURES_OPEN_LONG;
-            case "OPEN_SHORT", "INCREASE_SHORT" -> FUTURES_OPEN_SHORT;
+            case "OPEN_LONG" -> FUTURES_OPEN_LONG;
+            case "OPEN_SHORT" -> FUTURES_OPEN_SHORT;
             case "CLOSE_LONG" -> FUTURES_CLOSE_LONG;
             case "CLOSE_SHORT" -> FUTURES_CLOSE_SHORT;
             default -> throw new IllegalArgumentException("Invalid orderSide: " + order.getOrderSide());

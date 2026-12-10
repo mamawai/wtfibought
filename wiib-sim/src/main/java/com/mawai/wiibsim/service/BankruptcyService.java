@@ -146,12 +146,8 @@ public class BankruptcyService {
 
     /** 余额 + 冻结 − 借款本金 − 利息 */
     private static BigDecimal cashNet(User user) {
-        return nz(user.getBalance()).add(nz(user.getFrozenBalance()))
-                .subtract(nz(user.getMarginLoanPrincipal())).subtract(nz(user.getMarginInterestAccrued()));
-    }
-
-    private static BigDecimal nz(BigDecimal v) {
-        return v != null ? v : BigDecimal.ZERO;
+        return user.getBalance().add(user.getFrozenBalance())
+                .subtract(user.getMarginLoanPrincipal()).subtract(user.getMarginInterestAccrued());
     }
 
     private boolean shouldBankrupt(User user) {
@@ -246,8 +242,7 @@ public class BankruptcyService {
                 new Item(LedgerWallet.LOAN_INTEREST, before.getMarginInterestAccrued(), BigDecimal.ZERO));
 
         for (var it : items) {
-            BigDecimal old = it.old() == null ? BigDecimal.ZERO : it.old();
-            BigDecimal delta = it.target().subtract(old);
+            BigDecimal delta = it.target().subtract(it.old());
             if (delta.signum() == 0) continue;
             UserLedger e = new UserLedger();
             e.setUserId(userId);

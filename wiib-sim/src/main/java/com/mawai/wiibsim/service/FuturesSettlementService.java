@@ -182,12 +182,6 @@ public class FuturesSettlementService {
             return;
         }
 
-        if (order.getOrderSide().startsWith("INCREASE")) {
-            // 加仓链路已删除（同向下单即合并进仓位）：存量历史加仓挂单触发时撤单退款自清，免手动迁移
-            cancelTriggeredOrderAndRefund(order, "increase_removed");
-            return;
-        }
-
         if (order.getOrderSide().startsWith("CLOSE")) {
             processTriggeredCloseOrder(order);
         } else {

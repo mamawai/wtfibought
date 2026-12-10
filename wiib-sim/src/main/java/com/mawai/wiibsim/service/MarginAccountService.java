@@ -67,8 +67,8 @@ public class MarginAccountService {
             throw new BizException(ErrorCode.USER_NOT_FOUND);
         }
 
-        BigDecimal interest = user.getMarginInterestAccrued() != null ? user.getMarginInterestAccrued() : BigDecimal.ZERO;
-        BigDecimal principal = user.getMarginLoanPrincipal() != null ? user.getMarginLoanPrincipal() : BigDecimal.ZERO;
+        BigDecimal interest = user.getMarginInterestAccrued();
+        BigDecimal principal = user.getMarginLoanPrincipal();
 
         BigDecimal remaining = amount;
 
@@ -132,7 +132,7 @@ public class MarginAccountService {
             return;
         }
 
-        BigDecimal principal = user.getMarginLoanPrincipal() != null ? user.getMarginLoanPrincipal() : BigDecimal.ZERO;
+        BigDecimal principal = user.getMarginLoanPrincipal();
         if (principal.compareTo(BigDecimal.ZERO) <= 0) {
             userMapper.ensureMarginInterestLastDate(userId, today);
             return;

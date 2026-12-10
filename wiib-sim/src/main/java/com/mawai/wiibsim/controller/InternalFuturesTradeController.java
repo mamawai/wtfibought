@@ -145,7 +145,7 @@ public class InternalFuturesTradeController {
         // available 是全仓账本的下单额度口径（净值 − 占用保证金 − 挂单占用），和开仓校验用的同一个数；
         // equity 是合约账户权益，AI Trader 直接用它
         return Result.ok(Map.of("userId", user.getId(), "balance", user.getBalance(),
-                "frozenBalance", user.getFrozenBalance() == null ? BigDecimal.ZERO : user.getFrozenBalance(),
+                "frozenBalance", user.getFrozenBalance(),
                 "available", crossMarginService.snapshot(userId).available(),
                 "equity", assetValuationService.futuresEquity(user)));
     }

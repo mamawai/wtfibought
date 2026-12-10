@@ -95,8 +95,7 @@ public class UserController {
         if (user == null) {
             throw new BizException(ErrorCode.USER_NOT_FOUND);
         }
-        // 列是 NOT NULL DEFAULT TRUE，读到 null 只可能是实体没映上；开关的语义默认是开
-        return Result.ok(!Boolean.FALSE.equals(user.getProfilePublic()));
+        return Result.ok(user.getProfilePublic());
     }
 
     @PostMapping("/profile-public")

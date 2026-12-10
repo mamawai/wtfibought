@@ -162,7 +162,7 @@ public class BehaviorDataController {
     }
 
     private String classifyLeverageUsage(BigDecimal avgLeverage) {
-        if (avgLeverage == null || avgLeverage.compareTo(BigDecimal.ONE) <= 0) return "NONE";
+        if (avgLeverage.compareTo(BigDecimal.ONE) <= 0) return "NONE";
         if (avgLeverage.compareTo(BigDecimal.valueOf(2)) <= 0) return "LOW";
         if (avgLeverage.compareTo(BigDecimal.valueOf(5)) <= 0) return "MEDIUM";
         return "HIGH";
