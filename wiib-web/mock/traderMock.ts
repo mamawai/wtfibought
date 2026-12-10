@@ -1260,6 +1260,10 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (path === '/api/crypto/order/live') return ok(res, cryptoLive());
         if (path === '/api/futures/live') return ok(res, futuresLive());
         if (path === '/api/futures/force-orders') return ok(res, forceOrders());
+        if (path === '/api/futures/force-orders/last-hour') {
+          const sum = (side: string) => LIQUIDATIONS.reduce((s, r) => s + (r.side === side ? r.amount : 0), 0);
+          return ok(res, { longAmount: sum('SELL'), shortAmount: sum('BUY'), count: LIQUIDATIONS.length });
+        }
         if (path === '/api/ai/quant/news') return ok(res, news());
         // 我名下的：排行里标了 mine 的那几个，按 id 升序；1 号选了端点 12，别的跟随默认
         if (path === '/api/ai/trader/mine') {

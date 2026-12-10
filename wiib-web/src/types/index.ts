@@ -527,6 +527,13 @@ export interface ForceOrder {
   createdAt: string;
 }
 
+/** 一段时间内的强平额：longAmount 是多头被强平的，shortAmount 是空头被强平的，count 是总笔数 */
+export interface ForceOrderTotals {
+  longAmount: number;
+  shortAmount: number;
+  count: number;
+}
+
 // feed WS 流健康（Admin 面板：状态展示 + 手动重试）
 export interface FeedStreamHealth {
   name: string;

@@ -1,5 +1,7 @@
 package com.mawai.wiibsim.util;
 
+import com.mawai.wiibcommon.enums.ErrorCode;
+import com.mawai.wiibcommon.exception.BizException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -111,12 +113,12 @@ public class RedisLockUtil {
     }
 
     /**
-     * 在锁保护下执行操作
+     * 在锁保护下执行操作。等不到锁按"处理中"拒，同现货、合约等锁超时的口径
      */
     public <T> T executeWithLock(String key, long lockTimeout, long waitTimeout, Supplier<T> supplier) {
         String lockValue = tryLockWithWait(key, lockTimeout, waitTimeout);
         if (lockValue == null) {
-            throw new LockAcquisitionException(key);
+            throw new BizException(ErrorCode.ORDER_PROCESSING);
         }
 
         try {

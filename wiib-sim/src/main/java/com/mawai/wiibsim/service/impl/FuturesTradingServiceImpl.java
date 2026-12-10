@@ -435,7 +435,7 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
                 closed++;
             } catch (Exception e) {
                 log.warn("一键全平单仓失败 userId={} posId={} symbol={}", userId, pos.getId(), pos.getSymbol(), e);
-                failures.add(pos.getSymbol() + "#" + pos.getId() + ": " + e.getMessage());
+                failures.add(pos.getSymbol() + "#" + pos.getId() + ": " + reasonOf(e));
             }
         }
         log.info("一键全平完成 userId={} closed={} failed={}", userId, closed, failures.size());
@@ -487,10 +487,13 @@ public class FuturesTradingServiceImpl implements FuturesTradingService {
             // 抛出去前端只看到一句失败，用户不知道自己其实已经空仓——带着已平信息返回让前端说清楚
             log.warn("反手的反向开仓失败 userId={} posId={} symbol={} qty={}",
                     userId, positionId, closed.getSymbol(), closed.getQuantity(), e);
-            // 业务异常的 getMessage() 是词表 key，直接带回前端就是一行 error.xxx
-            String why = e instanceof BizException biz ? biz.render(messages) : e.getMessage();
-            return new ReverseResult(closed, null, why);
+            return new ReverseResult(closed, null, reasonOf(e));
         }
+    }
+
+    /** 带回前端的失败原因。业务异常的 getMessage() 是词表 key，直接带回去就是一行 error.xxx，要先成文 */
+    private String reasonOf(Exception e) {
+        return e instanceof BizException biz ? biz.render(messages) : e.getMessage();
     }
 
     /** 当场成交的平仓，limitPrice 为空是市价单 */

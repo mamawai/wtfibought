@@ -53,4 +53,23 @@ public class ForceOrderService {
                 .eq(symbol != null && !symbol.isBlank(), ForceOrder::getSymbol, symbol)
                 .orderByDesc(ForceOrder::getTradeTime));
     }
+
+    /** 最近 minutes 分钟全市场的强平额，多空分开算。在库里汇总，笔数再多也不漏 */
+    public RecentTotals recentTotals(int minutes) {
+        BigDecimal longAmount = BigDecimal.ZERO;
+        BigDecimal shortAmount = BigDecimal.ZERO;
+        long count = 0;
+        for (ForceOrderMapper.SideTotal t : forceOrderMapper.totalsBySideSince(LocalDateTime.now().minusMinutes(minutes))) {
+            if ("SELL".equals(t.getSide())) {
+                longAmount = longAmount.add(t.getAmount());
+            } else {
+                shortAmount = shortAmount.add(t.getAmount());
+            }
+            count += t.getCount();
+        }
+        return new RecentTotals(longAmount, shortAmount, count);
+    }
+
+    /** 一段时间内的强平额：longAmount 是多头被强平的，shortAmount 是空头被强平的，count 是总笔数 */
+    public record RecentTotals(BigDecimal longAmount, BigDecimal shortAmount, long count) {}
 }

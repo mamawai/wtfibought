@@ -1,6 +1,8 @@
 package com.mawai.wiibsim.controller;
 
 import com.mawai.wiibcommon.annotation.RequireAdmin;
+import com.mawai.wiibcommon.enums.ErrorCode;
+import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.service.BankruptcyService;
@@ -52,11 +54,11 @@ public class TaskController {
     @Operation(summary = "修改杠杆日利率（decimal，例如0.0005=0.05%/天）")
     public Result<BigDecimal> setDailyInterestRate(@RequestBody DailyInterestRateRequest request) {
         if (request.getDailyInterestRate() == null) {
-            throw new IllegalArgumentException("dailyInterestRate不能为空");
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "dailyInterestRate不能为空");
         }
         BigDecimal rate = request.getDailyInterestRate();
         if (rate.compareTo(BigDecimal.ZERO) < 0 || rate.compareTo(BigDecimal.ONE) > 0) {
-            throw new IllegalArgumentException("dailyInterestRate必须在[0,1]范围内");
+            throw new BizException(ErrorCode.PARAM_ERROR.getCode(), "dailyInterestRate必须在[0,1]范围内");
         }
 
         BigDecimal normalized = rate.stripTrailingZeros();

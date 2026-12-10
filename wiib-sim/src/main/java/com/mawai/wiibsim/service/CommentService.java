@@ -9,6 +9,7 @@ import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibsim.mapper.CommentMapper;
 import com.mawai.wiibsim.mapper.NotificationMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
+import com.mawai.wiibsim.util.PageOffset;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -269,7 +270,7 @@ public class CommentService {
     /** 根评论分页：每条带子评论总数、最早 2 条预览、当前用户的表态 */
     public List<CommentDTO> listRoots(Long userId, int page, int size) {
         int limit = clampSize(size);
-        int offset = offsetOf(page, limit);
+        int offset = PageOffset.of(page, limit);
         List<CommentDTO> roots = commentMapper.selectRootPage(offset, limit);
         if (roots.isEmpty()) {
             return roots;
@@ -293,7 +294,7 @@ public class CommentService {
     /** 子评论分页（前端点"查看全部 N 条回复"用） */
     public List<CommentDTO> listChildren(Long userId, long rootId, int page, int size) {
         int limit = clampSize(size);
-        List<CommentDTO> children = commentMapper.selectChildren(rootId, offsetOf(page, limit), limit);
+        List<CommentDTO> children = commentMapper.selectChildren(rootId, PageOffset.of(page, limit), limit);
         fillVoted(userId, children);
         return children;
     }
@@ -387,15 +388,5 @@ public class CommentService {
     /** 手搓请求可能传 0 或负数，兜住免得算出负 OFFSET 让 SQL 直接报错 */
     private static int clampSize(int size) {
         return Math.clamp(size, 1, MAX_PAGE_SIZE);
-    }
-
-    /**
-     * page 先夹到 ≥1 再算，且用 long 做乘法。
-     * 原先是 int 相乘：page 传 1 亿出头就溢出成负数，PG 收到负 OFFSET 直接报错——
-     * 而列表接口是放行游客的，等于一个匿名 GET 就能刷 500。
-     */
-    private static int offsetOf(int page, int size) {
-        long offset = (Math.max(1, page) - 1L) * size;
-        return (int) Math.min(offset, Integer.MAX_VALUE);
     }
 }

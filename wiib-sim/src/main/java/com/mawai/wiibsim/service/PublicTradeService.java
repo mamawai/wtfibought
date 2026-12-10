@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mawai.wiibsim.dto.PublicTradeDTO;
 import com.mawai.wiibsim.dto.PublicTradeRow;
 import com.mawai.wiibsim.mapper.PublicTradeMapper;
+import com.mawai.wiibsim.util.PageOffset;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,7 @@ public class PublicTradeService {
         int safeNum = Math.max(pageNum, 1);
         int safeSize = Math.clamp(pageSize, 1, MAX_PAGE_SIZE);
         long total = publicTradeMapper.countAll(symbol, kind);
-        List<PublicTradeRow> rows = publicTradeMapper.selectPage(symbol, kind, safeSize, (safeNum - 1) * safeSize);
+        List<PublicTradeRow> rows = publicTradeMapper.selectPage(symbol, kind, safeSize, PageOffset.of(pageNum, safeSize));
         return toPage(rows, safeNum, safeSize, total);
     }
 
@@ -61,7 +62,7 @@ public class PublicTradeService {
         int safeNum = Math.max(pageNum, 1);
         int safeSize = Math.clamp(pageSize, 1, MAX_PAGE_SIZE);
         long total = publicTradeMapper.countByUser(userId);
-        List<PublicTradeRow> rows = publicTradeMapper.selectPageByUser(userId, safeSize, (safeNum - 1) * safeSize);
+        List<PublicTradeRow> rows = publicTradeMapper.selectPageByUser(userId, safeSize, PageOffset.of(pageNum, safeSize));
         return toPage(rows, safeNum, safeSize, total);
     }
 

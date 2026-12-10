@@ -10,6 +10,7 @@ import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import com.mawai.wiibsim.mapper.PublicTradeMapper;
+import com.mawai.wiibsim.util.PageOffset;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -219,7 +220,7 @@ public class RankingService {
 
         List<RankingDTO> all = sortedBy(getRanking(), RankingSort.of(sort));
 
-        int from = Math.min((safeNum - 1) * safeSize, all.size());
+        int from = Math.min(PageOffset.of(pageNum, safeSize), all.size());
         int to = Math.min(from + safeSize, all.size());
 
         Page<RankingDTO> page = new Page<>(safeNum, safeSize, all.size());

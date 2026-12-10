@@ -67,7 +67,7 @@ wiib-sim / wiib-agent（消费进程）  从 Redis 消费 feed 写入的行情
   agent: K线收盘驱动 交易员唤醒 / 策略信号 / 叙事对账；另订 feed:price 跑波动哨兵、盯盘哨兵与策略触价单
 ```
 
-两条 Redis 链路分工不同，别混：**`feed:price` 是撮合/执行侧的价格总线**，不面向前端——四个订阅者，sim 的强平（标记价触发逐仓强平和全仓精查；限价单、止损止盈看成交价，走成交 Stream，feed 本身不撮合）、agent 的波动哨兵和盯盘哨兵、策略的触价单；**`ws:broadcast:*` 才是前端拿实时行情的唯一通道**，由 sim 的 `WsBroadcastRelay` 中继成 STOMP（`crypto` / `futures` / `kline` / `prediction` / `stream-health` / `monitor` 六个频道各对一个 `/topic/**`，其中 prediction 来自 Polymarket 那条链、monitor 由 feed 与 agent 各发一份）。多实例部署时前者按进程各自消费，后者靠 Pub/Sub 让每个实例的 WebSocket 都收到。
+两条 Redis 链路分工不同，别混：**`feed:price` 是撮合/执行侧的价格总线**，不面向前端——四个订阅者，sim 的强平（标记价触发逐仓强平和全仓精查；限价单、止损止盈看成交价，走成交 Stream，feed 本身不撮合）、agent 的波动哨兵和盯盘哨兵、策略的触价单；**`ws:broadcast:*` 才是前端拿实时行情的唯一通道**，由 sim 的 `WsBroadcastRelay` 中继成 STOMP（`crypto` / `futures` / `kline` / `depth` / `prediction` / `stream-health` / `monitor` 七个频道各对一个 `/topic/**`，其中 prediction 来自 Polymarket 那条链、monitor 由 feed 与 agent 各发一份）。多实例部署时前者按进程各自消费，后者靠 Pub/Sub 让每个实例的 WebSocket 都收到。
 
 ### Polymarket BTC 预测
 

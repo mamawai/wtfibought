@@ -42,6 +42,7 @@ public class SaTokenConfig extends BaseSaTokenConfig {
                 "/api/futures/quote-volumes",       // 行情列表的 24h 成交额
                 "/api/futures/live",                // 全站最新合约成交
                 "/api/futures/force-orders",
+                "/api/futures/force-orders/last-hour",
                 "/api/trades/public",
                 "/api/ranking",                     // 只放榜单分页；/me、/users/* 要登录
                 // 留言板三条读接口，@CurrentUserId(optional) 游客给 null；POST /api/comments 同路径但不是 GET，照样要登录

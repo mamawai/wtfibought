@@ -178,6 +178,12 @@ public class FuturesController {
         return Result.ok(forceOrderService.getPage(symbol, safePageNum, safePageSize));
     }
 
+    /** 首页爆仓卡：过去 1 小时全市场的强平额，多空分开-匿名 */
+    @GetMapping("/force-orders/last-hour")
+    public Result<ForceOrderService.RecentTotals> forceOrdersLastHour() {
+        return Result.ok(forceOrderService.recentTotals(60));
+    }
+
     /** 合约K线（代理 Binance，Redis短TTL缓存） */
     @GetMapping("/klines")
     public String klines(

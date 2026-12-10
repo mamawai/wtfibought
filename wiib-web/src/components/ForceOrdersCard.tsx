@@ -3,10 +3,8 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
 import { futuresApi } from '../api';
-import { parseServerTime } from '../lib/utils';
 
 const POLL_MS = 30_000;
-const WINDOW_MS = 3_600_000;
 
 /** 大额压成一眼能读的宽度：1,243,800 → 1.24M。两个数共用一个量级（按大的那个定），并排不会一个 M 一个 K */
 function compact(v: number, ref: number): string {
@@ -22,17 +20,11 @@ export function ForceOrdersCard() {
 
   useEffect(() => {
     let cancelled = false;
-    const load = () => futuresApi.forceOrders(undefined, 1, 200)
-      .then(page => {
-        if (cancelled) return;
-        const since = Date.now() - WINDOW_MS;
-        const rows = (page?.records ?? []).filter(r => parseServerTime(r.tradeTime).getTime() >= since);
-        // SELL=多头被强平，BUY=空头被强平
-        setStat({
-          long: rows.reduce((s, r) => s + (r.side === 'SELL' ? r.amount : 0), 0),
-          short: rows.reduce((s, r) => s + (r.side === 'BUY' ? r.amount : 0), 0),
-          count: rows.length,
-        });
+    // 服务端在库里汇总好了给：一小时的笔数没有上限，拉列表回来自己加会漏
+    const load = () => futuresApi.forceOrdersLastHour()
+      .then(totals => {
+        if (cancelled || !totals) return;
+        setStat({ long: totals.longAmount, short: totals.shortAmount, count: totals.count });
       })
       .catch(() => {});
     load();
