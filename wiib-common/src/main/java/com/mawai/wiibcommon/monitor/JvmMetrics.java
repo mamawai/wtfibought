@@ -1,22 +1,19 @@
 package com.mawai.wiibcommon.monitor;
 
-import java.lang.management.ClassLoadingMXBean;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
-import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryUsage;
 import java.lang.management.RuntimeMXBean;
 import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * JVM 运行指标采集（共享层）：读**本进程**的 MXBean，采集逻辑与进程无关，feed/sim/agent 三家共用。
- * <p>{@link #collectLite()} 供实时推送（堆/堆外/线程/GC/CPU/运行时长）；{@link #collect()} 加内存池+类加载供详情。
+ * <p>{@link #collectLite()} 供实时推送（堆/堆外/线程/GC/CPU/运行时长）。
  * 全部 static——无状态、无需注入。
  */
 public final class JvmMetrics {
@@ -26,7 +23,6 @@ public final class JvmMetrics {
     private static final com.sun.management.OperatingSystemMXBean OS_MX =
             (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private static final RuntimeMXBean RUNTIME_MX = ManagementFactory.getRuntimeMXBean();
-    private static final ClassLoadingMXBean CLASS_MX = ManagementFactory.getClassLoadingMXBean();
 
     private JvmMetrics() {}
 
@@ -59,30 +55,7 @@ public final class JvmMetrics {
         return data;
     }
 
-    /** 详细快照：collectLite + 内存池 + 类加载。 */
-    public static Map<String, Object> collect() {
-        Map<String, Object> data = collectLite();
-        List<Map<String, Object>> pools = new ArrayList<>();
-        for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("name", pool.getName());
-            item.put("type", pool.getType().name());
-            item.put("usage", usageMap(pool.getUsage()));
-            pools.add(item);
-        }
-        data.put("pools", pools);
-
-        Map<String, Object> classLoading = new LinkedHashMap<>();
-        classLoading.put("loaded", CLASS_MX.getLoadedClassCount());
-        classLoading.put("totalLoaded", CLASS_MX.getTotalLoadedClassCount());
-        classLoading.put("unloaded", CLASS_MX.getUnloadedClassCount());
-        data.put("classLoading", classLoading);
-
-        return data;
-    }
-
     private static Map<String, Object> usageMap(MemoryUsage usage) {
-        if (usage == null) return Collections.emptyMap();
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("used", usage.getUsed() / 1024 / 1024);
         map.put("committed", usage.getCommitted() / 1024 / 1024);

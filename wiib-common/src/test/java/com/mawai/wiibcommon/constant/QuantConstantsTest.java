@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link QuantConstants#normalizeSymbol} 的归一与校验。
- * 钉住短简写（BTC/ETH）不许越界：SymbolArgumentResolver 拿它解析 API 入参，{@code ?symbol=BTC} 必须能走通。
+ * 钉住短简写（BTC/ETH）不许越界：wiib-quant 的 AiBacktestController、StrategyBacktestController 拿它解析 API 入参，{@code ?symbol=BTC} 必须能走通。
  */
 class QuantConstantsTest {
 

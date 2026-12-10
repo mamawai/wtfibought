@@ -273,7 +273,7 @@ class MarketDataServiceTest {
         service.assemble("HYPEUSDT");
         service.assemble("BTCUSDT");
 
-        verify(binanceRestClient, never()).getKlines(eq("HYPEUSDT"), anyString(), anyInt(), any());
+        verify(binanceRestClient, never()).getKlinesLight(eq("HYPEUSDT"), anyString(), anyInt(), any());
         verify(binanceRestClient, never()).get24hTicker("HYPEUSDT");
         verify(binanceRestClient, never()).getOrderbook(eq("HYPEUSDT"), anyInt());
         verify(binanceRestClient).getFutures24hTicker("HYPEUSDT");

@@ -46,7 +46,7 @@ public class UserLedger {
     /**
      * 账单页直接显示的中文，取自 {@link LedgerBizType#getLabel()}。
      * 平铺成兄弟字段，这么写为了枚举名和 label 同时给前端（筛选参数吃枚举名）。
-     * 无对应列，MyBatis-Plus 不会凭空多出一列（同 {@link User#getTotalBalance()}）。
+     * 无对应列，MyBatis-Plus 不会凭空多出一列。
      */
     public String getBizTypeLabel() {
         return bizType == null ? null : bizType.getLabel();

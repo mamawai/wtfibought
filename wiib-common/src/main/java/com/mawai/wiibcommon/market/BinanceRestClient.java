@@ -86,16 +86,17 @@ public class BinanceRestClient extends BaseRestClientConfig {
      * 策略执行轨和对话轨共用同一个客户端，一起瘫。
      * 失败/熔断期一律返回 null，下游（CollectDataNode.safeGet / MarketDataService.rawCached）已按 null 降级。
      */
-    private String getGuarded(String uri) {
+    private String getGuarded(URI uri) {
+        String url = uri.toString();
         long now = nowMs.getAsLong();
         long until = blockedUntil.get();
         if (now < until) {
             // 补漏按 symbol 循环调用，冷却期内 warn 会刷屏；熔断触发那一刻已经 error 记过一次了
-            log.debug("Binance 限流冷却中，跳过请求（剩余 {}ms）: {}", until - now, uri);
+            log.debug("Binance 限流冷却中，跳过请求（剩余 {}ms）: {}", until - now, url);
             return null;
         }
         try {
-            return get(uri);
+            return get(url);
         } catch (HttpClientErrorException e) {
             int code = e.getStatusCode().value();
             if (code == 429 || code == 418) {
@@ -105,11 +106,11 @@ public class BinanceRestClient extends BaseRestClientConfig {
                 blockedUntil.accumulateAndGet(nowMs.getAsLong() + wait, Math::max);
                 log.error("Binance 限流 {}，熔断 {}ms —— 继续打会升级成 IP ban 并连累策略轨", code, wait);
             } else {
-                log.warn("Binance 请求失败 {}: {}", code, uri);
+                log.warn("Binance 请求失败 {}: {}", code, url);
             }
             return null;
         } catch (Exception e) {
-            log.warn("Binance 请求异常: {}", uri, e);
+            log.warn("Binance 请求异常: {}", url, e);
             return null;
         }
     }
@@ -125,10 +126,6 @@ public class BinanceRestClient extends BaseRestClientConfig {
         }
     }
 
-    private String getGuarded(URI uri) {
-        return getGuarded(uri.toString());
-    }
-
     /** 熔断冷却中 */
     public boolean blocked() {
         return nowMs.getAsLong() < blockedUntil.get();
@@ -141,7 +138,7 @@ public class BinanceRestClient extends BaseRestClientConfig {
      * @param limit    数量，最大1000
      * @param endTime  截止时间戳(ms)，null则取最新
      */
-    public String getKlines(String symbol, String interval, int limit, Long endTime) {
+    private String getKlines(String symbol, String interval, int limit, Long endTime) {
         UriComponentsBuilder builder = UriComponentsBuilder
                 .fromUriString(props.getRestBaseUrl() + "/api/v3/klines")
                 .queryParam("symbol", symbol)

@@ -41,7 +41,7 @@ class OrderFlowAggregatorTest {
         when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class), any(Limit.class)))
                 .thenReturn(List.of(mapRecord("BTCUSDT", now - 600_000, 100, 1, "0")));
 
-        OrderFlowAggregator.Metrics m = agg.getMetrics("BTCUSDT", 180);
+        OrderFlowAggregator.Metrics m = agg.getMetrics("BTCUSDT", 180, OrderFlowAggregator.LARGE_TRADE_USDT);
         assertThat(m).isEqualTo(new OrderFlowAggregator.Metrics(100.0, 60200.0, 0.0, 60000.0, 3, 180));
         // 门槛另给 100 USDT：200 那笔也算大单，100 那笔正好等于门槛不算
         assertThat(agg.getMetrics("BTCUSDT", 180, 100))
@@ -62,7 +62,7 @@ class OrderFlowAggregatorTest {
         when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class))).thenReturn(List.of(oldest));
         when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class), any(Limit.class))).thenReturn(List.of(oldest));
 
-        assertThat(agg.getMetrics("BTCUSDT", 1800).coveredSeconds()).isBetween(300, 302);
+        assertThat(agg.getMetrics("BTCUSDT", 1800, OrderFlowAggregator.LARGE_TRADE_USDT).coveredSeconds()).isBetween(300, 302);
     }
 
     @Test
@@ -81,7 +81,7 @@ class OrderFlowAggregatorTest {
                 .thenReturn(List.of(stale, fresh));
         when(streamOps.range(eq("market:orderflow:BTCUSDT"), any(Range.class), any(Limit.class))).thenReturn(List.of(stale));
 
-        OrderFlowAggregator.Metrics m = agg.getMetrics("BTCUSDT", 60);
+        OrderFlowAggregator.Metrics m = agg.getMetrics("BTCUSDT", 60, OrderFlowAggregator.LARGE_TRADE_USDT);
         assertThat(m.tradeCount()).isEqualTo(1);
         assertThat(m.buyUsdt()).isEqualTo(100.0);
         assertThat(m.sellUsdt()).isZero();
@@ -98,7 +98,7 @@ class OrderFlowAggregatorTest {
         OrderFlowAggregator agg = new OrderFlowAggregator(redisTemplate);
 
         long before = System.currentTimeMillis();
-        agg.getMetrics("BTCUSDT", 180);
+        agg.getMetrics("BTCUSDT", 180, OrderFlowAggregator.LARGE_TRADE_USDT);
         long after = System.currentTimeMillis();
 
         ArgumentCaptor<Range<String>> captor = ArgumentCaptor.forClass(Range.class);

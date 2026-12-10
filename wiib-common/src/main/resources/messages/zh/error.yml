@@ -12,29 +12,22 @@ error:
   balanceNotEnough: 余额不足
   positionNotEnough: 持仓不足
   tradeQuantityInvalid: 交易数量无效
-  marketClosed: 市场已休市
   orderNotFound: 订单不存在
   orderCannotCancel: 订单无法取消
   orderNotPending: 这张挂单已触发、成交或撤销，改不了它带的止损止盈
-  duplicateRequest: 重复请求
   limitPriceInvalid: 限价无效
   # 并发控制错误码 1100+
   concurrentUpdateFailed: 并发更新失败，请重试
   frozenBalanceNotEnough: 冻结余额不足
   frozenPositionNotEnough: 冻结持仓不足
-  acquireLockFailed: 获取锁失败，请稍后重试
   orderProcessing: 订单正在处理中，请稍后再试
   # 1106 专给幂等占位：这笔单确实在跑，结果未知；1105 是抢锁失败，那是确定没成交
   orderInFlight: 同一请求正在处理中，请用同一 clientRequestId 重试
   # 交易限制错误码 1200+
-  slippageExceeded: 价格波动过大，请重新下单
   rateLimitExceeded: 请求过于频繁，请稍后再试
   userBankrupt: 已爆仓，交易已禁用
   leverageOnlyForMarketBuy: 杠杆仅支持市价买入
   leverageMultipleInvalid: 杠杆倍率无效
-  # WebSocket错误码 1300+
-  websocketConnectionLimit: 连接数已达上限
-  websocketAuthRequired: 需要登录后连接
   # Crypto错误码 1600+
   cryptoPriceUnavailable: 无法获取实时价格
   cryptoSymbolInvalid: 交易对无效
@@ -63,7 +56,6 @@ error:
   futuresLiquidating: 全仓账户已触及强平线，正在强平，暂时不能平仓
   # Prediction错误码 1900+
   predictionRoundLocked: 回合已锁定
-  predictionRoundNotFound: 回合不存在
   predictionBetNotFound: 下注不存在
   predictionPriceUnavailable: 暂时拿不到这一回合的 UP/DOWN 报价，请稍后再试
   predictionAmountInvalid: 金额无效
@@ -106,7 +98,6 @@ error:
 
   # 请求本身不成立，框架层就拦下了，还没进业务
   request:
-    validationFailed: 参数校验失败
     bodyMalformed: 请求体格式错误
     missingParam: "缺少参数: {{name}}"
     typeMismatch: "参数类型错误: {{name}}"

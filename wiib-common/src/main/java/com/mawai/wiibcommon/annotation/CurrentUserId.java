@@ -6,7 +6,7 @@ import java.lang.annotation.*;
 
 /**
  * 注入当前登录用户 ID（由 CurrentUserIdArgumentResolver 从 Sa-Token 取）。
- * 参数类型 Long/long → getLoginIdAsLong；String → getLoginIdAsString；Integer/int → getLoginIdAsInt。
+ * 形参类型只用 Long/long（取 getLoginIdAsLong）。
  * 未登录时取值会抛 NotLoginException，由全局处理器转 401——等价于隐式登录校验。
  * optional=true 时未登录给 null 而不是 401，只给游客可读的接口用，形参得是包装类型
  */

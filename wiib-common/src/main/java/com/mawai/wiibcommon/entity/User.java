@@ -96,12 +96,4 @@ public class User {
     /** 更新时间 */
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updatedAt;
-
-    /**
-     * 获取总资金（可用 + 冻结）
-     */
-    public BigDecimal getTotalBalance() {
-        BigDecimal frozen = frozenBalance != null ? frozenBalance : BigDecimal.ZERO;
-        return balance.add(frozen);
-    }
 }

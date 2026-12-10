@@ -30,7 +30,6 @@ public class CryptoPosition {
     private LocalDateTime updatedAt;
 
     public BigDecimal getTotalQuantity() {
-        BigDecimal frozen = frozenQuantity != null ? frozenQuantity : BigDecimal.ZERO;
-        return quantity.add(frozen);
+        return quantity.add(frozenQuantity);
     }
 }

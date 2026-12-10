@@ -1,7 +1,6 @@
 package com.mawai.wiibcommon.market;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.Limit;
 import org.springframework.data.redis.connection.stream.MapRecord;
@@ -19,7 +18,6 @@ import static com.mawai.wiibcommon.market.MarketStreamChannels.*;
  * <p>Stream（每 symbol 一条，key 和字段见 {@link MarketStreamChannels#FUTURES_TRADES_PREFIX}）由 feed 写，
  * agent 进程 {@link #getMetrics} 读算，天然跨进程。窗口聚合放读侧按交易所 ts 现算——feed 只转发，orderflow 由读侧自己重算。</p>
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class OrderFlowAggregator {
@@ -46,7 +44,7 @@ public class OrderFlowAggregator {
     }
 
     /**
-     * 获取指定窗口（秒）内的 order flow 指标。返回 null 表示无数据（WS 未连接或刚启动）。
+     * 获取指定窗口（秒）内的 order flow 指标，单笔超过 largeTradeUsdt 的算大单。返回 null 表示无数据（WS 未连接或刚启动）。
      *
      * <p>两层过滤：先按 Stream ID 让 Redis 在服务端切好只传窗口那段，再按交易所 ts 精确定窗口。
      * Stream 自动 ID 的高位就是写入时的毫秒时间戳，所以能直接当时间游标用。不这么切的话，
@@ -57,11 +55,6 @@ public class OrderFlowAggregator {
      * 两者不同步时正好会切掉窗口边缘。粗筛留余量，宁可多传一点也不能漏；精确窗口交给下面的
      * ts 过滤，"不依赖时钟同步"的原语义不变。</p>
      */
-    public Metrics getMetrics(String symbol, int windowSeconds) {
-        return getMetrics(symbol, windowSeconds, LARGE_TRADE_USDT);
-    }
-
-    /** 同上，单笔超过 largeTradeUsdt 的算大单 */
     public Metrics getMetrics(String symbol, int windowSeconds, double largeTradeUsdt) {
         try {
             long now = System.currentTimeMillis();

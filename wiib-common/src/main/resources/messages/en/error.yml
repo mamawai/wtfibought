@@ -13,29 +13,22 @@ error:
   balanceNotEnough: Not enough balance
   positionNotEnough: Not enough of that holding
   tradeQuantityInvalid: Invalid quantity
-  marketClosed: The market is closed
   orderNotFound: No such order
   orderCannotCancel: This order cannot be cancelled
   orderNotPending: This order is no longer pending (triggered, filled or cancelled), so its stop-loss and take-profit cannot be changed
-  duplicateRequest: Duplicate request
   limitPriceInvalid: Invalid limit price
   # Concurrency codes 1100+
   concurrentUpdateFailed: Someone else got there first - try again
   frozenBalanceNotEnough: Not enough frozen balance
   frozenPositionNotEnough: Not enough frozen holding
-  acquireLockFailed: Could not get the lock - try again shortly
   orderProcessing: That order is being processed - try again shortly
   # 1106 is reserved for idempotency: the order really is in flight, outcome unknown. 1105 is a lock miss, which definitely did not fill
   orderInFlight: The same request is already in flight - retry with the same clientRequestId
   # Trading-limit codes 1200+
-  slippageExceeded: The price moved too much - place the order again
   rateLimitExceeded: Too many requests - try again shortly
   userBankrupt: You have been liquidated; trading is disabled
   leverageOnlyForMarketBuy: Leverage is only supported on market buys
   leverageMultipleInvalid: Invalid leverage
-  # WebSocket codes 1300+
-  websocketConnectionLimit: Connection limit reached
-  websocketAuthRequired: Log in before connecting
   # Crypto codes 1600+
   cryptoPriceUnavailable: Live price unavailable
   cryptoSymbolInvalid: Invalid pair
@@ -64,7 +57,6 @@ error:
   futuresLiquidating: Your cross-margin account has hit its liquidation line and is being liquidated - closing is blocked for now
   # Prediction codes 1900+
   predictionRoundLocked: This round is locked
-  predictionRoundNotFound: No such round
   predictionBetNotFound: No such bet
   predictionPriceUnavailable: UP/DOWN quotes for this round are unavailable right now - try again shortly
   predictionAmountInvalid: Invalid amount
@@ -107,7 +99,6 @@ error:
 
   # The request itself does not hold up - stopped at the framework layer, before any business logic
   request:
-    validationFailed: Parameter validation failed
     bodyMalformed: Malformed request body
     missingParam: "Missing parameter: {{name}}"
     typeMismatch: "Wrong parameter type: {{name}}"

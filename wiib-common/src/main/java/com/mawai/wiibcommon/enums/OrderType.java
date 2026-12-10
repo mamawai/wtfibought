@@ -7,9 +7,8 @@ import lombok.AllArgsConstructor;
 @AllArgsConstructor
 public enum OrderType {
 
-    MARKET("MARKET", "市价"),
-    LIMIT("LIMIT", "限价");
+    MARKET("MARKET"),
+    LIMIT("LIMIT");
 
     private final String code;
-    private final String desc;
 }

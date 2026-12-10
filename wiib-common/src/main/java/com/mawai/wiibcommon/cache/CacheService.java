@@ -3,7 +3,6 @@ package com.mawai.wiibcommon.cache;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.*;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
@@ -17,7 +16,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 /**
  * 缓存服务 - 封装Redis操作
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CacheService {
@@ -141,13 +139,7 @@ public class CacheService {
     // ==================== 加密货币价格 ====================
 
     public BigDecimal getCryptoPrice(String symbol) {
-        BigDecimal cached = cryptoPriceCache.getIfPresent("spot:" + symbol);
-        if (cached != null) return cached;
-        String val = stringRedisTemplate.opsForValue().get("market:price:" + symbol);
-        if (val == null) return null;
-        BigDecimal price = new BigDecimal(val);
-        cryptoPriceCache.put("spot:" + symbol, price);
-        return price;
+        return cachedPrice("spot:" + symbol, "market:price:" + symbol);
     }
 
     public Map<String, BigDecimal> getCryptoPrices(List<String> symbols) {
@@ -161,22 +153,21 @@ public class CacheService {
     }
 
     public BigDecimal getMarkPrice(String symbol) {
-        BigDecimal cached = cryptoPriceCache.getIfPresent("mark:" + symbol);
-        if (cached != null) return cached;
-        String val = stringRedisTemplate.opsForValue().get("market:markprice:" + symbol);
-        if (val == null) return null;
-        BigDecimal price = new BigDecimal(val);
-        cryptoPriceCache.put("mark:" + symbol, price);
-        return price;
+        return cachedPrice("mark:" + symbol, "market:markprice:" + symbol);
     }
 
     public BigDecimal getFuturesPrice(String symbol) {
-        BigDecimal cached = cryptoPriceCache.getIfPresent("futures:" + symbol);
+        return cachedPrice("futures:" + symbol, "market:futures-price:" + symbol);
+    }
+
+    /** 先看本地一秒缓存，没有再读 Redis 并回填；Redis 里也没有返回 null */
+    private BigDecimal cachedPrice(String localKey, String redisKey) {
+        BigDecimal cached = cryptoPriceCache.getIfPresent(localKey);
         if (cached != null) return cached;
-        String val = stringRedisTemplate.opsForValue().get("market:futures-price:" + symbol);
+        String val = stringRedisTemplate.opsForValue().get(redisKey);
         if (val == null) return null;
         BigDecimal price = new BigDecimal(val);
-        cryptoPriceCache.put("futures:" + symbol, price);
+        cryptoPriceCache.put(localKey, price);
         return price;
     }
 

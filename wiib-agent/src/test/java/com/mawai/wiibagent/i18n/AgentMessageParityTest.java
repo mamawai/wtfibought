@@ -18,7 +18,7 @@ import java.util.TreeSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 全部界面文案两门语言的对齐：agent/trader（本模块）+ quant（库）+ common/error（common），三个 jar 五份词表。
+ * 全部界面文案两门语言的对齐：agent/trader（本模块）+ quant（库）+ error（common），三个 jar 四份词表。
  * <p>
  * 缺 key 只会回落中文 + 一条没人看的 WARN，界面上就是英文里冒出一行中文——这里让它变成红。
  * 直接扫 yml 文件（父目录名=语言码，层级压成点分 key），不经 LangBundle——
@@ -69,14 +69,13 @@ class AgentMessageParityTest {
                         .doesNotMatch("(?s).*[\\u4e00-\\u9fff].*"));
     }
 
-    /** 五份域文件都装上了：漏掉哪个 jar 的 messages 目录，上面两条会因为"没这些 key"而假绿 */
+    /** 四份域文件都装上了：漏掉哪个 jar 的 messages 目录，上面两条会因为"没这些 key"而假绿 */
     @Test
     void 三个模块的域文件确实都装上了() {
         assertThat(MESSAGES.get(AgentLang.ZH)).containsKeys(
                 "agent.chat.sessionNotFound", "agent.endpoint.notFound",  // wiib-agent: agent.yml
                 "trader.notFound", "trader.wake.paused",                  // wiib-agent: trader.yml
                 "quant.backtest.rangeInvalid", "quant.testnet.adminOnly", // wiib-quant: quant.yml
-                "common.symbolFormat",                                    // wiib-common: common.yml
                 "error.unauthorized");                                    // wiib-common: error.yml
     }
 }

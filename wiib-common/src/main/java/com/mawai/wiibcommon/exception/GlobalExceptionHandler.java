@@ -7,7 +7,6 @@ import com.mawai.wiibcommon.util.Result;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -52,17 +51,6 @@ public class GlobalExceptionHandler {
         };
         log.warn("登录异常: type={}, key={}", e.getType(), key);
         return Result.fail(ErrorCode.UNAUTHORIZED.getCode(), messages.get(key));
-    }
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public Result<?> handleValidation(MethodArgumentNotValidException e) {
-        // 字段名 + 校验注解自带的说明，成不了词表条目；一条都拼不出来才回落到那句通用的
-        String field = e.getBindingResult().getFieldErrors().stream()
-                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
-                .reduce((a, b) -> a + "; " + b)
-                .orElseGet(() -> messages.get("error.request.validationFailed"));
-        log.warn("参数校验异常: {}", field);
-        return Result.fail(ErrorCode.PARAM_ERROR.getCode(), field);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

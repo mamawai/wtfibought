@@ -31,10 +31,8 @@ public enum ErrorCode {
     BALANCE_NOT_ENOUGH(1003, "error.balanceNotEnough"),
     POSITION_NOT_ENOUGH(1004, "error.positionNotEnough"),
     TRADE_QUANTITY_INVALID(1005, "error.tradeQuantityInvalid"),
-    MARKET_CLOSED(1006, "error.marketClosed"),
     ORDER_NOT_FOUND(1007, "error.orderNotFound"),
     ORDER_CANNOT_CANCEL(1008, "error.orderCannotCancel"),
-    DUPLICATE_REQUEST(1009, "error.duplicateRequest"),
     ORDER_NOT_PENDING(1010, "error.orderNotPending"),
     LIMIT_PRICE_INVALID(1011, "error.limitPriceInvalid"),
 
@@ -42,21 +40,15 @@ public enum ErrorCode {
     CONCURRENT_UPDATE_FAILED(1101, "error.concurrentUpdateFailed"),
     FROZEN_BALANCE_NOT_ENOUGH(1102, "error.frozenBalanceNotEnough"),
     FROZEN_POSITION_NOT_ENOUGH(1103, "error.frozenPositionNotEnough"),
-    ACQUIRE_LOCK_FAILED(1104, "error.acquireLockFailed"),
     ORDER_PROCESSING(1105, "error.orderProcessing"),
     // 1106 专给幂等占位：这笔单确实在跑，结果未知；1105 是抢锁失败，那是确定没成交
     ORDER_IN_FLIGHT(1106, "error.orderInFlight"),
 
     // 交易限制错误码 1200+
-    SLIPPAGE_EXCEEDED(1202, "error.slippageExceeded"),
     RATE_LIMIT_EXCEEDED(1203, "error.rateLimitExceeded"),
     USER_BANKRUPT(1204, "error.userBankrupt"),
     LEVERAGE_ONLY_FOR_MARKET_BUY(1205, "error.leverageOnlyForMarketBuy"),
     LEVERAGE_MULTIPLE_INVALID(1206, "error.leverageMultipleInvalid"),
-
-    // WebSocket错误码 1300+
-    WEBSOCKET_CONNECTION_LIMIT(1301, "error.websocketConnectionLimit"),
-    WEBSOCKET_AUTH_REQUIRED(1302, "error.websocketAuthRequired"),
 
     // Crypto错误码 1600+
     CRYPTO_PRICE_UNAVAILABLE(1601, "error.cryptoPriceUnavailable"),
@@ -86,7 +78,6 @@ public enum ErrorCode {
 
     // Prediction错误码 1900+
     PREDICTION_ROUND_LOCKED(1900, "error.predictionRoundLocked"),
-    PREDICTION_ROUND_NOT_FOUND(1901, "error.predictionRoundNotFound"),
     PREDICTION_BET_NOT_FOUND(1902, "error.predictionBetNotFound"),
     PREDICTION_PRICE_UNAVAILABLE(1903, "error.predictionPriceUnavailable"),
     PREDICTION_AMOUNT_INVALID(1904, "error.predictionAmountInvalid"),

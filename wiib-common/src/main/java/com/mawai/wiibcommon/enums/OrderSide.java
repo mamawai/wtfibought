@@ -7,9 +7,8 @@ import lombok.AllArgsConstructor;
 @AllArgsConstructor
 public enum OrderSide {
 
-    BUY("BUY", "买入"),
-    SELL("SELL", "卖出");
+    BUY("BUY"),
+    SELL("SELL");
 
     private final String code;
-    private final String desc;
 }

@@ -63,20 +63,16 @@ public class PeerClient {
 
     /** 对端的 /internal/handoff/status */
     public JsonNode status() {
-        return get("/internal/handoff/status");
+        return http.get().uri("/internal/handoff/status").retrieve().body(JsonNode.class);
     }
 
-    public JsonNode get(String path) {
-        return http.get().uri(path).retrieve().body(JsonNode.class);
-    }
-
-    public <T> T post(String path, Object body, Class<T> type) {
-        return http.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(type);
+    public JsonNode post(String path, Object body) {
+        return http.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(JsonNode.class);
     }
 
     /** 对端要做完一件事才回的调用，读超时 30 秒 */
-    public <T> T postSlow(String path, Object body, Class<T> type) {
-        return slowHttp.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(type);
+    public JsonNode postSlow(String path, Object body) {
+        return slowHttp.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(JsonNode.class);
     }
 
     /** 发过去，不要回包 */
