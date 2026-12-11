@@ -22,13 +22,19 @@ final class FuturesHelper {
 
     private FuturesHelper() {}
 
-    // 强平/止损/止盈触发索引前缀：写入侧(PositionIndex)与消费侧(Liquidation)共用，改一处即全局生效
-    static final String LIQ_LONG_PREFIX = "futures:liq:long:";
-    static final String LIQ_SHORT_PREFIX = "futures:liq:short:";
-    static final String SL_LONG_PREFIX = "futures:sl:long:";
-    static final String SL_SHORT_PREFIX = "futures:sl:short:";
-    static final String TP_LONG_PREFIX = "futures:tp:long:";
-    static final String TP_SHORT_PREFIX = "futures:tp:short:";
+    // 强平/止损/止盈触发索引（Redis ZSet）的 key，写入侧 PositionIndex 和消费侧 Liquidation 共用。side 是 LONG/SHORT
+
+    static String liqKey(String symbol, String side) {
+        return "LONG".equals(side) ? "futures:liq:long:" + symbol : "futures:liq:short:" + symbol;
+    }
+
+    static String slKey(String symbol, String side) {
+        return "LONG".equals(side) ? "futures:sl:long:" + symbol : "futures:sl:short:" + symbol;
+    }
+
+    static String tpKey(String symbol, String side) {
+        return "LONG".equals(side) ? "futures:tp:long:" + symbol : "futures:tp:short:" + symbol;
+    }
 
     /**
      * 资金费转移额（对齐真实机制：费率>0 多头付、空头收；费率<0 反向）。

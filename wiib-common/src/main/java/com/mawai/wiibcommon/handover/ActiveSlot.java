@@ -5,6 +5,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * Redis 里记着的"这个服务现在哪个槽位在任"：键 wiib:active:<服务>，值是槽位字母，不过期。
+ * 部署脚本 deploy/lib/redis.sh 也按这个键读写。
  * 没分槽位时用不到它，Redis 连接用到时才取
  */
 public class ActiveSlot {

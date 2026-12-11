@@ -41,6 +41,23 @@ public class FairLockRegistry {
         return tryLock(key, SYSTEM_WAIT_SECONDS);
     }
 
+    // 合约锁的 key。两把一起拿时先拿币种锁或全仓用户锁，再拿仓位锁
+
+    /** 仓位锁：动某一个仓位的操作都要先拿它 */
+    public static String posKey(Long positionId) {
+        return "futures:pos:" + positionId;
+    }
+
+    /** 币种锁：同一用户同一币种的开仓、调杠杆、限价开仓成交串行 */
+    public static String symKey(Long userId, String symbol) {
+        return "futures:sym:" + userId + ":" + symbol;
+    }
+
+    /** 全仓用户锁：同一账户的全仓检查、爆仓、全仓止损串行 */
+    public static String crossLiqKey(Long userId) {
+        return "futures:cross:liq:" + userId;
+    }
+
     /** 拿在手里的锁，出 try 块自动放 */
     public interface Held extends AutoCloseable {
         @Override

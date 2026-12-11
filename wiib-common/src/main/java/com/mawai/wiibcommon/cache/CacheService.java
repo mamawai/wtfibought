@@ -23,7 +23,7 @@ public class CacheService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final StringRedisTemplate stringRedisTemplate;
 
-    // L1: 加密货币价格（spot/mark/futures 用 key 前缀区分）。put 刷新只在 feed 进程（WS tick），
+    // L1: 加密货币价格，key 跟 Redis 里的同一个。put 刷新只在 feed 进程（WS tick），
     // sim/quant 读进程无人回填，必须短过期回源 Redis——否则拆进程后首读值永久冻结（曾致标记价/成交价死价）
     private final Cache<String, BigDecimal> cryptoPriceCache = Caffeine.newBuilder()
             .maximumSize(50).expireAfterWrite(Duration.ofSeconds(1)).build();
@@ -34,21 +34,29 @@ public class CacheService {
 
     // ==================== Polymarket openPrice ====================
 
+    private static String openPriceKey(long windowStart) {
+        return "prediction:openprice:" + windowStart;
+    }
+
+    private static String closePriceKey(long windowStart) {
+        return "prediction:closeprice:" + windowStart;
+    }
+
     public void putPolymarketOpenPrice(long windowStart, BigDecimal price) {
-        stringRedisTemplate.opsForValue().set("prediction:openprice:" + windowStart, price.toPlainString(), PREDICTION_TTL);
+        stringRedisTemplate.opsForValue().set(openPriceKey(windowStart), price.toPlainString(), PREDICTION_TTL);
     }
 
     public BigDecimal getPolymarketOpenPrice(long windowStart) {
-        String v = stringRedisTemplate.opsForValue().get("prediction:openprice:" + windowStart);
+        String v = stringRedisTemplate.opsForValue().get(openPriceKey(windowStart));
         return v != null ? new BigDecimal(v) : null;
     }
 
     public void putPolymarketClosePrice(long windowStart, BigDecimal price) {
-        stringRedisTemplate.opsForValue().set("prediction:closeprice:" + windowStart, price.toPlainString(), PREDICTION_TTL);
+        stringRedisTemplate.opsForValue().set(closePriceKey(windowStart), price.toPlainString(), PREDICTION_TTL);
     }
 
     public BigDecimal getPolymarketClosePrice(long windowStart) {
-        String v = stringRedisTemplate.opsForValue().get("prediction:closeprice:" + windowStart);
+        String v = stringRedisTemplate.opsForValue().get(closePriceKey(windowStart));
         return v != null ? new BigDecimal(v) : null;
     }
 
@@ -62,16 +70,20 @@ public class CacheService {
             long referenceLocalTimeMs
     ) {}
 
+    private static String officialWindowKey(long windowStart) {
+        return "prediction:window:" + windowStart;
+    }
+
     // feed 写 sim 读：官方回合时间存 Redis（JSON），TTL 自动清理旧窗口
     public void putPredictionOfficialWindow(long windowStart, long startTimeMs, long endTimeMs,
                                             long referenceNowMs, long referenceLocalTimeMs) {
         PredictionOfficialWindow w = new PredictionOfficialWindow(
                 windowStart, startTimeMs, endTimeMs, referenceNowMs, referenceLocalTimeMs);
-        stringRedisTemplate.opsForValue().set("prediction:window:" + windowStart, MAPPER.writeValueAsString(w), PREDICTION_TTL);
+        stringRedisTemplate.opsForValue().set(officialWindowKey(windowStart), MAPPER.writeValueAsString(w), PREDICTION_TTL);
     }
 
     public PredictionOfficialWindow getPredictionOfficialWindow(long windowStart) {
-        String v = stringRedisTemplate.opsForValue().get("prediction:window:" + windowStart);
+        String v = stringRedisTemplate.opsForValue().get(officialWindowKey(windowStart));
         return v != null ? MAPPER.readValue(v, PredictionOfficialWindow.class) : null;
     }
 
@@ -138,8 +150,26 @@ public class CacheService {
 
     // ==================== 加密货币价格 ====================
 
+    /** 现货最新价，feed 的 SpotStreamHandler 写 */
+    public static String spotPriceKey(String symbol) {
+        return "market:price:" + symbol;
+    }
+
+    private static String markPriceKey(String symbol) {
+        return "market:markprice:" + symbol;
+    }
+
+    /** 最近一帧标记价 feed 收到的时刻 */
+    private static String markPriceAtKey(String symbol) {
+        return "market:markprice-at:" + symbol;
+    }
+
+    private static String futuresPriceKey(String symbol) {
+        return "market:futures-price:" + symbol;
+    }
+
     public BigDecimal getCryptoPrice(String symbol) {
-        return cachedPrice("spot:" + symbol, "market:price:" + symbol);
+        return cachedPrice(spotPriceKey(symbol));
     }
 
     public Map<String, BigDecimal> getCryptoPrices(List<String> symbols) {
@@ -153,37 +183,37 @@ public class CacheService {
     }
 
     public BigDecimal getMarkPrice(String symbol) {
-        return cachedPrice("mark:" + symbol, "market:markprice:" + symbol);
+        return cachedPrice(markPriceKey(symbol));
     }
 
     public BigDecimal getFuturesPrice(String symbol) {
-        return cachedPrice("futures:" + symbol, "market:futures-price:" + symbol);
+        return cachedPrice(futuresPriceKey(symbol));
     }
 
-    /** 先看本地一秒缓存，没有再读 Redis 并回填；Redis 里也没有返回 null */
-    private BigDecimal cachedPrice(String localKey, String redisKey) {
-        BigDecimal cached = cryptoPriceCache.getIfPresent(localKey);
+    /** 先看本地一秒缓存，没有再读 Redis 并回填；Redis 里也没有返回 null。本地缓存和 Redis 用同一个 key */
+    private BigDecimal cachedPrice(String key) {
+        BigDecimal cached = cryptoPriceCache.getIfPresent(key);
         if (cached != null) return cached;
-        String val = stringRedisTemplate.opsForValue().get(redisKey);
+        String val = stringRedisTemplate.opsForValue().get(key);
         if (val == null) return null;
         BigDecimal price = new BigDecimal(val);
-        cryptoPriceCache.put(localKey, price);
+        cryptoPriceCache.put(key, price);
         return price;
     }
 
     public void putCryptoPrice(String symbol, BigDecimal price) {
-        cryptoPriceCache.put("spot:" + symbol, price);
+        cryptoPriceCache.put(spotPriceKey(symbol), price);
     }
 
     /** feed 每帧写：标记价和这帧的收到时刻一次 MSET 落 Redis（feed 自己不读合约价，不进 L1）。收到时刻是 sim 市价开仓判行情活没活着的心跳 */
     public void setMarkPrice(String symbol, String price, long receivedAtMs) {
-        stringRedisTemplate.opsForValue().multiSet(Map.of("market:markprice:" + symbol, price,
-                "market:markprice-at:" + symbol, Long.toString(receivedAtMs)));
+        stringRedisTemplate.opsForValue().multiSet(Map.of(markPriceKey(symbol), price,
+                markPriceAtKey(symbol), Long.toString(receivedAtMs)));
     }
 
     /** feed 每帧写：最新价落 Redis */
     public void setFuturesPrice(String symbol, String price) {
-        stringRedisTemplate.opsForValue().set("market:futures-price:" + symbol, price);
+        stringRedisTemplate.opsForValue().set(futuresPriceKey(symbol), price);
     }
 
     // ==================== 合约 24h 成交额（feed 从 miniTicker 写，行情列表读） ====================
@@ -191,16 +221,20 @@ public class CacheService {
     // 冷门合约没成交时币安可能很久不推 miniTicker，短了会把还有效的成交额清掉；feed 停满一天才过期
     private static final Duration QUOTE_VOLUME_TTL = Duration.ofDays(1);
 
+    private static String quoteVolumeKey(String symbol) {
+        return "market:futures-qv:" + symbol;
+    }
+
     /** 币安自己平台 24h 滚动窗口的成交额（USDT），miniTicker 的 q */
     public void setFuturesQuoteVolume(String symbol, String quoteVolume) {
-        stringRedisTemplate.opsForValue().set("market:futures-qv:" + symbol, quoteVolume, QUOTE_VOLUME_TTL);
+        stringRedisTemplate.opsForValue().set(quoteVolumeKey(symbol), quoteVolume, QUOTE_VOLUME_TTL);
     }
 
     /** 一次取一批；没写过、过期了、或者存的不是数的，都不放进结果（一个坏值不连累整批） */
     public Map<String, BigDecimal> getFuturesQuoteVolumes(List<String> symbols) {
         if (symbols.isEmpty()) return Map.of();
         List<String> vals = stringRedisTemplate.opsForValue().multiGet(
-                symbols.stream().map(s -> "market:futures-qv:" + s).toList());
+                symbols.stream().map(CacheService::quoteVolumeKey).toList());
         Map<String, BigDecimal> out = new LinkedHashMap<>();
         for (int i = 0; i < symbols.size(); i++) {
             String v = vals == null ? null : vals.get(i);
@@ -216,7 +250,7 @@ public class CacheService {
 
     /** 最近一帧标记价 feed 收到的时刻（毫秒）；没写过回 null */
     public Long getMarkPriceAt(String symbol) {
-        String v = stringRedisTemplate.opsForValue().get("market:markprice-at:" + symbol);
+        String v = stringRedisTemplate.opsForValue().get(markPriceAtKey(symbol));
         return v == null ? null : Long.parseLong(v);
     }
 
@@ -228,13 +262,17 @@ public class CacheService {
     // feed 几秒写一次；feed 停了就过期，sim 不按旧的结算时刻收、前端不显示旧数
     private static final Duration FUNDING_RATE_TTL = Duration.ofMinutes(10);
 
+    private static String fundingRateKey(String symbol) {
+        return "market:funding:" + symbol;
+    }
+
     public void putFundingRate(String symbol, BigDecimal rate, long nextTimeMs, long nowMs) {
-        stringRedisTemplate.opsForValue().set("market:funding:" + symbol,
+        stringRedisTemplate.opsForValue().set(fundingRateKey(symbol),
                 MAPPER.writeValueAsString(new FundingRate(rate, nextTimeMs, nowMs)), FUNDING_RATE_TTL);
     }
 
     public FundingRate getFundingRate(String symbol) {
-        String v = stringRedisTemplate.opsForValue().get("market:funding:" + symbol);
+        String v = stringRedisTemplate.opsForValue().get(fundingRateKey(symbol));
         return v != null ? MAPPER.readValue(v, FundingRate.class) : null;
     }
 

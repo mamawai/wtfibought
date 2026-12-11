@@ -32,6 +32,8 @@ import static com.mawai.wiibsim.service.FuturesHelper.normalizeLeverage;
 import static com.mawai.wiibsim.service.FuturesHelper.requireOpen;
 import static com.mawai.wiibsim.service.FuturesHelper.validateLeverage;
 import static com.mawai.wiibsim.util.FairLockRegistry.held;
+import static com.mawai.wiibsim.util.FairLockRegistry.posKey;
+import static com.mawai.wiibsim.util.FairLockRegistry.symKey;
 
 /** 改已有仓位的保证金和杠杆 */
 @Slf4j
@@ -53,7 +55,7 @@ public class FuturesMarginService {
 
     /** 逐仓追加保证金：钱从余额划进仓位 */
     public void addMargin(Long userId, FuturesAddMarginRequest request) {
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:pos:" + request.getPositionId()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(posKey(request.getPositionId())))) {
             ledgerTx.run(FUTURES_ADD_MARGIN, () -> doAddMargin(userId, request));
         }
     }
@@ -89,7 +91,7 @@ public class FuturesMarginService {
 
     /** 逐仓减少保证金：钱从仓位划回余额，减完得守住维持保证金和起始保证金两条线 */
     public void reduceMargin(Long userId, FuturesReduceMarginRequest request) {
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:pos:" + request.getPositionId()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(posKey(request.getPositionId())))) {
             ledgerTx.run(FUTURES_REDUCE_MARGIN, () -> doReduceMargin(userId, request));
         }
     }
@@ -147,7 +149,7 @@ public class FuturesMarginService {
         }
         // 币种级操作（对齐Binance）：多空共用杠杆，一次调整作用于该币全部仓位。
         // 先拿币种锁挡住并发开仓，再逐张拿仓位锁（按id升序防死锁）与平仓/结算互斥
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:sym:" + userId + ":" + request.getSymbol()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(symKey(userId, request.getSymbol())))) {
             List<FuturesPosition> positions = positionMapper.selectList(new LambdaQueryWrapper<FuturesPosition>()
                     .eq(FuturesPosition::getUserId, userId)
                     .eq(FuturesPosition::getSymbol, request.getSymbol())
@@ -159,7 +161,7 @@ public class FuturesMarginService {
             List<Lock> posLocks = new ArrayList<>();
             try {
                 for (FuturesPosition p : positions) {
-                    Lock posLock = lockRegistry.tryLockAsUser("futures:pos:" + p.getId());
+                    Lock posLock = lockRegistry.tryLockAsUser(posKey(p.getId()));
                     if (posLock == null) throw new BizException(ErrorCode.ORDER_PROCESSING);
                     posLocks.add(posLock);
                 }

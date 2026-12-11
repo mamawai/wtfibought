@@ -1,7 +1,6 @@
 package com.mawai.wiibfeed.stream;
 
 import com.mawai.wiibcommon.config.BinanceProperties;
-import com.mawai.wiibcommon.market.MarketStreamChannels;
 import com.mawai.wiibfeed.WsConnection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,7 +49,7 @@ class AggTradeStreamHandlerTest {
                 + "\"a\":5933014,\"s\":\"BTCUSDT\",\"p\":\"37000.10\",\"q\":\"0.005\",\"f\":100,\"l\":105,"
                 + "\"T\":1700000000123,\"m\":false}}");
 
-        verify(writer).append(MarketStreamChannels.FUTURES_TRADES_PREFIX, "BTCUSDT", "37000.10", "0.005",
+        verify(writer).append("market:orderflow:BTCUSDT", "37000.10", "0.005",
                 false, 1700000000123L, 1700000000150L);
     }
 
@@ -61,7 +60,7 @@ class AggTradeStreamHandlerTest {
                 + "\"s\":\"DOGEUSDT\",\"a\":1,\"p\":\"0.00001234\",\"q\":\"12345678\",\"f\":1,\"l\":1,"
                 + "\"T\":1700000000199,\"m\":true,\"M\":true}}");
 
-        verify(writer).append(MarketStreamChannels.SPOT_TRADES_PREFIX, "DOGEUSDT", "0.00001234", "12345678",
+        verify(writer).append("market:spot-trade:DOGEUSDT", "0.00001234", "12345678",
                 true, 1700000000199L, 1700000000250L);
     }
 
@@ -70,7 +69,7 @@ class AggTradeStreamHandlerTest {
         futures.onMessage("{\"stream\":\"btcusdt@aggTrade\",\"data\":{\"e\":\"aggTrade\",\"s\":\"BTCUSDT\"}}");
         futures.onMessage("not json");
 
-        verify(writer, never()).append(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyLong(), anyLong());
+        verify(writer, never()).append(anyString(), anyString(), anyString(), anyBoolean(), anyLong(), anyLong());
     }
 
     @Test

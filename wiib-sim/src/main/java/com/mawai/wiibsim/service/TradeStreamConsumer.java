@@ -36,6 +36,8 @@ import java.util.concurrent.Executor;
 
 import static com.mawai.wiibcommon.market.MarketStreamChannels.FUTURES_TRADES_PREFIX;
 import static com.mawai.wiibcommon.market.MarketStreamChannels.SPOT_TRADES_PREFIX;
+import static com.mawai.wiibcommon.market.MarketStreamChannels.futuresTradesKey;
+import static com.mawai.wiibcommon.market.MarketStreamChannels.spotTradesKey;
 
 /**
  * 成交触发（sim 侧）：按顺序读 feed 写的逐笔成交 Stream（合约、现货每个币一条），判限价单、止损、止盈。
@@ -98,8 +100,8 @@ public class TradeStreamConsumer implements Intake {
      */
     void start(long lastAliveMs) {
         List<String> all = new ArrayList<>();
-        props.getAllFuturesSymbols().forEach(s -> all.add(FUTURES_TRADES_PREFIX + s));
-        props.getAllSpotSymbols().forEach(s -> all.add(SPOT_TRADES_PREFIX + s));
+        props.getAllFuturesSymbols().forEach(s -> all.add(futuresTradesKey(s)));
+        props.getAllSpotSymbols().forEach(s -> all.add(spotTradesKey(s)));
         keys = all;
         boolean resume = lastAliveMs > 0 && System.currentTimeMillis() - lastAliveMs <= MAX_GAP_MS;
         groupFrom = resume ? ReadOffset.from(lastAliveMs + "-0") : ReadOffset.latest();

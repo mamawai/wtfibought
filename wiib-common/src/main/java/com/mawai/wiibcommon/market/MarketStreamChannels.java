@@ -28,6 +28,19 @@ public final class MarketStreamChannels {
     public static final String FUTURES_TRADES_PREFIX = "market:orderflow:";
     public static final String SPOT_TRADES_PREFIX = "market:spot-trade:";
 
+    /** 一个币的合约成交 Stream key */
+    public static String futuresTradesKey(String symbol) {
+        return FUTURES_TRADES_PREFIX + symbol;
+    }
+
+    /** 一个币的现货成交 Stream key */
+    public static String spotTradesKey(String symbol) {
+        return SPOT_TRADES_PREFIX + symbol;
+    }
+
+    /** 交易员的币（Redis set）：sim 的 TraderSymbolService 维护，feed 的 TraderFuturesStreamHandler 按它另开连接订行情 */
+    public static final String TRADER_SYMBOLS = "futures:trader:symbols";
+
     /** 成交时间（交易所毫秒） */
     public static final String TRADE_TS = "ts";
     /** 成交价，币安原样字符串 */

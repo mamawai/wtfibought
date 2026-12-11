@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.ZSetOperations;
 import java.util.List;
 import java.util.Set;
 
+import static com.mawai.wiibcommon.market.MarketStreamChannels.TRADER_SYMBOLS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -47,19 +48,19 @@ class TraderSymbolServiceTest {
     void 集合是非feed币的仓位加上未过期的登记_变了才写() {
         when(positionMapper.openSymbols()).thenReturn(List.of("BTCUSDT", "HYPEUSDT", "PEPEUSDT"));
         when(zset.range(TraderSymbolService.WATCH_KEY, 0, -1)).thenReturn(Set.of("WIFUSDT", "PEPEUSDT"));
-        when(set.members(TraderSymbolService.SYMBOLS_KEY)).thenReturn(Set.of("DOGSUSDT"));
+        when(set.members(TRADER_SYMBOLS)).thenReturn(Set.of("DOGSUSDT"));
 
         service.refresh();
 
         // 先清掉过期的登记，再比当前集合：feed 的 BTC、HYPE 不进，多的加、少的删
         verify(zset).removeRangeByScore(TraderSymbolService.WATCH_KEY, Double.NEGATIVE_INFINITY, (double) T);
-        verify(set).add(TraderSymbolService.SYMBOLS_KEY, "PEPEUSDT", "WIFUSDT");
-        verify(set).remove(TraderSymbolService.SYMBOLS_KEY, "DOGSUSDT");
+        verify(set).add(TRADER_SYMBOLS, "PEPEUSDT", "WIFUSDT");
+        verify(set).remove(TRADER_SYMBOLS, "DOGSUSDT");
 
         // 没变：只读不写
-        when(set.members(TraderSymbolService.SYMBOLS_KEY)).thenReturn(Set.of("PEPEUSDT", "WIFUSDT"));
+        when(set.members(TRADER_SYMBOLS)).thenReturn(Set.of("PEPEUSDT", "WIFUSDT"));
         service.refresh();
-        verify(set, times(2)).members(TraderSymbolService.SYMBOLS_KEY);
+        verify(set, times(2)).members(TRADER_SYMBOLS);
         verifyNoMoreInteractions(set);
     }
 
@@ -67,13 +68,13 @@ class TraderSymbolServiceTest {
     void 登记两小时后过期_登记完立刻重算_feed的币不进集合() {
         when(positionMapper.openSymbols()).thenReturn(List.of());
         when(zset.range(TraderSymbolService.WATCH_KEY, 0, -1)).thenReturn(Set.of("WIFUSDT", "PEPEUSDT", "BTCUSDT"));
-        when(set.members(TraderSymbolService.SYMBOLS_KEY)).thenReturn(Set.of());
+        when(set.members(TRADER_SYMBOLS)).thenReturn(Set.of());
 
         service.watch(List.of("WIFUSDT", "PEPEUSDT", "BTCUSDT"));
 
         verify(zset).add(TraderSymbolService.WATCH_KEY, "WIFUSDT", (double) (T + 2 * H));
         verify(zset).add(TraderSymbolService.WATCH_KEY, "PEPEUSDT", (double) (T + 2 * H));
         // 交易员登记里的 BTC 是 feed 的币，feed 本来就订着
-        verify(set).add(TraderSymbolService.SYMBOLS_KEY, "PEPEUSDT", "WIFUSDT");
+        verify(set).add(TRADER_SYMBOLS, "PEPEUSDT", "WIFUSDT");
     }
 }

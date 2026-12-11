@@ -45,7 +45,8 @@ public class RankingService {
     private final AssetValuationService assetValuationService;
     private final PublicTradeMapper publicTradeMapper;
 
-    private static final String RANKING_KEY = "ranking:top";
+    /** 整榜缓存，账户重置时 AccountResetService 也会清 */
+    static final String RANKING_KEY = "ranking:top";
     /**
      * 入榜人数上限。原来是 50——榜要分页翻，卡 50 等于第 3 页往后永远空着。
      * 留个 500 是防缓存对象无限膨胀（整榜是一个 Redis value），不是业务上限。

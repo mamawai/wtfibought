@@ -54,8 +54,14 @@ public class CrossMarginService {
 
     // 全局：持有全仓仓位的用户；按symbol：价格tick定向找人；按用户：记录其持仓symbol，刷新时做差集清理
     static final String CROSS_USERS_KEY = "futures:cross:users";
-    static final String CROSS_SYM_PREFIX = "futures:cross:sym:";
-    static final String CROSS_USER_SYMS_PREFIX = "futures:cross:user:";
+
+    static String symUsersKey(String symbol) {
+        return "futures:cross:sym:" + symbol;
+    }
+
+    private static String userSymsKey(String uid) {
+        return "futures:cross:user:" + uid;
+    }
 
     private final UserMapper userMapper;
     private final FuturesPositionMapper positionMapper;
@@ -248,12 +254,12 @@ public class CrossMarginService {
                     .stream().map(FuturesPosition::getSymbol).collect(Collectors.toSet());
 
             String uid = userId.toString();
-            String userSymsKey = CROSS_USER_SYMS_PREFIX + uid;
+            String userSymsKey = userSymsKey(uid);
             Set<String> oldSyms = redis.opsForSet().members(userSymsKey);
 
             if (oldSyms != null) {
                 for (String sym : oldSyms) {
-                    if (!newSyms.contains(sym)) redis.opsForSet().remove(CROSS_SYM_PREFIX + sym, uid);
+                    if (!newSyms.contains(sym)) redis.opsForSet().remove(symUsersKey(sym), uid);
                 }
             }
             redis.delete(userSymsKey);
@@ -262,7 +268,7 @@ public class CrossMarginService {
                 return;
             }
             for (String sym : newSyms) {
-                redis.opsForSet().add(CROSS_SYM_PREFIX + sym, uid);
+                redis.opsForSet().add(symUsersKey(sym), uid);
             }
             redis.opsForSet().add(userSymsKey, newSyms.toArray(String[]::new));
             redis.opsForSet().add(CROSS_USERS_KEY, uid);
@@ -271,7 +277,7 @@ public class CrossMarginService {
 
     /** 某 symbol 上持有全仓仓位的用户集合（价格 tick 定向触发健康检查用） */
     public Set<String> usersOnSymbol(String symbol) {
-        Set<String> members = redis.opsForSet().members(CROSS_SYM_PREFIX + symbol);
+        Set<String> members = redis.opsForSet().members(symUsersKey(symbol));
         return members != null ? members : Set.of();
     }
 

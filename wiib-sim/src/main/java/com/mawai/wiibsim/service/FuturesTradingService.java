@@ -33,6 +33,8 @@ import java.util.List;
 import static com.mawai.wiibcommon.enums.LedgerBizType.*;
 import static com.mawai.wiibsim.service.FuturesHelper.*;
 import static com.mawai.wiibsim.util.FairLockRegistry.held;
+import static com.mawai.wiibsim.util.FairLockRegistry.posKey;
+import static com.mawai.wiibsim.util.FairLockRegistry.symKey;
 
 /** 合约开仓、平仓、撤单。改保证金和杠杆见 FuturesMarginService，查询见 FuturesQueryService */
 @Slf4j
@@ -67,14 +69,14 @@ public class FuturesTradingService {
     public FuturesOrderResponse openPosition(Long userId, FuturesOpenRequest request) {
         validateOpenRequest(request);
         // 币种锁串行化同币开仓/调杠杆：合并判定期间不允许另一笔开仓或调杠杆插队
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:sym:" + userId + ":" + request.getSymbol()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(symKey(userId, request.getSymbol())))) {
             // 同向已有仓位=加仓合并，还要压住该仓位与平仓/SLTP结算互斥（锁序 sym→pos，与调杠杆一致防死锁）
             FuturesPosition sameSide = openPositionsOf(userId, request.getSymbol()).stream()
                     .filter(p -> p.getSide().equals(request.getSide())).findFirst().orElse(null);
             if (sameSide == null) {
                 return openLocked(userId, request);
             }
-            try (var _ = held(lockRegistry.tryLockAsUser("futures:pos:" + sameSide.getId()))) {
+            try (var _ = held(lockRegistry.tryLockAsUser(posKey(sameSide.getId())))) {
                 return openLocked(userId, request);
             }
         }
@@ -361,7 +363,7 @@ public class FuturesTradingService {
     // ==================== 平仓 ====================
 
     public FuturesOrderResponse closePosition(Long userId, FuturesCloseRequest request) {
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:pos:" + request.getPositionId()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(posKey(request.getPositionId())))) {
             return ledgerTx.call(FUTURES_CLOSE_SETTLE, () -> doClosePosition(userId, request));
         }
     }

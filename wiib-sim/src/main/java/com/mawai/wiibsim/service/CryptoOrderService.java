@@ -68,6 +68,11 @@ public class CryptoOrderService extends ServiceImpl<CryptoOrderMapper, CryptoOrd
     /** 市价买入、限价单只认 feed 这么久内收到过盘口快照的币 */
     private static final long BOOK_MAX_AGE_MS = 30_000L;
 
+    /** 订单锁（Redis 分布式锁）：同一张现货单的撤单和触发执行串行 */
+    private static String executeLockKey(Long orderId) {
+        return "crypto:order:execute:" + orderId;
+    }
+
     /** 冷启动上任时重建限价单索引；交接上任不做，旧实例一直维护着 */
     @EventListener
     public void rebuildOnColdStart(RoleChanged changed) {
@@ -181,7 +186,7 @@ public class CryptoOrderService extends ServiceImpl<CryptoOrderMapper, CryptoOrd
     // ==================== 取消 ====================
 
     public CryptoOrderResponse cancel(Long userId, Long orderId) {
-        String lockKey = "crypto:order:execute:" + orderId;
+        String lockKey = executeLockKey(orderId);
         String lockValue = redisLockUtil.tryLock(lockKey, 30);
         if (lockValue == null) throw new BizException(ErrorCode.ORDER_PROCESSING);
         try {
@@ -435,7 +440,7 @@ public class CryptoOrderService extends ServiceImpl<CryptoOrderMapper, CryptoOrd
     /** pending 是捞索引时读到的那张挂单，这里只用它的 id 和它在索引里的位置。抢不到锁或CAS抛错时索引原地留着，下一笔穿过照样捞得到 */
     private void triggerAndExecuteOrder(CryptoOrder pending, BigDecimal triggerPrice) {
         Long orderId = pending.getId();
-        String lockKey = "crypto:order:execute:" + orderId;
+        String lockKey = executeLockKey(orderId);
         String lockValue = redisLockUtil.tryLock(lockKey, 30);
         if (lockValue == null) return;   // 有人正在处理这单，索引不动，下一笔穿过再来
         try {

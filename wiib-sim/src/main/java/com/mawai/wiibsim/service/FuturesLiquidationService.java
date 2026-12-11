@@ -62,9 +62,9 @@ public class FuturesLiquidationService {
         double mp = markPrice.doubleValue();
         long now = System.currentTimeMillis();
         // 多头 markPrice ≤ 强平价 → score ≥ markPrice；空头反之
-        liquidate(cacheService.zRangeByScoreAndRemove(LIQ_LONG_PREFIX + symbol, mp, Double.MAX_VALUE).keySet(),
+        liquidate(cacheService.zRangeByScoreAndRemove(liqKey(symbol, "LONG"), mp, Double.MAX_VALUE).keySet(),
                 markPrice, now);
-        liquidate(cacheService.zRangeByScoreAndRemove(LIQ_SHORT_PREFIX + symbol, 0, mp).keySet(), markPrice, now);
+        liquidate(cacheService.zRangeByScoreAndRemove(liqKey(symbol, "SHORT"), 0, mp).keySet(), markPrice, now);
     }
 
     /**
@@ -74,8 +74,8 @@ public class FuturesLiquidationService {
     public void recoverGap(String symbol, List<KlineBar> markBars) {
         if (markBars.isEmpty()) return;
         BigDecimal[] all = KlineBar.lowHighAfter(markBars, 0);
-        String longKey = LIQ_LONG_PREFIX + symbol;
-        String shortKey = LIQ_SHORT_PREFIX + symbol;
+        String longKey = liqKey(symbol, "LONG");
+        String shortKey = liqKey(symbol, "SHORT");
         recoverLiq(longKey, cacheService.zRangeByScoreAndRemove(longKey, all[0].doubleValue(), Double.MAX_VALUE),
                 markBars, true);
         recoverLiq(shortKey, cacheService.zRangeByScoreAndRemove(shortKey, 0, all[1].doubleValue()), markBars, false);
@@ -129,10 +129,10 @@ public class FuturesLiquidationService {
         double high = range[1].doubleValue();
         // 多头止损、空头止盈在下面：价摸到或低于触发价就算；空头止损、多头止盈在上面
         Map<Long, List<Claim>> byPosition = new LinkedHashMap<>();
-        claim(SL_LONG_PREFIX + symbol, low, Double.MAX_VALUE, true, byPosition);
-        claim(TP_SHORT_PREFIX + symbol, low, Double.MAX_VALUE, false, byPosition);
-        claim(SL_SHORT_PREFIX + symbol, 0, high, true, byPosition);
-        claim(TP_LONG_PREFIX + symbol, 0, high, false, byPosition);
+        claim(slKey(symbol, "LONG"), low, Double.MAX_VALUE, true, byPosition);
+        claim(tpKey(symbol, "SHORT"), low, Double.MAX_VALUE, false, byPosition);
+        claim(slKey(symbol, "SHORT"), 0, high, true, byPosition);
+        claim(tpKey(symbol, "LONG"), 0, high, false, byPosition);
 
         List<TradeHit> hits = new ArrayList<>();
         byPosition.forEach((pid, claims) -> {

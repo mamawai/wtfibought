@@ -24,7 +24,7 @@ class TradeStreamWriterTest {
         StreamOperations<String, Object, Object> ops = mock(StreamOperations.class);
         when(redis.opsForStream()).thenReturn(ops);
 
-        new TradeStreamWriter(redis).append("market:spot-trade:", "BTCUSDT", "37000.10", "0.005", true, 123L, 150L);
+        new TradeStreamWriter(redis).append("market:spot-trade:BTCUSDT", "37000.10", "0.005", true, 123L, 150L);
 
         ArgumentCaptor<MapRecord<String, String, String>> record = ArgumentCaptor.forClass(MapRecord.class);
         ArgumentCaptor<XAddOptions> options = ArgumentCaptor.forClass(XAddOptions.class);

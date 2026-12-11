@@ -40,7 +40,7 @@ public class BookFillPricer {
 
     /** 现在下的单：按这一刻的盘口扫 */
     public BigDecimal futures(String symbol, boolean buy, BigDecimal qty, BigDecimal fallback) {
-        return fill(depthCache.snapshot(symbol), FUTURES_TRADES_PREFIX + symbol, buy, qty, fallback);
+        return fill(depthCache.snapshot(symbol), futuresTradesKey(symbol), buy, qty, fallback);
     }
 
     /**
@@ -53,7 +53,7 @@ public class BookFillPricer {
     }
 
     public BigDecimal spot(String symbol, boolean buy, BigDecimal qty, BigDecimal fallback) {
-        return fill(depthCache.spotSnapshot(symbol), SPOT_TRADES_PREFIX + symbol, buy, qty, fallback);
+        return fill(depthCache.spotSnapshot(symbol), spotTradesKey(symbol), buy, qty, fallback);
     }
 
     /**
@@ -61,11 +61,11 @@ public class BookFillPricer {
      * 没盘口就看 fallback（标记价/最新价）够不够得着挂单价，够得着按 fallback 成交
      */
     public BigDecimal futuresWithinLimit(String symbol, boolean buy, BigDecimal qty, BigDecimal limit, BigDecimal fallback) {
-        return withinLimit(depthCache.snapshot(symbol), FUTURES_TRADES_PREFIX + symbol, buy, qty, limit, fallback);
+        return withinLimit(depthCache.snapshot(symbol), futuresTradesKey(symbol), buy, qty, limit, fallback);
     }
 
     public BigDecimal spotWithinLimit(String symbol, boolean buy, BigDecimal qty, BigDecimal limit, BigDecimal fallback) {
-        return withinLimit(depthCache.spotSnapshot(symbol), SPOT_TRADES_PREFIX + symbol, buy, qty, limit, fallback);
+        return withinLimit(depthCache.spotSnapshot(symbol), spotTradesKey(symbol), buy, qty, limit, fallback);
     }
 
     private BigDecimal fill(Snapshot snap, String tradesKey, boolean buy, BigDecimal qty, BigDecimal fallback) {

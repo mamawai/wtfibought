@@ -2,6 +2,7 @@ package com.mawai.wiibfeed.stream;
 
 import com.mawai.wiibcommon.cache.CacheService;
 import com.mawai.wiibcommon.config.BinanceProperties;
+import com.mawai.wiibcommon.market.MarketStreamChannels;
 import com.mawai.wiibfeed.WsConnection;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.SetOperations;
@@ -35,7 +36,7 @@ class TraderFuturesStreamHandlerTest {
 
     private TraderFuturesStreamHandler handler() {
         when(redisTemplate.opsForSet()).thenReturn(setOps);
-        when(setOps.members(TraderFuturesStreamHandler.SYMBOLS_KEY)).thenReturn(Set.of());
+        when(setOps.members(MarketStreamChannels.TRADER_SYMBOLS)).thenReturn(Set.of());
         BinanceProperties props = new BinanceProperties();
         props.setFuturesWsUrl("wss://fstream.binance.com/ws");
         TraderFuturesStreamHandler h = new TraderFuturesStreamHandler(props, redisTemplate, cacheService,
@@ -64,7 +65,7 @@ class TraderFuturesStreamHandlerTest {
         assertThat(handler.buildUrl()).isEmpty();
         assertThat(handler.miniTickUrl()).isEmpty();
 
-        when(setOps.members(TraderFuturesStreamHandler.SYMBOLS_KEY)).thenReturn(Set.of("WIFUSDT", "PEPEUSDT"));
+        when(setOps.members(MarketStreamChannels.TRADER_SYMBOLS)).thenReturn(Set.of("WIFUSDT", "PEPEUSDT"));
         handler.refresh();
         verify(conn).reconnectNow();
         verify(miniTickConn).reconnectNow();
@@ -82,7 +83,7 @@ class TraderFuturesStreamHandlerTest {
         verify(conn, times(2)).reconnectNow();
         verify(miniTickConn, times(2)).reconnectNow();
 
-        when(setOps.members(TraderFuturesStreamHandler.SYMBOLS_KEY)).thenReturn(Set.of());
+        when(setOps.members(MarketStreamChannels.TRADER_SYMBOLS)).thenReturn(Set.of());
         handler.refresh();
         verify(conn, times(3)).reconnectNow();
         verify(miniTickConn, times(3)).reconnectNow();

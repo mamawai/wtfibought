@@ -32,6 +32,7 @@ import static com.mawai.wiibcommon.enums.LedgerBizType.FUTURES_CLOSE_SETTLE;
 import static com.mawai.wiibcommon.enums.LedgerBizType.FUTURES_LIQUIDATION_RETURN;
 import static com.mawai.wiibsim.service.FuturesHelper.*;
 import static com.mawai.wiibsim.util.FairLockRegistry.held;
+import static com.mawai.wiibsim.util.FairLockRegistry.posKey;
 
 @Slf4j
 @Service
@@ -58,7 +59,7 @@ public class FuturesRiskService {
     // ==================== 设置止损 ====================
 
     public void setStopLoss(Long userId, FuturesStopLossRequest request) {
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:pos:" + request.getPositionId()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(posKey(request.getPositionId())))) {
             transactionTemplate.executeWithoutResult(_ -> doSetStopLoss(userId, request));
         }
     }
@@ -100,7 +101,7 @@ public class FuturesRiskService {
     // ==================== 设置止盈 ====================
 
     public void setTakeProfit(Long userId, FuturesTakeProfitRequest request) {
-        try (var _ = held(lockRegistry.tryLockAsUser("futures:pos:" + request.getPositionId()))) {
+        try (var _ = held(lockRegistry.tryLockAsUser(posKey(request.getPositionId())))) {
             transactionTemplate.executeWithoutResult(_ -> doSetTakeProfit(userId, request));
         }
     }
@@ -141,7 +142,7 @@ public class FuturesRiskService {
 
     /** 逐仓强平：price 是判强平的标记价，priceAt 是这个价出现的时刻（旧价不扫现在的盘口） */
     public void forceClose(Long positionId, BigDecimal price, long priceAt) {
-        try (var _ = held(lockRegistry.tryLockAsSystem("futures:pos:" + positionId))) {
+        try (var _ = held(lockRegistry.tryLockAsSystem(posKey(positionId)))) {
             ledgerTx.run(FUTURES_LIQUIDATION_RETURN, () -> doForceClose(positionId, price, priceAt));
         }
     }
@@ -242,7 +243,7 @@ public class FuturesRiskService {
     // ==================== 检查并强平 ====================
 
     public void checkAndLiquidate(Long positionId, BigDecimal currentPrice) {
-        Lock lock = lockRegistry.tryLockAsSystem("futures:pos:" + positionId);
+        Lock lock = lockRegistry.tryLockAsSystem(posKey(positionId));
         if (lock == null) {
             log.warn("futures强平复核获锁超时，本次不查 posId={}", positionId);
             return;
@@ -279,13 +280,13 @@ public class FuturesRiskService {
 
     /** 止损触发平仓：price 是触发它的成交价，priceAt 同 forceClose */
     public void batchTriggerStopLoss(Long positionId, Collection<String> slIds, BigDecimal price, long priceAt) {
-        try (var _ = held(lockRegistry.tryLockAsSystem("futures:pos:" + positionId))) {
+        try (var _ = held(lockRegistry.tryLockAsSystem(posKey(positionId)))) {
             ledgerTx.run(FUTURES_CLOSE_SETTLE, () -> doBatchTrigger(positionId, slIds, price, priceAt, true));
         }
     }
 
     public void batchTriggerTakeProfit(Long positionId, Collection<String> tpIds, BigDecimal price, long priceAt) {
-        try (var _ = held(lockRegistry.tryLockAsSystem("futures:pos:" + positionId))) {
+        try (var _ = held(lockRegistry.tryLockAsSystem(posKey(positionId)))) {
             ledgerTx.run(FUTURES_CLOSE_SETTLE, () -> doBatchTrigger(positionId, tpIds, price, priceAt, false));
         }
     }

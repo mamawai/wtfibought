@@ -25,8 +25,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static com.mawai.wiibsim.service.CrossMarginService.CROSS_SYM_PREFIX;
 import static com.mawai.wiibsim.service.CrossMarginService.CROSS_USERS_KEY;
+import static com.mawai.wiibsim.service.CrossMarginService.symUsersKey;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -101,7 +101,7 @@ class CrossUserIndexTest {
         completeTx(TransactionSynchronization.STATUS_COMMITTED);
 
         verify(positionMapper).selectList(any());
-        verify(setOps).add(CROSS_SYM_PREFIX + SYM, "7");
+        verify(setOps).add(symUsersKey(SYM), "7");
         verify(setOps).add(CROSS_USERS_KEY, "7");
     }
 

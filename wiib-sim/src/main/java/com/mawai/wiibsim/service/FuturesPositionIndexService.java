@@ -152,21 +152,7 @@ public class FuturesPositionIndexService {
         }
     }
 
-    // key/member 拼装：必须与消费侧 FuturesLiquidationService 一致
-
-    private static String liqKey(String symbol, String side) {
-        return "LONG".equals(side) ? LIQ_LONG_PREFIX + symbol : LIQ_SHORT_PREFIX + symbol;
-    }
-
-    private static String slKey(String symbol, String side) {
-        return "LONG".equals(side) ? SL_LONG_PREFIX + symbol : SL_SHORT_PREFIX + symbol;
-    }
-
-    private static String tpKey(String symbol, String side) {
-        return "LONG".equals(side) ? TP_LONG_PREFIX + symbol : TP_SHORT_PREFIX + symbol;
-    }
-
-    /** SL/TP 的 member 带档位 id：一个仓位可有多档，光 positionId 会互相覆盖 */
+    /** SL/TP 的 member 带档位 id：一个仓位可有多档，光 positionId 会互相覆盖。消费侧 FuturesLiquidationService 按第一个冒号拆 */
     private static String member(Long positionId, String itemId) {
         return positionId + ":" + itemId;
     }

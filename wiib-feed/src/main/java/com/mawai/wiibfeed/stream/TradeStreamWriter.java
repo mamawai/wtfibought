@@ -22,8 +22,8 @@ public class TradeStreamWriter {
 
     private final StringRedisTemplate redisTemplate;
 
-    /** 写失败往外抛：WsConnection 的 consumer 记 warn，这帧算丢帧、追上后发空窗补漏 */
-    public void append(String keyPrefix, String symbol, String price, String qty, boolean buyerMaker,
+    /** 写进 streamKey 那条。写失败往外抛：WsConnection 的 consumer 记 warn，这帧算丢帧、追上后发空窗补漏 */
+    public void append(String streamKey, String price, String qty, boolean buyerMaker,
                        long tradeTime, long receivedAt) {
         Map<String, String> f = new LinkedHashMap<>();
         f.put(TRADE_TS, Long.toString(tradeTime));
@@ -31,7 +31,7 @@ public class TradeStreamWriter {
         f.put(TRADE_QTY, qty);
         f.put(TRADE_BUYER_MAKER, buyerMaker ? "1" : "0");
         f.put(TRADE_RECEIVED_AT, Long.toString(receivedAt));
-        redisTemplate.opsForStream().add(StreamRecords.newRecord().in(keyPrefix + symbol).ofMap(f),
+        redisTemplate.opsForStream().add(StreamRecords.newRecord().in(streamKey).ofMap(f),
                 XAddOptions.trim(TrimOptions.maxLen(MAXLEN).approximate()));
     }
 }

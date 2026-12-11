@@ -18,8 +18,6 @@ import java.math.BigDecimal;
 @RequiredArgsConstructor
 public class SpotStreamHandler implements StreamHandler {
 
-    private static final String REDIS_KEY_PREFIX = "market:price:";
-
     private final BinanceProperties props;
     private final StringRedisTemplate redisTemplate;
     private final CacheService cacheService;
@@ -67,7 +65,7 @@ public class SpotStreamHandler implements StreamHandler {
         int eIdx = raw.indexOf("\"E\":");
         long ts = StreamParse.getEventTime(raw, eIdx, System.currentTimeMillis());
 
-        redisTemplate.opsForValue().set(REDIS_KEY_PREFIX + symbol, price);
+        redisTemplate.opsForValue().set(CacheService.spotPriceKey(symbol), price);
         BigDecimal bd = new BigDecimal(price);
         cacheService.putCryptoPrice(symbol, bd);
         String msg = "{\"price\":\"" + price + "\",\"ts\":" + ts

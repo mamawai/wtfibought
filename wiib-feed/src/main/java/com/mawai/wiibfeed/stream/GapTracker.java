@@ -12,7 +12,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 @Slf4j
 final class GapTracker {
 
-    private static final String LAST_MSG_KEY_PREFIX = "feed:last-msg:";
     private static final long REDIS_WRITE_INTERVAL_MS = 5_000L;
 
     private final String name;
@@ -37,7 +36,7 @@ final class GapTracker {
         lastMs = receivedAt;
         if (receivedAt - lastRedisWriteMs < REDIS_WRITE_INTERVAL_MS) return;
         lastRedisWriteMs = receivedAt;
-        redisTemplate.opsForValue().set(LAST_MSG_KEY_PREFIX + name, String.valueOf(receivedAt));
+        redisTemplate.opsForValue().set(lastMsgKey(), String.valueOf(receivedAt));
     }
 
     /** 交接上任：第一次连上不发空窗 */
@@ -64,7 +63,12 @@ final class GapTracker {
     }
 
     private long readLastMs() {
-        String v = redisTemplate.opsForValue().get(LAST_MSG_KEY_PREFIX + name);
+        String v = redisTemplate.opsForValue().get(lastMsgKey());
         return v == null ? 0L : Long.parseLong(v);
+    }
+
+    /** 这条连接最后一帧的时刻 */
+    private String lastMsgKey() {
+        return "feed:last-msg:" + name;
     }
 }

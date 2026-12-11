@@ -31,7 +31,9 @@ import java.util.stream.IntStream;
 
 import static com.mawai.wiibsim.service.PriceTick.toEpochMs;
 import static com.mawai.wiibsim.service.FuturesHelper.calculatePnl;
+import static com.mawai.wiibsim.util.FairLockRegistry.crossLiqKey;
 import static com.mawai.wiibsim.util.FairLockRegistry.held;
+import static com.mawai.wiibsim.util.FairLockRegistry.posKey;
 
 /**
  * 全仓强平引擎。
@@ -53,9 +55,6 @@ import static com.mawai.wiibsim.util.FairLockRegistry.held;
 @Service
 @RequiredArgsConstructor
 public class CrossLiquidationService {
-
-    /** 全仓用户级锁：同一账户的检查/爆仓/全仓止损串行 */
-    private static final String LIQ_LOCK_PREFIX = "futures:cross:liq:";
 
     private final CrossMarginService crossMarginService;
     private final FuturesPositionMapper positionMapper;
@@ -134,7 +133,7 @@ public class CrossLiquidationService {
     public void checkUser(Long userId, String pinSymbol, BigDecimal pinPrice, long pinAt) {
         // 用户级锁：同一账户的检查/爆仓串行。有界等待而非抢不到即弃——
         // 插针触发排在前一个精查后面时必须等到它，静默丢弃 = 漏针
-        Lock lock = lockRegistry.tryLockAsSystem(LIQ_LOCK_PREFIX + userId);
+        Lock lock = lockRegistry.tryLockAsSystem(crossLiqKey(userId));
         if (lock == null) {
             log.error("全仓精查获锁超时 userId={} pin={}@{}，交由兜底轮询重查", userId, pinSymbol, pinPrice);
             return;
@@ -170,7 +169,7 @@ public class CrossLiquidationService {
      */
     public void triggerStopLoss(FuturesPosition position, Collection<String> slIds, BigDecimal price, long priceAt) {
         Long userId = position.getUserId();
-        try (var _ = held(lockRegistry.tryLockAsSystem(LIQ_LOCK_PREFIX + userId))) {
+        try (var _ = held(lockRegistry.tryLockAsSystem(crossLiqKey(userId)))) {
             // 止损看成交价、爆仓看标记价：按现在的标记价已经够爆，就是爆仓先到，爆了止损作废
             var account = crossMarginService.snapshot(userId);
             if (account.liquidatable() && liquidateWithPositionLocks(userId, null, null,
@@ -217,7 +216,7 @@ public class CrossLiquidationService {
         List<Lock> held = new ArrayList<>();
         try {
             for (Long id : ids) {
-                Lock lock = lockRegistry.tryLockAsSystem("futures:pos:" + id);
+                Lock lock = lockRegistry.tryLockAsSystem(posKey(id));
                 if (lock == null) {
                     log.warn("全仓爆仓等仓位锁超时 userId={} posId={}，本次不爆，交由后续巡检重查", userId, id);
                     throw new BizException(ErrorCode.ORDER_PROCESSING);

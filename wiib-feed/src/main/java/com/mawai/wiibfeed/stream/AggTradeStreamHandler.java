@@ -9,6 +9,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.net.http.WebSocket;
+import java.util.function.UnaryOperator;
 
 /**
  * 合约逐笔成交流：@aggTrade → 合约成交 Stream（sim 判限价单、止损、止盈，agent 算订单流指标）。属 /market 端点。
@@ -60,16 +61,16 @@ public class AggTradeStreamHandler implements StreamHandler {
     public void onMessage(String raw) {
         long receivedAt = conn.frameReceivedAt();
         tracker.touch(receivedAt);
-        handle(raw, MarketStreamChannels.FUTURES_TRADES_PREFIX, receivedAt);
+        handle(raw, MarketStreamChannels::futuresTradesKey, receivedAt);
     }
 
     /**
-     * 解析一条 aggTrade，写进 keyPrefix 那条 Stream；价、量原样存字符串，receivedAt 是这一帧收到的时刻。
+     * 解析一条 aggTrade，写进 keyOf(币) 那条 Stream；价、量原样存字符串，receivedAt 是这一帧收到的时刻。
      * 合约、现货格式一样，现货副连接 {@link SpotAggTradeStreamHandler} 复用本方法。
      * 组合流 {"stream":"btcusdt@aggTrade","data":{...}}；单流就是 data 本身：
      * {"e":"aggTrade","E":...,"s":"BTCUSDT","a":...,"p":"...","q":"...","f":...,"l":...,"T":...,"m":true}
      */
-    public void handle(String raw, String keyPrefix, long receivedAt) {
+    public void handle(String raw, UnaryOperator<String> keyOf, long receivedAt) {
         int sIdx = raw.indexOf("\"s\":\"");
         int pIdx = raw.indexOf("\"p\":\"");
         int qIdx = raw.indexOf("\"q\":\"");
@@ -79,7 +80,7 @@ public class AggTradeStreamHandler implements StreamHandler {
         if (mIdx < 0) return;
 
         long ts = StreamParse.getEventTime(raw, raw.indexOf("\"T\":", sIdx), System.currentTimeMillis());
-        writer.append(keyPrefix, StreamParse.extractQuoted(raw, sIdx + 5), StreamParse.extractQuoted(raw, pIdx + 5),
+        writer.append(keyOf.apply(StreamParse.extractQuoted(raw, sIdx + 5)), StreamParse.extractQuoted(raw, pIdx + 5),
                 StreamParse.extractQuoted(raw, qIdx + 5), raw.charAt(mIdx + 4) == 't', ts, receivedAt);
     }
 }

@@ -31,13 +31,6 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 public class LimitOrderIndex {
 
-    private static final String SPOT_BUY = "crypto:limit:buy:";
-    private static final String SPOT_SELL = "crypto:limit:sell:";
-    private static final String FUTURES_OPEN_LONG = "futures:limit:open_long:";
-    private static final String FUTURES_OPEN_SHORT = "futures:limit:open_short:";
-    private static final String FUTURES_CLOSE_LONG = "futures:limit:close_long:";
-    private static final String FUTURES_CLOSE_SHORT = "futures:limit:close_short:";
-
     private final CacheService cacheService;
 
     /** 被行情穿过的一张挂单：tick 是第几格行情穿过的，price 是按哪个价触发 */
@@ -66,8 +59,8 @@ public class LimitOrderIndex {
 
     /** 清空一个币的现货索引 */
     public void clearSpot(String symbol) {
-        cacheService.delete(SPOT_BUY + symbol);
-        cacheService.delete(SPOT_SELL + symbol);
+        cacheService.delete(spotKey(symbol, true));
+        cacheService.delete(spotKey(symbol, false));
     }
 
     /** 这段行情穿过的现货挂单；load 按 id 从库里取订单 */
@@ -75,8 +68,8 @@ public class LimitOrderIndex {
                                                   Function<Long, CryptoOrder> load) {
         Function<CryptoOrder, Placed> placed = o -> new Placed(o.getLimitPrice(), o.getCreatedAt());
         List<Crossed<CryptoOrder>> out = new ArrayList<>();
-        out.addAll(crossed(SPOT_BUY + symbol, ticks, true, load, placed));
-        out.addAll(crossed(SPOT_SELL + symbol, ticks, false, load, placed));
+        out.addAll(crossed(spotKey(symbol, true), ticks, true, load, placed));
+        out.addAll(crossed(spotKey(symbol, false), ticks, false, load, placed));
         return out;
     }
 
@@ -85,10 +78,10 @@ public class LimitOrderIndex {
                                                       Function<Long, FuturesOrder> load) {
         Function<FuturesOrder, Placed> placed = o -> new Placed(o.getLimitPrice(), o.getCreatedAt());
         List<Crossed<FuturesOrder>> out = new ArrayList<>();
-        out.addAll(crossed(FUTURES_OPEN_LONG + symbol, ticks, true, load, placed));
-        out.addAll(crossed(FUTURES_CLOSE_SHORT + symbol, ticks, true, load, placed));
-        out.addAll(crossed(FUTURES_OPEN_SHORT + symbol, ticks, false, load, placed));
-        out.addAll(crossed(FUTURES_CLOSE_LONG + symbol, ticks, false, load, placed));
+        out.addAll(crossed(futuresKey(symbol, "OPEN_LONG"), ticks, true, load, placed));
+        out.addAll(crossed(futuresKey(symbol, "CLOSE_SHORT"), ticks, true, load, placed));
+        out.addAll(crossed(futuresKey(symbol, "OPEN_SHORT"), ticks, false, load, placed));
+        out.addAll(crossed(futuresKey(symbol, "CLOSE_LONG"), ticks, false, load, placed));
         return out;
     }
 
@@ -126,17 +119,27 @@ public class LimitOrderIndex {
     }
 
     private static String key(CryptoOrder order) {
-        return (OrderSide.BUY.getCode().equals(order.getOrderSide()) ? SPOT_BUY : SPOT_SELL) + order.getSymbol();
+        return spotKey(order.getSymbol(), OrderSide.BUY.getCode().equals(order.getOrderSide()));
     }
 
     private static String key(FuturesOrder order) {
-        String prefix = switch (order.getOrderSide()) {
-            case "OPEN_LONG" -> FUTURES_OPEN_LONG;
-            case "OPEN_SHORT" -> FUTURES_OPEN_SHORT;
-            case "CLOSE_LONG" -> FUTURES_CLOSE_LONG;
-            case "CLOSE_SHORT" -> FUTURES_CLOSE_SHORT;
-            default -> throw new IllegalArgumentException("Invalid orderSide: " + order.getOrderSide());
+        return futuresKey(order.getSymbol(), order.getOrderSide());
+    }
+
+    /** 现货挂单索引：买单、卖单各一个 key */
+    private static String spotKey(String symbol, boolean buy) {
+        return (buy ? "crypto:limit:buy:" : "crypto:limit:sell:") + symbol;
+    }
+
+    /** 合约挂单索引：orderSide（OPEN_LONG/OPEN_SHORT/CLOSE_LONG/CLOSE_SHORT）各一个 key */
+    private static String futuresKey(String symbol, String orderSide) {
+        String prefix = switch (orderSide) {
+            case "OPEN_LONG" -> "futures:limit:open_long:";
+            case "OPEN_SHORT" -> "futures:limit:open_short:";
+            case "CLOSE_LONG" -> "futures:limit:close_long:";
+            case "CLOSE_SHORT" -> "futures:limit:close_short:";
+            default -> throw new IllegalArgumentException("Invalid orderSide: " + orderSide);
         };
-        return prefix + order.getSymbol();
+        return prefix + symbol;
     }
 }

@@ -61,6 +61,6 @@ public class SpotAggTradeStreamHandler implements StreamHandler {
     public void onMessage(String raw) {
         long receivedAt = conn.frameReceivedAt();
         tracker.touch(receivedAt);
-        aggTradeHandler.handle(raw, MarketStreamChannels.SPOT_TRADES_PREFIX, receivedAt);
+        aggTradeHandler.handle(raw, MarketStreamChannels::spotTradesKey, receivedAt);
     }
 }

@@ -32,6 +32,8 @@ import java.util.concurrent.locks.Lock;
 
 import static com.mawai.wiibcommon.enums.LedgerBizType.*;
 import static com.mawai.wiibsim.service.FuturesHelper.*;
+import static com.mawai.wiibsim.util.FairLockRegistry.posKey;
+import static com.mawai.wiibsim.util.FairLockRegistry.symKey;
 
 @Slf4j
 @Service
@@ -119,7 +121,7 @@ public class FuturesSettlementService {
         if (!"TRIGGERED".equals(order.getStatus())) return;
 
         if (!order.getOrderSide().startsWith("OPEN")) {
-            Lock lock = lockRegistry.tryLockAsSystem("futures:pos:" + order.getPositionId());
+            Lock lock = lockRegistry.tryLockAsSystem(posKey(order.getPositionId()));
             if (lock == null) {
                 log.warn("futures限价成交获锁超时，交给补扫 orderId={} posId={}", order.getId(), order.getPositionId());
                 return;
@@ -134,7 +136,7 @@ public class FuturesSettlementService {
 
         // 开仓成交可能并入同向仓位：币种锁与市价开仓/调杠杆互斥，发现同向仓位再压仓位锁
         // （锁序 sym→pos 与交易侧一致防死锁）；等锁超时留给 TRIGGERED 孤儿补扫
-        Lock symLock = lockRegistry.tryLockAsSystem("futures:sym:" + order.getUserId() + ":" + order.getSymbol());
+        Lock symLock = lockRegistry.tryLockAsSystem(symKey(order.getUserId(), order.getSymbol()));
         if (symLock == null) {
             log.warn("futures限价开仓成交获锁超时，交给补扫 orderId={}", order.getId());
             return;
@@ -147,7 +149,7 @@ public class FuturesSettlementService {
                 processLocked(order);
                 return;
             }
-            Lock posLock = lockRegistry.tryLockAsSystem("futures:pos:" + sameSide.getId());
+            Lock posLock = lockRegistry.tryLockAsSystem(posKey(sameSide.getId()));
             if (posLock == null) {
                 log.warn("futures限价开仓成交获锁超时，交给补扫 orderId={} posId={}", order.getId(), sameSide.getId());
                 return;
@@ -499,7 +501,7 @@ public class FuturesSettlementService {
         // 名义额按结算时刻的 mark 价算（对齐 Binance），等锁期间价格变了也不换；mark 取不到传 null，退回开仓价
         BigDecimal markPrice = markPriceOrNull(pos.getSymbol());
 
-        Lock lock = lockRegistry.tryLockAsSystem("futures:pos:" + pos.getId());
+        Lock lock = lockRegistry.tryLockAsSystem(posKey(pos.getId()));
         if (lock == null) {
             log.warn("futures资金费获锁超时，本期未收 posId={}", pos.getId());
             return false;

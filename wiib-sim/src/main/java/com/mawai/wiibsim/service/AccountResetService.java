@@ -30,8 +30,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AccountResetService {
 
-    private static final String RANKING_KEY = "ranking:top";
-
     private final FuturesPositionMapper futuresPositionMapper;
     private final CryptoOrderMapper cryptoOrderMapper;
     private final FuturesPositionIndexService indexService;
@@ -120,7 +118,7 @@ public class AccountResetService {
             }
             throw e;
         }
-        redis.delete(RANKING_KEY);   // 榜单缓存 15min，不清的话重置结果要等下一轮才可见
+        redis.delete(RankingService.RANKING_KEY);   // 榜单缓存 15min，不清的话重置结果要等下一轮才可见
         return openPositions.size();
     }
 

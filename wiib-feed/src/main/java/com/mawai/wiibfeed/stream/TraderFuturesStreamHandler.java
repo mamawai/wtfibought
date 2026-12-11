@@ -2,6 +2,7 @@ package com.mawai.wiibfeed.stream;
 
 import com.mawai.wiibcommon.cache.CacheService;
 import com.mawai.wiibcommon.config.BinanceProperties;
+import com.mawai.wiibcommon.market.MarketStreamChannels;
 import com.mawai.wiibfeed.WsConnection;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -23,7 +24,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class TraderFuturesStreamHandler implements StreamHandler {
 
-    static final String SYMBOLS_KEY = "futures:trader:symbols";
     static final long POLL_MS = 10_000L;
 
     private final BinanceProperties props;
@@ -109,6 +109,6 @@ public class TraderFuturesStreamHandler implements StreamHandler {
     }
 
     private List<String> readSymbols() {
-        return redisTemplate.opsForSet().members(SYMBOLS_KEY).stream().sorted().toList();
+        return redisTemplate.opsForSet().members(MarketStreamChannels.TRADER_SYMBOLS).stream().sorted().toList();
     }
 }

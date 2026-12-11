@@ -38,8 +38,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 @RequiredArgsConstructor
 public class FundingRateService {
 
-    /** 每个币上次看到的下次结算时刻（毫秒）；3 天没仓位就作废，再开仓从 feed 给的 T 重新记 */
-    private static final String NEXT_KEY_PREFIX = "futures:funding:next:";
     private static final Duration NEXT_TTL = Duration.ofDays(3);
     /** 结算记录的 fundingTime 比整点多几毫秒，差这么多以内算同一个结算时刻 */
     static final long FUNDING_TIME_MATCH_MS = 60_000L;
@@ -131,13 +129,18 @@ public class FundingRateService {
         }
     }
 
+    /** 每个币上次看到的下次结算时刻（毫秒）；3 天没仓位就作废，再开仓从 feed 给的 T 重新记 */
+    private static String seenNextKey(String symbol) {
+        return "futures:funding:next:" + symbol;
+    }
+
     private Long seenNext(String symbol) {
-        String v = cacheService.get(NEXT_KEY_PREFIX + symbol);
+        String v = cacheService.get(seenNextKey(symbol));
         return v == null ? null : Long.valueOf(v);
     }
 
     private void putSeenNext(String symbol, long next) {
-        cacheService.set(NEXT_KEY_PREFIX + symbol, String.valueOf(next), NEXT_TTL);
+        cacheService.set(seenNextKey(symbol), String.valueOf(next), NEXT_TTL);
     }
 
     /** 结算时刻之前开的仓（createdAt 是按本机时区填的） */
