@@ -1,9 +1,10 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useClickOutside } from '../hooks/useClickOutside';
-import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { useUserStore } from '../stores/userStore';
 import { useTheme } from '../hooks/useTheme';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useSystemHealth, type HealthLevel } from '../hooks/useSystemHealth';
 import { NotificationBell } from './NotificationBell';
 import { GitHubLink } from './GitHubLink';
@@ -14,7 +15,7 @@ import { OfflineBanner } from './OfflineBanner';
 import { ChatDock } from './workbench/ChatDock';
 import { cn } from '../lib/utils';
 import { MARKET_PATHS, lastMarket, marketOf, rememberMarket } from '../lib/markets';
-import { REDUCED_MOTION } from '../lib/motion';
+import type { GlassOptics } from './liquid-glass/glass-layer';
 import {
   Home, Briefcase, Sun, Moon,
   BarChart3, User, ChevronDown, List, DollarSign,
@@ -96,47 +97,26 @@ const TABS: { to: string; icon: React.ReactNode; labelKey: string; match: (p: st
   { to: '/ai', icon: <Settings2 className={TAB_IC} />, labelKey: 'nav.config', match: p => matchPaths(p, ['/ai']) },
 ];
 
-/** 按住时透镜鼓到几倍（同 iOS：玻璃泡鼓出 Tab 栏上下沿） */
-const LENS_LIFT = 1.22;
-/** 透镜弹簧：刚度、每帧留下的速度（按 60fps 定，帧率不同按时长折算）；这组落定约 0.3s、过冲一成 */
-const LENS_K = 0.2, LENS_DAMP = 0.62;
-/** 拖出两头只跟手指走这一成，像拉橡皮筋 */
-const LENS_BAND = 0.3;
-/** 松手后浏览器补的那个 click，这么久以内都算这次手势的 */
-const TAB_CLICK_SWALLOW_MS = 500;
+/**
+ * 液态玻璃（WebGL2，源码原样拷在 ./liquid-glass）：GlassLayer 是折射页面的胶囊本体，GlassLens 是选中格那颗会走、能拖的透镜。
+ * 只在手机布局才加载；没加载完或没有 WebGL2 时，栏保持 index.css 里 .glass-tab 的 CSS 外观
+ */
+const GlassLayer = lazy(() => import('./liquid-glass/glass-layer').then(m => ({ default: m.GlassLayer })));
+const GlassLens = lazy(() => import('./liquid-glass/glass-lens').then(m => ({ default: m.GlassLens })));
 
-/** 一次按压里透镜的账：p/v 透镜左缘位置和速度，target 要去的位置，s 鼓起倍数；left/iw/w 按下时量的 Tab 左缘、一格宽、整排宽 */
-interface LensGesture {
-  id: number; down: boolean;
-  p: number; v: number; target: number; s: number;
-  left: number; iw: number; w: number;
-  t: number; raf: number;
-}
+/** 胶囊本体的光学参数：白天白色、夜里深灰的薄色调，轻磨砂，透出来的颜色提一点饱和 */
+const TAB_GLASS_TINT = 0.3;
+const TAB_GLASS_BLUR = 3;
+const TAB_GLASS_OPTICS: GlassOptics = { saturation: 1.6, dark: { tintColor: '#1d1e22' } };
+/** 选中格静止时那颗玻璃小胶囊：不磨砂、色调更薄，透出底下的胶囊和页面 */
+const TAB_PILL_TINT = 0.25;
+/** 小胶囊不折射这些：底下的扁平落点、格子里的图标和字（它们在玻璃上面）、透镜的画布 */
+const TAB_PILL_EXCEPT = '.glass-hl, .glass-tc, .glass-items > canvas';
 
-/** 透镜左缘限在 [0, max]，拖出两头按橡皮筋算 */
-const clampLens = (x: number, max: number) =>
-  x < 0 ? x * LENS_BAND : x > max ? max + (x - max) * LENS_BAND : x;
-
-/** 推一帧弹簧并写进 CSS 变量；返回 true = 已经松手且落定 */
-function stepLens(g: LensGesture, nav: HTMLElement, now: number): boolean {
-  // 动画帧的时间戳是这一帧开始的时刻，可能比按下事件里取的 performance.now() 还早一点，负的按 0 算
-  const f = Math.min(Math.max(now - g.t, 0) / 16.7, 3);
-  g.t = now;
-  g.v = (g.v + (g.target - g.p) * LENS_K * f) * Math.pow(LENS_DAMP, f);
-  g.p += g.v * f;
-  g.s += ((g.down && !REDUCED_MOTION ? LENS_LIFT : 1) - g.s) * Math.min(1, .25 * f);
-  // 跑得越快横向拉得越长、纵向跟着收，像液体被甩出去
-  const st = REDUCED_MOTION ? 0 : Math.min(Math.abs(g.v) * .015, .28);
-  const sx = g.s * (1 + st);
-  nav.style.setProperty('--lx', `${g.p}px`);
-  nav.style.setProperty('--sx', String(sx));
-  nav.style.setProperty('--sy', String(g.s * (1 - st * .45)));
-  // 底下那排图标在泡的范围里挖空（左右各收进 4px 再渐隐），泡里只剩放大的那份，不叠影
-  const c = g.p + g.iw / 2, half = g.iw * sx / 2;
-  nav.style.setProperty('--hl', `${c - half + 4}px`);
-  nav.style.setProperty('--hr', `${c + half - 4}px`);
-  return !g.down && Math.abs(g.target - g.p) < .5 && Math.abs(g.v) < .3 && Math.abs(g.s - 1) < .005;
-}
+/** 玻璃只在滚动、被按、切主题时重拍底下的页面；切页、数据到了、行情跳了它不知道，靠这个间隔补拍 */
+const TAB_REPAINT_MS = 1000;
+/** 切页后多等这么久再补拍一次：新页面的内容一般这时才画出来 */
+const TAB_REPAINT_AFTER_NAV_MS = 300;
 
 /** 模块级常量存 key 不存文案：存文案的话切语言不会变 */
 const LED_LABEL_KEY: Record<HealthLevel, string> = {
@@ -442,20 +422,17 @@ export function Layout({ children }: Props) {
 }
 
 /**
- * 手机底部 Tab：iOS 液态玻璃胶囊（样式见 index.css .glass-tab）。
- * 平时透镜停在当前格；手指按下它鼓成透明玻璃泡跟手走（弹簧），拖得越快拉得越长，泡里透出放大、染成主色的那一格；
- * 松手弹到最近一格并切过去，点的是当前格就回页顶。每帧直接写 CSS 变量，不走 React 渲染。
- * 链接留着给键盘用；指针那次的 click 吞掉（松手时已经导航过）。data-tabbar 给悬浮球量位置
+ * 手机底部 Tab：iOS 液态玻璃胶囊（CSS 外观见 index.css .glass-tab）。
+ * 胶囊本体是真折射页面的玻璃（GlassLayer）；选中格底下垫一颗扁平小胶囊，切格时它变成玻璃透镜滑过去（GlassLens），
+ * 按住能鼓起来拖，松手落在哪格 GlassLens 就点哪格；点的是当前格就回页顶。data-tabbar 给悬浮球量位置
  */
 function GlassTabBar() {
   const { t } = useTranslation('layout');
   const location = useLocation();
-  const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
-  const gRef = useRef<LensGesture | null>(null);
-  const upAtRef = useRef(0);
-  const [lifted, setLifted] = useState(false);
-  // 松手选中的格：路由真切过去之前先按它画，免得透镜落定那一下先跳回旧格；路由一变就作废
+  // 手机布局才挂玻璃：桌面上这条栏是 display:none，玻璃代码不加载也不跑
+  const phone = !useMediaQuery('(min-width: 64rem)');
+  // 点下去的那格：路由真切过去之前先按它画，免得透镜先滑回旧格；路由一变就作废
   const [pending, setPending] = useState<{ i: number; from: string } | null>(null);
   if (pending && pending.from !== location.pathname) setPending(null);
   const routeIdx = TABS.findIndex(x => x.match(location.pathname));
@@ -465,92 +442,61 @@ function GlassTabBar() {
   const marketTo = curMarket ?? lastMarket();
 
   useEffect(() => { if (curMarket) rememberMarket(curMarket); }, [curMarket]);
-  useEffect(() => () => cancelAnimationFrame(gRef.current?.raf ?? 0), []);
 
-  const onDown = (e: React.PointerEvent<HTMLElement>) => {
-    const nav = navRef.current;
-    if (!nav || e.button !== 0 || gRef.current?.down) return;
-    const r = nav.getBoundingClientRect();
-    const w = r.width - 8, iw = w / TABS.length;
-    const prev = gRef.current;
-    if (prev) cancelAnimationFrame(prev.raf);
-    const target = clampLens(e.clientX - r.left - 4 - iw / 2, w - iw);
-    // 从透镜眼下的位置起步：上一下还在回弹就接着走；当前页不在 Tab 里（透镜藏着）就直接从手指下冒出来
-    const p = prev ? prev.p : idx >= 0 ? idx * iw : target;
-    const g: LensGesture = {
-      id: e.pointerId, down: true, p, v: prev?.v ?? 0, target, s: prev?.s ?? 1,
-      left: r.left + 4, iw, w, t: performance.now(), raf: 0,
-    };
-    gRef.current = g;
-    nav.setPointerCapture(e.pointerId);
-    // 先把位置写好，切到鼓起样式那一帧不跳
-    stepLens(g, nav, g.t);
-    setLifted(true);
-    const tick = (now: number) => {
-      if (gRef.current !== g) return;
-      if (stepLens(g, nav, now)) { gRef.current = null; setLifted(false); return; }
-      g.raf = requestAnimationFrame(tick);
-    };
-    g.raf = requestAnimationFrame(tick);
-  };
-
-  const onMove = (e: React.PointerEvent<HTMLElement>) => {
-    const g = gRef.current;
-    if (!g?.down || e.pointerId !== g.id) return;
-    g.target = clampLens(e.clientX - g.left - g.iw / 2, g.w - g.iw);
-  };
-
-  const onUp = (e: React.PointerEvent<HTMLElement>) => {
-    const g = gRef.current;
-    if (!g?.down || e.pointerId !== g.id) return;
-    g.down = false;
-    upAtRef.current = performance.now();
-    // 被系统手势打断：回原来那格，不切页
-    if (e.type === 'pointercancel') {
-      if (idx >= 0) g.target = idx * g.iw;
-      return;
-    }
-    const i = Math.min(TABS.length - 1, Math.max(0, Math.round(g.target / g.iw)));
-    g.target = i * g.iw;
-    const to = TABS[i].market ? marketTo : TABS[i].to;
-    if (to === location.pathname) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (i !== routeIdx) setPending({ i, from: location.pathname });
-    navigate(to);
-  };
-
-  const onClickCapture = (e: React.MouseEvent) => {
-    if (performance.now() - upAtRef.current < TAB_CLICK_SWALLOW_MS) { e.preventDefault(); e.stopPropagation(); }
-  };
+  // 补拍底下的页面：切页后下一帧和 TAB_REPAINT_AFTER_NAV_MS 后各一次，之后每 TAB_REPAINT_MS 一次。
+  // 胶囊本体和选中格的小胶囊都要拍；glass-measure 是 GlassLayer 认的"再画一帧"信号
+  useEffect(() => {
+    if (!phone) return;
+    const nav = navRef.current!;
+    const poke = () => [nav, ...nav.querySelectorAll('[data-glass-host]')].forEach(el => el.dispatchEvent(new Event('glass-measure')));
+    const raf = requestAnimationFrame(poke);
+    const late = window.setTimeout(poke, TAB_REPAINT_AFTER_NAV_MS);
+    const timer = window.setInterval(poke, TAB_REPAINT_MS);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(late); window.clearInterval(timer); };
+  }, [phone, location.pathname]);
 
   return (
-    <nav ref={navRef} data-tabbar data-lifted={lifted || undefined} className="glass-tab lg:hidden"
-         style={{ '--n': TABS.length } as React.CSSProperties}
-         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-         onClickCapture={onClickCapture}>
-      <span className="glass-lens" style={{ '--i': Math.max(idx, 0), opacity: idx < 0 && !lifted ? 0 : 1 } as React.CSSProperties}>
-        {/* 泡里那排：放大、染主色，只在按住时有 */}
-        {lifted && (
-          <span className="glass-lens-mag" aria-hidden>
-            {TABS.map(({ icon, labelKey }) => (
-              <span key={labelKey} className="flex-1 flex flex-col items-center justify-center gap-[3px] text-primary">
-                {icon}
-                <span className="text-[10px] font-semibold leading-none">{t(labelKey)}</span>
-              </span>
-            ))}
-          </span>
+    <>
+      {/* 层顺序声明（同 Tailwind）：玻璃库的 <style> 会被 React 提到 head 最前面，里面带 @layer components；
+          这句和它同一个 precedence，React 把它排在前头，components 层才不会被挤成最低、反被 Tailwind 的基础重置压住 */}
+      <style href="wiib-layer-order" precedence="default">{'@layer properties, theme, base, components, utilities;'}</style>
+      <nav ref={navRef} data-tabbar data-glass-host="" className="glass-tab lg:hidden">
+        {/* GlassLayer 必须是胶囊（带 data-glass-host）的第一个子元素 */}
+        {phone && (
+          <Suspense fallback={null}>
+            <GlassLayer material="clear" tint={TAB_GLASS_TINT} blur={TAB_GLASS_BLUR} swell={false} optics={TAB_GLASS_OPTICS} />
+          </Suspense>
         )}
-      </span>
-      {/* 那排真图标单独包一层：按住时在泡的位置挖空 */}
-      <div className="glass-items">
-        {TABS.map((tab, i) => (
-          <Link key={tab.labelKey} to={tab.market ? marketTo : tab.to} draggable={false} aria-current={i === routeIdx ? 'page' : undefined}
-                className={cn('relative flex-1 flex flex-col items-center justify-center gap-[3px]',
-                  i === idx ? 'text-primary' : 'text-foreground/70')}>
-            {tab.icon}
-            <span className="text-[10px] font-semibold leading-none">{t(tab.labelKey)}</span>
-          </Link>
-        ))}
-      </div>
-    </nav>
+        {/* GlassLens 认 role="tab" 的格子和格子里带 data-glass-highlight 的那颗扁平胶囊 */}
+        <div role="tablist" className="glass-items">
+          {phone && <Suspense fallback={null}><GlassLens value={idx < 0 ? null : idx} /></Suspense>}
+          {TABS.map((tab, i) => {
+            const to = tab.market ? marketTo : tab.to;
+            return (
+              <Link key={tab.labelKey} to={to} role="tab" aria-selected={i === idx} aria-current={i === routeIdx ? 'page' : undefined}
+                    draggable={false}
+                    onClick={e => {
+                      if (to === location.pathname) { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+                      else if (i !== routeIdx) setPending({ i, from: location.pathname });
+                    }}>
+                {/* 选中格：扁平落点（GlassLens 按它走透镜）+ 静止时盖在上面的玻璃小胶囊 */}
+                {i === idx && <span className="glass-hl" data-glass-highlight="" aria-hidden />}
+                {i === idx && phone && (
+                  <span className="glass-pill" data-glass-host="" aria-hidden>
+                    <Suspense fallback={null}>
+                      <GlassLayer material="clear" tint={TAB_PILL_TINT} swell={false} except={TAB_PILL_EXCEPT} optics={TAB_GLASS_OPTICS} />
+                    </Suspense>
+                  </span>
+                )}
+                <span className="glass-tc">
+                  {tab.icon}
+                  <span className="text-[10px] font-semibold leading-none">{t(tab.labelKey)}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </>
   );
 }
