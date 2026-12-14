@@ -900,7 +900,7 @@ class TradeToolsTest {
         verify(simTradeClient).openPosition(eq(99L), any());
     }
 
-    /** 盯盘条件：护栏逐条拒（同一路超过一条、kind、周期、已越过的价位、过去的时刻、白名单），通过的整组落库并进动作轨迹 */
+    /** 盯盘条件：护栏逐条拒（同一路超过一条、kind、周期、已越过的价位、过去的时刻、note 超长、白名单），通过的整组落库并进动作轨迹 */
     @Test
     void setWatchGuardAndReplace() {
         // 触及和收盘算同一路，向上、向下、到时刻各最多一条
@@ -921,6 +921,9 @@ class TradeToolsTest {
         // 现价 100000：TOUCH_ABOVE 99000 已被越过，布下去立刻触发
         assertThat(setWatch("BTCUSDT", List.of(watch("TOUCH_ABOVE", 99000.0, null, null, "")))).contains("已被现价");
         assertThat(setWatch("BTCUSDT", List.of(watch("AT_TIME", null, null, "2020-01-01 00:00", "")))).contains("已过去");
+        // note 中文上限 200 字
+        assertThat(setWatch("BTCUSDT", List.of(watch("TOUCH_ABOVE", 101000.0, null, null, "多".repeat(201)))))
+                .startsWith("REJECTED").contains("有 201 字").contains("上限 200 字");
         // 平台没在采的币布不了；不可交易但平台在采的（ETHUSDT）可以，见下面
         assertThat(setWatch("PEPEUSDT", List.of())).startsWith("REJECTED").contains("平台没在采").contains("BTCUSDT, ETHUSDT");
         // 漏传 watches 不是清空，是拒

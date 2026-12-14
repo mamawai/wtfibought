@@ -466,7 +466,7 @@ tool:
     routine wake-up at that moment and is read out there, not as a separate wake-up), AT_TIME (at `at`,
     Singapore time yyyy-MM-dd HH:mm).
     The current Singapore time is nowSingapore in the [Account] block. note: one sentence to your next self about
-    what it means when this fires. At most one upward (TOUCH_ABOVE / CLOSE_ABOVE), one downward
+    what it means when this fires, at most 400 characters. At most one upward (TOUCH_ABOVE / CLOSE_ABOVE), one downward
     (TOUCH_BELOW / CLOSE_BELOW) and one AT_TIME per set: whichever comes first wakes you; in any
     round you may re-arm, change or clear watch conditions. The previous set "for the same symbol, watching the same coin's price" is replaced in full, an
     empty array clears it. A condition fires once and is removed. One that has not fired stays armed (valid for this

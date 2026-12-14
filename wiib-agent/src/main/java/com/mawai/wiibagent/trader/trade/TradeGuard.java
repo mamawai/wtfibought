@@ -36,6 +36,10 @@ public final class TradeGuard {
     /** CLOSE_* 可盯的周期 */
     public static final List<String> WATCH_PERIODS = List.of("5m", "15m", "1h", "4h", "1d");
 
+    /** 盯盘条件的 note 最多写多长：中文按字数，别的语言按字符数 */
+    public static final int WATCH_NOTE_MAX_ZH = 200;
+    public static final int WATCH_NOTE_MAX = 400;
+
     /**
      * 账户占位快照：已成交持仓 + 未成交挂单统一成这个形状。
      * 挂单必须一起计数——只看持仓的话，模型挂三个不同币的限价单，成交后就绕过了单仓限制。
@@ -381,9 +385,14 @@ public final class TradeGuard {
                         Map.of("kind", s.kind(), "level", plain(level), "mark", plain(markPrice)));
             }
         }
+        int noteMax = lang == AgentLang.ZH ? WATCH_NOTE_MAX_ZH : WATCH_NOTE_MAX;
         for (WatchSpec s : specs) {
             if (s.note() == null || s.note().isBlank()) {
                 return prompts.get(lang, "trader.guard.watchNoteRequired", Map.of("kind", s.kind()));
+            }
+            if (s.note().length() > noteMax) {
+                return prompts.get(lang, "trader.guard.watchNoteTooLong",
+                        Map.of("kind", s.kind(), "given", s.note().length(), "max", noteMax));
             }
         }
         // 预案动作的形状：类型合法，该类型要的参数齐全。仓位 / 挂单在不在由 TradeTools 对着账户查
