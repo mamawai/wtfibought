@@ -20,8 +20,10 @@ public class AiTraderShadow {
 
     public static final String STATUS_OPEN = "OPEN";
     public static final String STATUS_SETTLED = "SETTLED";
-    /** 到期时限价一直没成交，或者没有 K 线：不计入任何合计 */
+    /** 到期时限价一直没成交：不计入任何合计 */
     public static final String STATUS_UNFILLED = "UNFILLED";
+    /** 到期时 5m K 线还不全，算不出结果，没有 R：不计入任何合计 */
+    public static final String STATUS_NO_DATA = "NO_DATA";
 
     public static final String OUTCOME_TARGET = "TARGET";
     public static final String OUTCOME_STOP = "STOP";
@@ -64,7 +66,7 @@ public class AiTraderShadow {
     /** 到期时刻 ms */
     private Long expiresAt;
 
-    /** OPEN / SETTLED / UNFILLED */
+    /** OPEN / SETTLED / UNFILLED / NO_DATA */
     private String status;
 
     /** TARGET / STOP / EXPIRED，没出结果为空 */

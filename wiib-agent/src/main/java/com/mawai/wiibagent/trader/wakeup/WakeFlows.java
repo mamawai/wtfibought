@@ -379,8 +379,8 @@ class WakeFlows {
                 + triggerText.questions(triggers, lang)
                 + prompts.get(lang, "trader.wake.single.actFirst") + '\n'
                 + (webSearch ? prompts.get(lang, "trader.wake.single.search", Map.of("symbol", symbol)) + '\n' : "")
-                + prompts.get(lang, "trader.wake.single.closing",
-                        Map.of("symbol", symbol, "mark", prompts.get(lang, "trader.mark.conclusion")));
+                + prompts.get(lang, "trader.wake.single.closing", Map.of("symbol", symbol,
+                        "mark", prompts.get(lang, "trader.mark.conclusion"), "unchanged", prompts.get(lang, "trader.mark.unchanged")));
     }
 
     /** 联网轮的交易段：只刷新账户和价格，计划对账仍只在唤醒开头做 */

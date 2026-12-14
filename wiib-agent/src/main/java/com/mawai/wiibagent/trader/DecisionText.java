@@ -98,8 +98,9 @@ public class DecisionText {
     /**
      * 结论块正文按 [SYMBOL] 标记切段；无标记（错误格式）返回空列表。
      * 首个标记之前的引子（总评）不绑定任何币，不进结果——归属计算只认分段。
+     * 段身只写了「无变化」的也不进结果，和没写这个币的段一样算
      */
-    public static List<ConclusionSegment> splitSegments(String conclusionBody) {
+    public List<ConclusionSegment> splitSegments(String conclusionBody) {
         Matcher m = SEGMENT_TAG.matcher(conclusionBody);
         List<ConclusionSegment> out = new ArrayList<>();
         String symbol = null;
@@ -114,10 +115,32 @@ public class DecisionText {
         if (symbol != null) {
             out.add(new ConclusionSegment(symbol, conclusionBody.substring(start)));
         }
-        return out;
+        return out.stream().filter(s -> !unchanged(s)).toList();
     }
 
-    /** 一轮结论里该币的那一段，压成一行；没写结论块、没按币分段或没有这个币的段给 null */
+    /** 段身只有「无变化」那个词：前面带着币名、末尾带个句号的也算，两门语言的都认 */
+    private boolean unchanged(ConclusionSegment s) {
+        String text = s.body().strip();
+        if (text.startsWith(s.symbol())) {
+            text = text.substring(s.symbol().length()).strip();
+        }
+        if (text.endsWith("。") || text.endsWith(".")) {
+            text = text.substring(0, text.length() - 1);
+        }
+        for (AgentLang lang : AgentLang.values()) {
+            if (text.equalsIgnoreCase(prompts.get(lang, "trader.mark.unchanged"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 结论块正文里有没有 [SYMBOL] 段头 */
+    public static boolean segmented(String conclusionBody) {
+        return SEGMENT_TAG.matcher(conclusionBody).find();
+    }
+
+    /** 一轮结论里该币的那一段，压成一行；没写结论块、没按币分段或没有这个币的段（只写了「无变化」的也算没有）给 null */
     public String symbolSection(String reasoning, String symbol) {
         String block = conclusionBlock(reasoning);
         if (block == null) {
@@ -216,7 +239,7 @@ public class DecisionText {
         Span span = new Span(d.getWakeTime(), TradePairing.msOf(d.getCreatedAt()));
         // 起点语言随便给：locateConclusion 两门语言的标记都会尝试
         Conclusion c = reasoning.isBlank() ? null : locateConclusion(reasoning, AgentLang.ZH);
-        if (c != null && SEGMENT_TAG.matcher(c.body(reasoning)).find()) {
+        if (c != null && segmented(c.body(reasoning))) {
             return scrubStaleSegments(reasoning, c, span, plans);
         }
         return inStaleLifetime(span, d.getSymbol(), plans) ? null : reasoning;

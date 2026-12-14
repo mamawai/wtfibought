@@ -91,7 +91,7 @@ class TraderConclusionFormatRealRunTest {
             String mark = prompts.get(lang, "trader.mark.conclusion");
             assertThat(output).as("%s 结论块标记", lang.code()).contains(mark);
             List<DecisionText.ConclusionSegment> segments =
-                    DecisionText.splitSegments(output.substring(output.lastIndexOf(mark) + mark.length()));
+                    new DecisionText(prompts).splitSegments(output.substring(output.lastIndexOf(mark) + mark.length()));
             assertThat(segments.stream().map(DecisionText.ConclusionSegment::symbol))
                     .as("%s 首轮每个可交易币各一段", lang.code())
                     .containsExactlyInAnyOrderElementsOf(SYMBOLS);

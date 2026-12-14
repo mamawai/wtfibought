@@ -31,7 +31,7 @@ COMMENT ON COLUMN ai_trader_shadow.why_not IS '它写的为什么不真做';
 COMMENT ON COLUMN ai_trader_shadow.ledger_ref IS '它填的和经验账本哪一条有关（ai_trader_experience.id）；没填为NULL';
 COMMENT ON COLUMN ai_trader_shadow.placed_at IS '记下的时刻ms';
 COMMENT ON COLUMN ai_trader_shadow.expires_at IS '到期时刻ms：记下满24小时';
-COMMENT ON COLUMN ai_trader_shadow.status IS '状态：OPEN还没出结果/SETTLED出了结果/UNFILLED到期时限价一直没成交或没有K线，不计入任何合计';
+COMMENT ON COLUMN ai_trader_shadow.status IS '状态：OPEN还没出结果/SETTLED出了结果/UNFILLED到期时限价一直没成交/NO_DATA到期时5m K线还不全、算不出；后两种没有R，不计入任何合计';
 COMMENT ON COLUMN ai_trader_shadow.outcome IS '结局：TARGET到目标/STOP到止损/EXPIRED到期按收盘价出；没出结果为NULL';
 COMMENT ON COLUMN ai_trader_shadow.exit_price IS '出场价：止损价、目标价或到期前最后一根5m的收盘价';
 COMMENT ON COLUMN ai_trader_shadow.r IS '结果几R：出入场价差扣掉手续费，除以入场参照价到止损的距离';

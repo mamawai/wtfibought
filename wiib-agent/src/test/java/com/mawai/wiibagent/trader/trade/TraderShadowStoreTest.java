@@ -11,14 +11,17 @@ import com.mawai.wiibcommon.market.KlineHistoryStore;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -76,17 +79,31 @@ class TraderShadowStoreTest {
                 new BigDecimal(close), BigDecimal.ONE);
     }
 
+    /** 前面几根照给，后面补到收盘不晚于到期时刻的最后一根（第 286 根），补的那些高低收都是 price */
+    private static List<KlineBar> fullDay(String price, KlineBar... head) {
+        List<KlineBar> out = new ArrayList<>(List.of(head));
+        for (int n = head.length; n <= 286; n++) {
+            out.add(bar(n, price, price, price));
+        }
+        return out;
+    }
+
     private static TraderShadowStore.Spec spec(String side, String limit, String stop, String target, String whyNot) {
         return new TraderShadowStore.Spec("ZECUSDT", side, limit == null ? null : new BigDecimal(limit),
                 stop == null ? null : new BigDecimal(stop), target == null ? null : new BigDecimal(target), whyNot, null);
     }
 
-    /** 写得全不全：方向、止损、目标、为什么不做；限价不能当场成交；止损和目标各在该在的一侧 */
+    /** 写得全不全：方向、止损、目标、为什么不做；限价不能当场成交；止损和目标各在该在的一侧；止损离入场价不小于来回手续费的 2 倍 */
     @Test
     void validateChecksTheOrderIsComplete() {
         BigDecimal mark = new BigDecimal("700");
         assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", "守规矩不追空"), mark, PROMPTS, AgentLang.ZH)).isNull();
         assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "690", "等反抽"), mark, PROMPTS, AgentLang.ZH)).isNull();
+        // 现价 100010 进的多单止损 100000：来回手续费 100010×0.0004 + 100000×0.0004 = 80.004，2 倍 160.008，给的只有 10
+        assertThat(TraderShadowStore.validate(spec("LONG", null, "100000", "102000", "x"), new BigDecimal("100010"), PROMPTS, AgentLang.ZH))
+                .isEqualTo("止损离入场参照价 100010 只有 10：影子单的止损离入场价不能小于来回手续费的 2 倍，这一张至少要 160.1");
+        // 限价入场按 maker：100000×0.0002 + 99880×0.0004 = 59.952，2 倍 119.904，给的 120 够了
+        assertThat(TraderShadowStore.validate(spec("LONG", "100000", "99880", "102000", "x"), new BigDecimal("100500"), PROMPTS, AgentLang.ZH)).isNull();
         assertThat(TraderShadowStore.validate(spec("BUY", null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("LONG");
         assertThat(TraderShadowStore.validate(spec("SHORT", null, null, "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("止损");
         // 空单目标填 0 也在入场价下方，照样要拒
@@ -142,11 +159,11 @@ class TraderShadowStoreTest {
 
     /**
      * 限价多单 100：第一根最低正好 100 不算成交；第二根穿过限价成交，这一根里到过目标也不算；之后没再碰到止损和目标。
-     * 没到期不出结果；到期后按最后一根的收盘 101 出：+0.5R 扣手续费（入场按 maker）= +0.47R
+     * 没到期不出结果；到期后按最后一根的收盘 101 出：+0.5R 扣手续费（入场按 maker）= +0.47R。最后一根还没入库就是 K 线不全
      */
     @Test
     void limitFillsOnlyWhenCrossedAndExpiresAtTheLastClose() {
-        List<KlineBar> bars = List.of(bar(0, "102", "100", "101"), bar(1, "104.5", "99.5", "100.4"), bar(2, "101.5", "100.2", "101"));
+        List<KlineBar> bars = fullDay("101", bar(0, "102", "100", "101"), bar(1, "104.5", "99.5", "100.4"), bar(2, "101.5", "100.2", "101"));
 
         AiTraderShadow fresh = justPlaced(shadow("LONG", "100", "100", "98", "104"));
         assertThat(TraderShadowStore.walk(fresh, bars)).isFalse();
@@ -158,6 +175,10 @@ class TraderShadowStoreTest {
         assertThat(s.getExitPrice()).isEqualByComparingTo("101");
         assertThat(s.getR()).isEqualByComparingTo("0.47");
         assertThat(s.getSettledAt()).isEqualTo(EXPIRES);
+
+        AiTraderShadow tail = shadow("LONG", "100", "100", "98", "104");
+        TraderShadowStore.walk(tail, bars.subList(0, bars.size() - 1));
+        assertThat(tail.getStatus()).isEqualTo(AiTraderShadow.STATUS_NO_DATA);
     }
 
     /** 限价一直没成交：到期记没成交，不给结果 */
@@ -165,14 +186,42 @@ class TraderShadowStoreTest {
     void limitNeverFilledIsUnfilledAtExpiry() {
         AiTraderShadow s = shadow("LONG", "100", "100", "98", "104");
 
-        TraderShadowStore.walk(s, List.of(bar(0, "103", "100.5", "102")));
+        TraderShadowStore.walk(s, fullDay("102", bar(0, "103", "100.5", "102")));
 
         assertThat(s.getStatus()).isEqualTo(AiTraderShadow.STATUS_UNFILLED);
         assertThat(s.getR()).isNull();
         assertThat(s.getSettledAt()).isEqualTo(EXPIRES);
     }
 
-    /** 找同一个币同一个方向开着的那张：先结算，还没出结果的原样返回；出了结果的落库，返回没有 */
+    /**
+     * 只走从第一根起连着的那一段：缺了第 1 根，第 2 根到了目标也不算。没到期先等；到期了还不全记算不出，没有 R。
+     * 按现价进的一根 K 线都没有，也是算不出，不是限价没成交
+     */
+    @Test
+    void missingCandleStopsTheWalkAndExpiresAsNoData() {
+        List<KlineBar> gapped = List.of(bar(0, "101", "99", "100.5"), bar(2, "104.2", "100", "104"));
+
+        AiTraderShadow fresh = shadow("LONG", null, "100", "98", "104");
+        fresh.setExpiresAt(System.currentTimeMillis() + 3_600_000L);
+        assertThat(TraderShadowStore.walk(fresh, gapped)).isFalse();
+        assertThat(fresh.getStatus()).isEqualTo(AiTraderShadow.STATUS_OPEN);
+
+        AiTraderShadow s = shadow("LONG", null, "100", "98", "104");
+        assertThat(TraderShadowStore.walk(s, gapped)).isTrue();
+        assertThat(s.getStatus()).isEqualTo(AiTraderShadow.STATUS_NO_DATA);
+        assertThat(s.getOutcome()).isNull();
+        assertThat(s.getR()).isNull();
+        assertThat(s.getSettledAt()).isEqualTo(EXPIRES);
+
+        AiTraderShadow none = shadow("LONG", null, "100", "98", "104");
+        TraderShadowStore.walk(none, List.of());
+        assertThat(none.getStatus()).isEqualTo(AiTraderShadow.STATUS_NO_DATA);
+    }
+
+    /**
+     * 找同一个币同一个方向开着的那张：先补这段 5m、再结算，还没出结果的原样返回；出了结果的落库，返回没有。
+     * 补 K 线出错照库里有的算
+     */
     @Test
     void openOneSettlesBeforeAnswering() {
         AiTraderShadow fresh = justPlaced(shadow("SHORT", null, "709.87", "733.5", "688.85"));
@@ -184,11 +233,13 @@ class TraderShadowStoreTest {
 
         AiTraderShadow s = shadow("SHORT", null, "709.87", "733.5", "688.85");
         when(mapper.selectOne(any())).thenReturn(s);
+        when(historyStore.backfillMissing("ZECUSDT", FIRST, EXPIRES)).thenThrow(new RuntimeException("Binance 超时"));
         // 从记下那根的下一根起，到收盘不晚于到期时刻的最后一根
         when(historyStore.load("ZECUSDT", "5m", FIRST, EXPIRES - BAR + 1))
                 .thenReturn(List.of(bar(0, "715", "700", "705"), bar(1, "734", "704", "733")));
 
         assertThat(store.openOne(7L, 2, "ZECUSDT", "SHORT")).isNull();
+        verify(historyStore).backfillMissing("ZECUSDT", FIRST, EXPIRES);
         verify(mapper).updateById(s);
         assertThat(s.getOutcome()).isEqualTo(AiTraderShadow.OUTCOME_STOP);
     }

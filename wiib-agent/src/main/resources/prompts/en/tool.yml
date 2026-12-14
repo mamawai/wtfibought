@@ -535,10 +535,13 @@ tool:
     Code later works out from 5m candles how it would have gone: without entryPrice it enters at the current
     mark price; with one it is a limit that fills only once price trades through it. Whichever of the stop
     and the target is reached first closes it at that price, and a 5m candle that reaches both counts as the
-    stop; if neither is reached within 24 hours of recording it closes at the close of that moment, and a
-    limit that never filled does not count. The result is not reported to you on the spot and does not wake you.
+    stop; if neither is reached within 24 hours of recording it closes at the close of that moment. A limit
+    that never filled, and one whose 5m candles are incomplete so no result can be computed, do not count.
+    The result is not reported to you on the spot and does not wake you.
     stopLossPrice and targetPrice are required, each on its proper side of the entry (for a long the stop
-    below and the target above, the reverse for a short); whyNot is one sentence on why you are not taking
+    below and the target above, the reverse for a short); the stop must be at least twice the round-trip fees
+    away from the entry (entry side at the maker rate with entryPrice and the taker rate without, exit side at
+    the taker rate at the stop price), and a closer one is rejected; whyNot is one sentence on why you are not taking
     it for real; ledgerRef is optional: if this order relates to an entry in your experience ledger, give
     its number (digits only).
     Only one shadow order may be open per symbol per direction at a time; no new one can be recorded until it

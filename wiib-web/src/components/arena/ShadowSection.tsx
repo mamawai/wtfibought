@@ -57,6 +57,7 @@ export function ShadowSection({ id, traderId }: { id: string; traderId: number }
             {t('shadow.total', {
               n: all.n, r: fmtSigned(all.r), longN: long.n, longR: fmtSigned(long.r), shortN: short.n, shortR: fmtSigned(short.r),
               open: rows.filter(s => s.status === 'OPEN').length, unfilled: rows.filter(s => s.status === 'UNFILLED').length,
+              noData: rows.filter(s => s.status === 'NO_DATA').length,
             })}
           </p>
           <table className="tbl">

@@ -117,7 +117,7 @@ public class TraderViews {
         if (block == null) {
             return;
         }
-        for (DecisionText.ConclusionSegment s : DecisionText.splitSegments(block)) {
+        for (DecisionText.ConclusionSegment s : decisionText.splitSegments(block)) {
             DecisionText.View v = decisionText.view(s.body());
             if (v == null) {
                 continue;

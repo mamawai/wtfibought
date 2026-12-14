@@ -266,9 +266,9 @@ public class DebriefMaterialAssembler {
                 String conclusion = c.body(st.text());
                 sb.append(prompts.get(lang, "debrief.label.roundOverall")).append('\n')
                         .append(DecisionText.intro(conclusion)).append('\n');
-                List<DecisionText.ConclusionSegment> segments = DecisionText.splitSegments(conclusion);
+                List<DecisionText.ConclusionSegment> segments = decisionText.splitSegments(conclusion);
                 sb.append(prompts.get(lang, "debrief.label.roundSymbol", Map.of("symbol", pos.getSymbol()))).append('\n')
-                        .append(segments.isEmpty() ? prompts.get(lang, "debrief.label.notSegmented") : segments.stream()
+                        .append(!DecisionText.segmented(conclusion) ? prompts.get(lang, "debrief.label.notSegmented") : segments.stream()
                                 .filter(s -> pos.getSymbol().equals(s.symbol())).map(s -> s.body().strip())
                                 .findFirst().orElse(prompts.get(lang, "debrief.label.symbolAbsent"))).append('\n');
             }
@@ -514,7 +514,7 @@ public class DebriefMaterialAssembler {
         if (block == null) {
             return Set.of();
         }
-        List<DecisionText.ConclusionSegment> segments = DecisionText.splitSegments(block);
+        List<DecisionText.ConclusionSegment> segments = decisionText.splitSegments(block);
         return DecisionText.ledgerRefs(segments.isEmpty() ? block : segments.stream()
                 .filter(s -> pos.getSymbol().equals(s.symbol())).map(DecisionText.ConclusionSegment::body)
                 .collect(Collectors.joining("\n")));

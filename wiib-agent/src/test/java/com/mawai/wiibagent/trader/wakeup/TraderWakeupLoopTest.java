@@ -423,8 +423,8 @@ class TraderWakeupLoopTest {
         verify(model, times(1)).stream(sent.capture());
         assertThat(sent.getValue().getUserMessage().getText())
                 .contains(prompts.get(AgentLang.ZH, "trader.wake.single.search", Map.of("symbol", "BTCUSDT")))
-                .endsWith(prompts.get(AgentLang.ZH, "trader.wake.single.closing",
-                        Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"))));
+                .endsWith(prompts.get(AgentLang.ZH, "trader.wake.single.closing", Map.of("symbol", "BTCUSDT",
+                        "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"), "unchanged", prompts.get(AgentLang.ZH, "trader.mark.unchanged"))));
         ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(saved.capture());
         assertThat(saved.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
@@ -1297,6 +1297,49 @@ class TraderWakeupLoopTest {
                 .contains("[SOLUSDT]（" + SGT.shortFormat(boundary - 600_000L) + " 写下）\n判断：单币轮写的")
                 .contains("[BTCUSDT] 还没有结论段")
                 .doesNotContain("本局还没有上一轮结论").doesNotContain("上一次看整盘的一轮");
+    }
+
+    /**
+     * 单币轮写的「无变化」不当成这个币的段：段身只写了它的（两门语言的都认，前面带币名、末尾带句号的也算）、
+     * 和段头写在同一行的，都往前接着翻，一页翻满了翻下一页，取到真正最近写下的那一段
+     */
+    @Test
+    void lastConclusionSkipsUnchangedRoundsAcrossPages() {
+        stubHealthyAccount();
+        long boundary = 1785171600000L;
+        List<AiTraderDecision> unchanged = new ArrayList<>();
+        for (String text : List.of("[本轮结论]\n[BTCUSDT]\n无变化", "[ROUND CONCLUSION]\n[BTCUSDT]\nUnchanged",
+                "[本轮结论]\n[BTCUSDT]\nBTCUSDT 无变化。", "[本轮结论]\n[BTCUSDT] 无变化", "[本轮结论]\n[BTCUSDT] 无变化")) {
+            AiTraderDecision d = new AiTraderDecision();
+            d.setWakeTime(boundary - 600_000L);
+            d.setKind(AiTraderDecision.KIND_ALERT);
+            d.setSymbol("BTCUSDT");
+            d.setStatus(AiTraderDecision.STATUS_OK);
+            d.setReasoning(text);
+            unchanged.add(d);
+        }
+        AiTraderDecision real = new AiTraderDecision();
+        real.setWakeTime(boundary - 3600_000L);
+        real.setKind(AiTraderDecision.KIND_WATCH);
+        real.setSymbol("BTCUSDT");
+        real.setStatus(AiTraderDecision.STATUS_OK);
+        real.setReasoning("[本轮结论]\n[BTCUSDT]\n判断：真正最近的那段\n动作：HOLD\n等待：无");
+        when(decisionMapper.selectList(any())).thenAnswer(call -> {
+            String sql = call.<LambdaQueryWrapper<AiTraderDecision>>getArgument(0).getSqlSegment();
+            return sql.endsWith("OFFSET 0") ? unchanged : sql.endsWith("OFFSET 5") ? List.of(real) : List.of();
+        });
+        ChatModel model = modelCheckingThenSummary();
+        modelIs(model);
+
+        wake(trader(), boundary);
+
+        ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, atLeastOnce()).stream(prompt.capture());
+        String injected = prompt.getAllValues().getLast().getInstructions().stream()
+                .map(Message::getText).reduce("", String::concat);
+        assertThat(injected)
+                .contains("[BTCUSDT]（" + SGT.shortFormat(boundary - 3600_000L) + " 写下）\n判断：真正最近的那段")
+                .doesNotContain("[BTCUSDT] 还没有结论段");
     }
 
     /** 只取看整盘那几轮的查询：symbol 为空，不是"为空或等于某个币" */

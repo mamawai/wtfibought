@@ -297,6 +297,8 @@ trader:
     waitLong: Waiting for
     # A waiting line that says this is "waiting for nothing"; the commitments block skips it
     waitNone: none
+    # The word in the single line "BTCUSDT unchanged" a single-symbol round writes when nothing changed for that symbol; a section whose body is only this word counts as not written. Reading accepts both languages
+    unchanged: unchanged
     planBasis: Plan basis
     # The view line: first line of each symbol's section, one of three for the 4h and 24h direction and one of three for the market type (stored and checked by TraderViews). Reading accepts both languages; an item that cannot be recognised counts as not written
     view: View
@@ -586,8 +588,8 @@ trader:
       reentry: "Counted by code from this round's closed trades: re-entries on the same symbol in the same direction within 60 minutes of a losing close: {{sameN}}, {{sameW}} won, net {{sameNet}} USDT; in the opposite direction: {{revN}}, {{revW}} won, net {{revNet}} USDT."
       # Only with web search: once the judgement and actions stand, look back for external information
       search: "Once the judgement and actions stand, look back at {{symbol}}: is there external information that could change them and has not been checked (announcements, regulation, macro data, the cause of this move)? If so, briefly say what needs checking and which choice it could change, then use web_search; keep the question neutral, without account, position or a preset direction, and do not repeat questions already resolved. If the available facts suffice, explain why no search is needed; do not invent a search task, and an unexplained move may stay unexplained. If what you find changes the judgement, adjust accordingly - closing, cancelling, changing stops or take-profits and opening are all allowed."
-      # Concluding: re-set watches only if they change; rewrite this symbol's section only if something changed
-      closing: "To conclude: if {{symbol}}'s watch conditions need to change, re-set them with set_watch (one call replaces the symbol's whole set, so include any old condition you want to keep; each direction holds only one, so set the one you need to handle first, with farther ones in the Waiting line); leave them alone otherwise. Finally close with the fixed {{mark}} format: if something changed for {{symbol}} this round (your view changed, your judgement changed, you acted on it, or what you are waiting for changed), write the [{{symbol}}] section, covering the actions actually executed this round; if nothing changed, leave that section out and write just one line under {{mark}}, \"{{symbol}} unchanged\", so the section you last wrote for it stands as it is. Write no other symbol's section."
+      # Concluding: re-set watches only if they change; rewrite this symbol's section only if something changed. {{unchanged}} is injected from trader.mark.unchanged, the same word the parsing reads
+      closing: "To conclude: if {{symbol}}'s watch conditions need to change, re-set them with set_watch (one call replaces the symbol's whole set, so include any old condition you want to keep; each direction holds only one, so set the one you need to handle first, with farther ones in the Waiting line); leave them alone otherwise. Finally close with the fixed {{mark}} format: if something changed for {{symbol}} this round (your view changed, your judgement changed, you acted on it, or what you are waiting for changed), write the [{{symbol}}] section, covering the actions actually executed this round; if nothing changed, leave that section out and write just one line under {{mark}}, \"{{symbol}} {{unchanged}}\", so the section you last wrote for it stands as it is. Write no other symbol's section."
     # Per-symbol digest (part two): each tradable symbol's open / high / low / close since the last completed decision, computed by code from closed 5m candles
     symbolsHeader: "[Per symbol since your last wake-up] (computed by code from closed 5m candles)"
     symbolsRow: "- {{symbol}}{{tag}} {{from}} to {{to}}: open {{open}}, high {{high}} ({{highAt}}), low {{low}} ({{lowAt}}), close {{close}}, {{changePct}}%"
@@ -811,6 +813,7 @@ trader:
     shadowTargetRequired: a shadow order needs a targetPrice
     shadowWhyNotRequired: "a shadow order needs whyNot: one sentence on why you are not taking it for real"
     shadowLimitMarketable: "entryPrice {{limit}} would fill on the spot (mark {{mark}}): {{rule}}. Leave entryPrice out to enter at the current price"
+    shadowStopTooClose: "the stop is only {{distance}} from the entry reference {{entry}}: a shadow order's stop must be at least twice the round-trip fees away from the entry, which for this one is {{min}}"
 
   # Rejections the write tools raise themselves (everything the guard does not cover)
   reject:

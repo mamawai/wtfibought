@@ -270,13 +270,13 @@ class DebriefMaterialAssemblerTest {
     }
 
     /**
-     * 没存过程轨迹的行只有动作和存下来的正文：没走完的轮标题带状态，结论里没写这个币、结论没按币分段各有各的说明；
-     * 预案行只留对这笔单子做了动作的，撤单预案按它撤的那张单认
+     * 没存过程轨迹的行只有动作和存下来的正文：没走完的轮标题带状态，结论里没写这个币（这个币的段只写了「无变化」也算）、
+     * 结论没按币分段各有各的说明；预案行只留对这笔单子做了动作的，撤单预案按它撤的那张单认
      */
     @Test
     void rowsWithoutTraceFallBackToStoredText() {
         AiTraderDecision failed = row(901L, OPENED, AiTraderDecision.KIND_TRADE, null,
-                "过程\n" + mark() + "\n总评：观望\n[ETHUSDT]\n判断：跟随");
+                "过程\n" + mark() + "\n总评：观望\n[ETHUSDT]\n判断：跟随\n[BTCUSDT]\n无变化");
         failed.setStatus("ERROR");
         AiTraderDecision unsegmented = row(902L, OPENED + M5, AiTraderDecision.KIND_ALERT, null,
                 "过程\n" + mark() + "\n总评：全部观望");

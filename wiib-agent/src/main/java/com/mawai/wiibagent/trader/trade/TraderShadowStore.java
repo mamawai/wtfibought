@@ -9,17 +9,20 @@ import com.mawai.wiibcommon.market.FuturesFeeRates;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 影子单：trader 认真考虑过但没真做的单子。这里管记、查和结算，不碰账户。
- * 结算在用到的时候才做：同一个币同一个方向要再记一张时、主人页列出来时。用的是库里的 5m K 线，晚算结果一样
+ * 结算在用到的时候才做：同一个币同一个方向要再记一张时、主人页列出来时。用的是库里的 5m K 线（算之前先补缺的），晚算结果一样
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class TraderShadowStore {
@@ -37,8 +40,8 @@ public class TraderShadowStore {
     }
 
     /**
-     * 一张影子单写得全不全：方向合法；止损、目标都有，各在入场价该在的那一侧；限价不能当场就成交；写了为什么不真做。
-     * 通过返回 null，否则是拒因
+     * 一张影子单写得全不全：方向合法；止损、目标都有，各在入场价该在的那一侧；止损离入场价不小于来回手续费的 2 倍；
+     * 限价不能当场就成交；写了为什么不真做。通过返回 null，否则是拒因
      *
      * @param mark 现在的标记价
      */
@@ -69,6 +72,13 @@ public class TraderShadowStore {
             return prompts.get(lang, "trader.guard.stopLossDirection", Map.of(
                     "rule", prompts.get(lang, isLong ? "trader.guard.stopLossRuleLong" : "trader.guard.stopLossRuleShort"),
                     "entry", plain(entry)));
+        }
+        // 止损离入场价至少是来回手续费的 2 倍，手续费和结算时算 R 的同一套；回执里的最小距离往上取 4 位有效数字
+        BigDecimal min = fees(entry, limit != null, spec.stopPrice()).multiply(BigDecimal.TWO);
+        BigDecimal distance = entry.subtract(spec.stopPrice()).abs();
+        if (distance.compareTo(min) < 0) {
+            return prompts.get(lang, "trader.guard.shadowStopTooClose", Map.of("entry", plain(entry),
+                    "distance", plain(distance), "min", plain(min.round(new MathContext(4, RoundingMode.UP)))));
         }
         if (isLong ? spec.targetPrice().compareTo(entry) <= 0 : spec.targetPrice().compareTo(entry) >= 0) {
             return prompts.get(lang, "trader.guard.takeProfitDirection", Map.of("rule",
@@ -142,8 +152,14 @@ public class TraderShadowStore {
 
     /** 这一张能出结果就算掉、落库；还没出结果返回 false */
     private boolean settle(AiTraderShadow s) {
+        long from = firstBar(s);
+        // 先把这段已收盘的 5m 补齐，库里不缺就不发请求；补不上照库里有的算
+        try {
+            historyStore.backfillMissing(s.getSymbol(), from, Math.min(s.getExpiresAt(), System.currentTimeMillis()));
+        } catch (Exception e) {
+            log.warn("[Shadow] 结算前补 5m K 线失败 id={} {} msg={}", s.getId(), s.getSymbol(), e.toString());
+        }
         // 从记下那根的下一根起，到收盘不晚于到期时刻的最后一根
-        long from = s.getPlacedAt() - Math.floorMod(s.getPlacedAt(), BAR_MS) + BAR_MS;
         if (!walk(s, historyStore.load(s.getSymbol(), KlineHistoryStore.DEFAULT_INTERVAL, from, s.getExpiresAt() - BAR_MS + 1))) {
             return false;
         }
@@ -151,11 +167,17 @@ public class TraderShadowStore {
         return true;
     }
 
+    /** 记下那根的下一根 5m 的开盘时刻，结果从这根起算 */
+    private static long firstBar(AiTraderShadow s) {
+        return s.getPlacedAt() - Math.floorMod(s.getPlacedAt(), BAR_MS) + BAR_MS;
+    }
+
     /**
      * 逐根走，出了结果就写到 s 上、返回 true。没填入场价的从第一根起就在场；填了限价的要有价穿过限价才算成交
      * （多单要有价低于限价，空单要有价高于，正好等于不算，和模拟盘一样）。
      * 每根先看止损再看目标，同一根里两个都碰到算止损；限价成交的那一根里目标不算（分不清是成交前还是成交后到的）。
-     * 到期多等一根 5m 再算（最后那根要先入库）：成交了的按最后一根的收盘价出，一直没成交或一根 K 线都没有的记没成交
+     * 只走从第一根起一根接一根连着的那一段，缺了一根，后面的都不用。
+     * 到期多等一根 5m 再算（最后那根要先入库）：K 线不全的记算不出；全的，成交了按最后一根的收盘价出，一直没成交记没成交
      *
      * @param bars 记下那根的下一根起、收盘不晚于到期时刻的 5m，按先后
      */
@@ -164,7 +186,13 @@ public class TraderShadowStore {
         BigDecimal limit = s.getLimitPrice();
         boolean filled = limit == null;
         KlineBar last = null;
+        // 下一根该是哪个开盘时刻
+        long next = firstBar(s);
         for (KlineBar bar : bars) {
+            if (bar.openTime() != next) {
+                break;
+            }
+            next += BAR_MS;
             boolean filledNow = false;
             if (!filled) {
                 if (isLong ? bar.low().compareTo(limit) >= 0 : bar.high().compareTo(limit) <= 0) {
@@ -186,7 +214,11 @@ public class TraderShadowStore {
         if (System.currentTimeMillis() < s.getExpiresAt() + BAR_MS) {
             return false;
         }
-        if (last == null) {
+        // 连着的那段没走到收盘不晚于到期时刻的最后一根
+        if (next + BAR_MS <= s.getExpiresAt()) {
+            s.setStatus(AiTraderShadow.STATUS_NO_DATA);
+            s.setSettledAt(s.getExpiresAt());
+        } else if (last == null) {
             s.setStatus(AiTraderShadow.STATUS_UNFILLED);
             s.setSettledAt(s.getExpiresAt());
         } else {
@@ -195,16 +227,20 @@ public class TraderShadowStore {
         return true;
     }
 
-    /** 出了结果：R 是出入场价差扣掉手续费（限价入场按 maker，别的都按 taker），除以入场参照价到止损的距离 */
+    /** 出了结果：R 是出入场价差扣掉手续费，除以入场参照价到止损的距离 */
     private static void settled(AiTraderShadow s, String outcome, BigDecimal exit, long settledAt) {
         BigDecimal entry = s.getEntryPrice();
         BigDecimal move = "LONG".equals(s.getSide()) ? exit.subtract(entry) : entry.subtract(exit);
-        BigDecimal fees = entry.multiply(s.getLimitPrice() == null ? FuturesFeeRates.TAKER : FuturesFeeRates.MAKER)
-                .add(exit.multiply(FuturesFeeRates.TAKER));
         s.setStatus(AiTraderShadow.STATUS_SETTLED);
         s.setOutcome(outcome);
         s.setExitPrice(exit);
-        s.setR(move.subtract(fees).divide(entry.subtract(s.getStopPrice()).abs(), 2, RoundingMode.HALF_UP));
+        s.setR(move.subtract(fees(entry, s.getLimitPrice() != null, exit))
+                .divide(entry.subtract(s.getStopPrice()).abs(), 2, RoundingMode.HALF_UP));
         s.setSettledAt(settledAt);
+    }
+
+    /** 来回手续费：入场一侧限价按 maker、按现价进按 taker，出场一侧按出场价 taker */
+    private static BigDecimal fees(BigDecimal entry, boolean limit, BigDecimal exit) {
+        return entry.multiply(limit ? FuturesFeeRates.MAKER : FuturesFeeRates.TAKER).add(exit.multiply(FuturesFeeRates.TAKER));
     }
 }

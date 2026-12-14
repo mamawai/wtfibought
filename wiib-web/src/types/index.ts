@@ -891,8 +891,8 @@ export interface TraderShadow {
   placedAt: number;
   /** 到期时刻 ms */
   expiresAt: number;
-  /** OPEN=还没出结果，SETTLED=出了结果，UNFILLED=到期时限价一直没成交 */
-  status: 'OPEN' | 'SETTLED' | 'UNFILLED';
+  /** OPEN=还没出结果，SETTLED=出了结果，UNFILLED=到期时限价一直没成交，NO_DATA=到期时 5m K 线不全、算不出 */
+  status: 'OPEN' | 'SETTLED' | 'UNFILLED' | 'NO_DATA';
   /** TARGET=到目标，STOP=到止损，EXPIRED=到期按收盘价出；没出结果为 null */
   outcome: 'TARGET' | 'STOP' | 'EXPIRED' | null;
   exitPrice: number | null;

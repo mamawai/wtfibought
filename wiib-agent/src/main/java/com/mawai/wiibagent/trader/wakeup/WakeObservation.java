@@ -63,7 +63,7 @@ public class WakeObservation {
     private static final int RECENT_DECISIONS = 5;
     /** 最近的唤醒行取这么多：轨迹从里面列，"上次唤醒"也从里面找 */
     private static final int RECENT_LOOKBACK = 30;
-    /** 往回找结论看几行：一个币最近写的那段、上一次整盘轮写的结论块，都取最先找得到的 */
+    /** 往回找结论一次取几行：上一次整盘轮写的结论块只看这几行；一个币最近写的那段按这么多行一次往回翻 */
     private static final int CONCLUSION_CANDIDATES = 5;
 
     private final AiTraderDecisionMapper decisionMapper;
@@ -586,14 +586,27 @@ public class WakeObservation {
     }
 
     /**
-     * 这几个币各自最近一次写下的结论段，按币码排好。按币到库里找：正文里带它段头的、最近写完的几行，
-     * 取最先切得出这个币那段的。本局没写过的币不在结果里
+     * 这几个币各自最近一次写下的结论段，按币码排好。本局没写过的币不在结果里
      *
      * @param plans 本局全部计划，剔主人标了不算数的段用
      */
     Map<String, Segment> latestSegments(AiTrader trader, long wakeTime, Collection<String> symbols, List<AiTraderPlan> plans) {
         Map<String, Segment> out = new LinkedHashMap<>();
         for (String symbol : symbols.stream().sorted().toList()) {
+            Segment segment = latestSegment(trader, wakeTime, symbol, plans);
+            if (segment != null) {
+                out.put(symbol, segment);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 一个币最近一次写下的结论段：正文里带它段头的行按写完的先后往回翻，一次翻几行，取最先切得出这个币那段的。
+     * 只写了「无变化」的、段头没独占一行的、那段被主人标了不算数的行切不出段，接着往前翻；翻完都没有给 null
+     */
+    private Segment latestSegment(AiTrader trader, long wakeTime, String symbol, List<AiTraderPlan> plans) {
+        for (int offset = 0; ; offset += CONCLUSION_CANDIDATES) {
             List<AiTraderDecision> rows = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
                     .eq(AiTraderDecision::getTraderId, trader.getId())
                     .eq(AiTraderDecision::getRoundNo, trader.getRoundNo())
@@ -603,16 +616,17 @@ public class WakeObservation {
                     .like(AiTraderDecision::getReasoning, "[" + symbol + "]")
                     // 决策行在一轮结束时落库：两轮都写了这个币的，后写完的那段算数
                     .orderByDesc(AiTraderDecision::getId)
-                    .last("LIMIT " + CONCLUSION_CANDIDATES));
+                    .last("LIMIT " + CONCLUSION_CANDIDATES + " OFFSET " + offset));
             for (AiTraderDecision d : rows) {
                 Segment segment = segmentOf(d, symbol, plans);
                 if (segment != null) {
-                    out.put(symbol, segment);
-                    break;
+                    return segment;
                 }
             }
+            if (rows.size() < CONCLUSION_CANDIDATES) {
+                return null;
+            }
         }
-        return out;
     }
 
     /** 这一行决策的结论块里这个币的那一段；没写结论块、没有这个币的段、或者那段被主人标了不算数，给 null */
@@ -625,7 +639,7 @@ public class WakeObservation {
         if (c == null) {
             return null;
         }
-        for (DecisionText.ConclusionSegment s : DecisionText.splitSegments(c.body(reasoning))) {
+        for (DecisionText.ConclusionSegment s : decisionText.splitSegments(c.body(reasoning))) {
             if (symbol.equals(s.symbol())) {
                 return new Segment(d.getWakeTime(), c.lang(), s.body().strip());
             }

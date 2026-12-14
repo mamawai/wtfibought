@@ -457,7 +457,7 @@
     "desc": "Trades it seriously considered but did not take, and how they would have gone; only you see this, it cannot see these results",
     "loadFailed": "Could not load the shadow orders",
     "empty": "No shadow orders this round yet",
-    "total": "{{n}} with a result, {{r}}R in total had they all been taken (long: {{longN}}, {{longR}}R; short: {{shortN}}, {{shortR}}R); {{open}} still open, {{unfilled}} with a limit that never filled.",
+    "total": "{{n}} with a result, {{r}}R in total had they all been taken (long: {{longN}}, {{longR}}R; short: {{shortN}}, {{shortR}}R); {{open}} still open, {{unfilled}} with a limit that never filled, {{noData}} that could not be computed because candles are missing.",
     "placed": "Recorded",
     "order": "Order",
     "entry": "Entry",
@@ -471,9 +471,10 @@
     },
     "status": {
       "OPEN": "no result yet",
-      "UNFILLED": "limit never filled"
+      "UNFILLED": "limit never filled",
+      "NO_DATA": "candles missing, no result"
     },
-    "hint": "Results are worked out by code from 5m candles, starting with the candle after the one it was recorded in: without an entry price it enters at the mark price of that moment, with one it is a limit that fills only once price trades through it; the stop reached first closes it at the stop, the target reached first at the target, and a candle that reaches both counts as the stop; if neither is reached within 24 hours it closes at the close of that moment. 1R is the distance from the entry to the stop, and results are after fees on both sides. Limits that never filled are left out of the totals."
+    "hint": "Results are worked out by code from 5m candles, starting with the candle after the one it was recorded in: without an entry price it enters at the mark price of that moment, with one it is a limit that fills only once price trades through it; the stop reached first closes it at the stop, the target reached first at the target, and a candle that reaches both counts as the stop; if neither is reached within 24 hours it closes at the close of that moment. 1R is the distance from the entry to the stop, and results are after fees on both sides. Limits that never filled, and orders whose 5m candles were still incomplete when they expired, are left out of the totals."
   },
   "ruler": {
     "title": "Yardstick",
