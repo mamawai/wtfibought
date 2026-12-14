@@ -12,6 +12,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
+import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.agy.AgyCli;
@@ -1076,5 +1077,41 @@ class TraderServiceTest {
         verify(decisionMapper).selectList(curve.capture());
         assertThat(curve.getValue().getSqlSegment()).contains("ORDER BY created_at ASC").doesNotContain("wake_time");
         assertThat(curve.getValue().getSqlSelect()).contains("created_at");
+    }
+
+    /** 暂停时还留着仓位或挂单的（本局有没了结的计划）：最新权益问 sim 要，当前局的曲线末尾补这一点；看旧局的曲线不补 */
+    @Test
+    void pausedWithLivePlanTakesEquityFromSim() {
+        AiTrader t = traderOnRound(2);
+        t.setStatus(AiTrader.STATUS_PAUSED);
+        t.setSimUserId(88L);
+        when(planStore.list(7L, 2)).thenReturn(List.of(new AiTraderPlan()));
+        when(simTradeClient.getEquity(88L)).thenReturn(new BigDecimal("8033.97"));
+        AiTraderDecision row = new AiTraderDecision();
+        row.setEquity(new BigDecimal("7390.30"));
+        when(decisionMapper.selectList(any())).thenReturn(List.of(row));
+
+        assertThat(service.latestEquity(t)).isEqualByComparingTo("8033.97");
+        assertThat(service.equityCurve(t, null)).extracting(AiTraderDecision::getEquity)
+                .containsExactly(new BigDecimal("7390.30"), new BigDecimal("8033.97"));
+        assertThat(service.equityCurve(t, 1)).containsExactly(row);
+    }
+
+    /** 暂停但本局没有没了结的计划，不问 sim；有计划但 sim 没答上来，都用决策行上记的 */
+    @Test
+    void pausedEquityFallsBackToLastDecisionRow() {
+        AiTrader t = traderOnRound(2);
+        t.setStatus(AiTrader.STATUS_PAUSED);
+        t.setSimUserId(88L);
+        AiTraderDecision row = new AiTraderDecision();
+        row.setEquity(new BigDecimal("7390.30"));
+        when(decisionMapper.selectOne(any())).thenReturn(row);
+
+        assertThat(service.latestEquity(t)).isEqualByComparingTo("7390.30");
+        verify(simTradeClient, never()).getEquity(any());
+
+        when(planStore.list(7L, 2)).thenReturn(List.of(new AiTraderPlan()));
+        when(simTradeClient.getEquity(88L)).thenThrow(new IllegalStateException("sim down"));
+        assertThat(service.latestEquity(t)).isEqualByComparingTo("7390.30");
     }
 }

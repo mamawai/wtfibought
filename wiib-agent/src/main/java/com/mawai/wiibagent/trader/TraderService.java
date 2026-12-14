@@ -41,6 +41,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -533,8 +534,15 @@ public class TraderService {
         log.info("[Trader] 清理过期轮次 traderId={} round<={}", traderId, expired);
     }
 
-    /** 该 trader 最新权益（最后落库的那条带 equity 的决策行，权益是落库前取的；开局无决策时=初始资金）。 */
+    /**
+     * 该 trader 最新权益（最后落库的那条带 equity 的决策行，权益是落库前取的；开局无决策时=初始资金）。
+     * 暂停时还留着仓位或挂单的，给 sim 现在的（见 {@link #pausedEquity}）
+     */
     public BigDecimal latestEquity(AiTrader t) {
+        BigDecimal paused = pausedEquity(t);
+        if (paused != null) {
+            return paused;
+        }
         AiTraderDecision d = decisionMapper.selectOne(new LambdaQueryWrapper<AiTraderDecision>()
                 .eq(AiTraderDecision::getTraderId, t.getId())
                 .eq(AiTraderDecision::getRoundNo, t.getRoundNo())
@@ -542,6 +550,22 @@ public class TraderService {
                 .orderByDesc(AiTraderDecision::getCreatedAt)
                 .last("LIMIT 1"));
         return d != null ? d.getEquity() : INITIAL_BALANCE;
+    }
+
+    /**
+     * 暂停了、本局还有没了结的计划（暂停时留着仓位或挂单）：没有唤醒去记权益，仓位在 sim 里照样止盈止损，直接问 sim 要现在的权益。
+     * 别的情况返回 null；sim 没答上来也返回 null，照旧用决策行上记的
+     */
+    private BigDecimal pausedEquity(AiTrader t) {
+        if (!AiTrader.STATUS_PAUSED.equals(t.getStatus()) || planStore.list(t.getId(), t.getRoundNo()).isEmpty()) {
+            return null;
+        }
+        try {
+            return simTradeClient.getEquity(t.getSimUserId());
+        } catch (Exception e) {
+            log.warn("[Trader] 暂停中的权益没取到，用最后一次唤醒记的 traderId={} msg={}", t.getId(), e.toString());
+            return null;
+        }
     }
 
     /** 本局收益率（%，两位小数）：这个权益相对本局初始资金；竞技场和对话里显示的都是它 */
@@ -653,14 +677,27 @@ public class TraderService {
                 t.getSimUserId(), langResolver.of(t.getUserId()));
     }
 
-    /** 净值曲线：(落库时刻, equity) 按落库先后；权益是落库前取的。round 缺省=当前局。 */
+    /**
+     * 净值曲线：(落库时刻, equity) 按落库先后；权益是落库前取的。round 缺省=当前局。
+     * 看的是当前局、暂停时还留着仓位或挂单的，末尾补一个现在的点（见 {@link #pausedEquity}），这一点不落库
+     */
     public List<AiTraderDecision> equityCurve(AiTrader t, Integer round) {
-        return decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
+        List<AiTraderDecision> rows = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
                 .select(AiTraderDecision::getCreatedAt, AiTraderDecision::getEquity)
                 .eq(AiTraderDecision::getTraderId, t.getId())
                 .eq(AiTraderDecision::getRoundNo, round != null ? round : t.getRoundNo())
                 .isNotNull(AiTraderDecision::getEquity)
                 .orderByAsc(AiTraderDecision::getCreatedAt));
+        BigDecimal paused = round == null || round.equals(t.getRoundNo()) ? pausedEquity(t) : null;
+        if (paused == null) {
+            return rows;
+        }
+        AiTraderDecision now = new AiTraderDecision();
+        now.setCreatedAt(LocalDateTime.now());
+        now.setEquity(paused);
+        List<AiTraderDecision> out = new ArrayList<>(rows);
+        out.add(now);
+        return out;
     }
 
     private String validate(UpsertReq req) {
