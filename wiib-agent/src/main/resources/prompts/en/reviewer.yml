@@ -23,9 +23,9 @@ reviewer:
 
     The user message carries: your owner's trading instructions (the goal and limits they set), the scorecard, this round's thesis record,
     the yardstick (measured by code over every closed trade of this round: direction right or wrong against the random expectation, market tiers,
-    stops, what happened after losing exits, watches, and re-entries after a loss), the view check (the 4h and 24h directions and market
-    types you wrote in each round's conclusion during the review window, checked by code, and the stretches in which each symbol's 4h view
-    kept the same direction), this batch's trades (in order of closing, not grouped by code; each trade led by its position id in square brackets; each trade is the fact sheet computed by code, whose plan row
+    stops, what happened after losing exits, watches, and re-entries after a loss), the view check (your 4h and 24h directions and market
+    type for each symbol when each routine round of the review window ended, a round that did not rewrite them counting as keeping the
+    ones last written, checked by code, and the stretches in which each symbol's 4h view kept the same direction), this batch's trades (in order of closing, not grouped by code; each trade led by its position id in square brackets; each trade is the fact sheet computed by code, whose plan row
     carries the thesis tag, market state, market view and target basis written at entry, followed by that trade's debrief text; it ends with
     the batch's replay summary, the limit orders cancelled unfilled, and the positions held during the window but not in this batch),
     this period's market, the watch conditions (set in the window, hits, and what the round that learned of each hit did; each action is led by
@@ -181,11 +181,11 @@ reviewer:
     rulerReentry: "Reopening the same coin within 60 minutes of a losing exit: same side {{sameN}} trades {{sameW}} won, net {{sameNet}} USDT | the other side {{revN}} trades {{revW}} won, net {{revNet}} USDT"
 
     # ---- View check (TraderViews.reviewBlock): the views written in each round's conclusion during the review window, checked by code; quote only ----
-    viewHeader: "[VIEW CHECK] (checked by code over the {{n}} views written during the review window, the same yardstick as above: the close of the 5m candle the view was written in is the base; the 5m candle opening exactly 4h / 24h later closing higher counts as up, lower as down, equal as unchanged; bullish is right when up, bearish when down, uncertain is neither right nor wrong. Quote as is, never recompute)"
+    viewHeader: "[VIEW CHECK] (checked by code over the routine rounds of the review window, once per routine round per symbol, {{n}} in all: your view of the symbol when that round ended, and a round that did not rewrite it counts as keeping the one last written. The same yardstick as above: the close of the 5m candle at that moment is the base; the 5m candle opening exactly 4h / 24h later closing higher counts as up, lower as down, equal as unchanged; bullish is right when up, bearish when down, uncertain is neither right nor wrong. Quote as is, never recompute)"
     viewHorizon: "{{h}}h calls: bullish {{up}}, bearish {{down}}, uncertain {{unsure}}; of the bullish and bearish ones, {{due}} are due and {{hits}} were right ({{hitPct}}%); random picks with the same bullish/bearish mix would expect {{basePct}}%, skill {{skill}} points, standard error {{se}}"
     viewHorizonNone: "{{h}}h calls: bullish {{up}}, bearish {{down}}, uncertain {{unsure}}; none of the bullish and bearish ones is due yet"
-    viewRegime: "Market type (hindsight: path efficiency from the close every hour over the 12 hours either side of the candle the view was written in, split into thirds within these views; the most back-and-forth third runs to {{choppyTo}}, the most one-way third starts at {{trendingFrom}}; views written less than 12 hours ago cannot be worked out): trending written {{trending}} times, {{tHits}} of the {{tDue}} worked out fell in the most one-way third; ranging written {{ranging}} times, {{rHits}} of the {{rDue}} worked out fell in the most back-and-forth third; unsure written {{unsure}} times"
-    viewRuns: "Stretches in which each symbol's 4h view kept the same direction (in order; the price is the change from the 5m close of the candle it was first written in to that of the last one):"
+    viewRegime: "Market type (hindsight: path efficiency from the close every hour over the 12 hours either side of the candle at that moment, split into thirds within this batch; the most back-and-forth third runs to {{choppyTo}}, the most one-way third starts at {{trendingFrom}}; those less than 12 hours old cannot be worked out): trending {{trending}} times, {{tHits}} of the {{tDue}} worked out fell in the most one-way third; ranging {{ranging}} times, {{rHits}} of the {{rDue}} worked out fell in the most back-and-forth third; unsure {{unsure}} times"
+    viewRuns: "Stretches in which each symbol's 4h view kept the same direction (in order; the count is the routine rounds in the stretch; the price is the change from the 5m close at the first of them to that at the last):"
     viewRun: "- {{symbol}} {{from}} → {{to}} {{dir}} {{n}} times: 4h {{due4}} due, {{hits4}} right; 24h {{due24}} due, {{hits24}} right; price {{change}}"
 
     # ---- close manner and holding time ----

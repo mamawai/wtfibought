@@ -973,7 +973,7 @@ export interface TraderRuler {
   watches: TraderRulerWatch[];
   /** 亏损了结后 60 分钟内同一个币再开：同方向的、反手的 */
   reentry: { same: TraderRulerBucket; reverse: TraderRulerBucket };
-  /** 本局每轮结论里写下的看法，对完的账 */
+  /** 本局的看法对完的账：每个例行轮每个币算一次，没重写的算沿用 */
   views: TraderViewSummary;
 }
 

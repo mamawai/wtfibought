@@ -507,17 +507,17 @@
     "views": {
       "title": "View check",
       "none": "It has not written a view in its conclusions this round yet.",
-      "hint": "The {{n}} views it wrote in its conclusions this round. The close of the 5m candle the view was written in is the base; the 5m close some hours later counts as up when higher, down when lower; bullish is right when up, bearish when down, uncertain is neither, and only calls that are due count. The base is what random calls with the same bullish/bearish mix would expect; the standard error follows the difference.",
+      "hint": "Counted once per routine round per symbol, {{n}} in all this round: its view of the symbol when that round ended, and a round that did not rewrite it counts as keeping the one last written. The close of the 5m candle at that moment is the base; the 5m close some hours later counts as up when higher, down when lower; bullish is right when up, bearish when down, uncertain is neither, and only calls that are due count. The base is what random calls with the same bullish/bearish mix would expect; the standard error follows the difference.",
       "horizon": "{{h}}h calls",
       "calls": "Bullish / bearish",
       "upDown": "{{up}} / {{down}}",
       "unsure": "Uncertain (share)",
       "hit": "Right / due",
-      "trending": "Trending written {{n}} times, in the most one-way third",
-      "ranging": "Ranging written {{n}} times, in the most back-and-forth third",
-      "regimeUnsure": "Unsure / market type written",
-      "regimeHint": "Market type: path efficiency from the close every hour over the 12 hours either side of the candle the view was written in, split into thirds within these views - the most back-and-forth third runs to {{low}}, the most one-way third starts at {{high}}. This is hindsight: the 12 hours after were not visible when it wrote; views written less than 12 hours ago cannot be worked out and are left out.",
-      "longest": "Longest stretch of the same 4h view written in a row: {{symbol}} {{dir}}, {{from}} → {{to}}, written {{n}} times.",
+      "trending": "Trending {{n}} times, in the most one-way third",
+      "ranging": "Ranging {{n}} times, in the most back-and-forth third",
+      "regimeUnsure": "Unsure / with a market type",
+      "regimeHint": "Market type: path efficiency from the close every hour over the 12 hours either side of the candle at that moment, split into thirds within this batch - the most back-and-forth third runs to {{low}}, the most one-way third starts at {{high}}. This is hindsight: the 12 hours after were not visible at the time; those less than 12 hours old cannot be worked out and are left out.",
+      "longest": "Longest stretch of the same 4h view: {{symbol}} {{dir}}, {{from}} → {{to}}, {{n}} routine rounds.",
       "dir": { "UP": "bullish", "DOWN": "bearish", "UNSURE": "uncertain" }
     }
   },

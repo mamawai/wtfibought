@@ -99,8 +99,8 @@ class ReviewLoopTest {
             new PlayStatsAssembler(simTradeClient, planMapper, prompts, new CaseFileBuilder(historyStore));
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
     /** 这一局没写过看法：看法对账块是空的 */
-    private final TraderViews views = new TraderViews(mock(AiTraderViewMapper.class), new DecisionText(prompts), historyStore,
-            watchStore, prompts);
+    private final TraderViews views = new TraderViews(mock(AiTraderViewMapper.class), mock(AiTraderDecisionMapper.class),
+            new DecisionText(prompts), historyStore, watchStore, prompts);
 
     private final ReviewRunner runner = new ReviewRunner(
             new ReviewMaterialAssembler(decisionMapper, planMapper, simTradeClient, prompts,

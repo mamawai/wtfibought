@@ -690,16 +690,23 @@ class PromptI18nTest {
         PlayStatsAssembler playStats = new PlayStatsAssembler(sim, planMapper, prompts, caseFiles);
         TraderWatchStore watchStore = mock(TraderWatchStore.class);
         WatchRounds watchRounds = new WatchRounds(decisionMapper);
-        // 窗口里写过一条看法：看法对账块也走英文
+        // 窗口里有一个例行轮写过一条看法：看法对账块也走英文
         AiTraderViewMapper viewMapper = mock(AiTraderViewMapper.class);
         AiTraderView view = new AiTraderView();
+        view.setDecisionId(77L);
         view.setSymbol("BTCUSDT");
         view.setWrittenAt(FROM + 3600_000);
         view.setDir4h(AiTraderView.UP);
         view.setDir24h(AiTraderView.DOWN);
         view.setRegime(AiTraderView.TRENDING);
         when(viewMapper.selectList(any())).thenReturn(List.of(view));
-        TraderViews views = new TraderViews(viewMapper, new DecisionText(prompts), store, watchStore, prompts);
+        AiTraderDecision routine = new AiTraderDecision();
+        routine.setId(77L);
+        routine.setWakeTime(FROM + 3600_000 - 300_000);
+        routine.setLatencyMs(300_000);
+        AiTraderDecisionMapper viewRounds = mock(AiTraderDecisionMapper.class);
+        when(viewRounds.selectList(any())).thenReturn(List.of(routine));
+        TraderViews views = new TraderViews(viewMapper, viewRounds, new DecisionText(prompts), store, watchStore, prompts);
         return new ReviewMaterialAssembler(decisionMapper, planMapper, sim, prompts, caseFiles, new CaseFileRenderer(prompts),
                 ledger, playStats, watchStore, new DecisionText(prompts),
                 new ExperienceOpParser(prompts), mock(TradeRecordService.class), watchRounds,

@@ -69,10 +69,12 @@ trader:
     - [Last round's conclusion]: for each symbol, the view, judgement, action and waiting condition you most
       recently wrote for it, headed by the time you wrote it; a symbol with no change keeps its old section, so the
       times may differ. A symbol never written this round is flagged as having no section yet.
-      Under the section of a symbol you have written views for comes a code-computed view check (the close of the 5m
-      candle the view was written in is the base; the 5m close 4h / 24h later counts as up when higher, down when lower):
-      since when your current 4h view has not changed, how many times in a row you wrote it, and how price moved over
-      that time; how many bullish, bearish and uncertain 4h and 24h calls you wrote in the last 72h, how many are due
+      Under the section of a symbol you have written views for comes a code-computed view check (counted once per
+      routine round: your view of the symbol when that round ended, and a round that did not rewrite it counts as
+      keeping the one last written; the close of the 5m candle at that moment is the base; the 5m close 4h / 24h later
+      counts as up when higher, down when lower):
+      since when your current 4h view has not changed, how many routine rounds have passed since, and how price moved over
+      that time; how many bullish, bearish and uncertain 4h and 24h calls the routine rounds of the last 72h hold, how many are due
       and how many were right; the trades closed on this symbol since this 4h view began, with wins and net; the
       falsification lines hit over that time
     - [Your commitments]: code lists, line by line, the invalidation condition of each position and open order (with the
@@ -643,9 +645,9 @@ trader:
     lastConclusionNone: "[Last round's conclusion] none yet this round (first wake-up, or no conclusion block was written in the previous rounds); no tradable symbol has a section yet"
     # The view check under each symbol's section (TraderViews.facts): facts only; absent for a symbol with no view written this round
     view:
-      header: "  View check (computed by code from 5m closes: the close of the 5m candle the view was written in is the base; the 5m close 4h / 24h later counts as up when higher, down when lower, unchanged when equal; bullish is right when up, bearish when down, uncertain is neither right nor wrong):"
-      current: "  - Your current 4h view \"{{dir}}\" has not changed since {{since}}, written {{n}} times in a row; price over that time {{change}} (from the close of the 5m candle it was first written in to the last closed 5m close)"
-      recent: "  - Last 72h: 4h calls {{h4}}; 24h calls {{h24}}"
+      header: "  View check (computed by code from 5m closes, counted once per routine round: your view of the symbol when that round ended, and a round that did not rewrite it counts as keeping the one last written; the close of the 5m candle at that moment is the base; the 5m close 4h / 24h later counts as up when higher, down when lower, unchanged when equal; bullish is right when up, bearish when down, uncertain is neither right nor wrong):"
+      current: "  - Your current 4h view \"{{dir}}\" has not changed since {{since}}, with {{n}} routine rounds passed since; price over that time {{change}} (from the close of the 5m candle it was first written in to the last closed 5m close)"
+      recent: "  - Routine rounds of the last 72h: 4h calls {{h4}}; 24h calls {{h24}}"
       dirRow: "{{dir}} {{n}} times ({{due}} due, {{hits}} right)"
       unsureRow: "{{dir}} {{n}} times"
       none: none written
