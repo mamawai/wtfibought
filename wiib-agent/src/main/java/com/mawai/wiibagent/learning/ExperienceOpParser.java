@@ -65,6 +65,18 @@ public class ExperienceOpParser {
         return new ReviewParsed(ops(text, w), noUpdates(text, w));
     }
 
+    /** 复盘输出里的简报：【简报】到【经验更新】之间的字；没写这一段返回 null */
+    public String brief(String output, AgentLang lang) {
+        String mark = prompts.get(lang, "reviewer.mark.brief");
+        int from = output.lastIndexOf(mark);
+        if (from < 0) {
+            return null;
+        }
+        int to = output.indexOf(prompts.get(lang, "reviewer.mark.updates"), from);
+        String text = output.substring(from + mark.length(), to < 0 ? output.length() : to).strip();
+        return text.isEmpty() ? null : text;
+    }
+
     /** 逐行解析经验更新 */
     public List<ExperienceLedger.Op> parseOps(String text, AgentLang lang) {
         return ops(text, new Words(lang));

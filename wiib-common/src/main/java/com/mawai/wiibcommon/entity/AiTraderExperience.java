@@ -76,6 +76,9 @@ public class AiTraderExperience {
     /** 当前段，从 0 起：转正、降级各加一 */
     private Integer segmentNo;
 
+    /** 当前段从这篇复盘之后算起（REVIEW 行 id），转正、降级时记下；null=从头算。影子单按它分段 */
+    private Long segmentReviewId;
+
     /** 连续几篇复盘名下没有新单子 */
     private Integer idleReviews;
 

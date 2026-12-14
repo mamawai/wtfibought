@@ -12,7 +12,7 @@ export const TRADE_TOOLS = [
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
   'derivatives_history', 'whale_positions', 'price_reach', 'news_search', 'cross_asset_snapshot', 'econ_calendar',
-  'fund_flows', 'web_search', 'trade_history',
+  'fund_flows', 'web_search', 'trade_history', 'daily_briefs',
 ] as const;
 
 /** 工具 id → 词表 key（存 key 不存文案：模块级常量只算一次，切语言不会失效） */
@@ -31,8 +31,10 @@ const TOOL_KEY: Record<string, string> = {
   search_web: 'tool.webSearch',
   // 不是模型调的工具：预案命中后平台执行的那一下，时间线上按一条动作显示
   preset: 'tool.preset',
-  // 查历史用的三个：trade_history 唤醒和单笔复盘都挂，另两个只在单笔复盘
+  // 查历史用的：trade_history 唤醒和单笔复盘都挂，round_detail 两种复盘都挂，news_archive 只在单笔复盘
   round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory', news_archive: 'tool.newsArchive',
+  // 唤醒时读自己每日反思写的简报
+  daily_briefs: 'tool.dailyBriefs',
 };
 
 /** 工具的展示名；表里没有的（后端加了新工具）原样显示 id */
@@ -277,6 +279,7 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
       return g('query');
     case 'cross_asset_snapshot':
     case 'fund_flows':
+    case 'daily_briefs':
       return '';
     case 'econ_calendar':
       // 点了指标看它的历次公布，没点是前后几天的日历

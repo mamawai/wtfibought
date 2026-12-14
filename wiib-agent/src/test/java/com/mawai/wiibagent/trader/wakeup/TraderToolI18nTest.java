@@ -141,7 +141,7 @@ class TraderToolI18nTest {
                         new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
                         new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class))
                                 .boundTo(AgentLang.EN),
-                        debriefToolkit.tradeHistoryFor(trader, AgentLang.EN)))
+                        debriefToolkit.tradeHistoryFor(trader, AgentLang.EN), debriefToolkit.dailyBriefsFor(trader)))
                 .map(cb -> cb.getToolDefinition().name())
                 .collect(Collectors.toSet());
     }
@@ -162,10 +162,10 @@ class TraderToolI18nTest {
         assertThat(descriptions(AgentLang.ZH).keySet()).isEqualTo(annotatedNames());
     }
 
-    /** 查自己过去的单子挂 trade_history；单笔复盘用的 round_detail 不挂 */
+    /** 查自己过去的单子挂 trade_history，读每日反思的简报挂 daily_briefs；复盘用的 round_detail 不挂 */
     @Test
-    void 唤醒挂历史单子不挂轮次详情() {
-        assertThat(descriptions(AgentLang.ZH).keySet()).contains("trade_history").doesNotContain("round_detail");
+    void 唤醒挂历史单子和简报不挂轮次详情() {
+        assertThat(descriptions(AgentLang.ZH).keySet()).contains("trade_history", "daily_briefs").doesNotContain("round_detail");
     }
 
     /** 换描述不能把自动推导的 inputSchema 弄丢：参数没了模型就调不动工具 */

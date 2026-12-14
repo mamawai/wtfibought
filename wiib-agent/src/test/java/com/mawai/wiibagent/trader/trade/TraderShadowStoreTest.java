@@ -1,6 +1,8 @@
 package com.mawai.wiibagent.trader.trade;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
@@ -242,5 +244,26 @@ class TraderShadowStoreTest {
         verify(historyStore).backfillMissing("ZECUSDT", FIRST, EXPIRES);
         verify(mapper).updateById(s);
         assertThat(s.getOutcome()).isEqualTo(AiTraderShadow.OUTCOME_STOP);
+    }
+
+    /** 进过每日反思的：只取这一局出了结果、记了篇号的；记篇号按编号写，一张都没有时不发更新 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void reviewedOrdersAreTheSettledOnesStampedWithTheirReview() {
+        store.reviewed(7L, 2);
+        ArgumentCaptor<LambdaQueryWrapper<AiTraderShadow>> q = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(mapper).selectList(q.capture());
+        assertThat(q.getValue().getSqlSegment()).contains("review_id IS NOT NULL");
+        assertThat(q.getValue().getParamNameValuePairs().values()).contains(7L, 2, AiTraderShadow.STATUS_SETTLED);
+
+        store.markReviewed(List.of(), 900L);
+        verify(mapper, never()).update(any(), any());
+
+        store.markReviewed(List.of(12L, 13L), 900L);
+        ArgumentCaptor<LambdaUpdateWrapper<AiTraderShadow>> up = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(mapper).update(isNull(), up.capture());
+        assertThat(up.getValue().getSqlSet()).contains("review_id");
+        assertThat(up.getValue().getSqlSegment()).contains("id IN");
+        assertThat(up.getValue().getParamNameValuePairs().values()).contains(12L, 13L, 900L);
     }
 }

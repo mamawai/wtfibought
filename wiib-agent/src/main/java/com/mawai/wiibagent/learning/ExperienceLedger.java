@@ -7,12 +7,15 @@ import com.mawai.wiibagent.mapper.AiTraderExperienceGroupMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +23,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -88,6 +92,8 @@ public class ExperienceLedger {
     private final AiTraderMapper traderMapper;
     /** 只为查主人标了不算数的单子 */
     private final TraderPlanStore planStore;
+    /** 影子单：行后面"拦下几张"、末尾按方向的合计、按影子单判退回，数的都是进过每日反思的 */
+    private final TraderShadowStore shadows;
     private final PromptCatalog prompts;
 
     /**
@@ -160,10 +166,23 @@ public class ExperienceLedger {
                         int miscited) {
     }
 
-    public enum ChangeKind { PROMOTED, DEMOTED, RETIRED }
+    /** RETURNED：转正的限制型按它拦下的影子单退回假设 */
+    public enum ChangeKind { PROMOTED, DEMOTED, RETIRED, RETURNED }
 
-    /** 复盘落账后代码结账的一条结果：ref 是条目的 #编号或大类的类编号，text 是条目正文或类名；tally 是判它那一刻的账 */
-    public record Change(ChangeKind kind, String ref, String text, Tally tally) {
+    /**
+     * 复盘落账后代码结账的一条结果：ref 是条目的 #编号或大类的类编号，text 是条目正文或类名；tally 是判它那一刻的账，
+     * blocked 是判退回时这一段拦下的影子单，别的几种为 null
+     */
+    public record Change(ChangeKind kind, String ref, String text, Tally tally, Blocked blocked) {
+    }
+
+    /** 一条规矩（或一个大类）拦下的影子单：几张、要是都做了合计几 R、来自几个不同的日子（记下那天的新加坡日期） */
+    public record Blocked(int n, BigDecimal r, int days) {
+        static Blocked of(List<AiTraderShadow> list) {
+            return new Blocked(list.size(), list.stream().map(AiTraderShadow::getR).reduce(BigDecimal.ZERO, BigDecimal::add),
+                    (int) list.stream().map(s -> Instant.ofEpochMilli(s.getPlacedAt()).atZone(SGT.ZONE).toLocalDate())
+                            .distinct().count());
+        }
     }
 
     /** 现役的条目（含发现）和大类，一次读出来的：条目挂的大类都在 groups 里，退役大类下面的条目不算现役 */
@@ -749,11 +768,11 @@ public class ExperienceLedger {
             boolean created = Objects.equals(e.getCreatedReviewId(), reviewId);
             if (under.contains(e.getId())) {
                 if (!created && promotes(e, t)) {
-                    move(e, AiTraderExperience.KIND_RULE);
-                    changes.add(new Change(ChangeKind.PROMOTED, "#" + e.getId(), e.getText(), t));
+                    move(e, AiTraderExperience.KIND_RULE, reviewId);
+                    changes.add(new Change(ChangeKind.PROMOTED, "#" + e.getId(), e.getText(), t, null));
                 } else if (demotes(e, t)) {
-                    move(e, AiTraderExperience.KIND_HYPOTHESIS);
-                    changes.add(new Change(ChangeKind.DEMOTED, "#" + e.getId(), e.getText(), t));
+                    move(e, AiTraderExperience.KIND_HYPOTHESIS, reviewId);
+                    changes.add(new Change(ChangeKind.DEMOTED, "#" + e.getId(), e.getText(), t, null));
                 }
             }
             // 已转正的限制型没有新单子＝被守住了
@@ -769,7 +788,7 @@ public class ExperienceLedger {
             }
             if (idle >= IDLE_RETIRE) {
                 retire(e, reviewId, prompts.get(lang, "reviewer.retire.idle", Map.of("n", IDLE_RETIRE)));
-                changes.add(new Change(ChangeKind.RETIRED, "#" + e.getId(), e.getText(), t));
+                changes.add(new Change(ChangeKind.RETIRED, "#" + e.getId(), e.getText(), t, null));
             } else if (idle != e.getIdleReviews()) {
                 e.setIdleReviews(idle);
                 expMapper.update(null, upd(e.getId()).set(AiTraderExperience::getIdleReviews, idle));
@@ -786,13 +805,10 @@ public class ExperienceLedger {
             if (members.stream().anyMatch(m -> under.contains(m.getId()))) {
                 if (!created && promotes(g, t)) {
                     move(g, AiTraderExperience.KIND_RULE, true, reviewId);
-                    changes.add(new Change(ChangeKind.PROMOTED, ref, g.getName(), t));
+                    changes.add(new Change(ChangeKind.PROMOTED, ref, g.getName(), t, null));
                 } else if (!pinned && demotes(g, t)) {
-                    move(g, AiTraderExperience.KIND_HYPOTHESIS, false, reviewId);
-                    // 下面的规律一起降回假设
-                    members.stream().filter(m -> AiTraderExperience.KIND_RULE.equals(m.getKind()))
-                            .forEach(m -> move(m, AiTraderExperience.KIND_HYPOTHESIS));
-                    changes.add(new Change(ChangeKind.DEMOTED, ref, g.getName(), t));
+                    demote(g, members, reviewId);
+                    changes.add(new Change(ChangeKind.DEMOTED, ref, g.getName(), t, null));
                 }
             }
             boolean keptRestriction = AiTraderExperience.KIND_RULE.equals(g.getKind())
@@ -807,7 +823,7 @@ public class ExperienceLedger {
             }
             if (idle >= IDLE_RETIRE) {
                 retire(g, reviewId, prompts.get(lang, "reviewer.retire.idle", Map.of("n", IDLE_RETIRE)));
-                changes.add(new Change(ChangeKind.RETIRED, ref, g.getName(), t));
+                changes.add(new Change(ChangeKind.RETIRED, ref, g.getName(), t, null));
             } else if (idle != g.getIdleReviews()) {
                 g.setIdleReviews(idle);
                 groupMapper.update(null, updGroup(g.getId()).set(AiTraderExperienceGroup::getIdleReviews, idle));
@@ -855,13 +871,90 @@ public class ExperienceLedger {
         return AiTraderExperience.DIR_RESTRICTION.equals(direction) ? net.signum() < 0 : net.signum() > 0;
     }
 
-    /** 转正或降级：换种类，另起一段 */
-    private void move(AiTraderExperience e, String kind) {
+    /** 转正或降级：换种类，从这篇复盘之后另起一段 */
+    private void move(AiTraderExperience e, String kind, long reviewId) {
         e.setKind(kind);
         e.setSegmentNo(e.getSegmentNo() + 1);
+        e.setSegmentReviewId(reviewId);
         expMapper.update(null, upd(e.getId())
                 .set(AiTraderExperience::getKind, kind)
-                .set(AiTraderExperience::getSegmentNo, e.getSegmentNo()));
+                .set(AiTraderExperience::getSegmentNo, e.getSegmentNo())
+                .set(AiTraderExperience::getSegmentReviewId, reviewId));
+    }
+
+    /** 大类降回假设，下面的规律一起降 */
+    private void demote(AiTraderExperienceGroup g, List<AiTraderExperience> members, long reviewId) {
+        move(g, AiTraderExperience.KIND_HYPOTHESIS, false, reviewId);
+        members.stream().filter(m -> AiTraderExperience.KIND_RULE.equals(m.getKind()))
+                .forEach(m -> move(m, AiTraderExperience.KIND_HYPOTHESIS, reviewId));
+    }
+
+    /**
+     * 按影子单判退回，每日反思把这一期的影子单记上编号之后调：转正的限制型（没归类的条目，或大类，大类数下面各条合起来的），
+     * 这一段拦下的影子单满 {@value #DEMOTE_TRADES} 张、来自至少 {@value #PROMOTE_DAYS} 个不同的日子、要是都做了合计是赚的，
+     * 而且这一段违反它的真单合计不是亏的（一笔违反的都没有也算），就退回假设。钉住的不退。这一期一笔真单都没有也照判
+     */
+    public List<Change> settleShadows(long traderId, int roundNo, long reviewId, AgentLang lang) {
+        Live live = live(traderId, roundNo);
+        List<AiTraderExperience> entries = live.lessons();
+        Map<Long, List<AiTraderShadow>> byRef = byRef(shadows.reviewed(traderId, roundNo));
+        if (entries.isEmpty() || byRef.isEmpty()) {
+            return List.of();
+        }
+        List<AiTraderExperienceTrade> rows = rows(entries);
+        Map<Long, Tally> tallies = tallies(entries, rows);
+        List<Change> changes = new ArrayList<>();
+        for (AiTraderExperience e : entries) {
+            if (e.getGroupId() != null || !restrictionRule(e.getKind(), e.getDirection()) || Boolean.TRUE.equals(e.getPinned())) {
+                continue;
+            }
+            Blocked b = Blocked.of(since(byRef.getOrDefault(e.getId(), List.of()), e.getSegmentReviewId()));
+            Tally t = tallies.get(e.getId());
+            if (returns(b, t)) {
+                move(e, AiTraderExperience.KIND_HYPOTHESIS, reviewId);
+                changes.add(new Change(ChangeKind.RETURNED, "#" + e.getId(), e.getText(), t, b));
+            }
+        }
+        Map<Long, List<AiTraderExperience>> byGroup = byGroup(entries);
+        Map<Long, Tally> groupTallies = groupTallies(live.groups(), entries, rows);
+        for (AiTraderExperienceGroup g : live.groups()) {
+            List<AiTraderExperience> members = byGroup.getOrDefault(g.getId(), List.of());
+            if (!restrictionRule(g.getKind(), g.getDirection()) || pinned(g, members)) {
+                continue;
+            }
+            Blocked b = Blocked.of(since(of(members, byRef), g.getSegmentReviewId()));
+            Tally t = groupTallies.get(g.getId());
+            if (returns(b, t)) {
+                demote(g, members, reviewId);
+                changes.add(new Change(ChangeKind.RETURNED, groupRef(prompts, g.getId(), lang), g.getName(), t, b));
+            }
+        }
+        return changes;
+    }
+
+    private static boolean restrictionRule(String kind, String direction) {
+        return AiTraderExperience.KIND_RULE.equals(kind) && AiTraderExperience.DIR_RESTRICTION.equals(direction);
+    }
+
+    /** 拦下的够张数、够日子、合计是赚的，这一段违反它的真单合计不是亏的 */
+    private static boolean returns(Blocked b, Tally t) {
+        return b.n() >= DEMOTE_TRADES && b.days() >= PROMOTE_DAYS && b.r().signum() > 0 && t.segmentNet().signum() >= 0;
+    }
+
+    /** 影子单按它填的条目编号分开；没填的不在里面 */
+    private static Map<Long, List<AiTraderShadow>> byRef(List<AiTraderShadow> reviewed) {
+        return reviewed.stream().filter(s -> s.getLedgerRef() != null)
+                .collect(Collectors.groupingBy(AiTraderShadow::getLedgerRef));
+    }
+
+    /** 这几条名下的影子单合在一起 */
+    private static List<AiTraderShadow> of(List<AiTraderExperience> members, Map<Long, List<AiTraderShadow>> byRef) {
+        return members.stream().flatMap(m -> byRef.getOrDefault(m.getId(), List.of()).stream()).toList();
+    }
+
+    /** 这一段的：在 segmentReviewId 那篇之后进反思的；没记过分段就是全部 */
+    private static List<AiTraderShadow> since(List<AiTraderShadow> list, Long segmentReviewId) {
+        return segmentReviewId == null ? list : list.stream().filter(s -> s.getReviewId() > segmentReviewId).toList();
     }
 
     /** 大类换种类，从这篇复盘之后另起一段（没有复盘就从头算）；promoted：是不是自己按账转正的 */
@@ -911,26 +1004,28 @@ public class ExperienceLedger {
     public String render(long traderId, int roundNo, AgentLang lang) {
         Live live = live(traderId, roundNo);
         List<AiTraderExperience> entries = live.lessons();
-        if (entries.isEmpty()) {
-            return null;
-        }
-        List<AiTraderExperienceTrade> rows = rows(entries);
-        Map<Long, Tally> tallies = tallies(entries, rows);
+        List<AiTraderShadow> reviewed = shadows.reviewed(traderId, roundNo);
+        Map<Long, List<AiTraderShadow>> byRef = byRef(reviewed);
+        // 一条经验都没有时只剩末尾影子单那一行
+        List<AiTraderExperienceTrade> rows = entries.isEmpty() ? List.of() : rows(entries);
+        Map<Long, Tally> tallies = entries.isEmpty() ? Map.of() : tallies(entries, rows);
         Map<Long, Tally> groupTallies = groupTallies(live.groups(), entries, rows);
         Map<Long, List<AiTraderExperience>> byGroup = byGroup(entries);
         List<AiTraderExperienceGroup> groups = live.groups().stream()
                 .filter(g -> byGroup.containsKey(g.getId()) && shown(g, groupTallies.get(g.getId()))).toList();
         List<AiTraderExperience> singles = entries.stream()
                 .filter(e -> e.getGroupId() == null && shown(e, tallies.get(e.getId()))).toList();
-        if (groups.isEmpty() && singles.isEmpty()) {
+        if (groups.isEmpty() && singles.isEmpty() && reviewed.isEmpty()) {
             return null;
         }
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.ledgerTitle")).append('\n');
         for (AiTraderExperienceGroup g : groups) {
+            List<AiTraderExperience> members = byGroup.get(g.getId());
             sb.append(row(groupRef(prompts, g.getId(), lang), g.getKind(), g.getDirection(), g.getName(),
-                    groupTallies.get(g.getId()), lang)).append('\n');
-            for (AiTraderExperience m : byGroup.get(g.getId())) {
-                sb.append(memberRow(m, g, tallies.get(m.getId()), lang)).append('\n');
+                    groupTallies.get(g.getId()), lang)).append(blocked(of(members, byRef), g.getDirection(), lang)).append('\n');
+            for (AiTraderExperience m : members) {
+                sb.append(memberRow(m, g, tallies.get(m.getId()), lang))
+                        .append(blocked(byRef.getOrDefault(m.getId(), List.of()), m.getDirection(), lang)).append('\n');
             }
         }
         Map<String, List<AiTraderExperience>> byPlay = new LinkedHashMap<>();
@@ -942,10 +1037,27 @@ public class ExperienceLedger {
                     g.getKey().isEmpty() ? prompts.get(lang, "trader.label.ledgerGeneral") : g.getKey()))).append('\n');
             for (AiTraderExperience e : g.getValue()) {
                 sb.append(row("#" + e.getId(), e.getKind(), e.getDirection(), e.getText(), tallies.get(e.getId()), lang))
-                        .append('\n');
+                        .append(blocked(byRef.getOrDefault(e.getId(), List.of()), e.getDirection(), lang)).append('\n');
             }
         }
+        if (!reviewed.isEmpty()) {
+            Blocked longs = Blocked.of(reviewed.stream().filter(s -> "LONG".equals(s.getSide())).toList());
+            Blocked shorts = Blocked.of(reviewed.stream().filter(s -> !"LONG".equals(s.getSide())).toList());
+            sb.append(prompts.get(lang, "trader.label.ledgerShadowTail", Map.of("longN", longs.n(), "longR", money(longs.r()),
+                    "shortN", shorts.n(), "shortR", money(shorts.r())))).append('\n');
+        }
         return sb.toString();
+    }
+
+    /** 行后面的半句：这一条（或这个大类）拦下的影子单几张、要是都做了合计几 R；一张都没有不带 */
+    private String blocked(List<AiTraderShadow> list, String direction, AgentLang lang) {
+        if (list.isEmpty()) {
+            return "";
+        }
+        Blocked b = Blocked.of(list);
+        // 限制型说"拦下"；机会型、执行型只说记影子单时填了它
+        return prompts.get(lang, AiTraderExperience.DIR_RESTRICTION.equals(direction)
+                ? "trader.label.ledgerBlocked" : "trader.label.ledgerShadowCited", Map.of("n", b.n(), "r", money(b.r())));
     }
 
     /** trader 现在看得到的条目编号：没归类、看得到的条目，和看得到的大类下面的全部条目；和 {@link #render} 列出来的是同一批 */

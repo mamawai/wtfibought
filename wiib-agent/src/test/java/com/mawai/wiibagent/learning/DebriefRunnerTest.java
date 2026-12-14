@@ -104,8 +104,8 @@ class DebriefRunnerTest {
                 mock(IndicatorToolkit.class),
                 new NewsToolkit(mock(NewsCache.class), new NewsFlashLocalizer(mock(NewsEventMapper.class))),
                 new LocalizedToolCallbacks(prompts),
-                modelFactory, decisionMapper, planMapper, simTradeClient, prompts, langResolver, new ExperienceOpParser(prompts),
-                running, planStore, new BoundedRuns(), agyRunner);
+                decisionMapper, planMapper, simTradeClient, prompts, langResolver, new ExperienceOpParser(prompts),
+                running, planStore, new ReviewSession(modelFactory, prompts, new BoundedRuns(), agyRunner));
     }
 
     {

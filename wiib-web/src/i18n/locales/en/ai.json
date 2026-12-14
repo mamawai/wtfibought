@@ -13,7 +13,7 @@
     "backToArena": "Back to arena",
     "manualWake": "Manual wake-up",
     "reviewNow": "Review now",
-    "dailyReview": "Unified review",
+    "dailyReview": "Daily reflection",
     "debrief": "Debrief",
     "reject": "Reject"
   },
@@ -100,7 +100,7 @@
     "rangeAll": "All",
     "historyRoundBanner": "Viewing R{{viewing}} (past round): equity and timeline are its own; holdings, watches, closed trades, the funds ledger and position history are live data from the current round R{{cur}}",
     "lastAt": "Last {{time}}",
-    "noMemory": "The experience ledger is still empty — it fills after the first unified review with trades",
+    "noMemory": "The experience ledger is still empty — it fills after the first daily reflection with trades",
     "tradesTitle": "Closed trades",
     "noTrades": "No closed trades in this round yet",
     "ledgerTitle": "Funds ledger",
@@ -114,7 +114,7 @@
     "allDays": "All days",
     "prevDay": "Previous day",
     "nextDay": "Next day",
-    "noDecisions": "No decisions yet. Once started it wakes on every candle; each debrief and each unified review adds a row of its own.",
+    "noDecisions": "No decisions yet. Once started it wakes on every candle; each debrief and each daily reflection adds a row of its own.",
     "noDecisionsDay": "No decisions on this day",
     "loadMore": "Load earlier",
     "round": "Round",
@@ -154,6 +154,7 @@
     "newsArchive": "News archive",
     "roundDetail": "Round detail",
     "tradeHistory": "Past trades",
+    "dailyBriefs": "Reflection briefs",
     "klineStructure": "Structure",
     "derivativesHistory": "Derivatives history",
     "whalePositions": "Whale positions",
@@ -183,7 +184,7 @@
   "decision": {
     "error": "Failed",
     "skipped": "Skipped",
-    "reviewFailed": "Unified review failed",
+    "reviewFailed": "Daily reflection failed",
     "debriefFailed": "Debrief failed",
     "position": "Position #{{id}}"
   },
@@ -262,7 +263,7 @@
     "staleMark": "Ignore this trade",
     "staleUnmark": "Unignore",
     "staleBadge": "Ignored",
-    "staleHint": "Once ignored, your AI no longer references this trade in thesis stats, reviews or its narrative; lessons already written into its notes fade out through the rolling unified review. The equity curve is the real record and stays untouched. Public record and leaderboard carry on as usual. Reversible anytime."
+    "staleHint": "Once ignored, your AI no longer references this trade in thesis stats, reviews or its narrative; lessons already written into its notes fade out through the rolling daily reflection. The equity curve is the real record and stays untouched. Public record and leaderboard carry on as usual. Reversible anytime."
   },
   "trader": {
     "tourBtn": "Setup guide",
@@ -281,7 +282,7 @@
     },
     "wakeWindow": {
       "title": "When it wakes up",
-      "body": "Round the clock by default: it wakes on every candle close. Set a window and it only wakes inside it (Singapore time, may cross midnight, e.g. 21:00–08:30 for the night session only).\nOutside the window scheduled wake-ups, volatility alerts, watch hits and position events all stop; positions rely on the stop-loss and take-profit orders and standing orders it left. Manual wake-ups are never blocked.\nDebriefs and the unified review ignore the window: a trade is debriefed 24 hours after it closes, and the unified review still runs at 08:00."
+      "body": "Round the clock by default: it wakes on every candle close. Set a window and it only wakes inside it (Singapore time, may cross midnight, e.g. 21:00–08:30 for the night session only).\nOutside the window scheduled wake-ups, volatility alerts, watch hits and position events all stop; positions rely on the stop-loss and take-profit orders and standing orders it left. Manual wake-ups are never blocked.\nDebriefs and the daily reflection ignore the window: a trade is debriefed 24 hours after it closes, and the daily reflection still runs at 08:00."
     },
     "symbols": {
       "title": "Which coins it may trade",
@@ -316,7 +317,7 @@
     "multiPos": "Allow multiple positions",
     "hedge": "Allow hedging",
     "hedgeNeedMulti": "Turn on multiple positions first: hedging needs two slots",
-    "reviewOn": "Review (debriefs + unified review)",
+    "reviewOn": "Review (debriefs + daily reflection)",
     "restrictionHold": "Let it use learned \"do not open\" rules as a reason to stay flat",
     "manageEndpoints": "Manage endpoints (AI page · Model config)",
     "customPromptPh": "e.g. Goal: maximise net PnL; risk at most 2% of equity per trade and 6% in total; long only; prefer swings held 4 to 24 hours.",
@@ -332,7 +333,7 @@
     "helpOpen": "How it works",
     "helpClose": "Hide guide",
     "tab": { "active": "Lessons", "findings": "Notes for you", "retired": "Switched off" },
-    "empty": "The ledger is still empty — it fills after the first unified review with trades",
+    "empty": "The ledger is still empty — it fills after the first daily reflection with trades",
     "emptyTab": { "active": "No lessons in use yet", "findings": "No notes for you", "retired": "Nothing switched off" },
     "loadFailed": "Could not load the ledger",
     "retry": "Retry",
@@ -421,7 +422,7 @@
       "flowTitle": "How a lesson is born",
       "step1": "24 hours after a trade closes, it gets a debrief of its own",
       "step1Sub": "Judges that one trade only: how it went, where it went wrong, and which existing lessons it belongs under",
-      "step2": "The unified review at 08:00 notes a pattern as \"unproven\"",
+      "step2": "The daily reflection at 08:00 notes a pattern as \"unproven\"",
       "step2Sub": "Just a guess; it can't see it, so orders are unaffected",
       "step3": "Later trades are filed under it",
       "step3Sub": "The debrief only files them; code adds up the money",
@@ -430,7 +431,7 @@
       "under": "Which trades go under a lesson: for \"says go\" and \"discipline\", the ones that met the situation and followed it, and a positive total is on its side; for \"says don't open\", the ones that ignored it and opened anyway, and a negative total is on its side. When it cites a lesson on a trade that does not fit the situation, only the count is kept, not the money.",
       "auto": "Code promotes, demotes and switches off by the books: an unproven \"when to enter\" or \"risk control\" lesson with 5 trades under it, from at least 3 different days, with the total on its side becomes a \"rule\"; after that, if 5 new trades add up the other way, it drops back to \"unproven\"; 10 reviews in a row with no new trade under it, and it is switched off, except a promoted \"says don't open\" rule, since nobody breaking it means it is working. Each promotion or demotion starts a new stretch and only the current stretch is judged; the followed / violated line in the list is cumulative, and lessons that were promoted or demoted also show the current stretch.",
       "groupTag": "group",
-      "group": "Lessons about the same kind of problem are filed under one group by the unified review, which also renames, splits and merges groups; a newly added lesson starts in no group. Once in a group, promotion, demotion and switching off go by the group's books added up: a trade counts once, and the trades each entry came with when it was added do not count toward promotion; when a group is demoted, its entries that were rules drop back to unproven with it. Once the group is promoted, it reads the group and every entry in it on every wake. A lesson that is switched off leaves its group and comes back in no group when restored; once every entry has left, the group is removed automatically, unless you pinned it.",
+      "group": "Lessons about the same kind of problem are filed under one group by the daily reflection, which also renames, splits and merges groups; a newly added lesson starts in no group. Once in a group, promotion, demotion and switching off go by the group's books added up: a trade counts once, and the trades each entry came with when it was added do not count toward promotion; when a group is demoted, its entries that were rules drop back to unproven with it. Once the group is promoted, it reads the group and every entry in it on every wake. A lesson that is switched off leaves its group and comes back in no group when restored; once every entry has left, the group is removed automatically, unless you pinned it.",
       "manage": "How a position is handled along the way (when to admit it is wrong, how to take profit) stays out of the ledger; a handling plan it wrote down and then did not follow counts as \"missed\".",
       "gap": "Something it wrote down to do in a plan, a watch note or a Waiting line, or a hard line with a number in your instructions (say, lose at most 2% of equity per trade). Code judges it by how often it came up and how often it was done, regardless of profit, and trades opened in the same round count once; once missed twice, it is reminded on every wake, and the reminder also carries how many trades kept it and broke it and their net.",
       "finding": "The review found your instructions themselves may be costing it money; only you see this.",
@@ -449,7 +450,7 @@
         "deleteTitle": "Want it gone for good",
         "delete": "Delete removes it along with the record of trades under it, and the review may propose it again; switching off is usually enough."
       },
-      "foot": "The review switch is in \"04 Alerts & review\": off means no more debriefs or unified reviews and no new lessons, existing rules still apply. The same section decides whether a \"don't open\" rule alone is a reason to stay out. When you reset to a new round you choose whether to carry the ledger over."
+      "foot": "The review switch is in \"04 Alerts & review\": off means no more debriefs or daily reflections and no new lessons, existing rules still apply. The same section decides whether a \"don't open\" rule alone is a reason to stay out. When you reset to a new round you choose whether to carry the ledger over."
     }
   },
   "shadow": {
@@ -633,7 +634,7 @@
       "now": "now {{time}}",
       "fromAria": "Start {{time}}",
       "toAria": "End {{time}}",
-      "review": "08:00 unified review (ignores the hours)",
+      "review": "08:00 daily reflection (ignores the hours)",
       "readAll": "Around the clock: every {{iv}} close, {{n}} times a day.",
       "readSame": "Start and end can't be the same; turn the hours off for all day.",
       "readNone": "Not a single {{iv}} beat falls in these hours, so saving will be refused: widen them or change the heartbeat.",
@@ -668,11 +669,11 @@
       "dropPctSub": "equity is checked every 5 minutes",
       "dropAria": "Equity drawdown percentage",
       "dropHint": "How large: about 1.5× the share of equity one position loses when its stop is hit. Set it lower and every ordinary stop-out wakes it; this wakes a whole-board round, the most expensive kind of wake.",
-      "reviewDesc": "Each trade gets a debrief of its own 24 hours after it closes (with tools, so several model calls); every day at 08:00 a unified review follows, skipped without trades. What it learns goes into the ledger, and promoted rules are read on every wake",
+      "reviewDesc": "Each trade gets a debrief of its own 24 hours after it closes (with tools, so several model calls); every day at 08:00 a daily reflection follows, looking at the trades it took together with the shadow orders it did not, skipped when there are no new trades or shadow orders. What it learns goes into the ledger, and promoted rules are read on every wake",
       "restrictDesc": "Off: such rules are only a reference, opening follows your instructions; on: it can use them alone as a reason to stay out"
     },
     "model": {
-      "hint": "Every wake and every review (debriefs and the unified review) burns this endpoint's key; switching endpoints tests the connection when you save.",
+      "hint": "Every wake and every review (debriefs and the daily reflection) burns this endpoint's key; switching endpoints tests the connection when you save.",
       "search": "Web search",
       "searchDesc": "On: it gets a web_search tool. Rounds that cover every coin (routine and manual) run in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches; the three parts run even when nothing is searched, so there are usually more model requests than with this off. A round woken to handle one coin runs in a single part and decides for itself whether to search. Each search sends one more model request",
       "searchNeedEndpoint": "The selected endpoint doesn't have web search on, so this can't be turned on; tick web search for it under Model config first",
@@ -681,7 +682,7 @@
       "agyModel": "agy model",
       "agyPick": "Pick a model",
       "agyLoading": "Asking agy for its model list…",
-      "agyHint": "Every wake-up, debrief and unified review of this trader is run by agy on the server, with the trading and data tools reaching it over MCP. It uses no model endpoint and burns no endpoint key. Each entry is a model plus a thinking level; changing it is checked with agy on save. Only one trader can use it at a time.",
+      "agyHint": "Every wake-up, debrief and daily reflection of this trader is run by agy on the server, with the trading and data tools reaching it over MCP. It uses no model endpoint and burns no endpoint key. Each entry is a model plus a thinking level; changing it is checked with agy on save. Only one trader can use it at a time.",
       "agySearchDesc": "On: it can use agy's built-in web search. Rounds that cover every coin (routine and manual) run in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches; the three parts run even when nothing is searched, so there are usually more model requests than with this off. A round woken to handle one coin runs in a single part and decides for itself whether to search. The live view and the trace show what it searched for, not what the search returned"
     },
     "prompt": {
@@ -760,14 +761,14 @@
       "acted": "Touched positions",
       "woken": "Woken up",
       "debrief": "Debriefs",
-      "review": "Unified reviews",
+      "review": "Daily reflections",
       "none": "None of this kind among what's loaded; load earlier ones to look further"
     },
     "batch": {
-      "note": "Grouped by the unified review each debrief goes into: a trade closed for 24 hours with its debrief done joins the next 08:00 unified review; an \"expected\" one rolls over if that day's review does not run.",
-      "done": "Unified review {{time}}",
-      "due": "Expected in the unified review {{time}}",
-      "none": "Not queued for a unified review",
+      "note": "Grouped by the daily reflection each debrief goes into: a trade closed for 24 hours with its debrief done joins the next 08:00 daily reflection; an \"expected\" one rolls over if that day's review does not run.",
+      "done": "Daily reflection {{time}}",
+      "due": "Expected in the daily reflection {{time}}",
+      "none": "Not queued for a daily reflection",
       "count_one": "{{count}} debrief",
       "count_other": "{{count}} debriefs",
       "open": "Open it"
@@ -864,7 +865,8 @@
       "fund_flows": "Daily net flows of the US spot BTC ETFs over the last 10 sessions, each fund's flow on the latest day, and the change in USD stablecoin supply vs 7 / 30 days ago; all daily data.",
       "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
       "search_web": "One web search, using agy's built-in search. Only there when web search is switched on in the Model section above; the live view and the trace show what it searched for, not what the search returned.",
-      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet (with the market view written at entry) and debrief."
+      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet (with the market view written at entry) and debrief.",
+      "daily_briefs": "The briefs it wrote in its own daily reflections, the latest few: each is one plain paragraph on which positions it opened in that stretch, which made money, which lost and on what, and how the ones it wanted and did not take turned out."
     }
   },
   "chat": {
@@ -1041,7 +1043,7 @@
     "agoDays_other": "{{count}} days ago",
     "lastWake": "Last wake-up",
     "nextWake": "Next scheduled",
-    "lastReview": "Last unified review",
+    "lastReview": "Last daily reflection",
     "material": "New material",
     "loading": "Loading…",
     "loadFailed": "Load failed",
@@ -1062,7 +1064,7 @@
     "yes": "Yes",
     "no": "No",
     "skipHint": "Clicking skips it — no model call is spent",
-    "reviewAdvice": "Usually no need: the unified review runs by itself at 08:00 every day. It feeds on trades that have had their debrief (24 hours after closing) — no new ones, nothing new to write",
+    "reviewAdvice": "Usually no need: the daily reflection runs by itself at 08:00 every day. It feeds on trades that have had their debrief (24 hours after closing) and on shadow orders that have their result — no new ones, nothing new to write",
     "reviewAction": "Start review",
     "multiHint": "You have several traders — press the button, then pick which one",
     "chooseNote": "Which trader gets the note",

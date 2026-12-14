@@ -84,11 +84,11 @@ trader:
     budgetTooTight: Less than {{seconds}}s to the next candle close - there is not enough time budget for this round. Wait for the candle to close
     busy: A whole-board wake-up is already running, so this manual one is skipped (only one whole-board round runs at a time)
 
-  # On-demand review (the unified review, any time)
+  # On-demand review (the daily reflection, any time)
   review:
-    started: Unified review started; a REVIEW entry will appear on the arena decision timeline in a few minutes. A failure leaves an ERROR entry, so it never just goes quiet
-    noMaterial: No trade is ready for a unified review right now (a trade joins once it has been closed for 24h and debriefed) and there is no new opening action, so it was skipped (no model call spent)
-    busy: It is reviewing right now (a debrief or a unified review is running) - try again once that one finishes
+    started: Daily reflection started; a REVIEW entry will appear on the arena decision timeline in a few minutes. A failure leaves an ERROR entry, so it never just goes quiet
+    noMaterial: No trade is ready for a daily reflection right now (a trade joins once it has been closed for 24h and debriefed), no shadow order has its result and there is no new opening action, so it was skipped (no model call spent)
+    busy: It is reviewing right now (a debrief or a daily reflection is running) - try again once that one finishes
 
   # Debrief one trade now (from its trade card)
   debrief:

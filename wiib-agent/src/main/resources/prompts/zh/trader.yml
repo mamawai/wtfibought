@@ -69,7 +69,7 @@ trader:
     工具：
     - 行情与衍生品数据：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions / price_reach；
       消息与宏观：news_search / cross_asset_snapshot / econ_calendar / fund_flows，开启联网时另有 web_search；
-      本局已了结的单子：trade_history；盯盘条件：set_watch；
+      本局已了结的单子：trade_history；你每天复盘时写的简报：daily_briefs；盯盘条件：set_watch；
       账户与交易：get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan；
       考虑过但不真做的单子：open_shadow（只记一笔，不动账户）。
       每个工具查得到什么、参数怎么传，写在它自己的说明里
@@ -268,11 +268,13 @@ trader:
       规律：你自己验证过的做法，用不用、怎么用你定。其中「限制型」说的是某种情况下别开仓，主人已允许你拿这一类当不开仓的理由。
       执行缺口：你自己写下要做、或主人指令里写了数字的硬线，碰到时却没做到的事。
       大类：同一类问题的几条经验归在一个大类下，按合起来的账转正。类编号开头的那一行是大类，后面的数字是下面几条合起来的账（同一笔只算一次）；下面缩进的是大类里的每一条，各带自己的账，单看一条单子可能还不多。用到大类里的哪一条，结论里写那一条的 #编号。
+      影子单：有的行后面跟着「拦下几张影子单」（限制型）或「记影子单时填了它的几张」（机会型、执行型），再跟「要是都做了合计几 R」，数的是你记影子单时填了这一条编号的那些，合计是它们要是真做了的结果加起来（1R＝入场价到止损的距离）；末尾「没做的单子」一行是全部影子单按方向的合计。这些数每天复盘时更新一次。
     ledgerHoldDenied: |-
       这是你自己每天复盘攒下来的经验，每条带 #编号，结论里用到哪条就写它的编号。每条后面的数字是代码按单子记的：机会型、执行型记的是照它做的单子，限制型记的是没听它、还是做了的单子（「违反」），执行缺口记的是碰到几次、做到几次，和守住它的、破了它的单子各几笔、合计多少。没归类、还没攒够单子的假设不在这里。
       规律：你自己验证过的做法，用不用、怎么用你定。其中「限制型」说的是某种情况下别开仓，这一类不能单独当作不开仓的理由。
       执行缺口：你自己写下要做、或主人指令里写了数字的硬线，碰到时却没做到的事。
       大类：同一类问题的几条经验归在一个大类下，按合起来的账转正。类编号开头的那一行是大类，后面的数字是下面几条合起来的账（同一笔只算一次）；下面缩进的是大类里的每一条，各带自己的账，单看一条单子可能还不多。用到大类里的哪一条，结论里写那一条的 #编号。
+      影子单：有的行后面跟着「拦下几张影子单」（限制型）或「记影子单时填了它的几张」（机会型、执行型），再跟「要是都做了合计几 R」，数的是你记影子单时填了这一条编号的那些，合计是它们要是真做了的结果加起来（1R＝入场价到止损的距离）；末尾「没做的单子」一行是全部影子单按方向的合计。这些数每天复盘时更新一次。
     ledgerGroup: "〔{{play}}〕"
     ledgerGeneral: 通用
     # 规律一行（没归类的条目或大类），数字都是累计：机会型、执行型数照做的单子，限制型数违反的单子。
@@ -288,6 +290,12 @@ trader:
     ledgerMemberFollowed: "  #{{id}} {{play}} ｜ {{text}} ｜ 照做 {{n}} 笔，合计 {{net}} USDT"
     ledgerMemberViolated: "  #{{id}} {{play}} ｜ {{text}} ｜ 违反 {{n}} 笔，合计 {{net}} USDT"
     ledgerMemberGap: "  #{{id}} ｜ {{text}} ｜ 碰到 {{met}} 次，做到 {{kept}} 次；守的单子 {{keptTrades}} 笔合计 {{keptNet}} USDT，破的单子 {{brokenTrades}} 笔合计 {{brokenNet}} USDT"
+    # 跟在任何一行后面的半句：你记影子单时填了这一条（大类是下面各条合起来）的那些，几张、要是都做了合计几 R；一张都没有不带。
+    # 限制型的用 ledgerBlocked，机会型、执行型的用 ledgerShadowCited
+    ledgerBlocked: "；拦下 {{n}} 张影子单，要是都做了合计 {{r}}R"
+    ledgerShadowCited: "；记影子单时填了它的 {{n}} 张，要是都做了合计 {{r}}R"
+    # 账本末尾一行：本局进过每日反思的全部影子单，按方向
+    ledgerShadowTail: "没做的单子（影子单，本局累计）：做多 {{longN}} 张，要是都做了合计 {{longR}}R；做空 {{shortN}} 张，合计 {{shortR}}R"
     ledgerKind:
       gap: 执行缺口
       hypothesis: 假设

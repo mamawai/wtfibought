@@ -11,6 +11,7 @@ import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -20,6 +21,7 @@ import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
@@ -92,10 +94,14 @@ class ReviewMaterialAssemblerTest {
     /** 尺子块另有 RulerTest、看法对账块另有 TraderViewsTest，这里给空 */
     private final Ruler ruler = mock(Ruler.class);
 
+    /** 这一局的影子单；不设就是一张都没有 */
+    private final TraderShadowStore shadowStore = mock(TraderShadowStore.class);
+
     private final ReviewMaterialAssembler assembler = new ReviewMaterialAssembler(
             decisionMapper, planMapper, simTradeClient, prompts, caseFiles, new CaseFileRenderer(prompts), ledger,
             new PlayStatsAssembler(simTradeClient, planMapper, prompts, caseFiles), watchStore, new DecisionText(prompts),
-            new ExperienceOpParser(prompts), tradeRecords, new WatchRounds(decisionMapper), ruler, mock(TraderViews.class));
+            new ExperienceOpParser(prompts), tradeRecords, new WatchRounds(decisionMapper), ruler, mock(TraderViews.class),
+            shadowStore);
 
     /** 一笔单子的单笔复盘行：正文两行，加归类段；开跑时刻晚于这里各测试的平仓 */
     private static AiTraderDecision debrief(long positionId, String classifyLines) {
@@ -1034,6 +1040,113 @@ class ReviewMaterialAssemblerTest {
                         new ExperienceLedger.Mark(AiTraderExperienceTrade.MARK_UNDER, 43L))),
                 new ExperienceLedger.Classify(90L, List.of(new ExperienceLedger.Mark(AiTraderExperienceTrade.MARK_UNDER, 42L),
                         new ExperienceLedger.Mark(AiTraderExperienceTrade.MARK_UNDER, 43L))));
+    }
+
+    // ==================== 影子单 ====================
+
+    /** 一张影子单：BTCUSDT，入场 100000，按方向摆止损和目标；别的栏用例自己设 */
+    private static AiTraderShadow shadow(long id, String side, long placedAt, long settledAt, String status) {
+        boolean isLong = "LONG".equals(side);
+        AiTraderShadow s = new AiTraderShadow();
+        s.setId(id);
+        s.setSymbol("BTCUSDT");
+        s.setSide(side);
+        s.setEntryPrice(new BigDecimal("100000"));
+        s.setStopPrice(new BigDecimal(isLong ? "99000" : "101000"));
+        s.setTargetPrice(new BigDecimal(isLong ? "101500" : "98500"));
+        s.setWhyNot("把握不够");
+        s.setWakeTime(placedAt);
+        s.setPlacedAt(placedAt);
+        s.setSettledAt(settledAt);
+        s.setStatus(status);
+        return s;
+    }
+
+    /**
+     * 这一期收的影子单：不再开着（出了结果、限价到期没成交、K 线不全算不出）、还没进过反思、结果不晚于窗口右端的，按出结果的先后；
+     * 还开着的、进过反思的、结果晚于窗口右端的不收。每张下面跟记下它的那一轮对这个币的结论（同一毫秒醒的别的币的单币轮不算），
+     * 和它开着时同币同向的真单；四格表里做了的数本批单子、没做的数这一期出了结果的；按账本编号和按方向的合计带本局累计（进过反思的加这一期的）。
+     * 一笔真单都没有、只有影子单出了结果，也算有素材；只有没成交、算不出的不算
+     */
+    @Test
+    void shadowBlockListsThisPeriodsOrdersWithTheirRoundRealTradesAndTotals() {
+        AiTraderShadow stopped = shadow(7L, "LONG", FROM + 2 * H, FROM + 6 * H, AiTraderShadow.STATUS_SETTLED);
+        stopped.setWhyNot("守 #5：震荡里不追多");
+        stopped.setLedgerRef(5L);
+        stopped.setOutcome(AiTraderShadow.OUTCOME_STOP);
+        stopped.setExitPrice(new BigDecimal("99000"));
+        stopped.setR(new BigDecimal("-1.02"));
+        AiTraderShadow unfilled = shadow(8L, "SHORT", FROM - 22 * H, FROM + 2 * H, AiTraderShadow.STATUS_UNFILLED);
+        unfilled.setLimitPrice(new BigDecimal("100000"));
+        AiTraderShadow noData = shadow(11L, "SHORT", FROM - 20 * H, FROM + 4 * H, AiTraderShadow.STATUS_NO_DATA);
+        AiTraderShadow earlier = shadow(3L, "LONG", FROM - 40 * H, FROM - 30 * H, AiTraderShadow.STATUS_SETTLED);
+        earlier.setLedgerRef(5L);
+        earlier.setR(new BigDecimal("0.50"));
+        earlier.setReviewId(880L);
+        AiTraderShadow later = shadow(9L, "LONG", TO - H, TO + H, AiTraderShadow.STATUS_SETTLED);
+        later.setR(new BigDecimal("2.00"));
+        AiTraderShadow open = shadow(10L, "LONG", TO - 2 * H, 0, AiTraderShadow.STATUS_OPEN);
+        open.setSettledAt(null);
+        when(shadowStore.reviewed(7L, 1)).thenReturn(List.of(earlier));
+        when(decisionMapper.selectCount(any())).thenReturn(0L);
+
+        // 只有没成交、算不出的：不算有素材；有一张出了结果：算
+        when(shadowStore.list(7L, 1)).thenReturn(List.of(open, later, noData, unfilled, earlier));
+        assertThat(assembler.hasNewMaterial(trader(), FROM, TO)).isFalse();
+        when(shadowStore.list(7L, 1)).thenReturn(List.of(open, later, noData, unfilled, stopped, earlier));
+        assertThat(assembler.hasNewMaterial(trader(), FROM, TO)).isTrue();
+
+        // 一笔本批的多单（亏 100）在 7 号开着时在场，还有一笔多单现在还拿着
+        FuturesPositionDTO batch = closedPos("LONG", "100000", "99000", "-100", FROM + 3 * H, FROM + 5 * H);
+        batch.setId(1L);
+        FuturesPositionDTO held = closedPos("LONG", "100000", "100000", "0", FROM + 4 * H, FROM + 4 * H);
+        held.setId(2L);
+        held.setStatus("OPEN");
+        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(batch));
+        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(held));
+        when(planMapper.selectList(any())).thenReturn(List.of(boundPlan(1L, "PULLBACK", FROM + 3 * H)));
+        AiTraderDecision round = new AiTraderDecision();
+        round.setId(321L);
+        round.setWakeTime(FROM + 2 * H);
+        round.setReasoning("先看盘……\n[本轮结论]\n空仓观望\n[BTCUSDT]\n看法：4h 看涨\n动作：HOLD，守 #5 不追多");
+        // 同一毫秒醒的 ETH 单币轮
+        AiTraderDecision ethRound = new AiTraderDecision();
+        ethRound.setId(322L);
+        ethRound.setWakeTime(FROM + 2 * H);
+        ethRound.setSymbol("ETHUSDT");
+        ethRound.setReasoning("[本轮结论]\n[ETHUSDT]\n看法：4h 看跌");
+        doAnswer(inv -> {
+            String select = String.valueOf(inv.<LambdaQueryWrapper<AiTraderDecision>>getArgument(0).getSqlSelect());
+            if (select.contains("position_id")) {
+                return List.of(debrief(1L, ""));
+            }
+            return select.contains("reasoning") ? List.of(round, ethRound) : List.of();
+        }).when(decisionMapper).selectList(any());
+
+        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
+
+        assertThat(m.shadowIds()).containsExactly(8L, 11L, 7L);
+        assertThat(m.shadowGrid()).isEqualTo("做了赚的 0 笔，合计 +0.00 USDT ｜ 做了亏的 1 笔，合计 -100.00 USDT"
+                + " ｜ 没做、要是做了是赚的 0 张，合计 +0.00R ｜ 没做、要是做了是亏的 1 张，合计 -1.02R");
+        assertThat(m.shadowBlock()).startsWith("【影子单】").endsWith("""
+                [S8] %s 记 ｜ BTCUSDT SHORT 入场 100000（限价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：限价到期一直没成交，不计入合计
+                    记下它的那一轮没找到
+                    它开着的那段时间没有同币同向的真单
+                [S11] %s 记 ｜ BTCUSDT SHORT 入场 100000（记下时的标记价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：到期时 5m K线不全，算不出结果，不计入合计
+                    记下它的那一轮没找到
+                    它开着的那段时间没有同币同向的真单
+                [S7] %s 记 ｜ BTCUSDT LONG 入场 100000（记下时的标记价）止损 99000 目标 101500 ｜ 为什么不真做：守 #5：震荡里不追多 ｜ 填的账本编号 #5 ｜ 结果：%s 到止损，-1.02R
+                    记下它的那一轮（决策 #321）对这个币的结论：看法：4h 看涨 动作：HOLD，守 #5 不追多
+                    它开着的那段时间同币同向的真单：[1] %s 开（在本批单子里）、[2] %s 开（还拿着）
+                四格表（做了的是本批单子，按净盈亏；没做的是这一期出了结果的影子单，按 R）：
+                %s
+                按填的账本编号（这一期，和本局累计含这一期）：
+                - #5：这一期 1 张，合计 -1.02R；本局累计 2 张，合计 -0.52R
+                按方向（这一期 / 本局累计含这一期）：做多 1 张 -1.02R / 2 张 -0.52R；做空 0 张 +0.00R / 0 张 +0.00R
+                """.formatted(TIME.format(Instant.ofEpochMilli(FROM - 22 * H)), TIME.format(Instant.ofEpochMilli(FROM - 20 * H)),
+                TIME.format(Instant.ofEpochMilli(FROM + 2 * H)),
+                TIME.format(Instant.ofEpochMilli(FROM + 6 * H)), TIME.format(Instant.ofEpochMilli(FROM + 3 * H)),
+                TIME.format(Instant.ofEpochMilli(FROM + 4 * H)), m.shadowGrid()));
     }
 
     // ==================== 素材有无与上次复盘定位 ====================

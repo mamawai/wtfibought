@@ -1290,7 +1290,7 @@ export interface AiTraderDecisionView {
    * TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒 MANUAL=主人手动唤醒（对话轨 wake_trader）
    * EVENT=持仓事件唤醒（止损/强平/限价成交当场叫醒，止盈不叫） WATCH=它自己布的盯盘条件命中
    * DRAWDOWN=权益回落警报唤醒（权益从最高点回落到主人设的比例，提前看一次整盘）
-   * REVIEW=统一复盘（每天一篇，reasoning=复盘全文，无equity）
+   * REVIEW=每日反思（每天一篇，reasoning=全文，brief=它自己写的一小段简报，无equity）
    * DEBRIEF=单笔复盘（一笔单子平仓满 24 小时后自动复盘，主人也可以在交易卡上提前点，reasoning=复盘全文，无equity）
    * PRESET=预案命中后平台代它执行的动作（没跑模型，reasoning=条件与执行结果，无equity）
    */
@@ -1302,6 +1302,8 @@ export interface AiTraderDecisionView {
   status: 'OK' | 'ERROR' | 'SKIPPED';
   equity: number | null;
   reasoning: string | null;
+  /** 仅 REVIEW 行：每日反思的简报，一小段白话；老的复盘行和没写出来的为 null */
+  brief: string | null;
   /** [{tool,args,status,result/rejected/error}...]；status=unknown 表示重发也没问到结果，可能已成交 */
   actionsJson: string | null;
   toolCalls: number;

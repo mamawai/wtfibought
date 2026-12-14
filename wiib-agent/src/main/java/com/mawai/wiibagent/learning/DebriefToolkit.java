@@ -23,13 +23,15 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 查历史用的两个工具：某一轮用过的工具和开场白（round_detail）、本局已了结的单子（trade_history）。
- * 只读，查的都是这个交易员当前这一局的。单笔复盘两个都挂，交易员唤醒只挂 trade_history
+ * 查历史用的三个工具：某一轮用过的工具和开场白（round_detail）、本局已了结的单子（trade_history）、每日反思的简报（daily_briefs）。
+ * 只读，查的都是这个交易员当前这一局的。单笔复盘挂前两个，每日反思只挂 round_detail，交易员唤醒挂 trade_history 和 daily_briefs
  */
 @Component
 @RequiredArgsConstructor
@@ -39,6 +41,9 @@ public class DebriefToolkit {
     static final int OVERVIEW_RESULT_CHARS = 300;
     /** 已了结单子的清单最多列几笔 */
     static final int LIST_LIMIT = 50;
+    /** 每日反思的简报：不说要几篇给几篇、最多给几篇 */
+    static final int BRIEFS_DEFAULT = 3;
+    static final int BRIEFS_MAX = 14;
     /** 能查过程的行：五种唤醒，加预案执行 */
     private static final List<String> ROUND_KINDS = Stream.concat(
             AiTraderDecision.WAKE_KINDS.stream(), Stream.of(AiTraderDecision.KIND_PRESET)).toList();
@@ -57,6 +62,59 @@ public class DebriefToolkit {
     /** 建循环时取一份绑着交易员和语言的历史单子挂上去，单笔复盘和交易员唤醒都用 */
     public TradeHistoryTool tradeHistoryFor(AiTrader trader, AgentLang lang) {
         return new TradeHistoryTool(this, trader, lang);
+    }
+
+    /** 建循环时取一份绑着交易员的每日反思简报挂上去，交易员唤醒用 */
+    public DailyBriefsTool dailyBriefsFor(AiTrader trader) {
+        return new DailyBriefsTool(this, trader);
+    }
+
+    /** 交易员在建循环时定下，不做成工具参数 */
+    @RequiredArgsConstructor
+    public static class DailyBriefsTool {
+
+        private final DebriefToolkit toolkit;
+        private final AiTrader trader;
+
+        // 描述在词表 tool.daily_briefs
+        @Tool(name = "daily_briefs")
+        public String dailyBriefs(
+                @ToolParam(required = false, description = "How many of the latest daily reviews to return; 3 when omitted, at most 14")
+                Integer days) {
+            return toolkit.dailyBriefs(trader, days);
+        }
+    }
+
+    /**
+     * 本局最近几篇每日反思的简报，新的在前：这篇是什么时候做的、看到哪个时刻为止、简报原文。
+     * 没写简报的那几篇不在里面；那批单子里有现在被主人标了不算数的，那篇也不在里面
+     */
+    String dailyBriefs(AiTrader t, Integer days) {
+        int n = days == null ? BRIEFS_DEFAULT : Math.clamp(days, 1, BRIEFS_MAX);
+        Set<Long> staleReviews = planMapper.selectList(new LambdaQueryWrapper<AiTraderPlan>()
+                        .select(AiTraderPlan::getReviewId)
+                        .eq(AiTraderPlan::getTraderId, t.getId())
+                        .eq(AiTraderPlan::getRoundNo, t.getRoundNo())
+                        .eq(AiTraderPlan::getStale, true)
+                        .isNotNull(AiTraderPlan::getReviewId))
+                .stream().map(AiTraderPlan::getReviewId).collect(Collectors.toSet());
+        ArrayNode arr = MAPPER.createArrayNode();
+        for (AiTraderDecision d : decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
+                .select(AiTraderDecision::getWakeTime, AiTraderDecision::getBrief)
+                .eq(AiTraderDecision::getTraderId, t.getId())
+                .eq(AiTraderDecision::getRoundNo, t.getRoundNo())
+                .eq(AiTraderDecision::getKind, AiTraderDecision.KIND_REVIEW)
+                .eq(AiTraderDecision::getStatus, AiTraderDecision.STATUS_OK)
+                .isNotNull(AiTraderDecision::getBrief)
+                .notIn(!staleReviews.isEmpty(), AiTraderDecision::getId, staleReviews)
+                .orderByDesc(AiTraderDecision::getWakeTime)
+                .last("LIMIT " + n))) {
+            arr.addObject()
+                    .put("reviewedAt", SGT.format(d.getWakeTime()))
+                    .put("coversUpTo", SGT.format(d.getWakeTime() - ReviewRunner.WINDOW_LAG_MS))
+                    .put("brief", d.getBrief());
+        }
+        return MAPPER.writeValueAsString(arr);
     }
 
     /** 交易员在建循环时定下，不做成工具参数 */

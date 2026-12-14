@@ -281,12 +281,13 @@ class PromptMarkParsingTest {
         t.setRoundNo(1);
         t.setMemory("【经验账本】\n#1 规律");
         ReviewMaterialAssembler.ReviewMaterial material = new ReviewMaterialAssembler.ReviewMaterial(
-                "stats", "plays", "ruler", "views", "cases", "market", "watches", "ledger", Map.of(), Map.of(), Map.of(), List.of(), List.of());
-        ReviewRunner review = new ReviewRunner(mock(ReviewMaterialAssembler.class), null, null,
-                prompts, mock(UserLangResolver.class), mock(ExperienceLedger.class), parser, null, null, null);
+                "stats", "plays", "ruler", "views", "cases", "shadows", "market", "watches", "ledger", Map.of(), Map.of(), Map.of(),
+                List.of(), List.of(), "", List.of());
+        ReviewRunner review = new ReviewRunner(mock(ReviewMaterialAssembler.class), null,
+                prompts, mock(UserLangResolver.class), mock(ExperienceLedger.class), parser, null, null, null, null, null);
 
         for (AgentLang lang : AgentLang.values()) {
-            assertThat(review.userPrompt(t, material, 0, 86_400_000L, 2 * 86_400_000L, lang).stripTrailing())
+            assertThat(String.join("", review.userParts(t, material, 0, 86_400_000L, 2 * 86_400_000L, lang)).stripTrailing())
                     .as("%s 复盘用户消息", lang.code())
                     .endsWith(prompts.get(lang, "reviewer.label.outputLanguage"));
         }

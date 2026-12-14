@@ -779,6 +779,7 @@ CREATE TABLE IF NOT EXISTS ai_trader_decision (
     latency_ms      INT,
     error           TEXT,
     memory_after    TEXT,
+    brief           TEXT,
     trace_json      TEXT,
     position_id     BIGINT,
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -792,6 +793,7 @@ COMMENT ON COLUMN ai_trader_decision.status IS 'OK/ERROR/SKIPPED（信号迟到�
 COMMENT ON COLUMN ai_trader_decision.kind IS 'TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒（wake_time=触发时刻非边界） MANUAL=主人手动唤醒（对话轨wake_trader，回路同例行） EVENT=持仓事件唤醒（sim止损/强平/限价成交当场叫醒，止盈不叫） WATCH=模型自己布的盯盘条件命中（ai_trader_watch） DRAWDOWN=权益回落警报唤醒（权益从参照点回落到主人设的比例，提前跑一轮整盘的） REVIEW=统一复盘（每天一篇，reasoning=复盘全文，无equity） DEBRIEF=单笔复盘（一笔单子平仓满24小时后复盘一次，reasoning=复盘全文，position_id=对应仓位，无equity） PRESET=预案命中后代码执行动作（没跑模型，reasoning=条件与执行结果，无equity）';
 COMMENT ON COLUMN ai_trader_decision.symbol IS '这一轮只处理的那个币（单币轮：盯盘命中/波动警报/限价成交/止损或强平叫醒的）；看整盘的一轮、复盘行、预案行为NULL。各币"自上次唤醒以来"的走势窗口按它算：从最近一条管着这个币的成功唤醒行起';
 COMMENT ON COLUMN ai_trader_decision.memory_after IS '仅REVIEW行：本期学习完的记忆快照存档（学习演进史,append-only）；ai_trader.memory是滚动覆盖的生效版本,历史版本只在这里';
+COMMENT ON COLUMN ai_trader_decision.brief IS '仅REVIEW行：这篇每日反思的简报，模型写的一小段白话；trader用daily_briefs工具读得到。没写为NULL';
 COMMENT ON COLUMN ai_trader_decision.equity IS '本轮动作落地后的账户权益USDT';
 COMMENT ON COLUMN ai_trader_decision.model_calls IS '本轮模型调用次数：ReAct是循环，一次唤醒会调很多次（上限见ModelCallLimiter）';
 COMMENT ON COLUMN ai_trader_decision.total_tokens IS '本轮全部模型调用的token合计；NULL=上游端点没返回usage（BYOK网关各不相同），不是0';
@@ -925,6 +927,7 @@ CREATE TABLE IF NOT EXISTS ai_trader_shadow (
     target_price NUMERIC(20,8) NOT NULL,
     why_not      TEXT NOT NULL,
     ledger_ref   BIGINT,
+    review_id    BIGINT,
     placed_at    BIGINT NOT NULL,
     expires_at   BIGINT NOT NULL,
     status       VARCHAR(8) NOT NULL DEFAULT 'OPEN',
@@ -942,6 +945,7 @@ COMMENT ON COLUMN ai_trader_shadow.limit_price IS '限价入场价；没填为NU
 COMMENT ON COLUMN ai_trader_shadow.entry_price IS '入场参照价：限价，或记下那一刻的标记价；R按它到止损的距离算';
 COMMENT ON COLUMN ai_trader_shadow.why_not IS '它写的为什么不真做';
 COMMENT ON COLUMN ai_trader_shadow.ledger_ref IS '它填的和经验账本哪一条有关（ai_trader_experience.id）；没填为NULL';
+COMMENT ON COLUMN ai_trader_shadow.review_id IS '进了哪一篇每日反思（ai_trader_decision的REVIEW行id）；NULL=还没进。进过的才算进账本里"拦下几张"的数';
 COMMENT ON COLUMN ai_trader_shadow.placed_at IS '记下的时刻ms';
 COMMENT ON COLUMN ai_trader_shadow.expires_at IS '到期时刻ms：记下满24小时';
 COMMENT ON COLUMN ai_trader_shadow.status IS '状态：OPEN还没出结果/SETTLED出了结果/UNFILLED到期时限价一直没成交/NO_DATA到期时5m K线还不全、算不出；后两种没有R，不计入任何合计';
@@ -967,6 +971,7 @@ CREATE TABLE IF NOT EXISTS ai_trader_experience (
     cited_hold      INT NOT NULL DEFAULT 0,
     status          VARCHAR(12) NOT NULL DEFAULT 'ACTIVE',
     segment_no      INT NOT NULL DEFAULT 0,
+    segment_review_id BIGINT,
     idle_reviews    INT NOT NULL DEFAULT 0,
     pinned          BOOLEAN NOT NULL DEFAULT FALSE,
     source_id       BIGINT,
@@ -986,6 +991,7 @@ COMMENT ON COLUMN ai_trader_experience.slot IS '格子：ENTRY入场条件/RISK�
 COMMENT ON COLUMN ai_trader_experience.direction IS 'OPPORTUNITY机会型(某条件下该做)/RESTRICTION限制型(某条件下不做)/EXECUTION执行型(怎么做)；限制型能否作观望理由看ai_trader.learned_restriction_hold';
 COMMENT ON COLUMN ai_trader_experience.status IS 'ACTIVE现役（注入trader） RETIRED退役（不注入，复盘可见退役名单，主人可复活）';
 COMMENT ON COLUMN ai_trader_experience.segment_no IS '当前段，从0起：转正、降级各加一，转正降级只看当前段的名下单子';
+COMMENT ON COLUMN ai_trader_experience.segment_review_id IS '当前段从这篇复盘之后算起（ai_trader_decision的REVIEW行id）：转正、降级时记下；NULL=从头算。按影子单判自动退回时只数这之后进反思的';
 COMMENT ON COLUMN ai_trader_experience.idle_reviews IS '连续几篇复盘没有新单子记进名下/守/破，满10篇代码退役；本期没有已了结单子的复盘不数；钉住的、已转正的限制型不加一，有新单子照样清零';
 COMMENT ON COLUMN ai_trader_experience.pinned IS '主人钉住：不自动降级、不自动退役，复盘删不掉';
 COMMENT ON COLUMN ai_trader_experience.source_id IS '来源条目id：复盘新增时写的「来源 #编号」；开新局带入时是上一局的条目';

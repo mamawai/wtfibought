@@ -19,7 +19,9 @@ import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
+import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -44,6 +46,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -92,8 +95,10 @@ class ReviewLoopTest {
     private final AiTraderExperienceTradeMapper tradeMapper = mock(AiTraderExperienceTradeMapper.class);
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
+    /** 这一局的影子单；不设就是一张都没有 */
+    private final TraderShadowStore shadowStore = mock(TraderShadowStore.class);
     private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper,
-            mock(AiTraderExperienceGroupMapper.class), traderMapper, planStore, prompts);
+            mock(AiTraderExperienceGroupMapper.class), traderMapper, planStore, shadowStore, prompts);
 
     private final PlayStatsAssembler playStats =
             new PlayStatsAssembler(simTradeClient, planMapper, prompts, new CaseFileBuilder(historyStore));
@@ -107,9 +112,13 @@ class ReviewLoopTest {
                     new CaseFileBuilder(historyStore), new CaseFileRenderer(prompts), ledger, playStats,
                     watchStore, new DecisionText(prompts), new ExperienceOpParser(prompts),
                     mock(TradeRecordService.class), new WatchRounds(decisionMapper),
-                    new Ruler(playStats, watchStore, planStore, new WatchRounds(decisionMapper), prompts, views), views),
-            modelFactory, decisionMapper, prompts, langResolver, ledger, new ExperienceOpParser(prompts), planStore,
-            new BoundedRuns(), mock(AgyRunner.class));
+                    new Ruler(playStats, watchStore, planStore, new WatchRounds(decisionMapper), prompts, views), views,
+                    shadowStore),
+            decisionMapper, prompts, langResolver, ledger, new ExperienceOpParser(prompts), planStore, shadowStore,
+            new DebriefToolkit(decisionMapper, planMapper, simTradeClient, new CaseFileBuilder(historyStore),
+                    new CaseFileRenderer(prompts)),
+            new LocalizedToolCallbacks(prompts),
+            new ReviewSession(modelFactory, prompts, new BoundedRuns(), mock(AgyRunner.class)));
 
     {
         when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
@@ -253,6 +262,8 @@ class ReviewLoopTest {
         when(tradeMapper.selectList(any())).thenAnswer(inv -> new ArrayList<>(trades));
 
         ChatModel model = mock(ChatModel.class);
+        // 会话带工具，options 得是能挂工具的那种
+        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
         when(model.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(new Generation(
                 new AssistantMessage("""
                         【本期复盘】

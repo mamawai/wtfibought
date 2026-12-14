@@ -77,8 +77,11 @@ public class AiTraderShadow {
     /** 结果几 R：出入场价差扣掉手续费，除以入场参照价到止损的距离 */
     private BigDecimal r;
 
-    /** 出结果的时刻 ms：碰到止损或目标那根 5m 的收盘，或到期时刻 */
+    /** 出结果的时刻 ms：碰到止损或目标那根 5m 的收盘，或到期时刻（没成交、算不出的也记到期时刻） */
     private Long settledAt;
+
+    /** 进了哪一篇每日反思（REVIEW 行 id）；null=还没进 */
+    private Long reviewId;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

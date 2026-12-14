@@ -9,10 +9,12 @@ import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderExperienceTrade;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,8 +81,10 @@ class ExperienceLedgerTest {
     private final AiTraderExperienceGroupMapper groupMapper = mock(AiTraderExperienceGroupMapper.class);
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
+    /** 进过每日反思的影子单；不设就是一张都没有 */
+    private final TraderShadowStore shadowStore = mock(TraderShadowStore.class);
     private final ExperienceLedger ledger = new ExperienceLedger(expMapper, tradeMapper, groupMapper, traderMapper, planStore,
-            new PromptCatalog());
+            shadowStore, new PromptCatalog());
 
     // ==================== 归类 ====================
 
@@ -562,6 +566,53 @@ class ExperienceLedgerTest {
     }
 
     /**
+     * 按影子单退回：转正的限制型，这一段拦下的影子单满 5 张、来自 3 个不同的日子、要是都做了合计是赚的，退回假设，从这篇之后另起一段。
+     * 这一段违反它的真单合计是亏的、钉住的、够数的影子单都是上一段的，都不退
+     */
+    @Test
+    void restrictionRuleGoesBackWhenTheShadowOrdersItHeldBackWouldHaveWon() {
+        AiTraderExperience returned = exp(1L, KIND_RULE, DIR_RESTRICTION, "BREAKOUT");
+        AiTraderExperience tradesAgree = exp(2L, KIND_RULE, DIR_RESTRICTION, "BREAKOUT");
+        AiTraderExperience pinned = exp(3L, KIND_RULE, DIR_RESTRICTION, null);
+        pinned.setPinned(true);
+        AiTraderExperience earlierSegment = exp(4L, KIND_RULE, DIR_RESTRICTION, null);
+        earlierSegment.setSegmentReviewId(90L);
+        when(expMapper.selectList(any())).thenReturn(List.of(returned, tradesAgree, pinned, earlierSegment));
+        // #2 这一段违反它的两笔真单是亏的：真单的证据优先
+        when(tradeMapper.selectList(any())).thenReturn(underRows(2L, 0, new int[]{10, 11}, "-30.00", "-5.00"));
+        List<AiTraderShadow> shadows = new ArrayList<>();
+        for (long ref = 1; ref <= 4; ref++) {
+            // 每条 5 张，三个日子，合计 +3.20R；都是 80 号那篇记上的
+            int[] days = {10, 10, 11, 12, 12};
+            String[] rs = {"-1.02", "1.40", "0.90", "-0.18", "2.10"};
+            for (int i = 0; i < rs.length; i++) {
+                shadows.add(shadow(ref, "SHORT", rs[i], days[i], 80L));
+            }
+        }
+        when(shadowStore.reviewed(7L, 1)).thenReturn(shadows);
+
+        List<ExperienceLedger.Change> changes = ledger.settleShadows(7L, 1, 100L, AgentLang.ZH);
+
+        assertThat(changes).extracting(ExperienceLedger.Change::kind, ExperienceLedger.Change::ref)
+                .containsExactly(tuple(ExperienceLedger.ChangeKind.RETURNED, "#1"));
+        assertThat(changes.getFirst().blocked()).isEqualTo(new ExperienceLedger.Blocked(5, new BigDecimal("3.20"), 3));
+        assertThat(returned.getKind()).isEqualTo(KIND_HYPOTHESIS);
+        assertThat(returned.getSegmentReviewId()).isEqualTo(100L);
+        assertThat(List.of(tradesAgree, pinned, earlierSegment)).allMatch(e -> KIND_RULE.equals(e.getKind()));
+    }
+
+    /** 一张进过每日反思、出了结果的影子单：填的条目编号（没填为 null）、方向、几 R、记下那天、进的哪一篇 */
+    private static AiTraderShadow shadow(Long ref, String side, String r, int day, long reviewId) {
+        AiTraderShadow s = new AiTraderShadow();
+        s.setLedgerRef(ref);
+        s.setSide(side);
+        s.setR(new BigDecimal(r));
+        s.setPlacedAt(ROUND + day * 86_400_000L);
+        s.setReviewId(reviewId);
+        return s;
+    }
+
+    /**
      * 转正、降级只判本篇有新单子记进名下的：数字够了但这篇没有新单子的不转也不降，只有引用不符的也不算；
      * 本篇新建的不转，哪怕新增行带的单子已经够数
      */
@@ -951,6 +1002,32 @@ class ExperienceLedgerTest {
                 #3 执行缺口 ｜ 止损不小于 0.75 个 1h ATR ｜ 碰到 3 次，做到 1 次；守的单子 1 笔合计 +1.00 USDT，破的单子 2 笔合计 -3.00 USDT
                 """);
         assertThat(ledger.isRendered("【已验证纪律】\n1. 旧记忆")).isFalse();
+    }
+
+    /**
+     * 进过每日反思的影子单：填了哪一条的编号，那一行后面多半句，几张、要是都做了合计几 R——限制型说"拦下"，别的只说填了它；
+     * 末尾一行是全部影子单按方向的合计，没填编号的也算进去
+     */
+    @Test
+    void renderAddsTheShadowOrdersFiledUnderAnEntryAndTheTotalsByDirection() {
+        AiTraderExperience follow = exp(1L, KIND_RULE, DIR_OPPORTUNITY, "BREAKOUT");
+        follow.setText("破位后挂限价等反抽");
+        AiTraderExperience restrict = exp(2L, KIND_RULE, DIR_RESTRICTION, "BREAKOUT");
+        restrict.setText("破位后不市价追");
+        when(expMapper.selectList(any())).thenReturn(List.of(follow, restrict));
+        when(tradeMapper.selectList(any())).thenReturn(List.of(
+                row(1L, 11L, MARK_UNDER, "30.00", 10, 0), row(2L, 21L, MARK_UNDER, "-20.00", 10, 0)));
+        when(shadowStore.reviewed(7L, 1)).thenReturn(List.of(
+                shadow(2L, "SHORT", "-1.02", 10, 80L), shadow(2L, "SHORT", "0.50", 11, 81L),
+                shadow(1L, "LONG", "0.80", 11, 81L), shadow(null, "LONG", "1.30", 11, 81L)));
+
+        assertThat(ledger.render(7L, 1, AgentLang.ZH)).isEqualTo("""
+                【经验账本】
+                〔BREAKOUT〕
+                #1 规律·机会型 ｜ 破位后挂限价等反抽 ｜ 照做 1 笔，赚 1 亏 0，合计 +30.00 USDT；记影子单时填了它的 1 张，要是都做了合计 +0.80R
+                #2 规律·限制型 ｜ 破位后不市价追 ｜ 违反 1 笔，赚 0 亏 1，合计 -20.00 USDT；拦下 2 张影子单，要是都做了合计 -0.52R
+                没做的单子（影子单，本局累计）：做多 2 张，要是都做了合计 +2.10R；做空 2 张，合计 -0.52R
+                """);
     }
 
     /** 一条都看不到（只有假设、破了 1 次的执行缺口、同一轮开的两笔都破的执行缺口、发现）：整段为 null */

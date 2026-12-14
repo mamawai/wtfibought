@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.trader.trade;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
@@ -136,6 +137,25 @@ public class TraderShadowStore {
                 .orderByDesc(AiTraderShadow::getId));
         all.stream().filter(s -> AiTraderShadow.STATUS_OPEN.equals(s.getStatus())).forEach(this::settle);
         return all;
+    }
+
+    /** 本局进过每日反思、出了结果的影子单：账本里"拦下几张"和按方向的合计数的就是这些 */
+    public List<AiTraderShadow> reviewed(long traderId, int roundNo) {
+        return mapper.selectList(new LambdaQueryWrapper<AiTraderShadow>()
+                .eq(AiTraderShadow::getTraderId, traderId)
+                .eq(AiTraderShadow::getRoundNo, roundNo)
+                .eq(AiTraderShadow::getStatus, AiTraderShadow.STATUS_SETTLED)
+                .isNotNull(AiTraderShadow::getReviewId)
+                .orderByAsc(AiTraderShadow::getId));
+    }
+
+    /** 这几张记上进了哪一篇每日反思 */
+    public void markReviewed(List<Long> ids, long reviewId) {
+        if (!ids.isEmpty()) {
+            mapper.update(null, new LambdaUpdateWrapper<AiTraderShadow>()
+                    .in(AiTraderShadow::getId, ids)
+                    .set(AiTraderShadow::getReviewId, reviewId));
+        }
     }
 
     /** 保留窗口外的过期轮次整局清除 */

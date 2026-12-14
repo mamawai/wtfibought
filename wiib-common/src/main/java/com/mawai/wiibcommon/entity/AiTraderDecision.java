@@ -99,6 +99,9 @@ public class AiTraderDecision {
      */
     private String memoryAfter;
 
+    /** 仅 REVIEW 行：这篇每日反思的简报，模型写的一小段白话；trader 用 daily_briefs 工具读得到。没写为 null */
+    private String brief;
+
     /** 仅 DEBRIEF 行：这篇单笔复盘对应的 sim 仓位 id */
     private Long positionId;
 

@@ -42,6 +42,9 @@ export function DecisionCard({ d, mine, highlight, trade }: {
   const isDebrief = d.kind === 'DEBRIEF';
   // 两种复盘：空心圆点，正文直接铺开
   const isReview = d.kind === 'REVIEW' || isDebrief;
+  // 每日反思写了简报的：默认只铺简报，全文点开看
+  const brief = d.kind === 'REVIEW' ? d.brief : null;
+  const [fullOpen, setFullOpen] = useState(false);
   const actions = useMemo(() => parseActions(d.actionsJson), [d.actionsJson]);
   const dataCalls = actions.filter(a => !TRADE_TOOL_SET.has(a.tool));
   const trades = actions.filter(a => TRADE_TOOL_SET.has(a.tool));
@@ -56,8 +59,8 @@ export function DecisionCard({ d, mine, highlight, trade }: {
     d.modelCalls != null && `${d.totalTokens == null ? '—' : fmtTokens(d.totalTokens)} tok`,
     d.cachedTokens != null && t('detail.cachedTokens', { n: fmtTokens(d.cachedTokens) }),
     d.latencyMs != null && `${(d.latencyMs / 1000).toFixed(1)}s`,
-    // 统一复盘无工具（单次调用）不显示"0次工具"占位；预案那一行不是模型调的工具，也不显示
-    d.kind !== 'REVIEW' && d.kind !== 'PRESET' && t('detail.toolCalls', { count: d.toolCalls }),
+    // 每日反思没查过哪一轮就不显示"0次工具"占位；预案那一行不是模型调的工具，也不显示
+    d.kind !== 'PRESET' && (d.kind !== 'REVIEW' || d.toolCalls > 0) && t('detail.toolCalls', { count: d.toolCalls }),
     d.modelCalls != null && t('detail.modelCalls', { count: d.modelCalls }),
   ].filter(Boolean).join(' · ');
 
@@ -146,10 +149,20 @@ export function DecisionCard({ d, mine, highlight, trade }: {
       {isReview
         ? (
           <>
-            {d.reasoning && <div className="rvb"><Markdown content={d.reasoning} /></div>}
-            {/* 落了轨迹的主人可以看过程：单笔复盘查了什么，统一复盘收到了什么素材 */}
-            {mine && d.hasTrace && (
-              <button type="button" className="linkb" aria-expanded={traceOpen} onClick={toggleTrace}>{t('live.process')}</button>
+            {brief && <div className="rvb"><Markdown content={brief} /></div>}
+            {d.reasoning && (!brief || fullOpen) && <div className="rvb"><Markdown content={d.reasoning} /></div>}
+            {(brief || (mine && d.hasTrace)) && (
+              <div className="lk">
+                {brief && (
+                  <button type="button" className="linkb" aria-expanded={fullOpen} onClick={() => setFullOpen(o => !o)}>
+                    {fullOpen ? t('common:collapse') : t('detail.expandFull')}
+                  </button>
+                )}
+                {/* 落了轨迹的主人可以看过程：复盘收到了什么素材、查了什么 */}
+                {mine && d.hasTrace && (
+                  <button type="button" className="linkb" aria-expanded={traceOpen} onClick={toggleTrace}>{t('live.process')}</button>
+                )}
+              </div>
             )}
           </>
         )

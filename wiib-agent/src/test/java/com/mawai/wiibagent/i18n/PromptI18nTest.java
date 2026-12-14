@@ -28,6 +28,7 @@ import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -710,7 +711,8 @@ class PromptI18nTest {
         return new ReviewMaterialAssembler(decisionMapper, planMapper, sim, prompts, caseFiles, new CaseFileRenderer(prompts),
                 ledger, playStats, watchStore, new DecisionText(prompts),
                 new ExperienceOpParser(prompts), mock(TradeRecordService.class), watchRounds,
-                new Ruler(playStats, watchStore, mock(TraderPlanStore.class), watchRounds, prompts, views), views)
+                new Ruler(playStats, watchStore, mock(TraderPlanStore.class), watchRounds, prompts, views), views,
+                mock(TraderShadowStore.class))
                 .assemble(t, FROM, TO, AgentLang.EN);
     }
 

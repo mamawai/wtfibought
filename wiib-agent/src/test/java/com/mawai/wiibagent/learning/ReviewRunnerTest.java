@@ -13,7 +13,12 @@ import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.SseChatModel;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.TraderModelFactory;
+import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
+import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
+import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
@@ -33,6 +38,8 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -81,6 +88,7 @@ class ReviewRunnerTest {
     private final ExperienceLedger ledger = mock(ExperienceLedger.class);
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
+    private final TraderShadowStore shadowStore = mock(TraderShadowStore.class);
 
     /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
     private final FakeAgy agy = new FakeAgy();
@@ -88,8 +96,11 @@ class ReviewRunnerTest {
 
     /** 同一套依赖建一个 runner，只有 agy 是谁不一样：假的，或者真跑时真的 */
     private ReviewRunner runnerOn(AgyRunner agyRunner) {
-        return new ReviewRunner(assembler, modelFactory, decisionMapper, prompts, langResolver, ledger,
-                new ExperienceOpParser(prompts), planStore, new BoundedRuns(), agyRunner);
+        return new ReviewRunner(assembler, decisionMapper, prompts, langResolver, ledger,
+                new ExperienceOpParser(prompts), planStore, shadowStore,
+                new DebriefToolkit(decisionMapper, mock(AiTraderPlanMapper.class), mock(SimTradeClient.class),
+                        new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
+                new LocalizedToolCallbacks(prompts), new ReviewSession(modelFactory, prompts, new BoundedRuns(), agyRunner));
     }
 
     /** 单笔复盘写的归类：42 号在 #1 名下 */
@@ -141,16 +152,29 @@ class ReviewRunnerTest {
                         "————— 本局论点战绩 —————\nPULLBACK：6笔 4胜2负 盈亏合计+7946 USDT\n",
                         "【尺子】（代码按本局配上计划的已平仓位 6 笔量的）\n",
                         "【看法对账】（代码按复盘窗口里写下的看法 3 条对的账）\n",
-                        "【本批单子】\nPULLBACK（2 笔，1 胜，净 -300）\n- [42] BTCUSDT LONG …\n",
+                        casesBlock,
+                        "【影子单】\n[S7] 12-11 16:05 记 ｜ ZECUSDT SHORT …\n",
                         "【本期行情】\n- BTCUSDT 81144 → 86579，低到高 8.1%\n",
-                        "【盯盘布防】\n- 期间布防 0 条（—）；命中 0 条；复盘时仍在盯 0 条\n",
+                        watchBlock,
                         "【经验账本】（现役 1 条）\n#1 规律 风险限制 执行型 PULLBACK ｜ 止损不小于 1 个 1h ATR ｜ 名下 5 笔 ｜ 证据 x\n",
                         trades, trades.isEmpty() ? Map.of() : Map.of(42L, CLASSIFIES), gaps, ACTIVE,
-                        trades.isEmpty() ? List.of() : List.of(101L)));
+                        trades.isEmpty() ? List.of() : List.of(101L),
+                        grid, shadowIds));
     }
+
+    /** 这一期有影子单时的四格表那一行 */
+    private static final String GRID = "做了赚的 0 笔 ｜ 做了亏的 1 笔 ｜ 没做、要是做了是赚的 0 张 ｜ 没做、要是做了是亏的 1 张，合计 -1.02R";
+    /** 素材里这一期的影子单：默认没有；要有的用例在 stubMaterial 之前设 */
+    private String grid = "";
+    private List<Long> shadowIds = List.of();
+    /** 素材里最长的两块：默认很短；要测分段的用例在 stubMaterial 之前换成长的 */
+    private String casesBlock = "【本批单子】\nPULLBACK（2 笔，1 胜，净 -300）\n- [42] BTCUSDT LONG …\n";
+    private String watchBlock = "【盯盘布防】\n- 期间布防 0 条（—）；命中 0 条；复盘时仍在盯 0 条\n";
 
     private ChatModel modelReturning(String... texts) {
         ChatModel model = mock(ChatModel.class);
+        // 会话带工具，options 得是能挂工具的那种
+        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
         var stub = when(model.call(any(Prompt.class)));
         for (String text : texts) {
             stub = stub.thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(text))),
@@ -165,7 +189,9 @@ class ReviewRunnerTest {
             战绩：起始权益 10000.00 → 期末权益 9800.00，期间收益率 -2.00%
             分组：回踩 1h EMA20 进场 ｜ 42
             分析：赢的那笔是限价等回踩，亏的那笔是市价追
-            机会：没错过
+            错过：本期没有留下记录的错过
+            【简报】
+            这两天只开了一笔 BTC 多单，市价追进去被止损打掉。
             【经验更新】
             #9 名下 42 ｜ 止损放在 1.2 个 ATR
             新增 PULLBACK 入场条件 机会型 ｜ 回踩 1h EMA20 不破 → 挂限价多 ｜ ETH 09:32、SOL 23:33""";
@@ -205,6 +231,8 @@ class ReviewRunnerTest {
         assertThat(d.getIntervalCode()).isEqualTo("1d");
         // 正文 + 更新表整篇存进 REVIEW 行，公开上时间线
         assertThat(d.getReasoning()).contains("分析：").contains("新增 PULLBACK");
+        // 简报另存一列：【简报】到【经验更新】之间那一段
+        assertThat(d.getBrief()).isEqualTo("这两天只开了一笔 BTC 多单，市价追进去被止损打掉。");
         assertThat(d.getEquity()).isNull();
         assertThat(d.getError()).isNull();
         assertThat(d.getModelCalls()).isEqualTo(1);
@@ -268,20 +296,28 @@ class ReviewRunnerTest {
                 new ExperienceLedger.Classify(9L, List.of(new ExperienceLedger.Mark(MARK_UNDER, 42L))));
     }
 
-    /** 转正、降级、退役追加在复盘正文末尾，一行一条 */
+    /** 这一期有影子单：落账后给它们记上这篇的编号；四格表和转正、降级、退役、按影子单退回追加在复盘正文末尾，一行一条 */
     @Test
     void settledChangesAreListedAtTheEndOfTheReviewText() {
+        grid = GRID;
+        shadowIds = List.of(7L);
         stubMaterial();
         ChatModel model = modelReturning(OUTPUT);
         when(modelFactory.modelFor(any())).thenReturn(model);
         ExperienceLedger.Tally tally = new ExperienceLedger.Tally(6, 4, 2, new BigDecimal("40.00"), 4,
                 5, new BigDecimal("31.00"), 3, 0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0);
         when(ledger.settle(anyLong(), anyInt(), anyLong(), anyBoolean(), any())).thenReturn(List.of(
-                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.PROMOTED, "#5", "破位后挂限价等反抽", tally),
-                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.RETIRED, "类6", "量比大于 2 才追", tally)));
+                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.PROMOTED, "#5", "破位后挂限价等反抽", tally, null),
+                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.RETIRED, "类6", "量比大于 2 才追", tally, null)));
+        // 按影子单退回的排在后面
+        when(ledger.settleShadows(anyLong(), anyInt(), anyLong(), any())).thenReturn(List.of(
+                new ExperienceLedger.Change(ExperienceLedger.ChangeKind.RETURNED, "#8", "震荡里不追空", tally,
+                        new ExperienceLedger.Blocked(6, new BigDecimal("3.20"), 4))));
 
         runner.review(trader(), BOUNDARY);
 
+        // 这一期的影子单记上了这篇的编号
+        verify(shadowStore).markReviewed(List.of(7L), 900L);
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTraderDecision>> up = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
         // 先是账本快照那次，追加段排在最后
@@ -290,10 +326,13 @@ class ReviewRunnerTest {
         assertThat(up.getAllValues().getLast().getSqlSet()).contains("reasoning");
         assertThat(up.getAllValues().getLast().getParamNameValuePairs().values()).anySatisfy(v -> assertThat(v.toString())
                 .contains("分析：")
-                .endsWith("""
+                .endsWith("【四格表】代码算的：\n" + GRID + """
+
+
                         【代码记账】下面这些是代码按名下单子的账做的：
                         - #5 转为规律（当前段名下 5 笔，3 个平仓日，合计 +31.00）：破位后挂限价等反抽
-                        - 类6 退役（连续 10 篇复盘名下没有新单子）：量比大于 2 才追"""));
+                        - 类6 退役（连续 10 篇复盘名下没有新单子）：量比大于 2 才追
+                        - #8 退回假设（转正以来拦下影子单 6 张，来自 4 个日子，要是都做了合计 +3.20R）：震荡里不追空"""));
     }
 
     @Test
@@ -449,6 +488,7 @@ class ReviewRunnerTest {
     void timeoutWritesErrorRow() {
         stubMaterial();
         ChatModel slow = mock(ChatModel.class);
+        when(slow.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
         when(slow.call(any(Prompt.class))).thenAnswer(inv -> {
             Thread.sleep(3_000);
             return new ChatResponse(List.of(new Generation(new AssistantMessage("迟到的复盘"))));
@@ -477,9 +517,9 @@ class ReviewRunnerTest {
         return t;
     }
 
-    /** 不建 BYOK 模型；系统提示词原样、不带任何工具、不接 MCP；产出照旧解析落账，行上有用量和轨迹 */
+    /** 不建 BYOK 模型；系统提示词后面接一句工具名的交代，经 MCP 只给 round_detail 一个工具，agy 自带的工具一个不给；产出照旧解析落账，行上有用量和轨迹 */
     @Test
-    void agy跑的统一复盘_不带工具_产出照旧解析落账() {
+    void agy跑的每日反思_只带查过去某一轮的工具_产出照旧解析落账() {
         stubMaterial();
         agy.turn(t -> t.reply(OUTPUT));
 
@@ -487,12 +527,13 @@ class ReviewRunnerTest {
 
         verify(modelFactory, never()).modelFor(any());
         AgyLaunch launch = agy.launch();
+        String system = prompts.get(AgentLang.ZH, "reviewer.system") + "\n\n" + prompts.get(AgentLang.ZH, "agy.toolNote");
         assertThat(launch.model()).isEqualTo("gemini-4-neon-high");
         assertThat(launch.workspace().toString().replace('\\', '/')).endsWith("t7/review");
-        assertThat(launch.systemPrompt()).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.system"));
-        assertThat(launch.run()).isNull();
+        assertThat(launch.systemPrompt()).isEqualTo(system);
+        assertThat(launch.run().toolDefinitions()).extracting(ToolDefinition::name).containsExactly("round_detail");
         assertThat(launch.builtinTools()).isEmpty();
-        assertThat(agy.stdin()).singleElement().asString().contains("【本批单子】").contains("【经验账本】");
+        assertThat(agy.stdin()).singleElement().asString().contains("【本批单子】").contains("【影子单】").contains("【经验账本】");
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
         AiTraderDecision d = dec.getValue();
@@ -501,12 +542,38 @@ class ReviewRunnerTest {
         assertThat(d.getModelCalls()).isEqualTo(1);
         assertThat(d.getPromptTokens()).isEqualTo(FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS);
         JsonNode trace = MAPPER.readTree(d.getTraceJson());
-        assertThat(trace.path("prompt").path("system").asString()).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.system"));
+        assertThat(trace.path("prompt").path("system").asString()).isEqualTo(system);
         assertThat(trace.path("calls").size()).isEqualTo(1);
         assertThat(trace.path("calls").get(0).path("text").asString()).isEqualTo(OUTPUT);
         verify(ledger).apply(eq(7L), eq(1), eq(900L), any(), eq(AgentLang.ZH), eq(TRADES));
         verify(planStore).markReviewed(List.of(101L), 900L);
         verify(ledger).writeMemory(any(), eq(AgentLang.ZH));
+    }
+
+    /**
+     * 素材一条消息装不下（一条上限 16 万字节）：只在整块之间分，分两条先后发；
+     * 前一条末尾交代后面还有，它答一句"收到"再发下一条，最后一条发完才开始写
+     */
+    @Test
+    void agy跑的每日反思_素材太长按整块分几条发() {
+        // 两块各 9 万字节上下，合起来一条装不下
+        casesBlock = "【本批单子】\n" + "单".repeat(30_000) + "\n";
+        watchBlock = "【盯盘布防】\n" + "盯".repeat(30_000) + "\n";
+        stubMaterial();
+        agy.turn(t -> t.reply("收到"));
+        agy.turn(t -> t.reply(OUTPUT));
+
+        runner.review(agyTrader("gemini-4-neon-high"), BOUNDARY);
+
+        String more = "\n" + prompts.get(AgentLang.ZH, "agy.moreToCome", Map.of("no", 1, "total", 2));
+        assertThat(agy.stdin()).hasSize(2);
+        assertThat(agy.stdin().get(0)).contains("【战绩表】").contains(casesBlock)
+                .endsWith("【本期行情】\n- BTCUSDT 81144 → 86579，低到高 8.1%\n\n" + more);
+        assertThat(agy.stdin().get(1)).startsWith(watchBlock).contains("【经验账本】").endsWith("输出语言：中文。");
+        ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
+        verify(decisionMapper).insert(dec.capture());
+        assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(dec.getValue().getReasoning()).contains("分析：").contains("新增 PULLBACK");
     }
 
     /** agy 没跑成：ERROR 行写它那边的原因，账本不动，本批单子下次还在 */
@@ -547,12 +614,13 @@ class ReviewRunnerTest {
                         - [43] BTCUSDT LONG 10x：12-02 09:20 限价 101500 成交，止损 100600（最近摆动低点 100640 下方一点），10:05 止损触发，净 -10.4。
                           重放：止损放宽 0.5 倍（100150）会活下来，24 小时后在 102900。单笔复盘：被洗掉，问题在止损贴着摆动低点。归类：#75 名下
                         """,
+                "【影子单】\n这一期没有影子单\n",
                 "【本期行情】\n- BTCUSDT 99800 → 102900，低到高 4.3%\n",
                 "【盯盘布防】\n- 期间布防 0 条（—）；命中 0 条；复盘时仍在盯 0 条\n",
                 "【经验账本】（现役 1 条）\n#75 规律 入场条件 机会型 PULLBACK ｜ 1h 上行趋势里回踩 20 均线 → 挂限价多 ｜ 名下 6 笔 ｜ 证据 x\n",
                 Map.of(42L, new ExperienceLedger.PeriodTrade(new BigDecimal("-10.40"), LocalDate.of(2026, 12, 1), null, null),
                         43L, new ExperienceLedger.PeriodTrade(new BigDecimal("-10.40"), LocalDate.of(2026, 12, 2), null, null)),
-                Map.of(), Map.of(), List.of(active(75L, AiTraderExperience.KIND_RULE)), List.of(101L, 102L)));
+                Map.of(), Map.of(), List.of(active(75L, AiTraderExperience.KIND_RULE)), List.of(101L, 102L), "", List.of()));
         try (RealAgy real = new RealAgy(workspaces)) {
             runnerOn(real.runner()).review(agyTrader("gemini-4-hydrogen-low"), BOUNDARY);
 

@@ -2,17 +2,15 @@ package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibagent.agy.AgyFailure;
-import com.mawai.wiibagent.agy.AgyRunner;
+import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
-import com.mawai.wiibagent.llm.LlmClient;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
-import com.mawai.wiibagent.llm.UsageTrackingChatModel;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.toolkit.SGT;
-import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.wakeup.WakeIntervals;
 import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -20,11 +18,8 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,17 +27,18 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 /**
- * 统一复盘回路：代码备料（战绩 / 论点战绩 / 本批单子的事实表和单笔复盘正文 / 行情 / 布防 / 账本）
- * → 一次模型调用写跨单子的分析 + 经验更新表（新增、发现、删除；主人的 trader 配了 agy 的，这一次交给 agy 跑，不带工具）
+ * 每日反思（统一复盘）回路：代码备料（战绩 / 论点战绩 / 本批单子的事实表和单笔复盘正文 / 这一期的影子单 / 行情 / 布防 / 账本）
+ * → 一个会话写跨单子的分析、简报和经验更新表（新增、发现、删除）。会话只带 round_detail 一个工具，查它自己过去某一轮的记录；
+ *   主人的 trader 配了 agy 的交给 agy 跑，素材一条消息装不下时分几条先后发（{@link ReviewSession}）
  * → 落账（{@link ExperienceLedger}：各笔单笔复盘的归类行和这篇补的合并后按仓位编号记到经验名下，连同本篇的新增、发现、删除）
- * → 给本批单子盖上这篇复盘的编号 → 代码结账（转正、降级、闲置退役）→ 账本渲染写回 ai_trader.memory。
- * REVIEW 决策行公开上时间线：正文 + 更新表 + 代码记账段；memory_after 存账本渲染快照；
- * 系统提示、用户消息和模型输出落 trace_json，只有主人看得到。
+ * → 给本批单子和这一期的影子单盖上这篇的编号 → 代码结账（转正、降级、闲置退役，和按影子单退回）→ 账本渲染写回 ai_trader.memory。
+ * REVIEW 决策行公开上时间线：正文 + 简报 + 更新表 + 代码写的四格表和记账段；简报另存一列，trader 用 daily_briefs 读得到；
+ * memory_after 存账本渲染快照；系统提示、用户消息和模型输出落 trace_json，只有主人看得到。
  * <p>
  * 收做完单笔复盘、没进过统一复盘、平仓不晚于窗口右端的单子；行情、布防、撤单、权益的窗口整体晚 24 小时
  * （见 {@link #WINDOW_LAG_MS}）。归类来自单笔复盘；某笔做单笔复盘之后账本才新增的条目，由这篇给那一笔补归类，
  * 这篇输出里别的编号归类行不认。
- * 没有素材（没有可收的单子、窗口内也无开仓动作）静默跳过，窗口并入下次。
+ * 没有素材（没有可收的单子、窗口内也无开仓动作、也没有出了结果的影子单）静默跳过，窗口并入下次。
  * 失败语义：ERROR 行留痕、账本不动、本批单子不盖编号下次还在、不计连败；
  * 经验更新一行都认不出、也没写「本期无更新」也算失败，只是正文照存。
  * 只写了「本期无更新」的算成功，后面照常落行、落账、结账、渲染。
@@ -52,8 +48,10 @@ import java.util.concurrent.TimeoutException;
 @RequiredArgsConstructor
 public class ReviewRunner {
 
-    /** 一篇复盘最多跑多久 */
-    static final int REVIEW_TIMEOUT_SECONDS = 600;
+    /** 一篇最多跑多久：和单笔复盘一样 */
+    static final int REVIEW_TIMEOUT_SECONDS = DebriefRunner.TIMEOUT_SECONDS;
+    /** 一篇最多调几次模型：素材都在开场里，工具只用来查过去某一轮 */
+    static final int MAX_MODEL_CALLS = 8;
     /** REVIEW 行的 interval 标记复盘节奏（wake_time=日线边界），与 trader 唤醒档位无关 */
     static final String REVIEW_INTERVAL_CODE = "1d";
     /** 行情、布防、撤单、权益的窗口右端比复盘时刻早多久：和单子等单笔复盘的时间一样，窗口才对得上这批单子 */
@@ -70,17 +68,19 @@ public class ReviewRunner {
     }
 
     private final ReviewMaterialAssembler assembler;
-    private final TraderModelFactory modelFactory;
     private final AiTraderDecisionMapper decisionMapper;
     private final PromptCatalog prompts;
     private final UserLangResolver userLangResolver;
     private final ExperienceLedger ledger;
     private final ExperienceOpParser parser;
     private final TraderPlanStore planStore;
-    /** 限时跑模型调用：到点或关停叫停 */
-    private final BoundedRuns runs;
-    /** 主人的 trader 配了 agy 时，这次调用交给它 */
-    private final AgyRunner agy;
+    /** 这一期的影子单落账后记上这篇的编号 */
+    private final TraderShadowStore shadowStore;
+    /** 只取 round_detail 这一个工具 */
+    private final DebriefToolkit debriefToolkit;
+    private final LocalizedToolCallbacks localizedTools;
+    /** 带工具的会话在这里跑：自家循环，或者交给 agy */
+    private final ReviewSession session;
 
     /** 时限注入点：测试把它调短 */
     int timeoutSeconds = REVIEW_TIMEOUT_SECONDS;
@@ -124,9 +124,10 @@ public class ReviewRunner {
                 return;
             }
             ReviewMaterialAssembler.ReviewMaterial material = assembler.assemble(trader, fromMs, toMs, lang);
-            String system = prompts.get(lang, "reviewer.system");
-            String user = userPrompt(trader, material, fromMs, toMs, boundaryMs, lang);
-            String output = call(trader, system, user, d, trace, deadline);
+            String output = session.run(trader, prompts.get(lang, "reviewer.system"),
+                    userParts(trader, material, fromMs, toMs, boundaryMs, lang),
+                    localizedTools.of(lang, debriefToolkit.roundDetailFor(trader)), MAX_MODEL_CALLS, lang, d, trace, deadline,
+                    "review traderId=" + trader.getId());
             if (output == null || output.isBlank()) {
                 d.setStatus(AiTraderDecision.STATUS_ERROR);
                 d.setError(prompts.get(lang, "reviewer.error.emptyOutput"));
@@ -149,6 +150,7 @@ public class ReviewRunner {
                 return;
             }
             d.setStatus(AiTraderDecision.STATUS_OK);
+            d.setBrief(parser.brief(output, lang));
             // 先落行拿 id
             insert(d, trace, start);
             // 归类在前（各笔单笔复盘的，加这篇补的），本篇的新增、发现、删除在后
@@ -157,15 +159,17 @@ public class ReviewRunner {
             ExperienceLedger.Applied applied = ledger.apply(trader.getId(), trader.getRoundNo(), d.getId(), ops, lang,
                     material.trades());
             planStore.markReviewed(material.planIds(), d.getId());
-            List<ExperienceLedger.Change> changes = ledger.settle(trader.getId(), trader.getRoundNo(), d.getId(),
-                    !material.trades().isEmpty(), lang);
-            log.info("[Review] 复盘落账 traderId={} 本批单子{}笔 生效{}条 丢弃{}条 代码结账{}条",
-                    trader.getId(), material.planIds().size(), applied.applied(), applied.dropped(), changes.size());
+            shadowStore.markReviewed(material.shadowIds(), d.getId());
+            List<ExperienceLedger.Change> changes = new ArrayList<>(ledger.settle(trader.getId(), trader.getRoundNo(), d.getId(),
+                    !material.trades().isEmpty(), lang));
+            // 影子单盖过编号之后才判退回：这一期的也数进去
+            changes.addAll(ledger.settleShadows(trader.getId(), trader.getRoundNo(), d.getId(), lang));
+            log.info("[Review] 复盘落账 traderId={} 本批单子{}笔 影子单{}张 生效{}条 丢弃{}条 代码结账{}条",
+                    trader.getId(), material.planIds().size(), material.shadowIds().size(), applied.applied(), applied.dropped(),
+                    changes.size());
             writeMemory(trader, d, lang);
             // 展示用的追加段放最后，出错不耽误前面的账本渲染
-            if (!changes.isEmpty()) {
-                appendSettled(d, changes, lang);
-            }
+            appendCodeWritten(d, material.shadowGrid(), changes, lang);
         } catch (Exception e) {
             Throwable t = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
             // ERROR 行公开上时间线：只存归类文案（上游原文可能带网关 URL/key），原文进日志
@@ -199,11 +203,19 @@ public class ReviewRunner {
         decisionMapper.insert(d);
     }
 
-    /** 复盘正文末尾追加代码写的一段，一行一条：转正、降级、退役的结账结果 */
-    private void appendSettled(AiTraderDecision d, List<ExperienceLedger.Change> changes, AgentLang lang) {
+    /** 复盘正文末尾追加代码写的：这一期有影子单就带四格表那一行；有结账结果就一行一条（转正、降级、退役、按影子单退回）。都没有不动 */
+    private void appendCodeWritten(AiTraderDecision d, String grid, List<ExperienceLedger.Change> changes, AgentLang lang) {
+        if (grid.isEmpty() && changes.isEmpty()) {
+            return;
+        }
         StringBuilder sb = new StringBuilder(d.getReasoning());
-        sb.append("\n\n").append(prompts.get(lang, "reviewer.label.settledAppendix"));
-        changes.forEach(c -> sb.append("\n- ").append(changeLine(c, lang)));
+        if (!grid.isEmpty()) {
+            sb.append("\n\n").append(prompts.get(lang, "reviewer.label.gridAppendix")).append('\n').append(grid);
+        }
+        if (!changes.isEmpty()) {
+            sb.append("\n\n").append(prompts.get(lang, "reviewer.label.settledAppendix"));
+            changes.forEach(c -> sb.append("\n- ").append(changeLine(c, lang)));
+        }
         d.setReasoning(sb.toString());
         decisionMapper.update(null, new LambdaUpdateWrapper<AiTraderDecision>()
                 .eq(AiTraderDecision::getId, d.getId())
@@ -221,6 +233,9 @@ public class ReviewRunner {
                     "n", t.segmentUnder(), "net", ExperienceLedger.money(t.segmentNet()), "text", c.text()));
             case RETIRED -> prompts.get(lang, "reviewer.label.settledRetired", Map.of("ref", c.ref(),
                     "n", ExperienceLedger.IDLE_RETIRE, "text", c.text()));
+            case RETURNED -> prompts.get(lang, "reviewer.label.settledReturned", Map.of("ref", c.ref(),
+                    "n", c.blocked().n(), "days", c.blocked().days(), "r", ExperienceLedger.money(c.blocked().r()),
+                    "text", c.text()));
         };
     }
 
@@ -233,88 +248,36 @@ public class ReviewRunner {
                 .set(AiTraderDecision::getMemoryAfter, rendered));
     }
 
-    /** 限时跑到截止时刻为止；用量落 finally——超时作废的调用 token 也真烧了。提示词和输出记进 trace */
-    private String call(AiTrader trader, String system, String user, AiTraderDecision d,
-                        WakeTrace trace, long deadline) throws Exception {
-        if (trader.getAgyModel() != null) {
-            return callOnAgy(trader, system, user, d, trace, deadline);
-        }
-        UsageTrackingChatModel model = new UsageTrackingChatModel(modelFactory.modelFor(trader));
-        LlmClient client = LlmClient.builder().model(model).systemPrompt(system).build();
-        trace.prompt(system, user);
-        try {
-            // 一次模型调用，叫停靠打断线程，不等它停下
-            return runs.run("review traderId=" + d.getTraderId(), stop -> {
-                trace.callStart();
-                ChatResponse resp = client.execute(List.of(new UserMessage(user)));
-                String text = resp.getResult() == null ? "" : resp.getResult().getOutput().getText();
-                trace.callEnd(text, List.of());
-                return text;
-            }, deadline, Duration.ZERO);
-        } finally {
-            UsageTrackingChatModel.UsageSnapshot usage = model.snapshot();
-            d.setModelCalls(usage.modelCalls());
-            d.setPromptTokens(usage.promptTokens());
-            d.setCompletionTokens(usage.completionTokens());
-            d.setTotalTokens(usage.totalTokens());
-            d.setCachedTokens(usage.cachedTokens());
-        }
-    }
-
     /**
-     * 同一次调用换成由 agy 跑（主人的 trader 配了 agy 时）：不带工具，系统提示词加一段素材进去，一段正文出来。
-     * 用量照样落 finally，提示词和输出照样记进 trace
+     * 复盘的用户消息：窗口 + 主人指令 + 战绩 + 论点战绩 + 尺子 + 看法对账 + 本批单子 + 影子单 + 行情 + 盯盘布防 + 账本 + 收尾。
+     * 给出来是切好的整块，接起来就是全文：交给 agy 时一条消息装不下，就在块和块之间分开发
      */
-    private String callOnAgy(AiTrader trader, String system, String user, AiTraderDecision d, WakeTrace trace,
-                             long deadline) throws Exception {
-        AgyRunner.Meter usage = new AgyRunner.Meter();
-        trace.prompt(system, user);
-        trace.callStart();
-        try {
-            // 和单笔复盘共用一个工作目录：两种复盘共用一个复盘位，不会同时跑
-            String text = agy.ask(trader.getUserId(), "t" + trader.getId() + "/review", trader.getAgyModel(), system, user,
-                    usage, "review traderId=" + d.getTraderId(), deadline);
-            trace.callEnd(text, List.of());
-            return text;
-        } finally {
-            d.setModelCalls(usage.calls());
-            d.setPromptTokens(usage.promptTokens());
-            d.setCompletionTokens(usage.completionTokens());
-            d.setTotalTokens(usage.totalTokens());
-            d.setCachedTokens(usage.cachedTokens());
-        }
-    }
-
-    /** 复盘的用户消息：窗口 + 主人指令 + 战绩 + 论点战绩 + 尺子 + 本批单子 + 行情 + 盯盘布防 + 账本 + 收尾 */
     // 包私有非 private：输出语言硬收尾那条钉子（PromptMarkParsingTest）要拿成文验它在末尾
-    String userPrompt(AiTrader trader, ReviewMaterialAssembler.ReviewMaterial m, long fromMs, long toMs, long nowMs,
-                      AgentLang lang) {
+    List<String> userParts(AiTrader trader, ReviewMaterialAssembler.ReviewMaterial m, long fromMs, long toMs, long nowMs,
+                           AgentLang lang) {
         String from = fromMs == 0 ? prompts.get(lang, "reviewer.label.windowStart")
                 : SGT.shortFormat(fromMs);
-        StringBuilder sb = new StringBuilder();
-        sb.append(prompts.get(lang, "reviewer.label.window", Map.of(
+        StringBuilder head = new StringBuilder();
+        head.append(prompts.get(lang, "reviewer.label.window", Map.of(
                 "from", from, "to", SGT.shortFormat(toMs), "now", SGT.shortFormat(nowMs)))).append("\n\n");
         // 主人的交易指令是目标与边界，排在硬事实之前；主人亲笔原样注入不翻译
-        sb.append(prompts.get(lang, "reviewer.label.ownerInstructions")).append('\n');
-        sb.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()
+        head.append(prompts.get(lang, "reviewer.label.ownerInstructions")).append('\n');
+        head.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()
                 ? prompts.get(lang, "reviewer.label.ownerInstructionsEmpty") : trader.getCustomPrompt()).append("\n\n");
-        sb.append(m.statsBlock()).append('\n');
-        if (!m.playStatsBlock().isBlank()) {
-            sb.append(m.playStatsBlock()).append('\n');
+        head.append(m.statsBlock()).append('\n');
+        List<String> parts = new ArrayList<>();
+        parts.add(head.toString());
+        for (String block : List.of(m.playStatsBlock(), m.rulerBlock(), m.viewBlock())) {
+            if (!block.isBlank()) {
+                parts.add(block + '\n');
+            }
         }
-        if (!m.rulerBlock().isBlank()) {
-            sb.append(m.rulerBlock()).append('\n');
+        for (String block : List.of(m.casesBlock(), m.shadowBlock(), m.marketBlock(), m.watchBlock())) {
+            parts.add(block + '\n');
         }
-        if (!m.viewBlock().isBlank()) {
-            sb.append(m.viewBlock()).append('\n');
-        }
-        sb.append(m.casesBlock()).append('\n');
-        sb.append(m.marketBlock()).append('\n');
-        sb.append(m.watchBlock()).append('\n');
-        sb.append(m.ledgerBlock()).append('\n');
-        sb.append(prompts.get(lang, "reviewer.label.closing"));
         // 输出语言硬收尾：用户消息最末一行，排在素材与账本之后——它们可能是另一门语言
-        sb.append('\n').append(prompts.get(lang, "reviewer.label.outputLanguage"));
-        return sb.toString();
+        parts.add(m.ledgerBlock() + '\n' + prompts.get(lang, "reviewer.label.closing")
+                + '\n' + prompts.get(lang, "reviewer.label.outputLanguage"));
+        return parts;
     }
 }

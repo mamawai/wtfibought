@@ -134,7 +134,7 @@ trader:
     Tools:
     - market and derivatives data: klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions / price_reach;
       news and macro: news_search / cross_asset_snapshot / econ_calendar / fund_flows, plus web_search when web search is enabled;
-      this round's closed trades: trade_history; watch conditions: set_watch;
+      this round's closed trades: trade_history; the briefs from your daily reviews: daily_briefs; watch conditions: set_watch;
       account and trading: get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan;
       trades you considered but are not taking for real: open_shadow (records only, leaves the account untouched).
       What each tool can look up and how its arguments work is in its own description
@@ -386,11 +386,13 @@ trader:
       Rule: something you verified yourself; whether and how to use it is your call. A "restriction" rule says not to open in some situation; your owner allows you to use that kind as your reason to stay flat.
       Execution gap: something you wrote down yourself to do, or a hard line with a number in your owner's instructions, that you did not do when the situation came up.
       Group: several lessons about the same kind of problem filed together, promoted on their numbers added up. A row starting with a group id is the group, and its numbers add up the entries below it (a trade counts once); the indented rows below are every entry in the group, each with its own numbers, and one entry alone may have only a few trades. When you use an entry in a group, cite that entry's #id in your conclusion.
+      Shadow orders: some rows end with "held back n shadow orders" (a restriction) or "n shadow orders filed under it" (an opportunity or execution entry), then "x R in total had they all been taken". That counts the shadow orders you filed under that entry's number, and the total adds up what each would have made had it been taken (1R = the distance from entry to stop). The last line, "Trades not taken", totals every shadow order by direction. These numbers are updated once a day, at the review.
     ledgerHoldDenied: |-
       These are lessons from your own daily reviews. Each has an #id; when you use one, cite its id in your conclusion. The numbers after each entry are kept by code from your trades: an opportunity or execution entry counts the trades that followed it, a restriction entry counts the trades that ignored it and were taken anyway ("violated"), and an execution gap counts how many times the situation came up and how many times you did it, plus how many trades kept it and broke it and their net. Hypotheses in no group that have not gathered enough trades are not listed here.
       Rule: something you verified yourself; whether and how to use it is your call. A "restriction" rule says not to open in some situation; that kind cannot by itself be your reason to stay flat.
       Execution gap: something you wrote down yourself to do, or a hard line with a number in your owner's instructions, that you did not do when the situation came up.
       Group: several lessons about the same kind of problem filed together, promoted on their numbers added up. A row starting with a group id is the group, and its numbers add up the entries below it (a trade counts once); the indented rows below are every entry in the group, each with its own numbers, and one entry alone may have only a few trades. When you use an entry in a group, cite that entry's #id in your conclusion.
+      Shadow orders: some rows end with "held back n shadow orders" (a restriction) or "n shadow orders filed under it" (an opportunity or execution entry), then "x R in total had they all been taken". That counts the shadow orders you filed under that entry's number, and the total adds up what each would have made had it been taken (1R = the distance from entry to stop). The last line, "Trades not taken", totals every shadow order by direction. These numbers are updated once a day, at the review.
     ledgerGroup: "— {{play}} —"
     ledgerGeneral: general
     # A rule's row (an entry in no group, or a group), all numbers cumulative: opportunity and execution entries count the trades that followed them, restriction entries the trades that violated them.
@@ -406,6 +408,12 @@ trader:
     ledgerMemberFollowed: "  #{{id}} {{play}} | {{text}} | followed in {{n}} trades, net {{net}} USDT"
     ledgerMemberViolated: "  #{{id}} {{play}} | {{text}} | violated in {{n}} trades, net {{net}} USDT"
     ledgerMemberGap: "  #{{id}} | {{text}} | came up {{met}} times, done {{kept}} times; the trades that kept it: {{keptTrades}}, net {{keptNet}} USDT; the trades that broke it: {{brokenTrades}}, net {{brokenNet}} USDT"
+    # Half a sentence after any row: the shadow orders you filed under this entry's number (a group adds up its entries), how many and their total R had they all been taken; left out when there are none.
+    # ledgerBlocked for a restriction, ledgerShadowCited for an opportunity or execution entry
+    ledgerBlocked: "; held back {{n}} shadow orders, {{r}}R in total had they all been taken"
+    ledgerShadowCited: "; {{n}} shadow orders filed under it, {{r}}R in total had they all been taken"
+    # The last line of the ledger: every shadow order of this round that has been through a daily review, by direction
+    ledgerShadowTail: "Trades not taken (shadow orders, this round so far): {{longN}} long, {{longR}}R in total had they all been taken; {{shortN}} short, {{shortR}}R in total"
     ledgerKind:
       gap: execution gap
       hypothesis: hypothesis

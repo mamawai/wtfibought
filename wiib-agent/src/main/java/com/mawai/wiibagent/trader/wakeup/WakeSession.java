@@ -228,14 +228,14 @@ class WakeSession {
      * 包私有：单测直接调它，验的才是建循环时真正挂上去的那批工具，而不是测试里另抄一份清单。
      * <p>
      * 快讯工具的语言在这里烤进实例（英文取译文，缺译文回落中文原文）——取哪门语言的新闻不是模型的选择。
-     * 历史单子只挂 trade_history，不挂单笔复盘用的 round_detail。
+     * 查历史的挂 trade_history 和 daily_briefs，不挂复盘用的 round_detail。
      *
      * @param webSearch 联网搜索工具，没开联网搜索时为 null，不挂
      */
     List<ToolCallback> wakeTools(AiTrader trader, AgentLang lang, TradeTools tradeTools, WebSearchTool webSearch) {
         List<Object> toolkits = new ArrayList<>(List.of(tradeTools, indicatorToolkit, marketToolkit, derivativesToolkit,
                 whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
-                newsToolkit.boundTo(lang), debriefToolkit.tradeHistoryFor(trader, lang)));
+                newsToolkit.boundTo(lang), debriefToolkit.tradeHistoryFor(trader, lang), debriefToolkit.dailyBriefsFor(trader)));
         if (webSearch != null) {
             toolkits.add(webSearch);
         }

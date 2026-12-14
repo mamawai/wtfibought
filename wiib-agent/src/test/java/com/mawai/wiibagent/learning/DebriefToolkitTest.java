@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -152,6 +153,42 @@ class DebriefToolkitTest {
 
         when(decisionMapper.selectOne(any())).thenReturn(round(AiTraderDecision.KIND_REVIEW, null));
         assertThat(toolkit.roundDetail(trader(), 901L, null, null)).contains("\"available\":false");
+    }
+
+    /**
+     * 简报：只取这一局成功、写了简报的每日反思，新的在前；每篇带写的时刻和它看到哪个时刻为止（早 24 小时）。
+     * 篇数不给是 3，给多了按 14。那批单子里有现在被主人标了不算数的，那篇不给，篇数照样按要的取
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void dailyBriefsGivesTheLatestBriefsWithWhatEachCovers() {
+        AiTraderDecision review = new AiTraderDecision();
+        review.setWakeTime(T0);
+        review.setBrief("这两天只开了一笔 BTC 多单，市价追进去被止损打掉。");
+        when(decisionMapper.selectList(any())).thenReturn(List.of(review));
+        DebriefToolkit.DailyBriefsTool tool = toolkit.dailyBriefsFor(trader());
+
+        assertThat(tool.dailyBriefs(null)).isEqualTo("[{\"reviewedAt\":\"" + SGT.format(T0) + "\",\"coversUpTo\":\""
+                + SGT.format(T0 - 24 * H) + "\",\"brief\":\"这两天只开了一笔 BTC 多单，市价追进去被止损打掉。\"}]");
+        AiTraderPlan stale = new AiTraderPlan();
+        stale.setReviewId(880L);
+        when(planMapper.selectList(any())).thenReturn(List.of(stale));
+        tool.dailyBriefs(99);
+
+        ArgumentCaptor<LambdaQueryWrapper<AiTraderDecision>> q = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(decisionMapper, times(2)).selectList(q.capture());
+        LambdaQueryWrapper<AiTraderDecision> first = q.getAllValues().getFirst();
+        assertThat(first.getSqlSegment()).contains("brief IS NOT NULL").doesNotContain("NOT IN")
+                .contains("ORDER BY wake_time DESC").endsWith("LIMIT 3");
+        assertThat(first.getParamNameValuePairs().values())
+                .contains(7L, 1, AiTraderDecision.KIND_REVIEW, AiTraderDecision.STATUS_OK);
+        LambdaQueryWrapper<AiTraderDecision> last = q.getAllValues().getLast();
+        assertThat(last.getSqlSegment()).contains("id NOT IN").endsWith("LIMIT 14");
+        assertThat(last.getParamNameValuePairs().values()).contains(880L);
+        ArgumentCaptor<LambdaQueryWrapper<AiTraderPlan>> plans = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(planMapper, times(2)).selectList(plans.capture());
+        assertThat(plans.getValue().getSqlSegment()).contains("stale =").contains("review_id IS NOT NULL");
+        assertThat(plans.getValue().getParamNameValuePairs().values()).contains(7L, 1, true);
     }
 
     @Test

@@ -876,22 +876,32 @@ class TraderServiceTest {
         assertThat(cap.getValue().getParamNameValuePairs()).containsValue("【经验账本】\n#9 规律");
     }
 
-    /** 默认带入（carryNotes=true）：账本空着时 memory 不进 set 列表，跨局认知积累照旧 */
+    /**
+     * 默认带入（carryNotes=true）、账本一条都没带入：老格式的自由文本 memory 不进 set 列表，跨局认知积累照旧；
+     * memory 是账本渲染的（只剩上一局影子单那一行）就按新局重渲染，新局没有就清空
+     */
     @Test
     void resetWithCarryKeepsNotes() {
         AiTrader t = new AiTrader();
         t.setId(7L);
         t.setUserId(1L);
         t.setRoundNo(3);
+        t.setMemory("突破回踩不守住颈线就别追");
         when(traderMapper.selectById(7L)).thenReturn(t);
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
+        when(langResolver.of(1L)).thenReturn(AgentLang.ZH);
 
+        assertThat(service.reset(1L, 7L, true)).isNull();
+        t.setMemory("【经验账本】\n没做的单子（影子单，本局累计）：做多 2 张，要是都做了合计 +1.50R；做空 0 张，合计 +0.00R\n");
+        when(ledger.isRendered(t.getMemory())).thenReturn(true);
         assertThat(service.reset(1L, 7L, true)).isNull();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> cap = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
-        verify(traderMapper).update(isNull(), cap.capture());
-        assertThat(cap.getValue().getSqlSet()).doesNotContain("memory");
+        verify(traderMapper, times(2)).update(isNull(), cap.capture());
+        assertThat(cap.getAllValues().getFirst().getSqlSet()).doesNotContain("memory");
+        assertThat(cap.getAllValues().getLast().getSqlSet()).contains("memory");
+        verify(ledger).render(7L, 4, AgentLang.ZH);
     }
 
     /** stale 标记：本人的 CLOSED 计划可标可取消（教材层忽略，钱账与公开记录不动）；经验账本的账跟着变，memory 重渲染 */

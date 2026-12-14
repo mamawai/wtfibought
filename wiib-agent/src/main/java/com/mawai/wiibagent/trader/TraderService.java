@@ -432,8 +432,9 @@ public class TraderService {
                 .set(AiTrader::getUpdatedAt, LocalDateTime.now());
         if (!carryNotes) {
             upd.set(AiTrader::getMemory, null);
-        } else if (ledger.carryOver(t.getId(), t.getRoundNo(), newRound) > 0) {
-            // 账本行按局号存，带入=复制到新局；memory 文本按新局编号重渲染
+        } else if (ledger.carryOver(t.getId(), t.getRoundNo(), newRound) > 0 || ledger.isRendered(t.getMemory())) {
+            // 账本行按局号存，带入=复制到新局；memory 文本按新局编号重渲染。一条都没带入、memory 又是账本渲染的
+            // （只剩上一局影子单那一行），新局渲染出来是空的；老格式的自由文本原样留着
             upd.set(AiTrader::getMemory, ledger.render(t.getId(), newRound, langResolver.of(userId)));
         }
         traderMapper.update(null, upd);

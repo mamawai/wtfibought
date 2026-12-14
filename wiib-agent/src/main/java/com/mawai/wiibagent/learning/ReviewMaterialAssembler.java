@@ -12,6 +12,7 @@ import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.wakeup.WatchText;
@@ -21,6 +22,7 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -101,17 +103,21 @@ public class ReviewMaterialAssembler {
     private final Ruler ruler;
     /** 看法对账块：复盘窗口里写下的看法 */
     private final TraderViews traderViews;
+    /** 影子单块：这一期出了结果、还没进过反思的 */
+    private final TraderShadowStore shadowStore;
 
     /**
-     * 八块素材文本，加落账要用的：本批单子（仓位编号 → 净盈亏和平仓日，新增行里的仓位编号只认这些）、
+     * 九块素材文本，加落账要用的：本批单子（仓位编号 → 净盈亏和平仓日，新增行里的仓位编号只认这些）、
      * 各笔单笔复盘写的归类行（仓位编号 → 行）、各笔做单笔复盘时还没有的条目（仓位编号 → 条目编号，由这篇补归类）、
-     * 现役条目、本批单子的计划行 id（落账后盖上这篇复盘的编号）
+     * 现役条目、本批单子的计划行 id 和这一期影子单的 id（落账后盖上这篇复盘的编号）。
+     * shadowGrid 是四格表那一行，这一期没有影子单为空串：给模型看的在影子单块里，这里另拿一份接在复盘正文后面
      */
     public record ReviewMaterial(String statsBlock, String playStatsBlock, String rulerBlock, String viewBlock, String casesBlock,
-                                 String marketBlock, String watchBlock, String ledgerBlock,
+                                 String shadowBlock, String marketBlock, String watchBlock, String ledgerBlock,
                                  Map<Long, ExperienceLedger.PeriodTrade> trades,
                                  Map<Long, List<ExperienceLedger.Classify>> debriefLines,
-                                 Map<Long, Set<Long>> gaps, List<AiTraderExperience> active, List<Long> planIds) {
+                                 Map<Long, Set<Long>> gaps, List<AiTraderExperience> active, List<Long> planIds,
+                                 String shadowGrid, List<Long> shadowIds) {
 
         /** 这篇补的编号归类行里收得下的：（条目，单子）在 gaps 里列着；按单子分开，一个标记一行 */
         public Map<Long, List<ExperienceLedger.Classify>> gapLines(List<ExperienceLedger.Op> reviewOps) {
@@ -149,10 +155,15 @@ public class ReviewMaterialAssembler {
     }
 
     /**
-     * 窗口内有过开仓动作（被拒的尝试也算），或者有做完单笔复盘、还没进过统一复盘、平仓不晚于窗口右端的单子，才有素材。
+     * 窗口内有过开仓动作（被拒的尝试也算），或者有做完单笔复盘、还没进过统一复盘、平仓不晚于窗口右端的单子，
+     * 或者有出了结果（有 R）、还没进过反思的影子单，才有素材。限价没成交的、K 线不全算不出的影子单不单独算素材。
      * 单子要在 sim 的已平仓位里还找得到才算，和 {@link #assemble} 收单子是同一个口径
      */
     public boolean hasNewMaterial(AiTrader trader, long fromMs, long toMs) {
+        if (shadowStore.list(trader.getId(), trader.getRoundNo()).stream()
+                .anyMatch(s -> AiTraderShadow.STATUS_SETTLED.equals(s.getStatus()) && unreviewedBy(s, toMs))) {
+            return true;
+        }
         Long opens = decisionMapper.selectCount(new LambdaQueryWrapper<AiTraderDecision>()
                 .eq(AiTraderDecision::getTraderId, trader.getId())
                 .eq(AiTraderDecision::getRoundNo, trader.getRoundNo())
@@ -204,6 +215,8 @@ public class ReviewMaterialAssembler {
         }
         String stats = playStats.assembleWithReplay(trader, lang);
         Set<Long> inBatch = cases.stream().map(c -> c.pos().getId()).collect(Collectors.toSet());
+        List<AiTraderShadow> due = shadowsDue(trader, toMs);
+        String grid = due.isEmpty() ? "" : shadowGrid(due, cases, lang);
         return new ReviewMaterial(
                 statsBlock(trader, fromMs, toMs, cases, lang),
                 stats == null ? "" : stats,
@@ -211,12 +224,157 @@ public class ReviewMaterialAssembler {
                 traderViews.reviewBlock(trader, fromMs, toMs, lang),
                 casesBlock(cases, debriefs, gaps, cancelledLimits(trader, plans, fetched, fromMs, toMs),
                         heldOutside(plans, fetched, held, inBatch, fromMs, toMs), lang),
+                shadowBlock(trader, due, grid, inBatch, fetched, held, lang),
                 marketBlock(trader, fromMs, toMs, lang),
                 watchBlock(trader, plans, fromMs, toMs, lang),
                 ledgerBlock(trader, live, ExperienceLedger.mergeDebriefs(lines, active), cases, lang),
                 periodTrades(trader, cases),
                 lines, gaps, active,
-                cases.stream().map(c -> c.plan().getId()).toList());
+                cases.stream().map(c -> c.plan().getId()).toList(),
+                grid, due.stream().map(AiTraderShadow::getId).toList());
+    }
+
+    // ==================== 影子单 ====================
+
+    /**
+     * 这一期的影子单：结果出在窗口右端之前、还没进过反思的，按出结果的先后，最多 {@value #MAX_BATCH} 张；开着的能出结果就先算掉。
+     * 限价没成交的、K 线不全算不出的也在里面
+     */
+    private List<AiTraderShadow> shadowsDue(AiTrader trader, long toMs) {
+        return shadowStore.list(trader.getId(), trader.getRoundNo()).stream()
+                .filter(s -> unreviewedBy(s, toMs))
+                .sorted(Comparator.comparing(AiTraderShadow::getSettledAt))
+                .limit(MAX_BATCH).toList();
+    }
+
+    /** 不再开着、结果出在 toMs 之前、还没进过反思 */
+    private static boolean unreviewedBy(AiTraderShadow s, long toMs) {
+        return !AiTraderShadow.STATUS_OPEN.equals(s.getStatus()) && s.getReviewId() == null && s.getSettledAt() <= toMs;
+    }
+
+    /** 四格表一行：做了的是本批单子，按净盈亏；没做的是这一期出了结果的影子单，按 R。没有 R 的（限价没成交、K 线不全）不算 */
+    private String shadowGrid(List<AiTraderShadow> due, List<CaseFileBuilder.TradeCase> cases, AgentLang lang) {
+        List<BigDecimal> nets = cases.stream().map(CaseFileBuilder.TradeCase::net).filter(Objects::nonNull).toList();
+        List<BigDecimal> rs = due.stream().map(AiTraderShadow::getR).filter(Objects::nonNull).toList();
+        return prompts.get(lang, "reviewer.label.shadowGrid", Map.of(
+                "winN", nets.stream().filter(n -> n.signum() > 0).count(),
+                "winNet", ExperienceLedger.money(sum(nets.stream().filter(n -> n.signum() > 0).toList())),
+                "lossN", nets.stream().filter(n -> n.signum() <= 0).count(),
+                "lossNet", ExperienceLedger.money(sum(nets.stream().filter(n -> n.signum() <= 0).toList())),
+                "missN", rs.stream().filter(r -> r.signum() > 0).count(),
+                "missR", ExperienceLedger.money(sum(rs.stream().filter(r -> r.signum() > 0).toList())),
+                "dodgeN", rs.stream().filter(r -> r.signum() <= 0).count(),
+                "dodgeR", ExperienceLedger.money(sum(rs.stream().filter(r -> r.signum() <= 0).toList()))));
+    }
+
+    private static BigDecimal sum(List<BigDecimal> values) {
+        return values.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /**
+     * 影子单块：这一期每张一段（单子、它写的为什么不真做、填的账本编号、结果；记下它的那一轮对这个币的结论；
+     * 它开着的那段时间同币同向的真单），后面是四格表、按账本编号和按方向的合计（这一期，和本局累计含这一期）
+     */
+    private String shadowBlock(AiTrader trader, List<AiTraderShadow> due, String grid, Set<Long> inBatch,
+                               List<FuturesPositionDTO> closed, List<FuturesPositionDTO> held, AgentLang lang) {
+        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.shadowHeader")).append('\n');
+        if (due.isEmpty()) {
+            return sb.append(prompts.get(lang, "reviewer.label.shadowNone")).append('\n').toString();
+        }
+        // 几个单币轮可以同一毫秒醒：按唤醒时刻配，再按币配（单币轮只给自己那个币记，整盘轮 symbol 为空）
+        List<AiTraderDecision> rounds = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
+                .select(AiTraderDecision::getId, AiTraderDecision::getWakeTime, AiTraderDecision::getSymbol,
+                        AiTraderDecision::getReasoning)
+                .eq(AiTraderDecision::getTraderId, trader.getId())
+                .eq(AiTraderDecision::getRoundNo, trader.getRoundNo())
+                .in(AiTraderDecision::getKind, AiTraderDecision.WAKE_KINDS)
+                .in(AiTraderDecision::getWakeTime, due.stream().map(AiTraderShadow::getWakeTime).collect(Collectors.toSet())));
+        String none = prompts.get(lang, "reviewer.label.none");
+        String sep = prompts.get(lang, "reviewer.label.listSep");
+        Set<Long> closedIds = closed.stream().map(FuturesPositionDTO::getId).collect(Collectors.toSet());
+        for (AiTraderShadow s : due) {
+            sb.append(prompts.get(lang, "reviewer.label.shadowRow", Map.ofEntries(
+                    Map.entry("id", s.getId()), Map.entry("placed", SGT.shortFormat(s.getPlacedAt())),
+                    Map.entry("symbol", s.getSymbol()), Map.entry("side", s.getSide()),
+                    Map.entry("entry", price(s.getEntryPrice())),
+                    Map.entry("entryKind", prompts.get(lang, s.getLimitPrice() == null
+                            ? "reviewer.label.shadowEntryMarket" : "reviewer.label.shadowEntryLimit")),
+                    Map.entry("stop", price(s.getStopPrice())), Map.entry("target", price(s.getTargetPrice())),
+                    Map.entry("whyNot", s.getWhyNot()),
+                    Map.entry("ref", s.getLedgerRef() == null ? ""
+                            : prompts.get(lang, "reviewer.label.shadowRef", Map.of("id", s.getLedgerRef()))),
+                    Map.entry("result", shadowResult(s, lang))))).append('\n');
+            AiTraderDecision round = rounds.stream().filter(d -> d.getWakeTime().equals(s.getWakeTime())
+                    && (d.getSymbol() == null || d.getSymbol().equals(s.getSymbol()))).findFirst().orElse(null);
+            sb.append(round == null ? prompts.get(lang, "reviewer.label.shadowRoundUnknown")
+                    : prompts.get(lang, "reviewer.label.shadowRound", Map.of("decisionId", round.getId(),
+                    "section", symbolSection(round.getReasoning(), s.getSymbol(), none)))).append('\n');
+            // 它开着的那段时间在场的同币同向真单：已平的、还拿着的都算
+            List<String> alongside = new ArrayList<>();
+            for (FuturesPositionDTO p : closed) {
+                if (sameWay(p, s) && TradePairing.msOf(p.getCreatedAt()) <= s.getSettledAt()
+                        && TradePairing.msOf(p.getUpdatedAt()) >= s.getPlacedAt()) {
+                    alongside.add(alongsideText(p, inBatch.contains(p.getId()) ? "shadowAlongsideBatch" : "shadowAlongsideClosed", lang));
+                }
+            }
+            for (FuturesPositionDTO p : held) {
+                if (!closedIds.contains(p.getId()) && sameWay(p, s) && TradePairing.msOf(p.getCreatedAt()) <= s.getSettledAt()) {
+                    alongside.add(alongsideText(p, "shadowAlongsideHeld", lang));
+                }
+            }
+            sb.append(alongside.isEmpty() ? prompts.get(lang, "reviewer.label.shadowAlongsideNone")
+                    : prompts.get(lang, "reviewer.label.shadowAlongside", Map.of("trades", String.join(sep, alongside)))).append('\n');
+        }
+        sb.append(prompts.get(lang, "reviewer.label.shadowGridHeader")).append('\n').append(grid).append('\n');
+        // 本局累计：进过反思的，加上这一期的
+        List<AiTraderShadow> settledDue = due.stream().filter(s -> s.getR() != null).toList();
+        List<AiTraderShadow> all = new ArrayList<>(shadowStore.reviewed(trader.getId(), trader.getRoundNo()));
+        all.addAll(settledDue);
+        Map<Long, List<AiTraderShadow>> dueByRef = settledDue.stream().filter(s -> s.getLedgerRef() != null)
+                .collect(Collectors.groupingBy(AiTraderShadow::getLedgerRef, LinkedHashMap::new, Collectors.toList()));
+        if (!dueByRef.isEmpty()) {
+            sb.append(prompts.get(lang, "reviewer.label.shadowByRefHeader")).append('\n');
+            dueByRef.forEach((ref, list) -> {
+                List<AiTraderShadow> allOfRef = all.stream().filter(s -> ref.equals(s.getLedgerRef())).toList();
+                sb.append(prompts.get(lang, "reviewer.label.shadowByRef", Map.of("id", ref,
+                        "n", list.size(), "r", sumR(list), "allN", allOfRef.size(), "allR", sumR(allOfRef)))).append('\n');
+            });
+        }
+        sb.append(prompts.get(lang, "reviewer.label.shadowBySide", Map.of(
+                "longN", ofSide(settledDue, true).size(), "longR", sumR(ofSide(settledDue, true)),
+                "longAllN", ofSide(all, true).size(), "longAllR", sumR(ofSide(all, true)),
+                "shortN", ofSide(settledDue, false).size(), "shortR", sumR(ofSide(settledDue, false)),
+                "shortAllN", ofSide(all, false).size(), "shortAllR", sumR(ofSide(all, false))))).append('\n');
+        return sb.toString();
+    }
+
+    /** 结果那半句：到目标、到止损带出结果的时刻，到期带收盘价；限价没成交的、K 线不全算不出的没有 R */
+    private String shadowResult(AiTraderShadow s, AgentLang lang) {
+        if (AiTraderShadow.STATUS_UNFILLED.equals(s.getStatus())) {
+            return prompts.get(lang, "reviewer.label.shadowResultUnfilled");
+        }
+        if (AiTraderShadow.STATUS_NO_DATA.equals(s.getStatus())) {
+            return prompts.get(lang, "reviewer.label.shadowResultNoData");
+        }
+        return prompts.get(lang, "reviewer.label.shadowResult." + s.getOutcome().toLowerCase(Locale.ROOT), Map.of(
+                "at", SGT.shortFormat(s.getSettledAt()), "exit", price(s.getExitPrice()), "r", ExperienceLedger.money(s.getR())));
+    }
+
+    private static boolean sameWay(FuturesPositionDTO p, AiTraderShadow s) {
+        return s.getSymbol().equals(p.getSymbol()) && s.getSide().equals(p.getSide());
+    }
+
+    private String alongsideText(FuturesPositionDTO p, String stateKey, AgentLang lang) {
+        return prompts.get(lang, "reviewer.label.shadowAlongsideTrade", Map.of("id", p.getId(),
+                "opened", SGT.shortFormat(TradePairing.msOf(p.getCreatedAt())), "state", prompts.get(lang, "reviewer.label." + stateKey)));
+    }
+
+    private static List<AiTraderShadow> ofSide(List<AiTraderShadow> list, boolean isLong) {
+        return list.stream().filter(s -> "LONG".equals(s.getSide()) == isLong).toList();
+    }
+
+    private static String sumR(List<AiTraderShadow> list) {
+        return ExperienceLedger.money(sum(list.stream().map(AiTraderShadow::getR).toList()));
     }
 
     /** 单笔复盘开跑之后才新增的现役条目（发现不算），那篇复盘没见过它们 */

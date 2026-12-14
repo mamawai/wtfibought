@@ -12,6 +12,7 @@ import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
 import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,8 @@ class TraderPromptAssemblerTest {
     /** 真账本只为认 memory 是不是渲染文本，mapper 和计划仓都是 mock */
     private final TraderPromptAssembler assembler = new TraderPromptAssembler(traderMapper, prompts,
             new ExperienceLedger(mock(AiTraderExperienceMapper.class), mock(AiTraderExperienceTradeMapper.class),
-                    mock(AiTraderExperienceGroupMapper.class), traderMapper, mock(TraderPlanStore.class), prompts));
+                    mock(AiTraderExperienceGroupMapper.class), traderMapper, mock(TraderPlanStore.class),
+                    mock(TraderShadowStore.class), prompts));
 
     private AiTrader trader() {
         AiTrader t = new AiTrader();

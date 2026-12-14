@@ -521,7 +521,7 @@ tool:
 
   # ===== Tools the debrief uses to look into the past =====
   round_detail: |-
-    Look up the tools one of this trader's rounds used and the opening message it saw; decisionId is the number after # in that round's title line. What each round wrote is already given in full in the opening material and is not repeated here.
+    Look up the tools one of this trader's rounds used and the opening message it saw; decisionId is that round's decision id (the number after # in the material). The overview does not carry what the round wrote; give call to see it.
     Every reply carries the round's wake-up time, kind and status; a round that handled only one symbol carries onlySymbol; a round with a recorded duration carries when it actually ran, ranFrom and ranTo.
     With nothing else: for each model call of the round, how many characters it wrote (textChars), the tools it called, their arguments and results (results carry the first 300 characters only). The whole conclusion block is in the last call that wrote text.
     With call (the call number from the overview): what that call wrote (other symbols' conclusion segments included) and its tool results in full (as stored, at most 2000 characters each).
@@ -561,6 +561,13 @@ tool:
     With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, replay, 1h closes, plan and
     entry context, one row each; the full market view written at entry is in the plan row) and its debrief text
     (debrief; absent if the trade has not been debriefed yet).
+
+  daily_briefs: |-
+    The briefs you wrote in your own daily reviews, newest first: each is one plain paragraph on which positions you opened in
+    that stretch, which made money, which lost and on what, and how the ones you wanted and did not take turned out.
+    Each carries reviewedAt (when it was written) and coversUpTo (the moment it looks up to, 24h before it was written), both
+    Singapore time. days is how many of the latest to return: 3 when omitted, at most 14. A brief is your own look back at
+    the time, not a rule; for the details of one trade use trade_history.
 
   news_archive: |-
     News flashes published in a time range, from the local archive (title + body + publication time). from and to are
