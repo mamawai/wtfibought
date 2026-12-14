@@ -343,7 +343,8 @@ public class TraderViews {
     /**
      * 唤醒时【上一轮结论】每个币段下面跟的看法对账，只列事实，按币给；本局还没写过看法的币没有。
      * 现在的 4h 看法从什么时候起没变过（按写下的行认）、这期间过了几个例行轮、这段时间价格涨跌多少（第一次写下那根的收盘到唤醒前最后一根已收盘 5m 的收盘）；
-     * 近 72h 的例行轮里两种预判各几次、到期几次、对了几次；这个 4h 看法开始以来这个币了结的单子；这段时间命中过的证伪线
+     * 近 72h 的例行轮里两种预判看涨、看跌、不确定各几次（没写过的方向也列，写 0 次）、到期几次、对了几次，不确定的是到期的里面之后涨、跌各几次；
+     * 这个 4h 看法开始以来这个币了结的单子；这段时间命中过的证伪线
      *
      * @param closed 本局已平仓位，主人标了不算数的已经剔掉；这一轮没取到为 null，就不带了结的单子那一行
      */
@@ -402,20 +403,32 @@ public class TraderViews {
         return out;
     }
 
-    /** 近 72h 的例行轮里一种预判：看涨、看跌各几次、到期几次、对了几次，不确定只数次数；没有的方向不列，一个点都没有写"没写" */
+    /**
+     * 近 72h 的例行轮里一种预判，三个方向都列，一次没写的方向写 0 次：看涨、看跌各几次、到期几次、对了几次；
+     * 不确定几次、到期几次、到期的里面之后涨、跌各几次。一个点都没有写"没写"
+     */
     private String recentRow(List<Checked> recent, int hours, AgentLang lang) {
+        if (recent.stream().allMatch(c -> c.dir(hours) == null)) {
+            return prompts.get(lang, "trader.wake.view.none");
+        }
         List<String> rows = new ArrayList<>();
         for (String dir : DIRS) {
             List<Checked> mine = recent.stream().filter(c -> dir.equals(c.dir(hours))).toList();
+            String word = dirWord(dir, lang);
             if (mine.isEmpty()) {
-                continue;
+                rows.add(prompts.get(lang, "trader.wake.view.zeroRow", Map.of("dir", word)));
+            } else if (AiTraderView.UNSURE.equals(dir)) {
+                // 不确定没有对错，到期只看那根 K 线到没到
+                List<Checked> due = mine.stream().filter(c -> c.move(hours) != null).toList();
+                rows.add(prompts.get(lang, "trader.wake.view.unsureRow", Map.of("dir", word, "n", mine.size(), "due", due.size(),
+                        "up", due.stream().filter(c -> c.move(hours) > 0).count(),
+                        "down", due.stream().filter(c -> c.move(hours) < 0).count())));
+            } else {
+                rows.add(prompts.get(lang, "trader.wake.view.dirRow", Map.of("dir", word, "n", mine.size(),
+                        "due", mine.stream().filter(c -> c.due(hours)).count(), "hits", mine.stream().filter(c -> c.hit(hours)).count())));
             }
-            rows.add(AiTraderView.UNSURE.equals(dir)
-                    ? prompts.get(lang, "trader.wake.view.unsureRow", Map.of("dir", dirWord(dir, lang), "n", mine.size()))
-                    : prompts.get(lang, "trader.wake.view.dirRow", Map.of("dir", dirWord(dir, lang), "n", mine.size(),
-                    "due", mine.stream().filter(c -> c.due(hours)).count(), "hits", mine.stream().filter(c -> c.hit(hours)).count())));
         }
-        return rows.isEmpty() ? prompts.get(lang, "trader.wake.view.none") : String.join(prompts.get(lang, "trader.wake.view.sep"), rows);
+        return String.join(prompts.get(lang, "trader.wake.view.sep"), rows);
     }
 
     /** from 那根到 to 那根的收盘涨跌百分比，带正负号；缺一根写占位 */

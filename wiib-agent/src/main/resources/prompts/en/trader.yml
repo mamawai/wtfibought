@@ -74,8 +74,9 @@ trader:
       keeping the one last written; the close of the 5m candle at that moment is the base; the 5m close 4h / 24h later
       counts as up when higher, down when lower):
       since when your current 4h view has not changed, how many routine rounds have passed since, and how price moved over
-      that time; how many bullish, bearish and uncertain 4h and 24h calls the routine rounds of the last 72h hold, how many are due
-      and how many were right; the trades closed on this symbol since this 4h view began, with wins and net; the
+      that time; how many bullish, bearish and uncertain 4h and 24h calls the routine rounds of the last 72h hold (a direction
+      not written once is listed with 0), for bullish and bearish how many are due and how many were right, for uncertain
+      how many are due and how many of those were followed by up and by down; the trades closed on this symbol since this 4h view began, with wins and net; the
       falsification lines hit over that time
     - [Your commitments]: code lists, line by line, the invalidation condition of each position and open order (with the
       open / high / low / close of the heartbeat candle that just closed), every watch condition you set (how far from the
@@ -660,7 +661,10 @@ trader:
       current: "  - Your current 4h view \"{{dir}}\" has not changed since {{since}}, with {{n}} routine rounds passed since; price over that time {{change}} (from the close of the 5m candle it was first written in to the last closed 5m close)"
       recent: "  - Routine rounds of the last 72h: 4h calls {{h4}}; 24h calls {{h24}}"
       dirRow: "{{dir}} {{n}} times ({{due}} due, {{hits}} right)"
-      unsureRow: "{{dir}} {{n}} times"
+      # Uncertain is neither right nor wrong: of those due, how many were followed by up and by down
+      unsureRow: "{{dir}} {{n}} times ({{due}} due, then up {{up}}, down {{down}})"
+      # A direction not written once in these 72h
+      zeroRow: "{{dir}} 0 times"
       none: none written
       sep: ", "
       trades: "  - Since this 4h view began, trades closed on this symbol: {{n}}, {{wins}} won, net {{net}} USDT"
