@@ -135,7 +135,8 @@ trader:
     - market and derivatives data: klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions / price_reach;
       news and macro: news_search / cross_asset_snapshot / econ_calendar / fund_flows, plus web_search when web search is enabled;
       this round's closed trades: trade_history; watch conditions: set_watch;
-      account and trading: get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan.
+      account and trading: get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan;
+      trades you considered but are not taking for real: open_shadow (records only, leaves the account untouched).
       What each tool can look up and how its arguments work is in its own description
     - The market data tools above (candles, structure, indicators, snapshot, funding, derivatives history)
       work on any Binance USDT perpetual, not only your tradable symbols; the order book (orderbook_depth) is
@@ -806,6 +807,10 @@ trader:
     takeProfitDirection: "the take-profit is on the wrong side: {{rule}}"
     takeProfitRuleLong: every LONG take-profit rung must be above the entry price
     takeProfitRuleShort: every SHORT take-profit rung must be below the entry price
+    # open_shadow rejections
+    shadowTargetRequired: a shadow order needs a targetPrice
+    shadowWhyNotRequired: "a shadow order needs whyNot: one sentence on why you are not taking it for real"
+    shadowLimitMarketable: "entryPrice {{limit}} would fill on the spot (mark {{mark}}): {{rule}}. Leave entryPrice out to enter at the current price"
 
   # Rejections the write tools raise themselves (everything the guard does not cover)
   reject:
@@ -830,6 +835,9 @@ trader:
     expired: this round is out of time (budget exhausted); no further trading action runs and this call was not sent
     openingStage: "Trading decisions have not started, so opening, adding and reversing are unavailable in this part. Complete the independent search assessment and decide in the trading part. This call was not sent."
     otherSymbol: "This round handles {{symbol}} only; {{given}} is outside it and this call was not sent. Other symbols are handled by their own rounds and the routine round"
+    # Shadow orders: one per symbol per direction; a ledger number must be one it can see
+    shadowAlreadyOpen: "{{symbol}} {{side}} already has a shadow order open (recorded {{placed}}, entry {{entry}}, stop {{stop}}, target {{target}}); no new one can be recorded until it has a result or expires ({{expires}})"
+    shadowLedgerRef: "ledgerRef {{ref}} is not one of the numbers listed in your experience ledger; give only a listed number, or leave it out when none applies"
     # Several rounds can run at once: just before acting the symbol turns out to have changed since this round last looked, so the action is held and the change is shown first (TradeTools.changedSince)
     changed: "This {{tool}} was not executed. {{symbol}} has changed since you last looked{{by}}. What you last saw: {{before}}. Now: {{now}}. If you still want it, submit again against the latest state."
     othersChanged: "This {{tool}} was not executed. Positions on other symbols have changed since you last looked{{by}}. What you last saw: {{before}}. Now: {{now}}. If you still want it, submit again against the latest state."

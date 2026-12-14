@@ -529,6 +529,22 @@ tool:
     Point-in-time readings such as market snapshots, order book or fund flows are visible only if that round called the tool itself.
     Rounds with no stored trace (old records, preset executions) only have the text and the actions.
 
+  open_shadow: |-
+    Record a shadow order: a trade you seriously considered but decided not to take for real. It uses no
+    margin, places no order and does not touch the account.
+    Code later works out from 5m candles how it would have gone: without entryPrice it enters at the current
+    mark price; with one it is a limit that fills only once price trades through it. Whichever of the stop
+    and the target is reached first closes it at that price, and a 5m candle that reaches both counts as the
+    stop; if neither is reached within 24 hours of recording it closes at the close of that moment, and a
+    limit that never filled does not count. The result is not reported to you on the spot and does not wake you.
+    stopLossPrice and targetPrice are required, each on its proper side of the entry (for a long the stop
+    below and the target above, the reverse for a short); whyNot is one sentence on why you are not taking
+    it for real; ledgerRef is optional: if this order relates to an entry in your experience ledger, give
+    its number (digits only).
+    Only one shadow order may be open per symbol per direction at a time; no new one can be recorded until it
+    has a result or expires, and a recorded one cannot be withdrawn.
+    In a round that handles one symbol only, you can record one for that symbol only.
+
   trade_history: |-
     The closed trades of this round. Without positionId: the list, newest first, at most 50, each with position id, symbol,
     side, setup type, the market state (marketState) written at entry, open and close times

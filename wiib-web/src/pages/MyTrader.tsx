@@ -12,6 +12,7 @@ import { ExperienceLedgerSection } from '../components/arena/ExperienceLedgerSec
 import { HeartbeatStrip } from '../components/arena/HeartbeatStrip';
 import { PnlPct } from '../components/arena/PnlPct';
 import { RulerSection } from '../components/arena/RulerSection';
+import { ShadowSection } from '../components/arena/ShadowSection';
 import { STATUS_META } from '../components/arena/traderStatus';
 import { RangeRail, Slider, SwitchRow, WakeRuler } from '../components/arena/TraderControls';
 import {
@@ -106,6 +107,7 @@ const INDEX: { id: string; no?: string; own?: boolean; red?: boolean }[] = [
   { id: 'name' },
   { id: 'ledger', own: true },
   { id: 'ruler', own: true },
+  { id: 'shadow', own: true },
   { id: 'coins', no: '01' },
   { id: 'beat', no: '02' },
   { id: 'spec', no: '03' },
@@ -575,6 +577,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
         <div className="mmain">
           {exists && <ExperienceLedgerSection id={secId('ledger')} traderId={mine.pub.id} />}
           {exists && <RulerSection id={secId('ruler')} traderId={mine.pub.id} />}
+          {exists && <ShadowSection id={secId('shadow')} traderId={mine.pub.id} />}
 
           <section id={secId('coins')} className="msec" data-tour="symbols">
             <SecHead no="01" title={t('my.idx.coins')} desc={t('my.coins.desc', { n: TRADER_SYMBOLS.length, max: MAX_SYMBOLS })} />

@@ -141,6 +141,7 @@
     "preset": "Standing order",
     "cancelOrder": "Cancel order",
     "writePlan": "Write plan",
+    "openShadow": "Shadow order",
     "setWatch": "Watch conditions",
     "getAccount": "Account",
     "klines": "Candles",
@@ -171,6 +172,7 @@
     "sl": "SL {{p}}",
     "tp": "TP {{p}}",
     "tpNone": "take-profit removed",
+    "target": "target {{p}}",
     "presetMoveStop": "stop moved to {{p}}",
     "presetClose": "closed {{pct}}% at market",
     "position": "Position #{{id}}",
@@ -450,6 +452,29 @@
       "foot": "The review switch is in \"04 Alerts & review\": off means no more debriefs or unified reviews and no new lessons, existing rules still apply. The same section decides whether a \"don't open\" rule alone is a reason to stay out. When you reset to a new round you choose whether to carry the ledger over."
     }
   },
+  "shadow": {
+    "title": "Shadow orders",
+    "desc": "Trades it seriously considered but did not take, and how they would have gone; only you see this, it cannot see these results",
+    "loadFailed": "Could not load the shadow orders",
+    "empty": "No shadow orders this round yet",
+    "total": "{{n}} with a result, {{r}}R in total had they all been taken (long: {{longN}}, {{longR}}R; short: {{shortN}}, {{shortR}}R); {{open}} still open, {{unfilled}} with a limit that never filled.",
+    "placed": "Recorded",
+    "order": "Order",
+    "entry": "Entry",
+    "stop": "Stop",
+    "target": "Target",
+    "result": "Result",
+    "outcome": {
+      "TARGET": "target reached",
+      "STOP": "stop reached",
+      "EXPIRED": "expired at the close"
+    },
+    "status": {
+      "OPEN": "no result yet",
+      "UNFILLED": "limit never filled"
+    },
+    "hint": "Results are worked out by code from 5m candles, starting with the candle after the one it was recorded in: without an entry price it enters at the mark price of that moment, with one it is a limit that fills only once price trades through it; the stop reached first closes it at the stop, the target reached first at the target, and a candle that reaches both counts as the stop; if neither is reached within 24 hours it closes at the close of that moment. 1R is the distance from the entry to the stop, and results are after fees on both sides. Limits that never filled are left out of the totals."
+  },
   "ruler": {
     "title": "Yardstick",
     "desc": "Code measures how good its calls were over this round's closed trades; only you see this, it does not",
@@ -572,6 +597,7 @@
       "name": "Name",
       "ledger": "Ledger",
       "ruler": "Yardstick",
+      "shadow": "Shadow orders",
       "coins": "Coins",
       "beat": "Heartbeat & hours",
       "spec": "Position spec",
@@ -818,6 +844,7 @@
       "set_take_profit": "Replaces the whole set of take-profit orders: up to 3 rungs, each a price plus the percent of the position it closes; they may move nearer, farther, or be removed. <0>Every rung must stay on the profit side of the current price</0>; to leave right now it has to close.",
       "write_plan": "Only for a position with no plan on record, market read included; plans are immutable — a new thesis means adding or re-opening.",
       "cancel_order": "Cancel one or more pending limit orders.",
+      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, no order, with an entry, a stop, a target and why it is not taking it for real. Code later works out from 5m candles how it would have gone: stop first, target first, or the close 24 hours after it was recorded. <0>Only one may be open per coin per direction</0>. It cannot see the results itself; they are in the Shadow orders section above.",
       "set_watch": "Watch conditions on one coin: price touches a level, a candle of some period closes above or below it, or a set time arrives. It is woken the moment one is met; at most one upward, one downward and one timed per coin, each fires once. Any coin the platform tracks can be watched, not only the tradable ones. A condition may also carry a standing order: when it fires the platform itself moves a stop, closes part or all of a position, or cancels a pending order — <0>risk-reducing only, never an entry</0>. A condition can also be flagged as the falsification line of its view on that coin; when it fires, the round it wakes first asks it to review the view.",
       "get_account": "Balance / positions / pending orders. Already injected every round; normally only called to re-check after its own orders.",
       "klines": "192 raw OHLCV bars, each with its taker buy volume, last one still forming; it can also ask for just the most recent few. For bar-by-bar pattern checks or its own swing rules.",

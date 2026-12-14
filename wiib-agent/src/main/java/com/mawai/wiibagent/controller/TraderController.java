@@ -12,6 +12,7 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.entity.UserLedger;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
@@ -35,6 +36,7 @@ import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.wakeup.TraderLiveHub;
 import com.mawai.wiibagent.trader.wakeup.TraderScheduler;
@@ -100,6 +102,7 @@ public class TraderController {
     private final TraderPlanStore planStore;
     private final Ruler ruler;
     private final VolatilitySentinel volatilitySentinel;
+    private final TraderShadowStore shadowStore;
 
     // ========== 我的 trader ==========
 
@@ -441,6 +444,18 @@ public class TraderController {
             return Result.fail(messages.get("trader.notFound"));
         }
         return Result.ok(ruler.measure(t));
+    }
+
+    // ========== 影子单（主人看） ==========
+
+    @GetMapping("/{id}/shadows")
+    @Operation(summary = "我的 trader 本局的影子单（仅主人；新的在前。开着的能出结果就先按 5m K 线算掉：先到止损、先到目标，或记下满 24 小时按收盘价）")
+    public Result<List<AiTraderShadow>> shadows(@CurrentUserId long userId, @PathVariable long id) {
+        AiTrader t = traderService.owned(userId, id);
+        if (t == null) {
+            return Result.fail(messages.get("trader.notFound"));
+        }
+        return Result.ok(shadowStore.list(t.getId(), t.getRoundNo()));
     }
 
     // ========== 动作面板（留言 / 手动唤醒 / 点播复盘） ==========

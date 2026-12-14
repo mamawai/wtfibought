@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.dto.FuturesTakeProfitRequest;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ReactLoop;
@@ -69,6 +70,9 @@ public class TradeTools {
     public static final Set<String> SERIAL_TOOLS = Set.of(
             "open_position", "close_position", "reverse_position", "set_stop_loss", "set_take_profit", "write_plan", "cancel_order", "set_watch");
 
+    /** 记影子单的工具名：它不动账户，不在上面那批里；但进了方法同样一定留动作记录 */
+    public static final String SHADOW_TOOL = "open_shadow";
+
     /** 开仓、反手、补计划三个工具共用的两项参数说明 */
     private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (moving one way), RANGING (going back and forth) or UNSURE (cannot tell)";
     private static final String MARKET_VIEW_DESC = "Your view of the market right now, in your own words";
@@ -94,6 +98,10 @@ public class TradeTools {
     private final Predicate<String> openingAllowed;
     /** 这个 trader 的账户闸：几轮同时在跑，写动作在这里排队 */
     private final AccountGate gate;
+    /** 影子单：记、查、结算 */
+    private final TraderShadowStore shadows;
+    /** 经验账本里它现在看得到的条目编号：影子单填的 ledgerRef 只认这些；用到才取 */
+    private final Supplier<Set<Long>> shownLedgerIds;
     /** 这一轮上次看到的账户，动手前拿现状和它比 */
     private final SeenAccount seen = new SeenAccount();
     /** 正在做的这个写动作动了哪几个币：过了动手前的检查才记上，做完按它刷新看到的账户、在闸里记一笔 */
@@ -105,8 +113,11 @@ public class TradeTools {
                       Function<String, BigDecimal> markPrice,
                       TraderPlanStore planStore, TraderWatchStore watchStore, WakeCtx ctx,
                       PromptCatalog prompts, MessageCatalog messages, EntryContext entryContext,
-                      Predicate<String> openingAllowed, AccountGate gate) {
+                      Predicate<String> openingAllowed, AccountGate gate,
+                      TraderShadowStore shadows, Supplier<Set<Long>> shownLedgerIds) {
         this.gate = gate;
+        this.shadows = shadows;
+        this.shownLedgerIds = shownLedgerIds;
         this.simTradeClient = simTradeClient;
         this.simUserId = simUserId;
         this.symbolWhitelist = symbolWhitelist;
@@ -1150,6 +1161,69 @@ public class TradeTools {
         }
         stored.put("symbol", pos.getSymbol()).put("side", pos.getSide());
         return null;
+    }
+
+    // ==================== 影子单 ====================
+
+    /** 记一张影子单：它考虑过但不真做的单子。不动账户，结果之后由代码按 K 线算 */
+    @Tool(name = SHADOW_TOOL)
+    public String openShadow(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
+                             @ToolParam(description = "LONG or SHORT") String side,
+                             @ToolParam(description = "Limit entry price; omit to enter at the current mark price", required = false) Double entryPrice,
+                             @ToolParam(description = "Stop-loss price, REQUIRED") Double stopLossPrice,
+                             @ToolParam(description = "Target price, REQUIRED") Double targetPrice,
+                             @ToolParam(description = "One sentence: why you are not taking this trade for real") String whyNot,
+                             @ToolParam(description = "Number of the experience-ledger entry this is about, if any", required = false) Long ledgerRef) {
+        ObjectNode args = MAPPER.createObjectNode().put("symbol", symbol).put("side", side)
+                .put("entryPrice", entryPrice).put("stopLossPrice", stopLossPrice).put("targetPrice", targetPrice)
+                .put("whyNot", whyNot).put("ledgerRef", ledgerRef);
+        if (roundExpired()) {
+            return expired(SHADOW_TOOL, args);
+        }
+        if (symbol == null || !symbolWhitelist.contains(symbol)) {
+            return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.symbolNotWhitelisted",
+                    Map.of("whitelist", symbolWhitelist, "given", String.valueOf(symbol))));
+        }
+        String other = otherSymbol(symbol);
+        if (other != null) {
+            return rejected(SHADOW_TOOL, args, other);
+        }
+        try {
+            BigDecimal mark = markPrice.apply(symbol);
+            TraderShadowStore.Spec spec = new TraderShadowStore.Spec(symbol, side, decimal(entryPrice),
+                    decimal(stopLossPrice), decimal(targetPrice), whyNot, ledgerRef);
+            String reject = TraderShadowStore.validate(spec, mark, prompts, ctx.lang());
+            if (reject != null) {
+                return rejected(SHADOW_TOOL, args, reject);
+            }
+            if (ledgerRef != null && !shownLedgerIds.get().contains(ledgerRef)) {
+                return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowLedgerRef", Map.of("ref", ledgerRef)));
+            }
+            // 同一个币同一个方向只留一张：查和记排着队做，几轮同时在跑也不会记重
+            return gate.exclusive(() -> placeShadow(spec, mark, args));
+        } catch (Exception e) {
+            return fail(SHADOW_TOOL, args, e);
+        }
+    }
+
+    /** 这个币这个方向没有开着的影子单才记；有就拒，把开着的那张说清楚 */
+    private String placeShadow(TraderShadowStore.Spec spec, BigDecimal mark, ObjectNode args) {
+        AiTraderShadow open = shadows.openOne(ctx.traderId(), ctx.roundNo(), spec.symbol(), spec.side());
+        if (open != null) {
+            return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowAlreadyOpen", Map.of(
+                    "symbol", open.getSymbol(), "side", open.getSide(), "placed", SGT.shortFormat(open.getPlacedAt()),
+                    "entry", plain(open.getEntryPrice()), "stop", plain(open.getStopPrice()),
+                    "target", plain(open.getTargetPrice()), "expires", SGT.shortFormat(open.getExpiresAt()))));
+        }
+        AiTraderShadow s = shadows.place(ctx.traderId(), ctx.roundNo(), ctx.wakeTime(), spec, mark, System.currentTimeMillis());
+        return ok(SHADOW_TOOL, args, MAPPER.createObjectNode()
+                .put("shadowId", s.getId()).put("symbol", s.getSymbol()).put("side", s.getSide())
+                .put("entryPrice", s.getEntryPrice()).put("stopLossPrice", s.getStopPrice()).put("targetPrice", s.getTargetPrice())
+                .put("expiresAt", SGT.format(s.getExpiresAt())));
+    }
+
+    private static String plain(BigDecimal v) {
+        return v.stripTrailingZeros().toPlainString();
     }
 
     private static ObjectNode openArgs(TradeGuard.OpenReq req) {

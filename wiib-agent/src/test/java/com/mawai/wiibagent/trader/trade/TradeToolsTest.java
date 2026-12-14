@@ -22,8 +22,11 @@ import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
 import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
 import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
+import com.mawai.wiibcommon.market.KlineHistoryStore;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.context.ApplicationEventPublisher;
@@ -87,6 +90,7 @@ class TradeToolsTest {
     static void initTableInfoCache() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderPlan.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderWatch.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderShadow.class);
     }
 
     /** 本轮截止时间：默认给足，只有专门验"超时后拒发"的用例才把它设到过去 */
@@ -101,12 +105,16 @@ class TradeToolsTest {
             new TransactionTemplate(mock(PlatformTransactionManager.class)), simTradeClient);
     private final AtomicBoolean openingAllowed = new AtomicBoolean(true);
     private final AccountGate gate = new AccountGate();
+    private final AiTraderShadowMapper shadowMapper = mock(AiTraderShadowMapper.class);
+    private final TraderShadowStore shadowStore = new TraderShadowStore(shadowMapper, mock(KlineHistoryStore.class));
+    /** 经验账本里它看得到的条目编号 */
+    private final Set<Long> shownLedgerIds = Set.of(184L);
     private final TradeTools tools = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
             sym -> new BigDecimal("100000"),
             planStore, watchStore,
             new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                     new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-            PROMPTS, MESSAGES, entryContext, _ -> openingAllowed.get(), gate);
+            PROMPTS, MESSAGES, entryContext, _ -> openingAllowed.get(), gate, shadowStore, () -> shownLedgerIds);
 
     /** 布盯盘：这只 trader 只交易 BTCUSDT，条件都挂在它名下 */
     private String setWatch(String symbol, List<WatchSpec> watches) {
@@ -462,7 +470,7 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, "ETHUSDT"),
-                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate(), shadowStore, Set::of);
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
         FuturesOrderResponse btcOrder = new FuturesOrderResponse();
         btcOrder.setOrderId(77L);
@@ -490,7 +498,7 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, onlySymbol),
-                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, shared);
+                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, shared, shadowStore, Set::of);
     }
 
     private FuturesPositionDTO btcLong(String quantity) {
@@ -789,7 +797,7 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), false, false), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate(), shadowStore, Set::of);
         String result = single.reversePosition(5L, 0.02, 10, 95000.0, null, "REVERSAL", "反弹突破", "跌回突破位",
                 "UNSURE", "反弹力度还看不清", null);
         assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
@@ -816,7 +824,7 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, false), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate(), shadowStore, Set::of);
         String result = noHedge.reversePosition(5L, 0.02, 10, 105000.0, oneRung("90000"),
                 "REVERSAL", "跌破支撑", "重回支撑", "TRENDING", "跌破箱体", "箱体高度");
         if (grouped) {
@@ -898,6 +906,48 @@ class TradeToolsTest {
         assertThat(action.path("result").path("open").path("status").asString()).isEqualTo("unknown");
         verify(simTradeClient).closePosition(eq(99L), any());
         verify(simTradeClient).openPosition(eq(99L), any());
+    }
+
+    /** 影子单：写不全的、账本编号它看不到的、不可交易的币、同币同向已有一张开着的都拒；通过的记一行、进动作轨迹，不碰账户 */
+    @Test
+    void openShadowGuardAndRecord() {
+        // 现价 100000
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, null, "守规矩不追空", null))
+                .startsWith("REJECTED").contains("targetPrice");
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, 97000.0, "守规矩不追空", 999L))
+                .startsWith("REJECTED").contains("999");
+        assertThat(tools.openShadow("ETHUSDT", "SHORT", null, 102000.0, 97000.0, "守规矩不追空", null))
+                .startsWith("REJECTED").contains("白名单");
+        AiTraderShadow open = new AiTraderShadow();
+        open.setSymbol("BTCUSDT");
+        open.setSide("SHORT");
+        open.setEntryPrice(new BigDecimal("99000"));
+        open.setStopPrice(new BigDecimal("101000"));
+        open.setTargetPrice(new BigDecimal("96000"));
+        open.setPlacedAt(System.currentTimeMillis());
+        open.setExpiresAt(open.getPlacedAt() + TraderShadowStore.LIFE_MS);
+        when(shadowMapper.selectOne(any())).thenReturn(open);
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, 97000.0, "守 #184", 184L))
+                .startsWith("REJECTED").contains("已有一张影子单开着").contains("入场 99000");
+        verify(shadowMapper, never()).insert(any(AiTraderShadow.class));
+
+        when(shadowMapper.selectOne(any())).thenReturn(null);
+        String ok = tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, 97000.0, "守 #184", 184L);
+
+        ArgumentCaptor<AiTraderShadow> saved = ArgumentCaptor.forClass(AiTraderShadow.class);
+        verify(shadowMapper).insert(saved.capture());
+        AiTraderShadow s = saved.getValue();
+        assertThat(s.getLimitPrice()).isNull();
+        assertThat(s.getEntryPrice()).isEqualByComparingTo("100000");
+        assertThat(s.getLedgerRef()).isEqualTo(184L);
+        assertThat(s.getWakeTime()).isEqualTo(1785171600000L);
+        assertThat(s.getExpiresAt() - s.getPlacedAt()).isEqualTo(TraderShadowStore.LIFE_MS);
+        assertThat(MAPPER.readTree(ok).path("targetPrice").asDouble()).isEqualTo(97000.0);
+        assertThat(tools.actions()).last().satisfies(a -> {
+            assertThat(a.path("tool").asString()).isEqualTo("open_shadow");
+            assertThat(a.path("status").asString()).isEqualTo("ok");
+        });
+        verifyNoInteractions(simTradeClient);
     }
 
     /** 盯盘条件：护栏逐条拒（同一路超过一条、kind、周期、已越过的价位、过去的时刻、note 超长、白名单），通过的整组落库并进动作轨迹 */
@@ -1305,7 +1355,7 @@ class TradeToolsTest {
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, entryContext, _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, entryContext, _ -> true, new AccountGate(), shadowStore, Set::of);
         FuturesOrderResponse resp = new FuturesOrderResponse();
         resp.setStatus("FILLED");
         resp.setUpdatedAt(LocalDateTime.now());
@@ -1465,7 +1515,7 @@ class TradeToolsTest {
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, entryContext, _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, entryContext, _ -> true, new AccountGate(), shadowStore, Set::of);
         FuturesOrderResponse resp = new FuturesOrderResponse();
         resp.setStatus("FILLED");
         resp.setUpdatedAt(LocalDateTime.now());
@@ -1572,7 +1622,7 @@ class TradeToolsTest {
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, System.currentTimeMillis() - 1,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate(), shadowStore, Set::of);
 
         assertThat(openOnce(late)).startsWith("REJECTED").contains("本轮已超时");
         assertThat(late.closePosition(5L, 0.01, "失效条件触发")).contains("本轮已超时");
@@ -1594,7 +1644,7 @@ class TradeToolsTest {
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate());
+                PROMPTS, MESSAGES, mock(EntryContext.class), _ -> true, new AccountGate(), shadowStore, Set::of);
 
         String r = strict.openPosition(null, "SHORT", List.of(new EntryRung(BigDecimal.valueOf(0.64), null)), 20, 64980.0, oneRung("64640"), "BREAKOUT", "突破", "收回箱体",
                 "TRENDING", "跌破箱体", "箱体高度");

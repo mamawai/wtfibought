@@ -27,6 +27,7 @@ import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -120,6 +121,8 @@ public class TraderWakeupRunner {
     private final PresetExecutor presets;
     /** 结论里各币的看法行落库 */
     private final TraderViews views;
+    /** 影子单，交给这一轮的交易工具 */
+    private final TraderShadowStore shadows;
 
     /** 墙钟注入点：预算计算要可测（测试里把"现在"钉在边界附近） */
     LongSupplier nowMs = System::currentTimeMillis;
@@ -401,7 +404,9 @@ public class TraderWakeupRunner {
                 messages,
                 entryContext,
                 flow::openingAllowed,
-                gates.of(trader.getId())
+                gates.of(trader.getId()),
+                shadows,
+                () -> ledger.shownIds(trader.getId(), trader.getRoundNo())
         );
     }
 

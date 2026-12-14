@@ -24,6 +24,7 @@ import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.wakeup.TraderLiveHub;
 import com.mawai.wiibagent.trader.wakeup.TraderScheduler;
@@ -75,6 +76,7 @@ class TraderServiceTest {
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
     private final TraderViews views = mock(TraderViews.class);
+    private final TraderShadowStore shadows = mock(TraderShadowStore.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
 
     private final UserLangResolver langResolver = mock(UserLangResolver.class);
@@ -87,7 +89,7 @@ class TraderServiceTest {
 
     private final TraderService service = new TraderService(
             traderMapper, decisionMapper, modelFactory, endpointService, agyCli,
-            simTradeClient, binanceProperties, planStore, watchStore, views, scheduler, reviewScheduler, hub,
+            simTradeClient, binanceProperties, planStore, watchStore, views, shadows, scheduler, reviewScheduler, hub,
             new PromptCatalog(), langResolver, new MessageCatalog(), ledger, new TransactionTemplate(txManager));
 
     {

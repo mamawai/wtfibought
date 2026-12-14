@@ -948,6 +948,23 @@ public class ExperienceLedger {
         return sb.toString();
     }
 
+    /** trader 现在看得到的条目编号：没归类、看得到的条目，和看得到的大类下面的全部条目；和 {@link #render} 列出来的是同一批 */
+    public Set<Long> shownIds(long traderId, int roundNo) {
+        Live live = live(traderId, roundNo);
+        List<AiTraderExperience> entries = live.lessons();
+        if (entries.isEmpty()) {
+            return Set.of();
+        }
+        List<AiTraderExperienceTrade> rows = rows(entries);
+        Map<Long, Tally> tallies = tallies(entries, rows);
+        Map<Long, Tally> groupTallies = groupTallies(live.groups(), entries, rows);
+        Set<Long> shownGroups = live.groups().stream().filter(g -> shown(g, groupTallies.get(g.getId())))
+                .map(AiTraderExperienceGroup::getId).collect(Collectors.toSet());
+        return entries.stream()
+                .filter(e -> e.getGroupId() == null ? shown(e, tallies.get(e.getId())) : shownGroups.contains(e.getGroupId()))
+                .map(AiTraderExperience::getId).collect(Collectors.toSet());
+    }
+
     /**
      * 一行（没归类的条目或大类）：规律按方向写照做或违反，引用不符大于 0 才带；执行缺口写碰到几次、做到几次（按开仓那一轮数），
      * 和守的、破的单子各几笔、合计多少（按单子数）。数字都是累计

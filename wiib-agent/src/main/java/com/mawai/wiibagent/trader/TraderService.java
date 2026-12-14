@@ -26,6 +26,7 @@ import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.wakeup.TraderLiveHub;
 import com.mawai.wiibagent.trader.wakeup.TraderScheduler;
@@ -89,6 +90,8 @@ public class TraderService {
     private final TraderWatchStore watchStore;
     /** 写下的看法：清旧局、删 trader 时一并清 */
     private final TraderViews views;
+    /** 影子单：清旧局、删 trader 时一并清 */
+    private final TraderShadowStore shadows;
     /** 删除时拦在途唤醒、清进程内那两份按 traderId 的记账 */
     private final TraderScheduler scheduler;
     /** 重置和删除还要拿到复盘位：复盘跑到一半局号变了，会把旧局的账本渲染盖到新局的 memory 上 */
@@ -480,6 +483,7 @@ public class TraderService {
             planStore.purgeAll(t.getId());
             watchStore.purgeAll(t.getId());
             views.purgeAll(t.getId());
+            shadows.purgeAll(t.getId());
             ledger.purgeAll(t.getId());
             traderMapper.deleteById(t.getId());
             modelFactory.evict(t.getId());
@@ -518,6 +522,7 @@ public class TraderService {
         planStore.purgeRounds(traderId, expired);
         watchStore.purgeRounds(traderId, expired);
         views.purgeRounds(traderId, expired);
+        shadows.purgeRounds(traderId, expired);
         ledger.purgeRounds(traderId, expired);
         try {
             simTradeClient.deleteAccount(accountName(traderId, expired));

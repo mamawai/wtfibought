@@ -48,6 +48,7 @@ import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibquant.mapper.EconCalendarMapper;
 import com.mawai.wiibquant.market.service.CrossAssetService;
 import com.mawai.wiibquant.market.service.FundFlowService;
@@ -120,7 +121,7 @@ class TraderToolI18nTest {
                     new TransactionTemplate(mock(PlatformTransactionManager.class)), mock(SimTradeClient.class)),
             new TraderWatchStore(mock(AiTraderWatchMapper.class), mock(ApplicationEventPublisher.class)),
             new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE, null, AgentLang.ZH, null), prompts, new MessageCatalog(),
-            mock(EntryContext.class), _ -> true, new AccountGate());
+            mock(EntryContext.class), _ -> true, new AccountGate(), mock(TraderShadowStore.class), Set::of);
 
     private Map<String, String> descriptions(AgentLang lang) {
         return runner.wakeTools(trader, lang, tradeTools, null).stream().collect(Collectors.toMap(
@@ -207,7 +208,8 @@ class TraderToolI18nTest {
                 _ -> new BigDecimal("100000"), mock(TraderPlanStore.class), mock(TraderWatchStore.class),
                 new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.EN, null),
-                prompts, new MessageCatalog(), mock(EntryContext.class), _ -> true, new AccountGate());
+                prompts, new MessageCatalog(), mock(EntryContext.class), _ -> true, new AccountGate(),
+                mock(TraderShadowStore.class), Set::of);
         ToolCallback cb = runner.wakeTools(trader, AgentLang.EN, bound, null).stream()
                 .filter(t -> "open_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         String result = cb.call("{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"entries\":" + entries

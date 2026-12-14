@@ -6,7 +6,8 @@ import type { AiTraderDecisionView, PlanRevision, TraderPlanEntry } from '../../
  * 交易动作会动账本，行情数据和历史单子只读。顺序即展示顺序——时间线的工具名与配置页的 skills 卡共用。
  */
 export const TRADE_TOOLS = [
-  'open_position', 'close_position', 'reverse_position', 'set_stop_loss', 'set_take_profit', 'write_plan', 'cancel_order', 'set_watch', 'get_account',
+  'open_position', 'close_position', 'reverse_position', 'set_stop_loss', 'set_take_profit', 'write_plan', 'cancel_order',
+  'open_shadow', 'set_watch', 'get_account',
 ] as const;
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
@@ -19,6 +20,7 @@ const TOOL_KEY: Record<string, string> = {
   open_position: 'tool.openPosition', close_position: 'tool.closePosition', set_stop_loss: 'tool.setStopLoss',
   reverse_position: 'tool.reversePosition',
   set_take_profit: 'tool.setTakeProfit', cancel_order: 'tool.cancelOrder', write_plan: 'tool.writePlan',
+  open_shadow: 'tool.openShadow',
   set_watch: 'tool.setWatch', get_account: 'tool.getAccount', klines: 'tool.klines', kline_structure: 'tool.klineStructure',
   indicators: 'tool.indicators', market_snapshot: 'tool.marketSnapshot', funding_history: 'tool.fundingHistory',
   orderbook_depth: 'tool.orderbookDepth', option_iv: 'tool.optionIv', news_search: 'tool.newsSearch',
@@ -122,9 +124,9 @@ export function openEntries(a: ActionRow): EntryResult[] {
     : [];
 }
 
-/** 动作的理由：模型调工具时写的那句话，开仓、反手、补计划是依据；指到那一行时给看 */
+/** 动作的理由：模型调工具时写的那句话，开仓、反手、补计划是依据，影子单是为什么不真做；指到那一行时给看 */
 export function actionNote(a: ActionRow): string | undefined {
-  const note = a.args?.reason ?? a.args?.signalsUsed;
+  const note = a.args?.reason ?? a.args?.signalsUsed ?? a.args?.whyNot;
   return note != null ? String(note) : undefined;
 }
 
@@ -136,8 +138,8 @@ export function parseActions(json: string | null): ActionRow[] {
   }
 }
 
-/** 不算「动过仓位」的交易工具：布盯盘、查账户 */
-const NOT_ACTING = new Set(['set_watch', 'get_account']);
+/** 不算「动过仓位」的交易工具：记影子单、布盯盘、查账户 */
+const NOT_ACTING = new Set(['open_shadow', 'set_watch', 'get_account']);
 
 function acceptedEntry(entry: EntryResult): boolean {
   return entry.status === 'filled' || entry.status === 'pending';
@@ -206,6 +208,11 @@ export function tradeArgsSummary(a: ActionRow): string {
       const n = Array.isArray(a.args?.watches) ? (a.args.watches as unknown[]).length : 0;
       return [g('symbol'), tr('args.watches', { n: String(n) })].filter(Boolean).join(' · ');
     }
+    case 'open_shadow':
+      // 没填入场价就是按记下那一刻的现价
+      return [g('symbol'), sideText(g('side')), g('entryPrice') ? tr('args.limit', { p: px(g('entryPrice')) }) : tr('plan.marketEntry'),
+        g('stopLossPrice') && tr('args.sl', { p: px(g('stopLossPrice')) }), g('targetPrice') && tr('args.target', { p: px(g('targetPrice')) })]
+        .filter(Boolean).join(' · ');
     default:
       return '';
   }

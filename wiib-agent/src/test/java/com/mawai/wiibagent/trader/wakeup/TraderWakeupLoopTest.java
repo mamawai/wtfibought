@@ -67,6 +67,7 @@ import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
+import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -220,7 +221,8 @@ class TraderWakeupLoopTest {
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
             traderMapper, decisionMapper, planStore, watchStore, langResolver,
             prompts, new MessageCatalog(), briefing, flows, session, new TriggerText(prompts), gates, unreported, hub,
-            mock(EntryContext.class), decisionText, ledger, mock(BinanceProperties.class), mock(PresetExecutor.class), views);
+            mock(EntryContext.class), decisionText, ledger, mock(BinanceProperties.class), mock(PresetExecutor.class), views,
+            mock(TraderShadowStore.class));
 
     /** 例行轮：整盘 */
     private void wake(AiTrader t, long boundary) {

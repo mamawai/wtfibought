@@ -267,7 +267,7 @@ class WakeSession {
     /**
      * 合并轨迹：顺序骨架来自轨迹收集器的全量记录（含数据工具）；交易工具用 TradeTools 的
      * 富记录（结果/拒因）替换轻量占位，两边按调用 id（callId）对。
-     * 改账户的工具只要进了方法就会留富记录，没留的就是没执行（参数绑不上、被保险丝拦下），占位标成 not_attempted。
+     * 改账户的工具和记影子单的工具只要进了方法就会留富记录，没留的就是没执行（参数绑不上、被保险丝拦下），占位标成 not_attempted。
      * 极端中断时轨迹记录缺失，富记录兜底补尾。
      */
     static List<ObjectNode> mergeActions(List<ObjectNode> traced, List<ObjectNode> tradeActions) {
@@ -279,7 +279,8 @@ class WakeSession {
             if (own != null) {
                 merged.add(own);
             } else {
-                merged.add(TradeTools.SERIAL_TOOLS.contains(t.path("tool").asString())
+                String tool = t.path("tool").asString();
+                merged.add(TradeTools.SERIAL_TOOLS.contains(tool) || TradeTools.SHADOW_TOOL.equals(tool)
                         ? t.put("status", TradeActions.NOT_ATTEMPTED) : t);
             }
         }

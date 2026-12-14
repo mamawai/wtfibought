@@ -70,7 +70,8 @@ trader:
     - 行情与衍生品数据：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions / price_reach；
       消息与宏观：news_search / cross_asset_snapshot / econ_calendar / fund_flows，开启联网时另有 web_search；
       本局已了结的单子：trade_history；盯盘条件：set_watch；
-      账户与交易：get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan。
+      账户与交易：get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan；
+      考虑过但不真做的单子：open_shadow（只记一笔，不动账户）。
       每个工具查得到什么、参数怎么传，写在它自己的说明里
     - 上面的行情数据工具（K线、结构、指标、快照、资金费、衍生品序列）可查任意 Binance USDT 永续标的，不限可交易的币；
       盘口（orderbook_depth）只有平台上有的合约币能查，别的币回不可用；price_reach 用的是平台本地存的 5m K线（和【近期走势】同一份），本地没存的币回不可用
@@ -670,6 +671,10 @@ trader:
     takeProfitDirection: "止盈价方向错误：{{rule}}"
     takeProfitRuleLong: LONG每档止盈须高于入场价
     takeProfitRuleShort: SHORT每档止盈须低于入场价
+    # open_shadow 的拒因
+    shadowTargetRequired: 影子单必须有 targetPrice 目标价
+    shadowWhyNotRequired: 影子单要写 whyNot：一句话说为什么不真做
+    shadowLimitMarketable: "entryPrice {{limit}} 记下去当场就算成交了（现价 {{mark}}）：{{rule}}。想按现价入场就不填 entryPrice"
 
   # 写工具自己的拒因（护栏之外的那些）
   reject:
@@ -694,6 +699,9 @@ trader:
     expired: 本轮已超时（预算耗尽），不再执行任何交易动作，本次调用未发出
     openingStage: "本段尚未进入交易决策阶段，不能开仓、加仓或反手；完成独立搜索判断后，在交易段再决定。本次调用未发出。"
     otherSymbol: "这一轮只处理 {{symbol}}，{{given}} 不归这一轮管，本次调用未发出。别的币由它自己的那一轮和例行轮处理"
+    # 影子单：同一个币同一个方向只留一张；填的账本编号得是它看得到的
+    shadowAlreadyOpen: "{{symbol}} {{side}} 已有一张影子单开着（{{placed}} 记的，入场 {{entry}}，止损 {{stop}}，目标 {{target}}），出结果或到期（{{expires}}）之前不能再记"
+    shadowLedgerRef: "ledgerRef 填的 {{ref}} 不是你的经验账本里列出来的编号；只能填列出来的，没有相关的就不填"
     # 几轮同时在跑：动手前发现这个币在它上次查看之后变了，这次不执行，先把变化告诉它（TradeTools.changedSince）
     changed: "这次 {{tool}} 没有执行。{{symbol}} 在你上次查看之后变了{{by}}。你上次看到的：{{before}}。现在：{{now}}。仍要做，就按最新状态重新提交。"
     othersChanged: "这次 {{tool}} 没有执行。别的币的仓位在你上次查看之后变了{{by}}。你上次看到的：{{before}}。现在：{{now}}。仍要做，就按最新状态重新提交。"

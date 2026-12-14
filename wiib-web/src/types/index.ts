@@ -869,6 +869,39 @@ export interface AgyModel {
   label: string;
 }
 
+/**
+ * 影子单：trader 认真考虑过但没真做的单子，不占资金、不下单。
+ * 结果由代码按 5m K 线算：先到止损、先到目标，或记下满 24 小时按收盘价出
+ */
+export interface TraderShadow {
+  id: number;
+  symbol: string;
+  side: 'LONG' | 'SHORT';
+  /** 限价入场价；null=按记下那一刻的标记价入场 */
+  limitPrice: number | null;
+  /** 入场参照价：限价，或记下那一刻的标记价 */
+  entryPrice: number;
+  stopPrice: number;
+  targetPrice: number;
+  /** 它写的为什么不真做 */
+  whyNot: string;
+  /** 它填的和经验账本哪一条有关，没填为 null */
+  ledgerRef: number | null;
+  /** 记下的时刻 ms */
+  placedAt: number;
+  /** 到期时刻 ms */
+  expiresAt: number;
+  /** OPEN=还没出结果，SETTLED=出了结果，UNFILLED=到期时限价一直没成交 */
+  status: 'OPEN' | 'SETTLED' | 'UNFILLED';
+  /** TARGET=到目标，STOP=到止损，EXPIRED=到期按收盘价出；没出结果为 null */
+  outcome: 'TARGET' | 'STOP' | 'EXPIRED' | null;
+  exitPrice: number | null;
+  /** 结果几 R：出入场价差扣掉手续费，除以入场价到止损的距离 */
+  r: number | null;
+  /** 出结果的时刻 ms */
+  settledAt: number | null;
+}
+
 /** 经验账本一条。复盘把单子归到它名下，代码按单子记账、自动转正降级退役；RETIRED 的留在退役名单不注入 */
 export interface TraderExperience {
   id: number;
