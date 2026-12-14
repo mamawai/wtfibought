@@ -373,7 +373,7 @@ class TraderWakeupLoopTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ROUTINE", "MANUAL", "ALERT", "EVENT", "WATCH", "MIXED"})
+    @ValueSource(strings = {"ROUTINE", "MANUAL"})
     void onlineWakeAssessesSearchOncePerBatchAndKeepsOnlyFinalDecision(String kind) {
         stubHealthyAccount();
         ChatModel model = onlineModel(n -> new AssistantMessage(switch (n) {
@@ -382,40 +382,21 @@ class TraderWakeupLoopTest {
             default -> "[本轮结论]\nBTCUSDT：继续等待。";
         }));
         long at = 1785171600000L;
-        AlertTrigger alert = new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"), AlertTrigger.DOWN, at);
-        EventTrigger event = new EventTrigger(new TradeEvent(TradeEvent.LIMIT_FILLED, 99L, 9L, 100L, "BTCUSDT", "LONG",
-                new BigDecimal("0.01"), new BigDecimal("100000"), null, at));
-        AiTraderWatch watch = new AiTraderWatch();
-        watch.setId(31L);
-        watch.setSymbol("BTCUSDT");
-        watch.setForSymbol("BTCUSDT");
-        watch.setKind("CLOSE_ABOVE");
-        watch.setLevel(new BigDecimal("99000"));
-        watch.setPeriod("1h");
-        watch.setNote("观察突破是否成立");
-        WatchTrigger hit = new WatchTrigger(watch, new BigDecimal("100000"), at);
-        switch (kind) {
-            case "ROUTINE" -> wake(trader(), at);
-            case "MANUAL" -> wakeManual(trader(), at);
-            case "ALERT" -> wakeTriggered(trader(),List.of(alert));
-            case "EVENT" -> wakeTriggered(trader(),List.of(event));
-            case "WATCH" -> wakeTriggered(trader(),List.of(hit));
-            case "MIXED" -> wakeTriggered(trader(),List.of(alert, event, hit));
+        if (kind.equals("ROUTINE")) {
+            wake(trader(), at);
+        } else {
+            wakeManual(trader(), at);
         }
 
-        // 整盘轮：核查事实 → 要不要搜 → 交易；单币轮：处理触发 → 回头查外部信息 → 给这个币收尾
-        boolean book = kind.equals("ROUTINE") || kind.equals("MANUAL");
-        Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"));
-        String searchStage = book ? prompts.get(AgentLang.ZH, "trader.wake.searchQuestion")
-                : prompts.get(AgentLang.ZH, "trader.wake.single.search", coin);
+        // 核查事实 → 要不要搜 → 交易
+        String searchStage = prompts.get(AgentLang.ZH, "trader.wake.searchQuestion");
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
         verify(model, times(3)).stream(sent.capture());
         List<Message> history = sent.getAllValues().getLast().getInstructions();
         assertThat(history.stream().filter(UserMessage.class::isInstance).map(Message::getText).toList())
                 .hasSize(3).filteredOn(text -> text.equals(searchStage)).hasSize(1);
-        assertThat(sent.getAllValues().getLast().getUserMessage().getText()).contains(book
-                ? prompts.get(AgentLang.ZH, "trader.wake.routineScope")
-                : prompts.get(AgentLang.ZH, "trader.wake.single.closing", coin));
+        assertThat(sent.getAllValues().getLast().getUserMessage().getText())
+                .contains(prompts.get(AgentLang.ZH, "trader.wake.routineScope"));
         verify(model, never()).call(any(Prompt.class));
         ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(saved.capture());
@@ -424,6 +405,30 @@ class TraderWakeupLoopTest {
         assertThat(saved.getValue().getTraceJson()).contains("现有材料足够，不需要联网");
         assertThat(MAPPER.readTree(saved.getValue().getTraceJson()).get("stages")).hasSize(2);
         assertThat(MAPPER.readTree(saved.getValue().getActionsJson())).isEmpty();
+    }
+
+    /** 联网的单币轮一段做完：要不要查外部信息、怎么收尾都在开场白里，答完就结束，不再追问 */
+    @Test
+    void onlineSingleSymbolWakeFinishesInOneStage() {
+        stubHealthyAccount();
+        ChatModel model = onlineModel(n -> new AssistantMessage("[本轮结论]\nBTCUSDT 无变化"));
+        long at = 1785171600000L;
+
+        wakeTriggered(trader(), List.of(
+                new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"), AlertTrigger.DOWN, at)));
+
+        ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, times(1)).stream(sent.capture());
+        assertThat(sent.getValue().getUserMessage().getText())
+                .contains(prompts.get(AgentLang.ZH, "trader.wake.single.search", Map.of("symbol", "BTCUSDT")))
+                .endsWith(prompts.get(AgentLang.ZH, "trader.wake.single.closing",
+                        Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"))));
+        ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
+        verify(decisionMapper).insert(saved.capture());
+        assertThat(saved.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
+        assertThat(saved.getValue().getReasoning()).isEqualTo("[本轮结论]\nBTCUSDT 无变化");
+        JsonNode stages = MAPPER.readTree(saved.getValue().getTraceJson()).get("stages");
+        assertThat(stages == null || stages.isEmpty()).isTrue();
     }
 
     @Test
@@ -2466,7 +2471,7 @@ class TraderWakeupLoopTest {
         }
         AiTrader t = agyTrader(flow.equals("SEARCH"));
         int stages = switch (flow) {
-            case "SINGLE" -> 1;
+            case "SINGLE", "COIN" -> 1;
             case "SEARCH" -> 3;
             default -> 2;
         };
@@ -2483,7 +2488,6 @@ class TraderWakeupLoopTest {
         }
 
         assertThat(agy.stdin()).hasSize(stages);
-        Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"));
         switch (flow) {
             case "TWO_STAGE" -> assertThat(agy.stdin().get(1)).startsWith("第二段。").contains("行情快照");
             case "SEARCH" -> {
@@ -2491,17 +2495,14 @@ class TraderWakeupLoopTest {
                 assertThat(agy.stdin().get(1)).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchQuestion"));
                 assertThat(agy.stdin().get(2)).contains(prompts.get(AgentLang.ZH, "trader.wake.routineScope"));
             }
-            case "COIN" -> {
-                assertThat(agy.launch().workspace().toString().replace('\\', '/')).endsWith("t7/BTCUSDT");
-                assertThat(agy.stdin().get(1)).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.single.closing", coin));
-            }
+            case "COIN" -> assertThat(agy.launch().workspace().toString().replace('\\', '/')).endsWith("t7/BTCUSDT");
             default -> {
             }
         }
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
         assertThat(saved.getReasoning()).isEqualTo(switch (flow) {
-            case "SINGLE" -> "第1段答完";
+            case "SINGLE", "COIN" -> "第1段答完";
             case "SEARCH" -> "第3段答完";
             default -> "第1段答完\n\n第2段答完";
         });

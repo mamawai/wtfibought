@@ -647,7 +647,7 @@
     "model": {
       "hint": "Every wake and every review (debriefs and the unified review) burns this endpoint's key; switching endpoints tests the connection when you save.",
       "search": "Web search",
-      "searchDesc": "On: it gets a web_search tool and every wake-up runs in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches. The three parts run even when nothing is searched, so there are usually more model requests than with this off; each search sends one more model request",
+      "searchDesc": "On: it gets a web_search tool. Rounds that cover every coin (routine and manual) run in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches; the three parts run even when nothing is searched, so there are usually more model requests than with this off. A round woken to handle one coin runs in a single part and decides for itself whether to search. Each search sends one more model request",
       "searchNeedEndpoint": "The selected endpoint doesn't have web search on, so this can't be turned on; tick web search for it under Model config first",
       "runBy": "Run by",
       "byEndpoint": "Model endpoint",
@@ -655,7 +655,7 @@
       "agyPick": "Pick a model",
       "agyLoading": "Asking agy for its model list…",
       "agyHint": "Every wake-up, debrief and unified review of this trader is run by agy on the server, with the trading and data tools reaching it over MCP. It uses no model endpoint and burns no endpoint key. Each entry is a model plus a thinking level; changing it is checked with agy on save. Only one trader can use it at a time.",
-      "agySearchDesc": "On: it can use agy's built-in web search, and every wake-up runs in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches. The three parts run even when nothing is searched, so there are usually more model requests than with this off. The live view and the trace show what it searched for, not what the search returned"
+      "agySearchDesc": "On: it can use agy's built-in web search. Rounds that cover every coin (routine and manual) run in three parts: check the facts and cut risk where needed, then decide whether to search, and only then decide on new trades and watches; the three parts run even when nothing is searched, so there are usually more model requests than with this off. A round woken to handle one coin runs in a single part and decides for itself whether to search. The live view and the trace show what it searched for, not what the search returned"
     },
     "prompt": {
       "desc": "The goal, limits and preferences you give it, with the rest left to its own judgement; the position spec, guardrails and closing format are enforced by the system",

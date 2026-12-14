@@ -137,7 +137,7 @@ class WakeInstructionI18nTest {
                 AlertTrigger.UP, BOUNDARY);
     }
 
-    /** 整盘轮单段、第一段、第二段（两版），单币轮开场白和后面几段：收尾标记都 = 系统提示词模板里的那一条，两门语言各钉一遍 */
+    /** 整盘轮单段、第一段、第二段（两版），单币轮开场白：收尾标记都 = 系统提示词模板里的那一条，两门语言各钉一遍 */
     @Test
     void 开场白的收尾标记与系统提示词同源() {
         for (AgentLang lang : AgentLang.values()) {
@@ -145,17 +145,13 @@ class WakeInstructionI18nTest {
             String template = new TraderPromptAssembler(traderMapper, prompts, mock(ExperienceLedger.class))
                     .platformTemplate(lang, "1h", "BTCUSDT", TraderRiskConfig.of(new AiTrader()), null);
             assertThat(template).as("%s 系统提示词要带收尾标记", lang.code()).contains(mark);
-            Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", mark);
             List<String> openings = List.of(
                     routine(trader(), lang),
                     stageOne("", "", lang, false),
                     stageOne("", "", lang, true),
                     alertOpening(trader(), "", lang, false),
                     flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, lang, false),
-                    flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, lang, true),
-                    prompts.get(lang, "trader.wake.single.search", coin),
-                    prompts.get(lang, "trader.wake.single.closing", coin),
-                    prompts.get(lang, "trader.wake.single.exhausted", coin));
+                    flows.stageTwoInstruction(trader(), BOUNDARY, "", "", "", "", null, lang, true));
             for (String opening : openings) {
                 assertThat(opening).as("%s 开场白的收尾标记要与系统提示词同源", lang.code()).contains(mark);
                 // 另一门语言的标记一个都不许漏进来——那正是"两条指令打架"的形态
@@ -169,7 +165,7 @@ class WakeInstructionI18nTest {
         }
     }
 
-    /** 英文唤醒开场白（整盘轮单段 / 第一段 / 第二段两版 / 休眠提示 / 留言段，四种单币轮和它们后面几段）全文零中文 */
+    /** 英文唤醒开场白（整盘轮单段 / 第一段 / 第二段两版 / 休眠提示 / 留言段，四种单币轮）全文零中文 */
     @Test
     void 英文唤醒开场白全文无中文() {
         PromptI18nAssertions.assertNoCjk("英文单段开场白", routine(trader(), AgentLang.EN));
@@ -186,7 +182,7 @@ class WakeInstructionI18nTest {
         PromptI18nAssertions.assertNoCjk("英文第一段（带留言段）",
                 stageOne("", noteBlock(AgentLang.EN, "Take profit on ETH now."), AgentLang.EN, false));
 
-        // 单币轮：盯盘命中、波动警报、限价单成交、止损，再加强平；后面几段和拒因
+        // 单币轮：盯盘命中、波动警报、限价单成交、止损，再加强平；开了联网的多一句要不要查外部信息；再加拒因
         AiTraderWatch watch = new AiTraderWatch();
         watch.setSymbol("BTCUSDT");
         watch.setKind("TOUCH_ABOVE");
@@ -197,10 +193,6 @@ class WakeInstructionI18nTest {
         for (boolean webSearch : new boolean[]{false, true}) {
             PromptI18nAssertions.assertNoCjk("英文单币轮开场白", flows.singleInstruction(trader(), "BTCUSDT", triggers,
                     BOUNDARY, null, "", "", "", "", "", "", AgentLang.EN, webSearch));
-        }
-        Map<String, Object> coin = Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.EN, "trader.mark.conclusion"));
-        for (String key : List.of("single.search", "single.closing", "single.exhausted")) {
-            PromptI18nAssertions.assertNoCjk(key, prompts.get(AgentLang.EN, "trader.wake." + key, coin));
         }
         PromptI18nAssertions.assertNoCjk("otherSymbol", prompts.get(AgentLang.EN, "trader.reject.otherSymbol",
                 Map.of("symbol", "BTCUSDT", "given", "ETHUSDT")));
@@ -706,10 +698,15 @@ class WakeInstructionI18nTest {
                         + "注意：本次不是例行唤醒，当前 1h K线尚未收盘——按 1h 收盘定义的条件此刻不作数，求证请用已收盘的K线。\n"
                         + "这一轮只处理 BTCUSDT：交易和盯盘工具只对它生效，对别的币的动作会被拒；行情和数据工具不限币。"
                         + "别的币的结论和盯盘条件原样保留，由它们自己的那一轮和例行轮管。\n"
-                        + "\n本轮分两段：先处理把你叫醒的事，该做的动作当场做；再给这个币布盯盘并收尾。\n"
+                        + "\n本轮一段做完：先处理把你叫醒的事，该做的动作当场做；再给这个币收尾。\n"
                         + "上面是这个币的波动警报：它的仓位和挂单怎么处理？持仓的计划有没有被这波波动动摇，要不要先用工具求证、求证到哪一步由你定。\n"
                         + "平仓、撤单、收紧止损可以当场做；开仓、加仓、反手之前，要先取得足够明确的信息。"
-                        + "被叫醒本身不是动作的理由，也不是不动的理由。本段不布盯盘条件、不写[本轮结论]块，那是最后一段的事。");
+                        + "被叫醒本身不是动作的理由，也不是不动的理由。\n"
+                        + "收尾：BTCUSDT 的盯盘条件要变就用 set_watch 重布（一次整组替换该币全部条件，要留的旧条件一并带上；"
+                        + "每个方向只留得下一条，布最先要处理的，更远的写进等待行）；不用变就不动。"
+                        + "最后用[本轮结论]固定格式收尾：BTCUSDT 本轮有变化（看法变了、判断变了、对它做了动作、或者等待条件变了）"
+                        + "就写 [BTCUSDT] 这一段，概括本轮实际执行的动作；没变化就不写这一段，[本轮结论]下面只写一行「BTCUSDT 无变化」，"
+                        + "它最近一次写下的那段原样沿用。别的币的段都不写。");
     }
 
     /** 单币轮说的是这个币上次被看到的时刻，和它的窗口同一个起点；整盘轮说上次唤醒 */
@@ -731,7 +728,7 @@ class WakeInstructionI18nTest {
         }
     }
 
-    /** 单币轮各种触发各问各的：标了证伪线的盯盘命中问复核看法那一版，止损和强平先复核论点；开了联网的交代分三段 */
+    /** 单币轮各种触发各问各的：标了证伪线的盯盘命中问复核看法那一版，止损和强平先复核论点；开了联网的多问一句要不要查外部信息 */
     @Test
     void 单币轮各种触发各有各的问题() {
         AiTraderWatch watch = new AiTraderWatch();
@@ -757,11 +754,12 @@ class WakeInstructionI18nTest {
         asked.forEach((trigger, question) -> assertThat(flows.singleInstruction(trader(), "BTCUSDT", List.of(trigger),
                 BOUNDARY, null, "", "", "", "", "", "", AgentLang.ZH, true))
                 .contains(question)
-                .contains("本轮分三段")
+                .contains("有没有会改变它们的外部信息还没查")
                 .contains("开仓、加仓、反手之前，要先取得足够明确的信息"));
         assertThat(flows.singleInstruction(trader(), "BTCUSDT", List.of(new WatchTrigger(falsifier, new BigDecimal("94990"), BOUNDARY)),
                 BOUNDARY, null, "", "", "", "", "", "", AgentLang.ZH, false))
-                .contains("先复核看法").doesNotContain("你当时备注要做的事，现在做不做");
+                .contains("先复核看法").doesNotContain("你当时备注要做的事，现在做不做")
+                .doesNotContain("有没有会改变它们的外部信息还没查");
         // 止损那一轮：再开的事实排在问题前面；问题里重进不排第一个
         String stopped = flows.singleInstruction(trader(), "BTCUSDT", List.of(event(TradeEvent.STOP_LOSS)),
                 BOUNDARY, null, "", "", "", "", "", "再开的事实\n", AgentLang.ZH, false);

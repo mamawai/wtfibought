@@ -26,7 +26,7 @@ import java.util.function.Supplier;
  * <p>
  * 整盘轮三种走法：单段（一段问完）、两段（先处置自己留下的事，再布防收尾）、联网三段（核查事实 → 要不要搜 → 交易与收尾）。
  * 权益回落警报叫醒的也是整盘轮，走法和例行轮一样，只是开头报的是权益回落、第一段前面多问一句。
- * 单币轮一种走法：先处理把它叫醒的事（动作当场做）→ 开了联网的回头查外部信息 → 给这个币收尾。
+ * 单币轮一种走法：一段做完——处理把它叫醒的事（动作当场做），开了联网的顺带判断要不要查外部信息，最后给这个币收尾。
  * 一轮开头用 {@link #choose} 选定一种，之后循环和交易工具都只问那一个 {@link Flow}。
  * 加一种走法就是加一个 {@link Flow} 的实现，再在 {@link #choose} 里挑它。
  */
@@ -226,18 +226,14 @@ class WakeFlows {
 
     // ========== 单币轮的走法 ==========
 
-    private enum SingleStage { ACT, SEARCH, CLOSE, DONE }
-
     /**
-     * 单币轮：先处理把它叫醒的事，平仓、开仓、反手第一段就能做；开了联网的再回头查外部信息，查到的改变判断可以接着调整；
-     * 最后给这个币布盯盘、写它自己的结论段。开了联网的决策正文只留最后一段，搜索过程留在现场
+     * 单币轮：一段做完。处理把它叫醒的事，平仓、开仓、反手当场就能做；开了联网的顺带判断要不要查外部信息；
+     * 最后看这个币的盯盘要不要变，它有变化才重写它的结论段
      */
     @RequiredArgsConstructor
     private final class SingleSymbol implements Flow {
         private final Brief b;
         private final boolean webSearch;
-        private SingleStage stage = SingleStage.ACT;
-        private boolean lastReplyUsedTools;
 
         @Override
         public String opening() {
@@ -251,31 +247,7 @@ class WakeFlows {
 
         @Override
         public Optional<UserMessage> next(boolean budgetExhausted, Supplier<String> account) {
-            if (stage == SingleStage.DONE || (stage == SingleStage.CLOSE && !lastReplyUsedTools)) {
-                return Optional.empty();
-            }
-            Map<String, Object> vars = Map.of("symbol", b.scope().symbol(),
-                    "mark", prompts.get(b.lang(), "trader.mark.conclusion"));
-            if (budgetExhausted) {
-                stage = SingleStage.DONE;
-                return Optional.of(new UserMessage(prompts.get(b.lang(), "trader.wake.single.exhausted", vars)));
-            }
-            if (stage == SingleStage.ACT && webSearch) {
-                stage = SingleStage.SEARCH;
-                return Optional.of(new UserMessage(prompts.get(b.lang(), "trader.wake.single.search", vars)));
-            }
-            stage = SingleStage.CLOSE;
-            return Optional.of(new UserMessage(prompts.get(b.lang(), "trader.wake.single.closing", vars)));
-        }
-
-        @Override
-        public boolean finalStageOnly() {
-            return webSearch;
-        }
-
-        @Override
-        public void replied(AssistantMessage reply) {
-            lastReplyUsedTools = reply.hasToolCalls();
+            return Optional.empty();
         }
     }
 
@@ -381,7 +353,8 @@ class WakeFlows {
 
     /**
      * 单币轮开场白：把它叫醒的事 → 当前 K 线未收盘 → 这一轮只处理哪个币 → 这个币的观察包和行情 → 近期走势 → 账户概况
-     * → 战绩 → 这一轮分几段 → 亏损了结后再开的事实（止损或强平叫醒的才有）→ 每种触发各自的问题 → 四种共用的那一句。
+     * → 战绩 → 这一轮一段做完 → 亏损了结后再开的事实（止损或强平叫醒的才有）→ 每种触发各自的问题 → 四种共用的那一句
+     * → 要不要查外部信息（开了联网才有）→ 怎么收尾。
      *
      * @param lastSeen  这个币上次被看到的时刻（{@link WakeObservation#lastSeen}），本局还没有为 null
      * @param coinFacts 这个币的走势和现价（{@link WakeObservation#coinFacts}），空串=不带
@@ -401,10 +374,13 @@ class WakeFlows {
                 + moves
                 + overview
                 + stats
-                + '\n' + prompts.get(lang, webSearch ? "trader.wake.single.flowSearch" : "trader.wake.single.flow") + '\n'
+                + '\n' + prompts.get(lang, "trader.wake.single.flow") + '\n'
                 + reentry
                 + triggerText.questions(triggers, lang)
-                + prompts.get(lang, "trader.wake.single.actFirst", Map.of("mark", prompts.get(lang, "trader.mark.conclusion")));
+                + prompts.get(lang, "trader.wake.single.actFirst") + '\n'
+                + (webSearch ? prompts.get(lang, "trader.wake.single.search", Map.of("symbol", symbol)) + '\n' : "")
+                + prompts.get(lang, "trader.wake.single.closing",
+                        Map.of("symbol", symbol, "mark", prompts.get(lang, "trader.mark.conclusion")));
     }
 
     /** 联网轮的交易段：只刷新账户和价格，计划对账仍只在唤醒开头做 */
