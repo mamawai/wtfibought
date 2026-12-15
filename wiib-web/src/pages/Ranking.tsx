@@ -110,7 +110,6 @@ export function Ranking() {
           <h1>{t('ranking.title')}</h1>
           <p className="sub">
             <Trans ns="community" i18nKey="ranking.totalUsers" values={{ total }} components={[<b key="total" className="num" />]} />
-            {' · '}{t('ranking.updateHint')}
           </p>
         </div>
       </div>
@@ -121,7 +120,6 @@ export function Ranking() {
           { value: 'ASSETS', label: t('ranking.metric.assets') },
           { value: 'TRADING_PROFIT', label: t('ranking.metric.profit') },
         ]} />
-        <span>{t(assets ? 'ranking.hint.assets' : 'ranking.hint.profit')}</span>
       </div>
 
       {/* 单独提取自己的位置，榜首与明细仍保留完整名次。 */}
@@ -177,7 +175,6 @@ export function Ranking() {
               {t('ranking.board')}
               {!loading && rest.length > 0 && <small>{t('ranking.range', { from: rest[0].rank, to: rest[rest.length - 1].rank })}</small>}
             </h2>
-            <span className="rh">{t('ranking.rowHint')}</span>
           </div>
           {loading ? (
             <div className="skr">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-11" />)}</div>

@@ -563,8 +563,7 @@ export function ReplayPanel() {
           {eqPointsRef.current.length > 1 && <EquityChart points={eqPointsRef.current} />}
           {/* AI 评估：一点就评——AI 对照整局 K 线（此时日期已揭晓）与全部成交，逐笔评操作与行为模式，不需要用户先写什么 */}
           <div className="f">
-            <button type="button" className={cn('btn', review?.busy && 'busy')} onClick={askReview} disabled={!!review?.busy}
-                    title={t('replay.aiReviewHint', { model: aiLabel })}>
+            <button type="button" className={cn('btn', review?.busy && 'busy')} onClick={askReview} disabled={!!review?.busy}>
               <Sparkles className="ic" /><span>{t('replay.aiReview')}</span>
             </button>
             <button type="button" className="btn ink" onClick={() => { aiAbortRef.current?.abort(); setSession(null); }}>
@@ -609,8 +608,7 @@ export function ReplayPanel() {
               <span className="mute sm">{t('replay.spaceHint')}</span>
               <span className="sp" />
               {/* AI 提示：只送已揭示的 K 线（盲测下只有相对时间），不泄露未来 */}
-              <button type="button" className={cn('btn', hint?.busy && 'busy')} onClick={askHint} disabled={!!hint?.busy}
-                      title={t('replay.aiHintTip', { model: aiLabel })}>
+              <button type="button" className={cn('btn', hint?.busy && 'busy')} onClick={askHint} disabled={!!hint?.busy}>
                 <Sparkles className="ic" /><span>{t('replay.aiHint')}</span>
               </button>
               <button type="button" className="btn plain" disabled={rewound} onClick={handleEnd}>{t('replay.endGame')}</button>
@@ -637,12 +635,12 @@ export function ReplayPanel() {
             <div className="blk ctl">
               {rewound && <p className="warn">{t('replay.rewound')}</p>}
               {/* 杠杆：只作用于接下来的开/加仓；已有仓位的杠杆不变（加仓换档后按保证金加权成有效杠杆） */}
-              <div className="fld" title={t('replay.levTip')}>
-                <div className="fl"><span>{t('replay.levLabel')}</span><span>{t('replay.levHint')}</span></div>
+              <div className="fld">
+                <div className="fl">{t('replay.levLabel')}</div>
                 <Seg className="full" value={String(leverage)} onChange={v => setLeverage(Number(v))} label={t('replay.levLabel')}
                      options={LEVERAGE_OPTIONS.map(l => ({ value: String(l), label: `${l}x` }))} />
               </div>
-              <div className="fld" title={t('replay.openPctTip')}>
+              <div className="fld">
                 <div className="fl"><span>{t('replay.openLabel')}</span><span>{t('replay.openHint')}</span></div>
                 <Seg className="full" value={String(openPct)} onChange={v => setOpenPct(Number(v))} label={t('replay.openLabel')}
                      options={PCT_OPTIONS.map(p => ({ value: String(p), label: `${p}%` }))} />
@@ -656,8 +654,8 @@ export function ReplayPanel() {
                 </button>
               </div>
               {held.length > 0 && (
-                <div className="fld" title={t('replay.closePctTip')}>
-                  <div className="fl"><span>{t('replay.closeLabel')}</span><span>{t('replay.closeHint')}</span></div>
+                <div className="fld">
+                  <div className="fl">{t('replay.closeLabel')}</div>
                   <Seg className="full" value={String(closePct)} onChange={v => setClosePct(Number(v))} label={t('replay.closeLabel')}
                        options={PCT_OPTIONS.map(p => ({ value: String(p), label: `${p}%` }))} />
                 </div>

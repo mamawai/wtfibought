@@ -23,10 +23,7 @@ export function Backtest() {
   return (
     <div className="page-shell p-bt">
       <div className="pg-h">
-        <div>
-          <h1>{t('backtest.title')}</h1>
-          <p className="sub">{mode === 'strategy' ? t('backtest.subtitleStrategy') : t('backtest.subtitleReplay')}</p>
-        </div>
+        <h1>{t('backtest.title')}</h1>
         <div className="r">
           <Seg value={mode} onChange={switchMode} label={t('backtest.title')} options={[
             { value: 'strategy', label: t('backtest.modeStrategy') },

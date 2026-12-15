@@ -110,10 +110,7 @@ export function EconCalendar() {
     <div className="page-shell">
       <div className="p-ec">
         <div className="pg-h">
-          <div>
-            <h1>{t('title')}</h1>
-            <p className="sub">{t('note')}</p>
-          </div>
+          <h1>{t('title')}</h1>
         </div>
 
         {/* 周导航：前后一周 + 回本周 + 日期框跳到那天所在的周；日期框只能点可翻范围内的日期 */}

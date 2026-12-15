@@ -24,22 +24,19 @@ export function BStockList() {
   }, [toast, t]);
 
   return (
-    <>
-      <p className="sub">{stocks != null && stocks.length > 0 && t('bstockList.subtitle', { count: stocks.length })}</p>
-      <div className="list">
-        {stocks == null
-          ? Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="skr">
-              <i className="sk rounded-full" style={{ height: 30 }} />
-              <i className="sk t" style={{ width: '38%' }} />
-              <i className="sk t" />
-              <i className="sk" style={{ height: 26 }} />
-            </div>
-          ))
-          : stocks.length
-            ? stocks.map(s => <StockMarketRow key={s.symbol} stock={s} />)
-            : <EmptyState icon={<Inbox />} />}
-      </div>
-    </>
+    <div className="list">
+      {stocks == null
+        ? Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="skr">
+            <i className="sk rounded-full" style={{ height: 30 }} />
+            <i className="sk t" style={{ width: '38%' }} />
+            <i className="sk t" />
+            <i className="sk" style={{ height: 26 }} />
+          </div>
+        ))
+        : stocks.length
+          ? stocks.map(s => <StockMarketRow key={s.symbol} stock={s} />)
+          : <EmptyState icon={<Inbox />} />}
+    </div>
   );
 }

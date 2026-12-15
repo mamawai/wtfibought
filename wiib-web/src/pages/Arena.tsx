@@ -100,7 +100,7 @@ export function Arena() {
 
       <div className="board">{board}</div>
 
-      {/* 榜单拿到了、里面没有自己的才出三步说明；空榜自己带创建入口，不重复 */}
+      {/* 榜单拿到了、里面没有自己的才出这三步；空榜自己带创建入口，不重复 */}
       {traders.length > 0 && !traders.some(tr => tr.mine) && (
         <section className="sec">
           <div className="sec-h"><h2>{t('arena.noTraderTitle')}</h2></div>
@@ -109,7 +109,6 @@ export function Arena() {
               <div key={n}>
                 <i className="nf">{n}</i>
                 <b>{t(`arena.step${n}Title`)}</b>
-                <p>{t(`arena.step${n}`)}</p>
               </div>
             ))}
           </div>

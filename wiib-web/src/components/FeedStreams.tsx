@@ -97,7 +97,6 @@ export function FeedStreams() {
           <RefreshCw className="ic" />
         </button>
       </div>
-      <p className="intro">{t('feed.desc')}</p>
       {!streams && !loadError && <div className="empty"><span>{t('common:loading')}</span></div>}
       {!streams && loadError && <div className="note r"><CircleAlert className="ic" /><div>{t('feed.loadError')}</div></div>}
       {streams?.length === 0 && <div className="empty"><span>{t('feed.noStreams')}</span></div>}

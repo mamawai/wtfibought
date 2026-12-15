@@ -243,13 +243,9 @@ export function Login() {
     body = <div className="state mute">{t('login.loading')}</div>;
   } else if (adminOnly) {
     body = (
-      <>
-        <p className="intro">{t('login.adminIntro')}</p>
-        <button type="button" className={cn('btn ink lg', submitting && 'busy')} disabled={submitting} onClick={handleLocalLogin}>
-          <LogIn className="ic" />{t('login.enterAsAdmin')}
-        </button>
-        <p className="intro">{t('login.adminHint')}</p>
-      </>
+      <button type="button" className={cn('btn ink lg', submitting && 'busy')} disabled={submitting} onClick={handleLocalLogin}>
+        <LogIn className="ic" />{t('login.enterAsAdmin')}
+      </button>
     );
   } else {
     body = (

@@ -8,7 +8,7 @@ import {
   type DeepPartial, type HandleScrollOptions, type IPriceLine, type SeriesMarker,
 } from 'lightweight-charts';
 import {
-  CalendarClock, ChartNoAxesCombined, ChevronDown, Eye, History, Info, Maximize, Minimize,
+  CalendarClock, ChartNoAxesCombined, ChevronDown, Eye, History, Maximize, Minimize,
 } from 'lucide-react';
 import { ApiError, futuresApi, quantApi, type EconCalendarEvent } from '../api';
 import { useKlineStream } from '../hooks/useKlineStream';
@@ -1266,9 +1266,6 @@ export function CandleChart({
                         </button>
                       ))}
                     </div>
-                    <span className="ml-auto inline-flex" title={t('chart.vpTitle')}>
-                      <Info className="w-3 h-3 text-muted-foreground" />
-                    </span>
                   </div>
                   {/* VP 图例：柱子的绿红、深浅、虚线各是什么 */}
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-1 text-[11px] text-muted-foreground">

@@ -160,7 +160,7 @@ function ManualTradePanel({ onDone }: { onDone: () => void }) {
   return (
     <section className="sec">
       <div className="sec-h">
-        <h2>{t('testnet.manual.title')}<small>{t('testnet.manual.subtitle')}</small></h2>
+        <h2>{t('testnet.manual.title')}</h2>
         <button type="button" className={cn('xb fold', open && 'on')} aria-expanded={open} aria-label={t('testnet.manual.title')}
                 onClick={() => setOpen(o => !o)}>
           <ChevronDown className="ic" />
@@ -306,10 +306,7 @@ function TestnetMonitorPage() {
   return (
     <div className="page-shell p-tn">
       <div className="pg-h">
-        <div>
-          <h1>{t('testnet.title')}</h1>
-          <p className="d">{t('testnet.subtitle')}</p>
-        </div>
+        <h1>{t('testnet.title')}</h1>
         <div className="r">
           <Seg value={symbol} onChange={setSymbol} label={t('portfolio:field.symbol')}
                options={[{ value: 'ALL', label: t('common:all') }, { value: 'BTCUSDT', label: 'BTC' }, { value: 'ETHUSDT', label: 'ETH' }]} />
@@ -343,8 +340,7 @@ function TestnetMonitorPage() {
               sub={t('testnet.stat.available', { value: fmt$(overview?.account.availableBalance, true) })} />
         <Stat label={t('testnet.stat.cumPnl')} value={fmtSignedUsd(cumPnl)} sub={t('testnet.stat.cumPnlSub')} tone={cumPnl >= 0 ? 'up' : 'dn'} />
         <Stat label={t('testnet.stat.fillRate')} value={fill ? `${fillRatePct.toFixed(1)}%` : '-'}
-              sub={fill ? t('testnet.stat.fillRateSub', { filled: fill.filled, placed: fill.placed, expired: fill.expired })
-                : t('testnet.stat.fillRateHint')}
+              sub={fill ? t('testnet.stat.fillRateSub', { filled: fill.filled, placed: fill.placed, expired: fill.expired }) : undefined}
               tone={fill ? (fillRatePct >= 50 ? 'up' : 'dn') : undefined} />
         <Stat label={t('testnet.stat.winRate')} value={closed.length ? `${winRate.toFixed(1)}%` : '-'}
               sub={t('testnet.stat.winRateSub', { wins, total: closed.length })}
@@ -360,7 +356,6 @@ function TestnetMonitorPage() {
         <section className="sec">
           <MonthGrid cells={daily} month={gridMonth} onMonthChange={setPickedMonth}
                      selectedDate={selectedDate} onSelectDate={setSelectedDate} title={t('testnet.grid.title')} />
-          <p className="fhint">{t('testnet.grid.hint')}</p>
         </section>
       </div>
       {selectedDate && (
@@ -392,13 +387,13 @@ function TestnetMonitorPage() {
       {/* fill 对账：挂出去的进场单到底成交了多少、多久成交、成交价是不是挂单价 */}
       {fill && fill.placed > 0 && (
         <section className="sec">
-          <div className="sec-h"><h2>{t('testnet.fill.title')}<small>{t('testnet.fill.hint')}</small></h2></div>
+          <div className="sec-h"><h2>{t('testnet.fill.title')}</h2></div>
           <div className="stats">
             <Stat label={t('testnet.fill.rate')} value={`${fillRatePct.toFixed(1)}%`} sub={`${fill.filled}/${fill.placed}`}
                   tone={fillRatePct >= 50 ? 'up' : 'dn'} />
             <Stat label={t('testnet.fill.expired')} value={`${fill.expired}`} sub={t('testnet.fill.expiredSub')} />
             <Stat label={t('testnet.fill.avgTime')} value={fmtDuration(fill.avgFillSeconds)} sub={t('testnet.fill.avgTimeSub')} />
-            <Stat label={t('testnet.fill.maker')} value={`${fill.makerConfirmed}/${fill.filled}`} sub={t('testnet.fill.makerSub')}
+            <Stat label={t('testnet.fill.maker')} value={`${fill.makerConfirmed}/${fill.filled}`}
                   tone={fill.makerConfirmed === fill.filled && fill.filled > 0 ? 'up' : undefined} />
           </div>
           <div className="note">{t('testnet.fill.note')}</div>

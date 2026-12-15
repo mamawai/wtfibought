@@ -1,0 +1,149 @@
+/* Trader 账本页：页头 → 三个大页签（经验账本 / 影子单 / 判断准不准）→ 各自的内容。页头右边那块跟配置台、工作台共用 traderHead.css */
+@layer components {
+  .p-tb{padding-bottom:96px}
+  .p-tb .trhd h1{font-size:40px;font-weight:600;line-height:1.1;letter-spacing:-.035em;overflow-wrap:anywhere}
+  .p-tb .trhd .meta{margin-top:10px;font-size:13.5px;color:var(--color-muted-foreground)}
+  .p-tb .bk-tabs{margin-top:36px;border-bottom:1px solid var(--color-border)}
+  .p-tb .bk-d{max-width:72ch;margin:14px 0 22px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground)}
+  .p-tb .hint{max-width:86ch;margin-top:12px;font-size:12.5px;line-height:1.65;color:var(--color-muted-foreground)}
+  /* 筛选一排：几个小选择框，右边跟着「清掉」或正在只看的那几条编号 */
+  .p-tb .bkf{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 4px}
+  .p-tb .bkf .linkb{margin-left:4px;font-size:13px}
+  .p-tb .bkf .tag{cursor:pointer}
+
+  /* ---- 经验账本 ---- */
+  /* 概览那一句：数字是正文色，别的是灰字 */
+  .p-tb .lsum{max-width:86ch;margin-bottom:18px;font-size:14px;line-height:1.65;color:var(--color-muted-foreground)}
+  .p-tb .lsum b{font-weight:600;color:var(--color-foreground)}
+  .p-tb .lg-h{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;border-bottom:1px solid var(--color-border)}
+  .p-tb .lg-h .linkb{margin-bottom:10px;font-size:13px}
+  /* 说明：一块浅灰。每个小标题下面是一段话、一组「标签 + 一句话」、几步编了号的、或几条要点；细则收在最后 */
+  .p-tb .lhelp{margin-top:16px;padding:22px 24px;font-size:14px;line-height:1.7}
+  .p-tb .lhelp h4{margin:22px 0 8px;font-size:14px;font-weight:600}
+  .p-tb .lhelp h4:first-child{margin-top:0}
+  .p-tb .lhelp p,.p-tb .lhelp li{max-width:78ch;color:var(--color-muted-foreground)}
+  /* 四种标签：左边标签，右边一句话 */
+  .p-tb .lhelp .kinds{display:grid;gap:8px}
+  .p-tb .lhelp .kinds > div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;align-items:baseline}
+  .p-tb .lhelp .kinds .tag{justify-self:start}
+  .p-tb .lhelp .kinds span:last-child{max-width:72ch;color:var(--color-muted-foreground)}
+  .p-tb .lhelp .flow{display:grid;gap:6px;padding-left:1.4em;list-style:decimal}
+  .p-tb .lhelp .flow li::marker{font-weight:600;color:var(--color-foreground)}
+  .p-tb .lhelp .pts{display:grid;gap:6px;padding-left:1.2em;list-style:disc}
+  .p-tb .lhelp .todo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 28px;margin-top:10px}
+  .p-tb .lhelp .more{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 32px}
+  .p-tb .lhelp .todo b,.p-tb .lhelp .more b{display:block;font-weight:500}
+  .p-tb .lhelp .todo span,.p-tb .lhelp .more span{color:var(--color-muted-foreground)}
+  .p-tb .lhelp .how{margin-top:20px}
+  .p-tb .lhelp .how > div{max-width:none}
+  /* 「怎么算的」「更多细则」这类：平时收着，点开才看 */
+  .p-tb .how{margin-top:12px;font-size:13px;line-height:1.7}
+  .p-tb .how summary{display:inline-block;cursor:pointer;color:var(--color-muted-foreground);text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--color-line2);list-style:none;transition:color var(--t) var(--ease-control)}
+  .p-tb .how summary::-webkit-details-marker{display:none}
+  .p-tb .how[open] summary{color:var(--color-foreground)}
+  .p-tb .how > div{max-width:86ch;margin-top:10px;color:var(--color-muted-foreground)}
+  .p-tb .how > div p + p{margin-top:6px}
+  .p-tb .le{padding:18px 0;border-bottom:1px solid var(--color-border);scroll-margin-top:120px}
+  .p-tb .le:last-child{border-bottom:0}
+  /* 从影子单点编号找过来的那一条：左边一道墨线，底色亮一下再退掉 */
+  .p-tb .le.hl{margin:0 -14px;padding-inline:14px;border-radius:14px;box-shadow:inset 3px 0 0 var(--color-foreground);animation:wiib-lehl 2.4s var(--ease-control)}
+  @keyframes wiib-lehl{0%,40%{background:var(--color-primary-soft)}100%{background:transparent}}
+  .p-tb .le-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  /* 编号：trader 在结论里引用的就是这个号 */
+  .p-tb .le-h .no{margin-right:4px;font-size:15px;font-weight:600;letter-spacing:-.01em}
+  .p-tb .le-h .acts{display:flex;align-items:center;gap:6px;margin-left:auto}
+  .p-tb .le .tx{max-width:72ch;margin-top:10px;font-size:15px;line-height:1.65}
+  .p-tb .le .evd{margin-top:6px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground)}
+  .p-tb .le .ft{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:10px;font-size:12.5px;color:var(--color-muted-foreground)}
+  .p-tb .le .ft b{font-weight:500;color:var(--color-foreground)}
+  /* 影子单那半句是个能点的：点了去影子单页签看是哪几张 */
+  .p-tb .le .ft .shl{text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--color-line2);transition:color var(--t) var(--ease-control)}
+  .p-tb .le .ft .shl span{margin-left:6px}
+  /* 停用：填一句理由 */
+  .p-tb .le .rt{display:flex;gap:8px;margin-top:12px}
+  .p-tb .le .rt .inp{flex:1;height:34px;border-radius:10px}
+  .p-tb .le .rt .inp input{font-size:13px;font-weight:400}
+  /* 大类：一行类头（点开按钮是个小徽章，箭头转 90°），下面的条目缩进、左边一条竖线；整块和别的条目之间一条分隔线 */
+  .p-tb .lgp{border-bottom:1px solid var(--color-border)}
+  .p-tb .lgp:last-child{border-bottom:0}
+  .p-tb .lgp > .le{border-bottom:0}
+  .p-tb .lgp-t .ic{transition:transform var(--t) var(--ease-control)}
+  .p-tb .lgp-t[aria-expanded="true"] .ic{transform:rotate(90deg)}
+  .p-tb .lgp-m{margin:0 0 16px 6px;padding-left:18px;border-left:2px solid var(--color-border)}
+  .p-tb .lgp-m .le{padding:12px 0}
+  .p-tb .lgp-m .le.hl{margin:0 -10px;padding-inline:10px}
+  .p-tb .lgp-u{margin-top:22px;font-size:12.5px;font-weight:500;color:var(--color-muted-foreground)}
+
+  /* ---- 影子单 ---- */
+  /* 几格合计：小灰字的名字、一个大数、底下一行小字 */
+  .p-tb .st{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 28px;padding:20px 24px}
+  .p-tb .st .k{font-size:12.5px;color:var(--color-muted-foreground)}
+  .p-tb .st .v{margin-top:6px;font-size:26px;line-height:1.1;letter-spacing:-.035em}
+  .p-tb .st .s{margin-top:4px;font-size:12.5px;color:var(--color-muted-foreground)}
+  .p-tb .sh3{margin:34px 0 0;font-size:16px;font-weight:600;letter-spacing:-.01em}
+  .p-tb .sh3 + .hint{margin:4px 0 12px}
+  /* 按规矩合起来的小表：第一格是编号加正文，正文只留一行 */
+  .p-tb .rule .tx{display:flex;align-items:baseline;gap:10px;min-width:0}
+  .p-tb .rule .tx span{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13.5px;color:var(--color-muted-foreground)}
+  .p-tb .rule .tx .ref{flex:none;font-size:14.5px;font-weight:600;color:var(--color-foreground)}
+  .p-tb .rule{table-layout:fixed}
+  .p-tb .rule th:not(:first-child){width:84px}
+  /* 逐张：宽屏七列对齐成表，窄屏一张一张叠着排 */
+  .p-tb .sh{display:grid;grid-template-columns:88px minmax(0,1fr) 84px 84px 84px 176px 60px;gap:2px 16px;align-items:start;padding:15px 0;border-bottom:1px solid var(--color-border);font-size:14px}
+  .p-tb .sh:last-child{border-bottom:0}
+  .p-tb .sh.h{padding:0 0 9px;font-size:12px;color:var(--color-muted-foreground)}
+  .p-tb .sh .r{text-align:right}
+  .p-tb .sh .c-when{font-size:13px}
+  .p-tb .sh .c-ord b{font-weight:600}
+  .p-tb .sh .c-ord .ref{margin-left:8px;font-size:13px}
+  .p-tb .sh .why{max-width:72ch;margin-top:4px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground);overflow-wrap:anywhere}
+  .p-tb .sh .why.clamp{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .p-tb .sh .more{margin-top:2px;font-size:12.5px}
+  .p-tb .sh .sub{display:block;margin-top:2px;font-size:12px;color:var(--color-muted-foreground)}
+  .p-tb .sh .c-r{font-weight:600}
+
+  /* ---- 判断准不准：一块回答一个问题。问句当标题、一句话说看什么、数字、怎么看、怎么算的 ---- */
+  .p-tb .rb{margin-top:48px}
+  .p-tb .rb h3{font-size:18px;font-weight:600;letter-spacing:-.015em}
+  .p-tb .rb .lead{max-width:78ch;margin:6px 0 16px;font-size:14px;line-height:1.65;color:var(--color-muted-foreground)}
+  .p-tb .rb .read{max-width:78ch;margin-top:14px;font-size:14px;line-height:1.65}
+  .p-tb .rb .read b{font-weight:600}
+  /* 方向：4 小时、24 小时两张表并排 */
+  .p-tb .rl-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .p-tb .rl-two .blk{padding:16px 18px}
+  .p-tb .rl-cap{display:block;margin-bottom:8px;font-size:13px;font-weight:500}
+  .p-tb .rb .tbl td .sub{display:inline;margin-left:6px}
+  /* 一行一句话、右边一个数 */
+  .p-tb .rl-facts{display:grid;gap:10px;padding:18px 22px}
+  .p-tb .rb .tbl + .rl-facts{margin-top:14px}
+  .p-tb .rl-facts > div{display:flex;justify-content:space-between;gap:16px;font-size:14px}
+  .p-tb .rl-facts span{color:var(--color-muted-foreground)}
+  .p-tb .rl-facts b{flex:none;font-weight:500}
+
+  @media (hover:hover){
+    .p-tb .le .ft .shl:hover{color:var(--color-foreground)}
+    .p-tb .how summary:hover{color:var(--color-foreground)}
+  }
+  @media (max-width:960px){
+    .p-tb .st{grid-template-columns:repeat(3,minmax(0,1fr))}
+    /* 逐张叠成卡：第一行时间和 R，第二行单子和原话，第三行三个价（各带小字的名字），第四行结果 */
+    .p-tb .sh.h{display:none}
+    .p-tb .sh{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+    .p-tb .sh .c-when{grid-column:1/3;grid-row:1}
+    .p-tb .sh .c-r{grid-column:3;grid-row:1}
+    .p-tb .sh .c-ord,.p-tb .sh .c-res{grid-column:1/-1}
+    .p-tb .sh .c-px{text-align:left}
+    .p-tb .sh .c-px::before{content:attr(data-k);display:block;font-size:11.5px;color:var(--color-muted-foreground)}
+  }
+  @media (max-width:760px){
+    .p-tb .trhd h1{font-size:32px}
+    .p-tb .lhelp .todo,.p-tb .lhelp .more,.p-tb .rl-two{grid-template-columns:minmax(0,1fr)}
+    .p-tb .lhelp .kinds > div{grid-template-columns:minmax(0,1fr);gap:4px}
+    .p-tb .st{grid-template-columns:repeat(2,minmax(0,1fr));padding:18px}
+    .p-tb .rule th:not(:first-child){width:52px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .p-tb .lgp-t .ic,.p-tb .le .ft .shl,.p-tb .how summary{transition:none}
+    .p-tb .le.hl{animation:none}
+  }
+}

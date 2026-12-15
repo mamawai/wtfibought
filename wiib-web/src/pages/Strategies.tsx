@@ -182,7 +182,7 @@ function StrategyColumn({ view, signals, on, canClose, closingId, onClose }: {
           </div>
 
           <div>
-            <h3>{t('strategies.equity.title')}<small>{t('strategies.equity.sub')}</small></h3>
+            <h3>{t('strategies.equity.title')}</h3>
             {view.closedPositions.length > 0
               ? <Curve points={curve} />
               : <p className="none">{t('strategies.equity.empty')} · {t('strategies.equity.emptyHint')}</p>}
@@ -278,10 +278,7 @@ export function Strategies() {
   return (
     <div className="page-shell p-sg">
       <div className="pg-h">
-        <div>
-          <h1>{t('strategies.title')}</h1>
-          <p className="sub">{t('strategies.subtitle')}</p>
-        </div>
+        <h1>{t('strategies.title')}</h1>
         <div className="r">
           <button type="button" className="ib" title={t('common:refresh')} aria-label={t('common:refresh')}
                   onClick={e => { spinIcon(e); void load(); }}>

@@ -15,20 +15,14 @@
     "totalPnl": "总盈亏",
     "positionValue": "持仓市值",
     "startCapital": "起始资金 {{amount}}",
-    "guestTitle": "先看盘，登录后再开仓",
-    "guestDesc": "游客能看行情、榜单、竞技场和留言板；登录后才能交易和发言"
+    "guestTitle": "先看盘，登录后再开仓"
   },
   "quick": {
     "stocks": "股票",
     "crypto": "Crypto",
     "prediction": "预测",
     "ai": "配置",
-    "arena": "AI竞技场",
-    "stocksDesc": "代币化美股现货",
-    "cryptoDesc": "现货与永续合约",
-    "predictionDesc": "BTC 五分钟涨跌",
-    "aiDesc": "BYOK 模型端点",
-    "arenaDesc": "看模型自己下单"
+    "arena": "AI竞技场"
   },
   "entries": {
     "title": "入口"
@@ -46,7 +40,7 @@
     "seeThinking": "看它怎么想",
     "emptyTitle": "还没有 Trader。配上你的 API key，让模型替你盯盘。",
     "step1": "1. 在「配置」里加一个模型端点",
-    "step2": "2. 选币种和唤醒节奏（5m 到 4h）",
+    "step2": "2. 选币种和唤醒节奏",
     "step3": "3. 启动，各带 10,000U 进竞技场",
     "create": "创建我的 Trader",
     "seeOthers": "先看看别人的",
@@ -55,13 +49,9 @@
   "market": {
     "title": "市场",
     "stocks": "股票",
-    "stocksSub": "代币化美股",
     "crypto": "Crypto",
-    "cryptoSub": "加密货币",
     "commodity": "大宗商品",
-    "commoditySub": "黄金 / 原油",
-    "tradfi": "TradFi 合约",
-    "tradfiSub": "美股 / ETF / 亚股永续"
+    "tradfi": "TradFi 合约"
   },
   "news": {
     "title": "实时快讯",
@@ -88,7 +78,6 @@
   },
   "calendar": {
     "title": "财经日历",
-    "note": "全球高影响事件 · TradingView",
     "published": "已公布",
     "upcoming": "即将公布",
     "emptyPast": "过去 3 天没有已公布的事件",
@@ -99,7 +88,7 @@
   },
   "whale": {
     "title": "大户持仓",
-    "note": "Hyperliquid · {{count}} 个地址 · 快照 {{time}}",
+    "note": "快照 {{time}}",
     "coin": "币",
     "price": "快照价",
     "long": "多头",
@@ -124,7 +113,6 @@
     "monthTotal": "本月合计"
   },
   "dayDetail": {
-    "note": "当日盈亏 · 全账户 · 快照口径仅供参考",
     "prevDay": "前一天",
     "nextDay": "后一天",
     "stocks": "股票",

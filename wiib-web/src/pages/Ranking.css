@@ -31,7 +31,6 @@
   .p-rk .tbl td.b{font-weight:500}
   .p-rk .tbl tr.mine td{background:var(--color-fill)}
   .p-rk .tbl th .on{color:var(--color-foreground)}
-  .p-rk .rh{font-size:12.5px;color:var(--color-muted-foreground)}
   .p-rk .skr{display:flex;flex-direction:column;gap:8px}
   @media (hover:hover){
     .p-rk .pod:hover,.p-rk a.rme:hover{background:var(--color-fill2)}

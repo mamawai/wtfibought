@@ -62,7 +62,6 @@ export function Trades() {
       <div className="pg-h">
         <div>
           <h1>{t('trades.title')}{!loading && <small>{t('trades.total', { count: result.total })}</small>}</h1>
-          <p className="lead">{t('trades.desc')}</p>
         </div>
       </div>
 

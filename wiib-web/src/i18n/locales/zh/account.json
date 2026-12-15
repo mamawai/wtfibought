@@ -9,8 +9,6 @@
     "bought": "{{since}} 买入",
     "firstListed": "{{coin}} 在 Binance 上这天才有行情",
     "pricedAt": "按 {{asOf}} 的价格算",
-    "adminIntro": "还没配置任何登录方式，进去就是管理员账号。",
-    "adminHint": "配好 LinuxDo、Google 或账号密码登录后，这里会换成对应的登录方式。",
     "enterAsAdmin": "以管理员身份进入",
     "loading": "加载中...",
     "google": "使用 Google 账号登录",
@@ -57,13 +55,13 @@
     "logout": "退出登录",
     "reset": {
       "title": "重置账户",
-      "desc": "清空全部持仓、订单与资产历史，余额恢复为初始资金。留言与禁言状态不受影响。每自然周限 1 次（周一刷新）。",
+      "desc": "清空全部持仓，余额回到初始资金",
       "action": "重置我的账户"
     }
   },
   "toggle": {
     "title": "公开我的持仓与仓位历史",
-    "desc": "开启后，别人可以从排行榜点进你的主页，看到你的当前持仓、合约仓位历史和成交明细。关掉不影响上榜——榜上只有总资产和收益率。",
+    "desc": "开启后，别人能从排行榜点进来看你的持仓和成交",
     "on": "已公开你的持仓与仓位历史",
     "off": "已隐藏，别人点不进你的详情页",
     "failed": "设置失败"
@@ -109,7 +107,6 @@
     "totalAssets": "总资产",
     "return": "收益率",
     "tradingProfit": "交易盈利",
-    "tradingProfitHint": "合约 + 现货 + 预测的净盈亏",
     "spotTitle": "现货持仓",
     "futuresTitle": "合约持仓",
     "noPositions": "当前没有持仓",
@@ -131,8 +128,7 @@
       "title": "杠杆日利率",
       "current": "当前：{{value}}",
       "value": "{{pct}}%/天（{{decimal}}）",
-      "placeholder": "输入百分比，例如 0.05 表示 0.05%/天",
-      "hint": "输入为百分比；例如 0.05%/天 对应 decimal=0.0005。"
+      "placeholder": "例：0.05"
     },
     "invite": {
       "title": "邀请码",
@@ -156,7 +152,6 @@
     "llm": {
       "title": "配置 LLM",
       "add": "新增",
-      "hint": "一条配置 = 一个具体 LLM（API Key + Base URL + 模型名）；同一 Key 不同模型就建多条。",
       "empty": "暂无 LLM 配置",
       "effortBadge": "思考:{{value}}",
       "removeSure": "确认删除",
@@ -168,7 +163,6 @@
     },
     "assign": {
       "title": "更换 LLM",
-      "hint": "每个功能位下拉选择要用的 LLM，保存后立即生效；模型名在上方「配置 LLM」维护。备用只在主位出错时才调用，可不配。",
       "select": "选择 LLM",
       "none": "不用备用",
       "option": "{{name}}（{{model}}）",
@@ -187,7 +181,7 @@
       "backfill": "补拉快讯",
       "backfillBad": "条数需为 1 到 {{max}} 的整数",
       "backfillDone": "补拉完成：拉到最近 {{fetched}} 条，新存 {{inserted}} 条，英文译文由定时任务随后补上",
-      "backfillHint": "断档超出定时拉取窗口时用。BlockBeats 只能从最新往前取，不能按时间段；每 100 条烧一次额度，最多 {{max}} 条。只存中文，已存的自动跳过。"
+      "backfillHint": "最多 {{max}} 条"
     }
   }
 }

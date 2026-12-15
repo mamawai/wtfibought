@@ -774,8 +774,6 @@ export interface LlmEndpointView {
   reasoningEffort: string | null;
   /** 服务端联网搜索（responses / anthropic / gemini 协议端点可开）：对话的主 agent 与调研子 agent 用它；交易员还要自己那个联网搜索开关也开着 */
   webSearch: boolean;
-  /** Gemini 来源是 Antigravity（如经 CPA 反代）：搜索单独发一次，只在 gemini 协议且勾了联网搜索时为 true */
-  antigravity: boolean;
   /** 上下文窗口（token）：对话主模型用到它的 90% 时，下一轮开始前整理上下文 */
   contextWindow: number;
   apiKeyTail: string;
@@ -792,7 +790,6 @@ export interface LlmEndpointSaveRequest {
   reasoningEffort: string;
   apiKey: string;
   webSearch: boolean;
-  antigravity: boolean;
   /** 上下文窗口（token），128000~1000000 */
   contextWindow: number;
 }
@@ -900,6 +897,10 @@ export interface TraderShadow {
   r: number | null;
   /** 出结果的时刻 ms */
   settledAt: number | null;
+  /** 记下它的那一轮的唤醒时刻 ms，和那一轮决策行的 wakeTime 是同一个值 */
+  wakeTime: number;
+  /** 进了哪一篇每日反思；null=还没进 */
+  reviewId: number | null;
 }
 
 /** 经验账本一条。复盘把单子归到它名下，代码按单子记账、自动转正降级退役；RETIRED 的留在退役名单不注入 */

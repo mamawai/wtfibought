@@ -89,7 +89,7 @@
   },
   "reset": {
     "title": "Reset account",
-    "desc": "Clears all positions, orders and asset history and restores the starting capital. Comments and mute status are untouched. An automatic bankruptcy recovery counts toward the same quota.",
+    "desc": "Clears all positions and restores the starting capital",
     "action": "Reset my account",
     "dialogTitle": "Confirm account reset",
     "warnClears": "Cannot be undone. Clears: all spot and futures positions and orders, prediction bets, asset history and wallet transfers.",
@@ -130,8 +130,6 @@
     "title": "Futures position history",
     "total_one": "{{count}} position",
     "total_other": "{{count}} positions",
-    "desc": "One row = one complete position, open to fully closed. Expand it for every fill: quantity, price, and whether it closed manually or on a stop loss / take profit. Realized PnL is net of fees, liquidation fees and funding; the return is measured against the total margin invested.",
-    "note": "Only fully closed positions are listed. A partially closed position is still open and its final PnL is not settled yet — the part already booked shows as “Realized PnL” on that position's card on the portfolio page.",
     "empty": "No closed futures positions yet",
     "long": "Long",
     "short": "Short",
@@ -151,7 +149,6 @@
   },
   "trades": {
     "title": "All trades",
-    "desc": "Everyone's spot and futures fills, newest first. Details are shown as they are; each trader gets one fixed alias — same alias, same person, but you cannot tell who.",
     "spot": "Spot",
     "futures": "Futures",
     "allSymbols": "All symbols",
@@ -162,24 +159,19 @@
   },
   "force": {
     "title": "Liquidations",
-    "desc": "Recent liquidations on the Binance futures market. SELL = longs liquidated, BUY = shorts liquidated. Large back-to-back liquidations usually mean short-term volatility and amplified sentiment, but they are not a standalone signal.",
     "longLiquidated": "Longs liquidated",
     "shortLiquidated": "Shorts liquidated",
     "statLong": "Longs liquidated on this page",
-    "statLongHint": "SELL liquidation orders",
     "statShort": "Shorts liquidated on this page",
-    "statShortHint": "BUY liquidation orders",
     "statAmount": "Total notional on this page",
-    "statAmountHint_one": "Counts the {{count}} record on this page only",
-    "statAmountHint_other": "Counts the {{count}} records on this page only",
     "listTitle": "{{symbol}} liquidations",
-    "listDesc": "Newest fill first · {{size}} per page · {{total}} records",
+    "total_one": "{{count}} record",
+    "total_other": "{{count}} records",
     "warn": "A large liquidation is not a reversal — it only means that side was just forced out.",
     "empty": "No liquidations yet"
   },
   "ledger": {
     "title": "Ledger",
-    "desc": "Every balance change on your account, raw and newest first. One action makes one row per wallet it touches, so a futures open shows both a margin row and a fee row.",
     "filterLabel": "Filter by type",
     "allTypes": "All types",
     "loadFailed": "Failed to load the ledger — tap refresh at the top right",
@@ -195,13 +187,13 @@
     "balanceAfter": "Bal. {{value}}"
   },
   "chart": {
-    "gameWalletNote": "The game wallet can't trade directly — transfer to the balance wallet first.",
     "futuresLoss": "Futures unrealized loss",
     "noHistory": "No history yet — a snapshot is taken every day at midnight",
     "profitAria": "PnL chart — use the left and right arrow keys to step through days",
     "cumulative": "Cum.",
     "range": "{{days}}d",
-    "cumPnl": "Cum. PnL {{value}}"
+    "cumPnl": "Cum. PnL {{value}}",
+    "gameWalletNote": "Transfer from the game wallet to the balance wallet before trading"
   },
   "bizGroup": {
     "futures": "Futures",

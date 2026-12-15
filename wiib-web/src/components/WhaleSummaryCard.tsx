@@ -40,9 +40,7 @@ export function WhaleSummaryCard() {
       <div className="sec-h">
         <h2>
           {t('whale.title')}
-          {data && data.observedAt != null && (
-            <small>{t('whale.note', { count: data.poolSize ?? 0, time: fmtTime(data.observedAt) })}</small>
-          )}
+          {data && data.observedAt != null && <small>{t('whale.note', { time: fmtTime(data.observedAt) })}</small>}
         </h2>
       </div>
 

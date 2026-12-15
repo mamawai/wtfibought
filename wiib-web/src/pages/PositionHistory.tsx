@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, Info, RefreshCw } from 'lucide-react';
+import { ChevronLeft, RefreshCw } from 'lucide-react';
 import { futuresApi } from '../api';
 import { PositionHistoryList } from '../components/PositionHistoryList';
 import { spinIcon } from '../lib/utils';
@@ -47,7 +47,6 @@ export function PositionHistory() {
         <div>
           <Link className="back" to="/portfolio"><ChevronLeft className="ic" />{t('history.back')}</Link>
           <h1>{t('history.title')}{!loading && <small>{t('history.total', { count: data.total })}</small>}</h1>
-          <p className="lead">{t('history.desc')}</p>
         </div>
         <div className="r">
           <button type="button" className="ib" aria-label={t('common:refresh')} title={t('common:refresh')}
@@ -57,19 +56,15 @@ export function PositionHistory() {
         </div>
       </div>
 
-      {/* 说明：只收全部平掉的仓位，平了一半的还在持仓里 */}
-      <div className="note mt-[22px] mb-[18px]">
-        <Info className="ic" />
-        <div>{t('history.note')}</div>
+      <div className="mt-6">
+        <PositionHistoryList
+          records={data.records}
+          page={data.current}
+          pages={data.pages}
+          loading={loading}
+          onPage={setPage}
+        />
       </div>
-
-      <PositionHistoryList
-        records={data.records}
-        page={data.current}
-        pages={data.pages}
-        loading={loading}
-        onPage={setPage}
-      />
     </div>
   );
 }

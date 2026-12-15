@@ -184,7 +184,6 @@ function BStockDetail({ symbol }: { symbol: string }) {
           </div>
           <div className="meta">
             <span>BINANCE</span>
-            <span>{t('bstockDetail.subtitle')}</span>
           </div>
         </div>
 
@@ -366,7 +365,6 @@ function BStockDetail({ symbol }: { symbol: string }) {
                 side={side}
                 label={ticker}
               />
-              <p className="hint">{t('bstockDetail.footer')}</p>
             </div>
           )}
         </aside>

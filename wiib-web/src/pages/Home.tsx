@@ -193,7 +193,6 @@ export function Home() {
         <section className="guest">
           <div>
             <h1>{t('hero.guestTitle')}</h1>
-            <p>{t('hero.guestDesc')}</p>
             <Link to="/login" className="btn ink"><LogIn className="ic" />{t('layout:header.login')}</Link>
           </div>
           <Link to="/intro" className="go">{t('hero.intro')}<ChevronRight className="ic" /></Link>
@@ -207,7 +206,7 @@ export function Home() {
           {ENTRIES.map(({ icon: Icon, k, to }) => (
             <Link key={to} to={to}>
               <span className="ib0"><Icon className="ic" /></span>
-              <span><b>{t(`quick.${k}`)}</b><span>{t(`quick.${k}Desc`)}</span></span>
+              <b>{t(`quick.${k}`)}</b>
             </Link>
           ))}
         </div>

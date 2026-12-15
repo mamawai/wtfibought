@@ -117,7 +117,6 @@ export function Ledger() {
         <div>
           <Link className="back" to="/portfolio"><ChevronLeft className="ic" />{t('history.back')}</Link>
           <h1>{t('ledger.title')}</h1>
-          <p className="lead">{t('ledger.desc')}</p>
         </div>
       </div>
 

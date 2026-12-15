@@ -79,9 +79,8 @@
     "tierShort": "档 {{tier}}",
     "estLiq": "预估强平价",
     "totalRequired": "合计需要",
-    "hintCross": "全仓模式下整个账户净值为仓位兜底。",
-    "hintIsolated": "逐仓只押本仓保证金，最多亏光这一份。",
-    "hintLiq": "标记价触及 {{liq}} 会被强平，请控制杠杆。"
+    "hintCross": "全仓时，整个账户的钱都可能亏进去。",
+    "hintIsolated": "逐仓时，最多亏掉这笔保证金。"
   },
   "lev": {
     "label": "杠杆",
@@ -91,9 +90,6 @@
   "sltp": {
     "sl": "止损",
     "tp": "止盈",
-    "slHelpOpen": "最新成交价触及止损价时自动平仓对应数量，可设多档分批止损",
-    "tpHelpOpen": "现价触及止盈价时自动平仓对应数量，可设多档分批止盈",
-    "posHelp": "触发价达到时自动市价平仓，可分多档，总量不超过持仓。\n价格留空的档不算；全留空再保存就是清掉这一边。",
     "slPrice": "止损价",
     "tpPrice": "止盈价",
     "removeRow": "删除这一档",
@@ -112,9 +108,6 @@
     "titleAll": "合约持仓",
     "empty": "当前没有合约持仓",
     "count": "{{n}} 个",
-    "helpSymbol": "仅显示当前币种活跃仓位，盈亏基于标记价实时计算",
-    "helpAll": "全部币种活跃仓位，盈亏基于各币标记价实时计算",
-    "helpRealized": "已实现盈亏 = 开/加仓手续费 + 已平部分净盈亏（不含资金费）",
     "refresh": "刷新持仓",
     "marginShort": "保证金 {{amount}}",
     "closeAll": "一键全平",
@@ -123,7 +116,7 @@
     "goTrade": "去交易",
     "reverse": "反手",
     "reverseConfirm": "确认反手",
-    "reverseHelp": "反手 = 市价全平当前仓位，立刻反向开等量新仓，同杠杆、同保证金模式。\n做多一步变做空，不用自己先平再开。\n原仓的止损止盈不会带到新仓，要的话重新设。\n余额不够开反向仓时只完成平仓（亏着反手多半会这样：亏掉的那部分正是新仓保证金的缺口）。",
+    "reverseHelp": "市价全平，再反向开等量新仓",
     "close": "平仓",
     "addMargin": "加保证金",
     "reduceMargin": "减保证金",
@@ -185,8 +178,7 @@
     "badgeTitle": "标的市场交易时段",
     "closesIn": "{{d}} 后收盘",
     "opensIn": "{{d}} 后开盘",
-    "marketWill": "市场将于 {{countdown}}",
-    "note": "该永续合约全天候交易，但流动性会随标的市场交易时段而变化。"
+    "marketWill": "市场将于 {{countdown}}"
   },
   "week": {
     "mon": "周一",

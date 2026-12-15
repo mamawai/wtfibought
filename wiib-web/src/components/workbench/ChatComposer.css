@@ -1,4 +1,4 @@
-/* 对话输入区：快捷提问一排 → 一块浅灰输入框（左「+」菜单、右发送 / 停止）→ 一行小字（提示、上下文用量、状态） */
+/* 对话输入区：快捷提问一排 → 一块浅灰输入框（左「+」菜单、右发送 / 停止）→ 一行小字（上下文用量、状态），靠右 */
 @layer components {
   /* 底边留白：手机上面板整屏，跟底部横条取大的那个 */
   .ccomp{position:relative;flex:none;padding:6px 12px max(10px,env(safe-area-inset-bottom,0px))}
@@ -29,9 +29,7 @@
   .csend:disabled{opacity:.25}
   .csend .ic{width:16px;height:16px}
   .csend.stop .ic{width:11px;height:11px;fill:currentColor}
-  .cfoot{display:flex;justify-content:space-between;gap:10px;padding:6px 4px 0;font-size:11px;color:var(--color-faint)}
-  .cfoot > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .cfoot > span:last-child{flex:none;display:inline-flex;align-items:center;gap:12px}
+  .cfoot{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:6px 4px 0;font-size:11px;white-space:nowrap;color:var(--color-faint)}
   .cfoot .st{display:inline-flex;align-items:center;gap:6px}
   .cfoot .st i{width:6px;height:6px;border-radius:50%;background:var(--color-primary);animation:wiib-blink 1.2s ease-in-out infinite}
   /* 上下文用到整理线：换成一句提醒 */

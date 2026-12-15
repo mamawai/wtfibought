@@ -43,7 +43,7 @@ function ContextMeter({ context }: { context: ContextUsage }) {
   const { t } = useTranslation('ai');
   const full = context.tokens / context.window >= COMPACT_RATIO;
   return (
-    <span className={cn('ctx', full && 'full')} title={t('composer.contextTitle')}>
+    <span className={cn('ctx', full && 'full')}>
       {full ? t('composer.contextFull')
         : t('composer.context', { used: `${context.estimated ? '≈' : ''}${fmtK(context.tokens)}`, window: fmtK(context.window) })}
     </span>
@@ -61,7 +61,7 @@ function loadSuggests(): string[] | null {
 }
 
 /**
- * 输入区（样式见 ChatComposer.css）：一块浅灰输入框（多行自适应）+ 框内底部一行（左「+」菜单、右发送 / 停止）+ 一行小字。
+ * 输入区（样式见 ChatComposer.css）：一块浅灰输入框（多行自适应）+ 框内底部一行（左「+」菜单、右发送 / 停止）+ 一行上下文用量和状态。
  * <p>
  * 敲字只动这一小块的本地 state，不带着上面整条消息列表重画；
  * 同时同步一份到 store —— 关面板会把整个面板卸载，只留本地 state 的话草稿就没了。
@@ -167,7 +167,7 @@ export function ChatComposer({ loading, onSend, empty, stopping, onStop }: {
               submit();
             }
           }}
-          placeholder={loading ? t('composer.phBusy', { hub: HUB_NAME }) : t('composer.ph')}
+          placeholder={t('composer.ph')}
           aria-label={t('composer.ph')}
         />
         <div className="crow">
@@ -184,7 +184,7 @@ export function ChatComposer({ loading, onSend, empty, stopping, onStop }: {
                   </button>
                 ))}
                 <hr />
-                <button type="button" role="menuitem" title={t('composer.behaviorTitle')}
+                <button type="button" role="menuitem"
                         onClick={() => { setMenuOpen(false); onSend(t('composer.behaviorAsk'), 'BEHAVIOR'); }}>
                   <UserSearch className="ic" />{t('composer.behaviorLabel')}
                 </button>
@@ -211,13 +211,10 @@ export function ChatComposer({ loading, onSend, empty, stopping, onStop }: {
       </div>
 
       <div className="cfoot">
-        <span>{t('composer.hint')}</span>
-        <span>
-          {context && <ContextMeter context={context} />}
-          <span className="st">
-            {loading && <i />}
-            {loading ? t('composer.busy', { hub: HUB_NAME }) : t('composer.ready', { hub: HUB_NAME })}
-          </span>
+        {context && <ContextMeter context={context} />}
+        <span className="st">
+          {loading && <i />}
+          {loading ? t('composer.busy', { hub: HUB_NAME }) : t('composer.ready', { hub: HUB_NAME })}
         </span>
       </div>
     </div>

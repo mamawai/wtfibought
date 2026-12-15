@@ -1,9 +1,7 @@
 {
   "comments": {
     "title": "留言板",
-    "subtitle": "评价 · 建议 · 涨跌看法",
     "rulesTitle": "留言规范",
-    "rulesWelcome": "欢迎发表对本项目的评价、建议和修改意见，也可以聊聊涨跌看法，畅所欲言。",
     "rulesIssue": "有具体的功能建议或 bug，欢迎直接提 issue：<0>提交 issue</0>",
     "rulesBan": "禁止辱骂攻击性言论、带单信息、QQ/微信群等引流信息，违者禁言封号。",
     "composePlaceholder": "说点什么…",
@@ -27,7 +25,7 @@
     "viewAllReplies_other": "查看全部 {{count}} 条回复",
     "loadMore": "加载更多留言",
     "muteTitle": "禁言用户",
-    "muteDesc": "禁言期间 <0>{{name}}</0> 无法发表任何留言，到期自动解除。重置账户不会清除禁言。",
+    "muteDesc": "禁言期间 <0>{{name}}</0> 不能留言，到期自动解除",
     "muteDays_other": "禁言 {{count}} 天",
     "mutePermanent": "永久禁言",
     "toast": {
@@ -55,9 +53,7 @@
     "leaders": "本榜前三",
     "board": "榜单明细",
     "range": "第 {{from}}—{{to}} 名",
-    "updateHint": "交易时段每 10 分钟更新",
-    "totalUsers": "仅统计有过成交的用户 · 共 <0>{{total}}</0> 人",
-    "rowHint": "点任意一行可以查看该用户的持仓与仓位历史",
+    "totalUsers": "共 <0>{{total}}</0> 人",
     "rowTitle": "查看 {{name}} 的持仓与仓位历史",
     "empty": "暂无排行数据",
     "place": {
@@ -78,22 +74,19 @@
     },
     "hint": {
       "assets": "账上所有钱：现金 + 持仓市值 − 借款",
-      "profit": "只看靠交易赚到的钱：合约 + 现货 + 预测",
       "profitCol": "合约 + 现货 + 预测的净盈亏",
       "walletCol": "账户现金构成，不含持仓市值"
     }
   },
   "prediction": {
-    "beta": "新玩法测试中 — 预测BTC 5分钟涨跌，行情、结算规则与吃单费率都跟 polymarket.com",
+    "beta": "测试中，行情、结算和手续费都跟 Polymarket 一致",
     "title": "BTC 5分钟涨跌预测",
     "locked": "已锁定",
     "targetLoading": "目标价获取中",
-    "targetTip": "回合开始时刻往前 60 秒的 Chainlink 时间加权均价（TWAP），就是 Polymarket 的目标价。结算看窗口最后 60 秒的 TWAP：不低于目标价为涨，相等算涨，否则为跌",
+    "targetTip": "收盘不低于目标价算涨，低于算跌",
     "chartTarget": "目标价: ₮{{price}}",
     "up": "看涨",
     "down": "看跌",
-    "upTip": "概率价格：50¢ = 市场认为50%概率上涨。价格越高代表越看好",
-    "downTip": "概率价格：50¢ = 市场认为50%概率下跌。价格越高代表越看空",
     "buy": "买入",
     "sell": "卖出",
     "gameWallet": "游戏钱包",
@@ -102,11 +95,8 @@
     "shares": "份数",
     "max": "全部",
     "estPayout": "预计收益",
-    "estPayoutTip": "若预测正确，每份合约按₮1结算。收益 = 金额 ÷ 概率价格；手续费在金额之外另扣",
     "fee": "手续费",
-    "feeTip": "Polymarket 吃单费：份数 × 7% × 价格 × (1 − 价格)，价格 50¢ 时最贵（每份 1.75¢），越极端越便宜",
     "estProceeds": "预计到账",
-    "estProceedsTip": "按当前卖出价计算的到手金额（已扣手续费）",
     "myShares": "持仓份数",
     "buySide": "买入 {{side}}",
     "sellSide": "卖出 {{side}}",

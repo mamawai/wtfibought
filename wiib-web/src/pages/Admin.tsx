@@ -33,7 +33,7 @@ const PROTO_NAME: Record<string, string> = { openai: 'ChatCompletions', response
 /** 新增时那份空表单 */
 const BLANK_FORM: LlmEndpointValue = {
   name: '', apiProtocol: 'openai', baseUrl: '', model: '', reasoningEffort: '', apiKey: '', webSearch: false,
-  antigravity: false, contextWindow: DEFAULT_CONTEXT_WINDOW,
+  contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
 
 /** 结算与风控那组手动任务：钮的 key、调哪个接口、钮上的字 */
@@ -67,7 +67,7 @@ export function Admin() {
   const [interestRatePct, setInterestRatePct] = useState('');
   const [aiKeys, setAiKeys] = useState<AiKeyView[]>([]);
   // null=没在填表；没 id=新增
-  const [editingKey, setEditingKey] = useState<{ id?: number; keyTail?: string; form: LlmEndpointValue } | null>(null);
+  const [editingKey, setEditingKey] = useState<{ id?: number; form: LlmEndpointValue } | null>(null);
   const [assignmentsDraft, setAssignmentsDraft] = useState<AiModelAssignment[]>([]);
   const [inviteCodes, setInviteCodes] = useState<InviteCode[]>([]);
   const [inviteMaxUses, setInviteMaxUses] = useState('1');
@@ -255,7 +255,6 @@ export function Admin() {
       value={editingKey.form}
       onChange={patch => setEditingKey(prev => prev ? { ...prev, form: { ...prev.form, ...patch } } : prev)}
       exists={!!editingKey.id}
-      keyTail={editingKey.keyTail}
       platform
       onDetect={() => adminApi.listAiKeyModels(toKeyConfig(editingKey.id, editingKey.form))}
       onTest={() => adminApi.testAiKey(toKeyConfig(editingKey.id, editingKey.form))}
@@ -296,7 +295,6 @@ export function Admin() {
                   </button>
                 )}
               </div>
-              <p className="intro">{t('admin.llm.hint')}</p>
               <div className="eps">
                 {editingKey && editingKey.id == null && <div className="blk edit">{keyForm}</div>}
                 {loaded && aiKeys.length === 0 && !editingKey && <div className="empty"><span>{t('admin.llm.empty')}</span></div>}
@@ -308,7 +306,7 @@ export function Admin() {
                         <b>{key.configName}</b>
                         <span className="acts">
                           <button type="button" className="btn sm" aria-pressed={isEditing}
-                                  onClick={() => setEditingKey(isEditing ? null : { id: key.id, keyTail: key.apiKeyTail, form: {
+                                  onClick={() => setEditingKey(isEditing ? null : { id: key.id, form: {
                                     ...BLANK_FORM, name: key.configName, apiProtocol: key.apiProtocol || 'openai', baseUrl: key.baseUrl,
                                     model: key.model || '', reasoningEffort: key.reasoningEffort || '',
                                   } })}>
@@ -339,7 +337,6 @@ export function Admin() {
             {/* ===== 更换 LLM（功能位 → 配置，保存才生效） ===== */}
             <section className="sec">
               <div className="sec-h"><h2>{t('admin.assign.title')}</h2></div>
-              <p className="intro">{t('admin.assign.hint')}</p>
               <div className="bind">
                 {assignmentsDraft.map(a => (
                   <div key={a.functionName}>
@@ -387,7 +384,6 @@ export function Admin() {
                   <span>{t('common:save')}</span>
                 </button>
               </div>
-              <p className="fhint">{t('admin.rate.hint')}</p>
             </section>
 
             {/* ===== 邀请码（注册凭证：可配次数、批量生成、作废） ===== */}

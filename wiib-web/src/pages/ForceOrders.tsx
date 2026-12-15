@@ -76,7 +76,6 @@ export function ForceOrders() {
       <div className="pg-h">
         <div>
           <h1>{t('force.title')}</h1>
-          <p className="lead">{t('force.desc')}</p>
         </div>
       </div>
 
@@ -96,17 +95,14 @@ export function ForceOrders() {
             <div>
               <span>{t('force.statLong')}</span>
               <b className="big nf dn">{usd(stats.longAmount)}</b>
-              <small>{t('force.statLongHint')}</small>
             </div>
             <div>
               <span>{t('force.statShort')}</span>
               <b className="big nf up">{usd(stats.shortAmount)}</b>
-              <small>{t('force.statShortHint')}</small>
             </div>
             <div>
               <span>{t('force.statAmount')}</span>
               <b className="big nf">{usd(stats.totalAmount)}</b>
-              <small>{t('force.statAmountHint', { count: records.length })}</small>
             </div>
           </div>
           <div className="ratio" aria-hidden="true">
@@ -119,7 +115,7 @@ export function ForceOrders() {
       <section className="sec mt-11">
         <div className="sec-h">
           <h2>{t('force.listTitle', { symbol })}</h2>
-          {!loading && <span className="r">{t('force.listDesc', { size: PAGE_SIZE, total: result.total })}</span>}
+          {!loading && <span className="r">{t('force.total', { count: result.total })}</span>}
         </div>
 
         {loading ? (

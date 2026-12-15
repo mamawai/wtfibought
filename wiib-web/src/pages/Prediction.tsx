@@ -10,7 +10,6 @@ import { Seg } from '../components/ui/seg';
 import { Tabs } from '../components/ui/tabs';
 import { Pager } from '../components/ui/pager';
 import { NumInput } from '../components/coin/TradeFields';
-import { HelpTip } from '../components/HelpTip';
 import { WalletTransferModal } from '../components/WalletTransferModal';
 import { PredictionHero } from '../components/PredictionHero';
 import type { PredictionRound, PredictionBet } from '../types';
@@ -207,12 +206,12 @@ export function Prediction() {
           <PredictionHero market={market} />
 
           <div className="odds" role="group" aria-label={t('trade:pred.pickSide')}>
-            <button type="button" className="od up0" aria-pressed={side === 'UP'} title={t('prediction.upTip')}
+            <button type="button" className="od up0" aria-pressed={side === 'UP'}
                     style={{ flexGrow: upShare }} onClick={() => setSide('UP')}>
               <span><ArrowUpRight className="ic" />{t('prediction.up')}</span>
               <b className="nf">{upPx == null ? '--' : <>{toCents(upPx)}<small>¢</small></>}</b>
             </button>
-            <button type="button" className="od dn0" aria-pressed={side === 'DOWN'} title={t('prediction.downTip')}
+            <button type="button" className="od dn0" aria-pressed={side === 'DOWN'}
                     style={{ flexGrow: 1 - upShare }} onClick={() => setSide('DOWN')}>
               <span>{t('prediction.down')}<ArrowDownRight className="ic" /></span>
               <b className="nf">{downPx == null ? '--' : <>{toCents(downPx)}<small>¢</small></>}</b>
@@ -328,16 +327,16 @@ export function Prediction() {
                 <>
                   <div><span>{t('prediction.shares')}</span><b className="nf">{toWin > 0 ? `≈ ${toWin.toFixed(2)}` : '—'}</b></div>
                   <div>
-                    <span>{t('prediction.estPayout')}<HelpTip text={t('prediction.estPayoutTip')} /></span>
+                    <span>{t('prediction.estPayout')}</span>
                     <b className="nf">{toWin > 0 ? <>₮{toWin.toFixed(2)}<span className="up">+{((toWin / buyAmt - 1) * 100).toFixed(0)}%</span></> : '—'}</b>
                   </div>
-                  <div><span>{t('prediction.fee')}<HelpTip text={t('prediction.feeTip')} /></span><b className="nf">{buyFee > 0 ? `₮${buyFee.toFixed(2)}` : '—'}</b></div>
+                  <div><span>{t('prediction.fee')}</span><b className="nf">{buyFee > 0 ? `₮${buyFee.toFixed(2)}` : '—'}</b></div>
                 </>
               ) : (
                 <>
                   <div><span>{t('prediction.fee')}</span><b className="nf">{sellFee > 0 ? `₮${sellFee.toFixed(2)}` : '—'}</b></div>
                   <div>
-                    <span>{t('prediction.estProceeds')}<HelpTip text={t('prediction.estProceedsTip')} /></span>
+                    <span>{t('prediction.estProceeds')}</span>
                     <b className="nf">{youllReceive > 0 ? `₮${youllReceive.toFixed(2)}` : '—'}</b>
                   </div>
                 </>

@@ -25,6 +25,7 @@ import { AiAgent } from './pages/AiAgent';
 import { Arena } from './pages/Arena';
 import { ArenaDetail } from './pages/ArenaDetail';
 import { MyTrader, MyTraderHome, MyTraderRoute } from './pages/MyTrader';
+import { TraderBookRoute } from './pages/TraderBook';
 import { Strategies } from './pages/Strategies';
 import { Backtest } from './pages/Backtest';
 import { TestnetMonitor } from './pages/TestnetMonitor';
@@ -154,6 +155,7 @@ function App() {
                   <Route path="/my-trader" element={<MyTraderHome />} />
                   <Route path="/my-trader/new" element={<MyTrader traderId={null} />} />
                   <Route path="/my-trader/:id" element={<MyTraderRoute />} />
+                  <Route path="/my-trader/:id/ledger" element={<TraderBookRoute />} />
                   <Route path="/prompt-gen" element={<Suspense fallback={pageLoading}><PromptGen /></Suspense>} />
                   <Route path="/strategies" element={<Strategies />} />
                   <Route path="/backtest" element={<Backtest />} />

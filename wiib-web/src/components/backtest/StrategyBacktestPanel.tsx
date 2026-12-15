@@ -475,7 +475,6 @@ export function StrategyBacktestPanel() {
         <div className="empty idle">
           <span className="ib0"><FlaskConical className="ic" /></span>
           <b>{t('backtest.idleTitle')}</b>
-          <span>{t('backtest.idleHint')}</span>
         </div>
       )}
 
@@ -546,7 +545,6 @@ export function StrategyBacktestPanel() {
               <section className="sec">
                 <div className="sec-h">
                   <h2>{t('backtest.trades.title')}<small>{t('backtest.trades.count', { count: trades.length })}</small></h2>
-                  <span className="r">{t('backtest.trades.jumpTip')}</span>
                 </div>
                 <div className="tw">
                   <table className="tbl hov min-w-[620px]">

@@ -2,7 +2,6 @@
 @layer components {
   /* 页壳里再包的一层，定宽居中 */
   .p-ec{max-width:980px;margin:0 auto}
-  .p-ec .sub{margin-top:8px;font-size:13.5px;color:var(--color-muted-foreground)}
   .p-ec .wk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:24px}
   .p-ec .wk b{min-width:168px;padding:0 6px;font-size:17px;font-weight:600;letter-spacing:-.01em;text-align:center}
   .p-ec .wk .sp{flex:1}

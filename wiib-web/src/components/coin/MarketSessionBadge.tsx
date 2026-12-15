@@ -105,8 +105,6 @@ export function MarketSessionBadge({ market }: { market: MarketId }) {
             </div>
           ))}
         </div>
-
-        <p className="txt">{t('session.note')}</p>
       </Dialog>
     </>
   );

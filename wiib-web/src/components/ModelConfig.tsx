@@ -16,7 +16,7 @@ import type { LlmBindings, LlmEndpointView, LlmPurpose, TraderOwnerView, Workben
 // webSearch 默认勾上：能声明搜索的协议就声明，保存时探测，上游不支持会拦下请用户取消勾选；openai 协议后端归一 false
 const EMPTY: LlmEndpointValue = {
   name: '', apiProtocol: 'openai', baseUrl: '', model: '', reasoningEffort: '', apiKey: '', webSearch: true,
-  antigravity: false, contextWindow: DEFAULT_CONTEXT_WINDOW,
+  contextWindow: DEFAULT_CONTEXT_WINDOW,
 };
 
 /** 一条端点被谁用着：主标签 + 是否经"默认"落到它头上 */
@@ -60,7 +60,7 @@ export function ModelConfig() {
   const [loaded, setLoaded] = useState(false);
 
   // 表单：null=收起；{ id: null }=新增；{ id: n }=编辑
-  const [editing, setEditing] = useState<{ id: number | null; keyTail?: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number | null } | null>(null);
   const [form, setForm] = useState<LlmEndpointValue>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -106,9 +106,9 @@ export function ModelConfig() {
     setForm({
       name: e.name, apiProtocol: e.apiProtocol, baseUrl: e.baseUrl, model: e.model,
       reasoningEffort: e.reasoningEffort ?? '', apiKey: '',   // 明文 key 不出服务端，改 key 才填
-      webSearch: e.webSearch, antigravity: e.antigravity, contextWindow: e.contextWindow,
+      webSearch: e.webSearch, contextWindow: e.contextWindow,
     });
-    setEditing({ id: e.id, keyTail: e.apiKeyTail });
+    setEditing({ id: e.id });
   };
 
   const save = async () => {
@@ -181,12 +181,11 @@ export function ModelConfig() {
       {/* ===== 端点库 ===== */}
       <section className="sec ep-sec">
         <div className="sec-h">
-          <h2>{t('model.title')}{endpoints.length > 0 && <small>{t('model.count', { count: endpoints.length })}</small>}</h2>
+          <h2>{t('model.title')}</h2>
           {!(editing && editing.id == null) && (
             <button type="button" className="btn ink" onClick={startCreate}><Plus className="ic" />{t('model.add')}</button>
           )}
         </div>
-        <p className="intro">{t('model.intro')}</p>
         <div className="eps">
           {/* 新增：一块里就是那份表单，第一条会自动成为默认 */}
           {editing != null && editing.id == null && (
@@ -248,7 +247,7 @@ export function ModelConfig() {
                     : usages.map(u => <span key={u.label} className="tag">{u.label}{u.viaDefault ? t('model.viaDefault') : ''}</span>)}
                 </div>
                 {isEditing && (
-                  <LlmEndpointForm value={form} onChange={patch => setForm(f => ({ ...f, ...patch }))} exists keyTail={editing?.keyTail}
+                  <LlmEndpointForm value={form} onChange={patch => setForm(f => ({ ...f, ...patch }))} exists
                                    onDetect={() => llmEndpointApi.listModels(form, e.id)} onTest={() => llmEndpointApi.test(form, e.id)}
                                    actions={formActions} />
                 )}
@@ -287,7 +286,6 @@ export function ModelConfig() {
                   <div key={tr.pub.id}>
                     <div className="k">
                       <b>{t('model.usageTrader', { name: tr.pub.name })}</b>
-                      <span>{tr.agyModel != null ? t('model.traderAgyHint') : t('model.traderHint')}</span>
                     </div>
                     <div className="v">
                       {tr.agyModel != null ? `agy & MCP · ${tr.agyModel}` : (
@@ -302,7 +300,7 @@ export function ModelConfig() {
                 );
               })}
               <div>
-                <div className="k"><b>{t('model.coach')}</b><span>{t('model.coachHint')}</span></div>
+                <div className="k"><b>{t('model.coach')}</b></div>
                 <div className="v">{t('model.coachValue')}</div>
               </div>
             </div>
@@ -315,11 +313,11 @@ export function ModelConfig() {
               <p className="intro">{t('model.subAgentIntro')}</p>
               <div className="swg">
                 <div className="sw-row">
-                  <div><b>{t('model.subAgentOn')}</b><span>{t('model.subAgentOnHint')}</span></div>
+                  <div><b>{t('model.subAgentOn')}</b></div>
                   <Switch checked={prefs.subAgentsEnabled} onChange={v => void savePrefs({ subAgentsEnabled: v })} label={t('model.subAgentOn')} />
                 </div>
                 <div className={cn('sw-row', !prefs.subAgentsEnabled && 'off')}>
-                  <div><b>{t('model.subAgentLimit')}</b><span>{t('model.subAgentLimitHint', { max: prefs.maxLimit })}</span></div>
+                  <div><b>{t('model.subAgentLimit')}</b></div>
                   <Stepper value={prefs.subAgentLimit} min={1} max={prefs.maxLimit} disabled={!prefs.subAgentsEnabled}
                            onChange={n => void savePrefs({ subAgentLimit: n })} label={t('model.subAgentLimit')}
                            lessLabel={t('model.less')} moreLabel={t('model.more')} />

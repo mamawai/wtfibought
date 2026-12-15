@@ -24,9 +24,8 @@ export function TradFiSelect() {
            onChange={v => setParams(v === 'all' ? {} : { sub: v }, { replace: true })}
            options={TABS.map(s => ({ value: s, label: t(`select.tradfi.${s}.tab`) }))} />
       {tab === 'all'
-        ? <CoinMarketGrid list={TRADFI_LIST} sub={t('select.tradfi.all.sub')}
-                          tagOf={c => t(`select.tradfi.${c.tradfiSub}.tag`)} />
-        : <CoinMarketGrid list={tradfiListOf(tab)} sub={t(`select.tradfi.${tab}.sub`)} />}
+        ? <CoinMarketGrid list={TRADFI_LIST} tagOf={c => t(`select.tradfi.${c.tradfiSub}.tag`)} />
+        : <CoinMarketGrid list={tradfiListOf(tab)} />}
     </>
   );
 }

@@ -55,7 +55,6 @@ export function DayDetailModal({ date, snapshot, onPrev, onNext, onClose }: Prop
           <b className={cn('big nf', tone)}><BigNum value={pnl} signed /></b>
           {snapshot?.dailyProfitPct != null && <span className={tone}>{fmtSignedPct(snapshot.dailyProfitPct)}</span>}
         </div>
-        <div className="dd-note">{t('dayDetail.note')}</div>
       </DialogHeader>
 
       <div className="kv">

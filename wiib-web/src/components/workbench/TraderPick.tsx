@@ -97,7 +97,6 @@ export function TraderPickCard({ item, onPick }: {
   return (
     <div className="ccard">
       <h4><Users className="ic" />{t('pick.title')}</h4>
-      <p>{t('pick.hint')}</p>
       {item.status === 'pending' ? (
         <TraderChooser
           rows={item.traders.map(x => ({

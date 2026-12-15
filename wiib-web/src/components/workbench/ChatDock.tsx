@@ -561,7 +561,6 @@ export function ChatDock() {
                 <div className="cempty">
                   <span className="cface" aria-hidden />
                   <b>{t('chat.byokTitle')}</b>
-                  <span>{t('chat.byokHint')}</span>
                   <button type="button" className="btn ink" onClick={goConfig}>{t('chat.goConfig')}</button>
                 </div>
               </PanelShell>

@@ -2,11 +2,11 @@
   "select": {
     "tradfiLabel": "TradFi categories",
     "tradfi": {
-      "all": { "tab": "All", "sub": "US stock / ETF / commodity / Asian stock perpetuals · 24/7" },
-      "us": { "tab": "US stocks", "tag": "US", "sub": "US stock perpetuals · 24/7" },
-      "etf": { "tab": "ETFs", "tag": "ETF", "sub": "ETF perpetuals · 24/7" },
-      "commodity": { "tab": "Commodities", "tag": "Commodity", "sub": "Gold / Crude oil perpetuals · 24/7" },
-      "asia": { "tab": "Asian stocks", "tag": "Asia", "sub": "Asian stock perpetuals · 24/7" }
+      "all": { "tab": "All" },
+      "us": { "tab": "US stocks", "tag": "US" },
+      "etf": { "tab": "ETFs", "tag": "ETF" },
+      "commodity": { "tab": "Commodities", "tag": "Commodity" },
+      "asia": { "tab": "Asian stocks", "tag": "Asia" }
     }
   },
   "list": {
@@ -26,13 +26,10 @@
     "liqLow": "Low liquidity"
   },
   "bstockList": {
-    "subtitle_one": "Tokenized US stocks · {{count}} listed",
-    "subtitle_other": "Tokenized US stocks · {{count}} listed",
     "loadFailed": "Failed to load bStock list",
     "loadFailedHint": "Please try again later"
   },
   "bstockDetail": {
-    "subtitle": "Tokenized US stock · 24/7",
     "companyInfo": "Company info",
     "website": "Website",
     "fMarketCap": "Market cap",
@@ -43,7 +40,7 @@
     "fWeek52Low": "52W low",
     "fCeo": "CEO",
     "fNameEn": "English name",
-    "multiplier": "Multiplier {{value}} (dividends reinvested, in price)",
+    "multiplier": "Multiplier {{value}}",
     "buy": "Buy",
     "sell": "Sell",
     "available": "Available",
@@ -51,7 +48,7 @@
     "amount": "Amount",
     "qty": "Quantity",
     "unitShare": "Shares",
-    "amountPlaceholder": "Amount to spend (USDT, incl. fee)",
+    "amountPlaceholder": "incl. fee",
     "leverage": "Leverage (margin loan · 0.05% daily)",
     "estFill": "Est. shares",
     "estShares": "≈ {{qty}} shares",
@@ -60,7 +57,6 @@
     "borrowed": "Borrowed",
     "cashNeeded": "Cash required",
     "proceeds": "Proceeds",
-    "footer": "Spot · instant settlement · no T+1",
     "shares": "shares",
     "toastEnterAmount": "Enter an amount",
     "toastEnterQty": "Enter a quantity",
@@ -120,7 +116,7 @@
     "marksTitle": "Trade marks: B/S badges — tap a candle to see fill prices",
     "econTitle": "Economic calendar marks: high-impact events above the candle — tap for actual / forecast / previous",
     "posLinesTitle": "Position lines: entry / TP / SL / liquidation",
-    "vpTitle": "Volume profile (VP): volume in the visible range stacked by price; a longer bar means more traded at that price. Green = taker buys, red = taker sells, showing who is pushing. The darker band is the value area: 70% of volume traded inside it, the range the market accepted; its edges often act as support and resistance. The dashed POC line is the price with the most volume; price tends to come back to it. Price stalls at long bars and moves fast through short ones. Hover over the VP to see a row's buy/sell volume and the value area edges VAH / VAL.",
+    "vpTitle": "Volume profile",
     "vpLogin": "Log in to use the volume profile",
     "vpRows": "Rows",
     "vpBuy": "Taker buy",
@@ -196,7 +192,6 @@
     "short": "Short",
     "bars_one": "{{count}} bar",
     "bars_other": "{{count}} bars",
-    "hintMouse": "Click on the chart to place points",
     "hintTouch": "Drag the crosshair, tap to set",
     "cancel": "Cancel drawing (Esc)"
   },
@@ -223,11 +218,10 @@
     "viewLiq": "Liquidation price",
     "legendLong": "Long notional",
     "legendShort": "Short notional",
-    "footer": "{{count}} addresses · account value ≥ $1M or a position ≥ $100K · only positions ≥ $100K counted · longs {{long}} / shorts {{short}} of open interest · data from Hyperliquid",
+    "footer": "Longs {{long}} / shorts {{short}} of open interest",
     "bucketTip": "{{from}} – {{to}} · long {{long}} · short {{short}}",
     "axisOver": "Above {{price}} · long {{long}} · short {{short}}",
-    "axisUnder": "Below {{price}} · long {{long}} · short {{short}}",
-    "readoutHint": "Hover or tap a row to see long and short notional at that level"
+    "axisUnder": "Below {{price}} · long {{long}} · short {{short}}"
   },
   "book": {
     "title": "Order book",
@@ -235,7 +229,7 @@
     "amount": "Amount (USDT)",
     "step": "Price grouping",
     "mark": "Mark",
-    "markHelp": "The mark price is used for unrealized PnL and liquidation.\nIt is derived from a weighted price index across several exchanges, so it does not jump with a single venue's trades.",
+    "markHelp": "Unrealized PnL and liquidation use the mark price",
     "waiting": "Waiting for order book…",
     "offline": "Order book disconnected",
     "bids": "Bids",

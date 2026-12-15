@@ -15,20 +15,14 @@
     "totalPnl": "Total PnL",
     "positionValue": "Position value",
     "startCapital": "Starting capital {{amount}}",
-    "guestTitle": "Browse first, trade after login",
-    "guestDesc": "Guests can view markets, rankings, the arena and comments. Log in to trade and post."
+    "guestTitle": "Browse first, trade after login"
   },
   "quick": {
     "stocks": "Stocks",
     "crypto": "Crypto",
     "prediction": "Prediction",
     "ai": "Config",
-    "arena": "AI Arena",
-    "stocksDesc": "Tokenized US stocks",
-    "cryptoDesc": "Spot & perpetuals",
-    "predictionDesc": "BTC 5-min up or down",
-    "aiDesc": "BYOK model endpoints",
-    "arenaDesc": "Watch models trade"
+    "arena": "AI Arena"
   },
   "entries": {
     "title": "Entries"
@@ -46,7 +40,7 @@
     "seeThinking": "See how it thinks",
     "emptyTitle": "No trader yet. Add your API key and let a model watch the market for you.",
     "step1": "1. Add a model endpoint under Config",
-    "step2": "2. Pick symbols and a wake cadence (5m to 4h)",
+    "step2": "2. Pick symbols and a wake cadence",
     "step3": "3. Start — each trader takes 10,000U into the arena",
     "create": "Create my trader",
     "seeOthers": "See what others run",
@@ -55,13 +49,9 @@
   "market": {
     "title": "Markets",
     "stocks": "Stocks",
-    "stocksSub": "Tokenized US equities",
     "crypto": "Crypto",
-    "cryptoSub": "Cryptocurrencies",
     "commodity": "Commodities",
-    "commoditySub": "Gold / Oil",
-    "tradfi": "TradFi futures",
-    "tradfiSub": "US / ETF / Asian stock perps"
+    "tradfi": "TradFi futures"
   },
   "news": {
     "title": "Live news",
@@ -88,7 +78,6 @@
   },
   "calendar": {
     "title": "Economic calendar",
-    "note": "Global high impact · TradingView",
     "published": "Released",
     "upcoming": "Upcoming",
     "emptyPast": "Nothing released in the last 3 days",
@@ -99,7 +88,7 @@
   },
   "whale": {
     "title": "Whale positions",
-    "note": "Hyperliquid · {{count}} addresses · snapshot {{time}}",
+    "note": "snapshot {{time}}",
     "coin": "Coin",
     "price": "Price",
     "long": "Longs",
@@ -125,7 +114,6 @@
     "monthTotal": "Month total"
   },
   "dayDetail": {
-    "note": "Daily PnL · whole account · snapshot basis, reference only",
     "prevDay": "Previous day",
     "nextDay": "Next day",
     "stocks": "Stocks",

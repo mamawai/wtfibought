@@ -461,7 +461,6 @@ export function Comments() {
         <div className="pg-h">
           <div>
             <h1>{t('comments.title')}</h1>
-            <p className="d">{t('comments.subtitle')}</p>
           </div>
           <div className="r">
             <button type="button" className="ib" title={t('common:refresh')} aria-label={t('common:refresh')}
@@ -494,7 +493,6 @@ export function Comments() {
               <div>
                 <div className="rules blk">
                   <b>{t('comments.rulesTitle')}</b>
-                  <p>{t('comments.rulesWelcome')}</p>
                   <p>
                     <Trans ns="community" i18nKey="comments.rulesIssue"
                            components={[<a key="issue" className="linkb" href={ISSUE_URL} target="_blank" rel="noreferrer" />]} />

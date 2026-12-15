@@ -42,7 +42,7 @@ export function WhaleBlock({ data, symbol }: { data: WhaleCoinDetail; symbol: st
       />
 
       <p className="wfoot">
-        {t('whale.footer', { count: data.poolSize, long: pct(data.coverage.long), short: pct(data.coverage.short) })}
+        {t('whale.footer', { long: pct(data.coverage.long), short: pct(data.coverage.short) })}
       </p>
     </section>
   );

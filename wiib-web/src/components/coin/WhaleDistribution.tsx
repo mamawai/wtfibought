@@ -183,12 +183,10 @@ export function WhaleDistribution({ entry, liq, price, symbol, view, onViewChang
       )}
 
       <p className="wread">
-        {selected
-          ? t('whale.bucketTip', {
-            from: px(selected.lo), to: px(selected.hi),
-            long: money(selected.long), short: money(selected.short),
-          })
-          : t('whale.readoutHint')}
+        {selected && t('whale.bucketTip', {
+          from: px(selected.lo), to: px(selected.hi),
+          long: money(selected.long), short: money(selected.short),
+        })}
       </p>
     </div>
   );

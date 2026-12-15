@@ -1,6 +1,5 @@
 /* 策略账户：几套策略并排，一栏一套。每栏从上到下：名字、四个数、实时信号、收益曲线、持仓、交易记录 */
 @layer components {
-  .p-sg .sub{margin-top:8px;font-size:13.5px;color:var(--color-muted-foreground)}
   /* 窄屏一次看一套：段选切 */
   .p-sg .pick{display:none;margin-top:18px}
   .p-sg .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 64px;margin-top:32px}

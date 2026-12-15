@@ -79,9 +79,8 @@
     "tierShort": "tier {{tier}}",
     "estLiq": "Est. liq. price",
     "totalRequired": "Total required",
-    "hintCross": "In cross mode the whole account equity backs the position.",
-    "hintIsolated": "Isolated risks only this position's margin, that one share at most.",
-    "hintLiq": "It is liquidated when the mark price hits {{liq}} — keep the leverage in check."
+    "hintCross": "In cross mode, losses can eat into your whole account.",
+    "hintIsolated": "In isolated mode, you lose at most this margin."
   },
   "lev": {
     "label": "Leverage",
@@ -91,9 +90,6 @@
   "sltp": {
     "sl": "Stop loss",
     "tp": "Take profit",
-    "slHelpOpen": "Auto-closes that quantity when the last price hits the stop price; multiple levels allowed",
-    "tpHelpOpen": "Auto-closes that quantity when the last price hits the take-profit price; multiple levels allowed",
-    "posHelp": "Closes at market when the trigger price hits; multiple levels allowed, total not over the position.\nLevels with no price are ignored; save with all of them blank to clear this side.",
     "slPrice": "SL price",
     "tpPrice": "TP price",
     "removeRow": "Remove this level",
@@ -113,9 +109,6 @@
     "titleAll": "Futures positions",
     "empty": "No open futures positions",
     "count": "{{n}}",
-    "helpSymbol": "Active positions on this symbol; PnL computed live from the mark price",
-    "helpAll": "Active positions across all symbols; PnL computed live from each mark price",
-    "helpRealized": "Realized PnL = open/add fees + net PnL of the closed portion (excl. funding)",
     "refresh": "Refresh positions",
     "marginShort": "Margin {{amount}}",
     "closeAll": "Close all",
@@ -124,7 +117,7 @@
     "goTrade": "Trade",
     "reverse": "Reverse",
     "reverseConfirm": "Confirm reverse",
-    "reverseHelp": "Reverse = close at market, then instantly open the same size the other way — same leverage, same margin mode.\nLong becomes short in one step; no manual close-and-reopen.\nSL/TP do not carry over to the new position, set them again if you need them.\nIf the balance cannot cover the new position, only the close goes through (typical when reversing at a loss: the loss is exactly the missing margin).",
+    "reverseHelp": "Close at market, then open the same size the other way",
     "close": "Close",
     "addMargin": "Add margin",
     "reduceMargin": "Reduce margin",
@@ -186,8 +179,7 @@
     "badgeTitle": "Underlying market trading hours",
     "closesIn": "closes in {{d}}",
     "opensIn": "opens in {{d}}",
-    "marketWill": "Market {{countdown}}",
-    "note": "This perpetual trades 24/7, but liquidity follows the underlying market's hours."
+    "marketWill": "Market {{countdown}}"
   },
   "week": {
     "mon": "Mon",

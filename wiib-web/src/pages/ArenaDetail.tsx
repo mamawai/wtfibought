@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, Info, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Info, RefreshCw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import { traderApi } from '../api';
 import { useToast } from '../components/ui/use-toast';
 import { DatePicker } from '../components/ui/date-picker';
@@ -112,6 +112,11 @@ export function ArenaDetail() {
   const { toast } = useToast();
   const { id } = useParams();
   const traderId = Number(id);
+  // 从账本页的影子单点过来：at 是记下它的那一轮的唤醒时刻，sym 是那张影子单的币
+  const [search] = useSearchParams();
+  const atRaw = Number(search.get('at'));
+  const jumpAt = Number.isSafeInteger(atRaw) && atRaw > 0 ? atRaw : null;
+  const atSymbol = search.get('sym');
   const [detail, setDetail] = useState<TraderDetailView | null>(null);
   const [curve, setCurve] = useState<TraderEquityPoint[]>([]);
   const [decisions, setDecisions] = useState<AiTraderDecisionView[]>([]);
@@ -124,11 +129,13 @@ export function ArenaDetail() {
   const [round, setRound] = useState<number | null>(null);
   const [range, setRange] = useState<Range>(3);
   // 时间线按天：null=不限日期；yyyy-MM-dd 是新加坡时区那一天
-  const [day, setDay] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(() => jumpAt != null ? fmtDate(jumpAt) : null);
   const [tab, setTab] = useState<Tab>('timeline');
   const [filter, setFilter] = useState<Filter>('all');
   // 从做完的交易跳过来要找的那一条决策：底色亮一下 + 滚到它
   const [focusId, setFocusId] = useState<number | null>(null);
+  // 地址里带着唤醒时刻进来的：要找的是那一刻醒来的那一轮，找到之前先记着时刻
+  const [focusWake, setFocusWake] = useState<number | null>(jumpAt);
   const listRef = useRef<HTMLElement>(null);
   // 实时思考卡报上来的"刚跑完一轮"时刻：新决策行、净值点、持仓都在那一刻落库，据此立刻重拉
   const [endedAt, setEndedAt] = useState(0);
@@ -208,6 +215,8 @@ export function ArenaDetail() {
   const timelineKeyRef = useRef<string | null>(null);
   // 跳转要找的那条决策：整页重拉时一路往下翻到它为止（当天决策可能不止一页）
   const jumpTargetRef = useRef<number | null>(null);
+  // 同上，但只知道那一轮的唤醒时刻：一路翻到比它早的为止
+  const jumpWakeRef = useRef<number | null>(jumpAt);
 
   // 时间线单独拉：按天翻看只动它，持仓/曲线/已了结不跟着重拉
   useEffect(() => {
@@ -217,7 +226,11 @@ export function ArenaDetail() {
     const sameKey = timelineKeyRef.current === key;
     timelineKeyRef.current = key;
     const target = sameKey ? null : jumpTargetRef.current;
-    if (!sameKey) jumpTargetRef.current = null;
+    const wakeTarget = sameKey ? null : jumpWakeRef.current;
+    if (!sameKey) {
+      jumpTargetRef.current = null;
+      jumpWakeRef.current = null;
+    }
     const bounds = day ? dayBounds(day) : null;
     const fetchPage = (before?: number) =>
       traderApi.decisions(traderId, PAGE, before, round ?? undefined, bounds?.from, bounds?.to);
@@ -226,8 +239,9 @@ export function ArenaDetail() {
       let page = await fetchPage();
       let list = page;
       // 跳转目标不在第一页：接着往下翻，直到翻到、翻完或用户已经切走
-      while (target != null && page.length >= PAGE && !list.some(d => d.id === target)
-        && timelineKeyRef.current === key) {
+      const missing = () => (target != null && !list.some(d => d.id === target))
+        || (wakeTarget != null && !list.some(d => d.wakeTime <= wakeTarget));
+      while (page.length >= PAGE && missing() && timelineKeyRef.current === key) {
         page = await fetchPage(list[list.length - 1].wakeTime);
         list = [...list, ...page];
       }
@@ -282,8 +296,8 @@ export function ArenaDetail() {
   };
 
   // 局与局的日期不重叠，切局时日期筛选一并清掉
-  const pickRound = (r: number | null) => { setRound(r); setDay(null); setFocusId(null); };
-  const changeDay = (d: string | null) => { setDay(d); setFocusId(null); };
+  const pickRound = (r: number | null) => { setRound(r); setDay(null); setFocusId(null); setFocusWake(null); };
+  const changeDay = (d: string | null) => { setDay(d); setFocusId(null); setFocusWake(null); };
   const today = fmtDate();
   // 没选日期时从今天起步
   const shiftDay = (delta: number) => changeDay(fmtDate(dayBounds(day ?? today).from + delta * DAY_MS));
@@ -297,14 +311,24 @@ export function ArenaDetail() {
     setRound(null);
     setDay(fmtDate(d.wakeTime));
     setFocusId(d.id);
+    setFocusWake(null);
     setRefreshNonce(n => n + 1);
     listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  // 那一天的列表到位后再滚到目标那条
+  // 按唤醒时刻找那一轮：几个单币轮可以同一毫秒醒，先按币认，认不出取整盘轮；复盘、预案这些没醒来的行不算
+  const wakeHit = useMemo(() => {
+    if (focusWake == null) return null;
+    const same = decisions.filter(d => d.wakeTime === focusWake && d.kind !== 'REVIEW' && d.kind !== 'DEBRIEF' && d.kind !== 'PRESET');
+    return (same.find(d => d.symbol === atSymbol) ?? same.find(d => d.symbol == null) ?? same[0])?.id ?? null;
+  }, [focusWake, decisions, atSymbol]);
+  const focus = focusId ?? wakeHit;
+  // 那一天的列表到位后再滚到目标那条。带着唤醒时刻进页面的那种：页头、曲线、正在想事那张卡陆续到位，版面一直在往下长，
+  // 平滑滚动会被打断停在半路，所以直接到位，页头到了再对一次
+  const detailReady = detail != null;
   useEffect(() => {
-    if (focusId == null) return;
-    document.getElementById(`decision-${focusId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [focusId, decisions]);
+    if (focus == null) return;
+    document.getElementById(`decision-${focus}`)?.scrollIntoView({ behavior: focusId == null ? 'auto' : 'smooth', block: 'center' });
+  }, [focus, focusId, decisions, detailReady]);
 
   // 区间锚在曲线最后一个点而不是"现在"：看历史局时 3 天＝那局的最后 3 天
   const windowed = useMemo(() => {
@@ -376,7 +400,7 @@ export function ArenaDetail() {
   // tr=这只 trader（不叫 t，那是词表查询函数）
   const tr = detail?.trader;
   const decisionCard = (d: AiTraderDecisionView) => (
-    <DecisionCard key={d.id} d={d} mine={tr?.mine} highlight={d.id === focusId}
+    <DecisionCard key={d.id} d={d} mine={tr?.mine} highlight={d.id === focus}
                   trade={d.positionId != null ? tradeByPosition.get(d.positionId) : undefined} />
   );
   const st = tr ? (STATUS_META[tr.status] ?? STATUS_META.PAUSED) : null;
@@ -454,6 +478,7 @@ export function ArenaDetail() {
               <button type="button" className="ib" aria-label={t('common:refresh')} title={t('common:refresh')} onClick={refresh}>
                 <RefreshCw className="ic" />
               </button>
+              {tr.mine && <Link className="btn" to={`/my-trader/${traderId}/ledger`} title={t('my.act.bookTip')}><BookOpen className="ic" />{t('detail.book')}</Link>}
               {tr.mine && <Link className="btn" to={`/my-trader/${traderId}`}><SlidersHorizontal className="ic" />{t('detail.configure')}</Link>}
             </div>
           </div>
@@ -558,22 +583,19 @@ export function ArenaDetail() {
                   </div>
                 ) : filter === 'debrief' && !viewingHistory ? (
                   // 历史局对不上做完的交易（那是当前局的），不分组
-                  <>
-                    <p className="tab-note">{t('wb.batch.note')}</p>
-                    {debriefGroups.map(({ key, at, review, rows }) => (
-                      <div key={key}>
-                        <div className="bat">
-                          {review ? t('wb.batch.done', { time: fmtDateTime(review.wakeTime) })
-                            : at != null ? t('wb.batch.due', { time: fmtDateTime(at) }) : t('wb.batch.none')}
-                          <small className="nf">{t('wb.batch.count', { count: rows.length })}</small>
-                          {review && (
-                            <button type="button" className="linkb" onClick={() => jumpToDecision(review)}>{t('wb.batch.open')}</button>
-                          )}
-                        </div>
-                        {rows.map(decisionCard)}
+                  debriefGroups.map(({ key, at, review, rows }) => (
+                    <div key={key}>
+                      <div className="bat">
+                        {review ? t('wb.batch.done', { time: fmtDateTime(review.wakeTime) })
+                          : at != null ? t('wb.batch.due', { time: fmtDateTime(at) }) : t('wb.batch.none')}
+                        <small className="nf">{t('wb.batch.count', { count: rows.length })}</small>
+                        {review && (
+                          <button type="button" className="linkb" onClick={() => jumpToDecision(review)}>{t('wb.batch.open')}</button>
+                        )}
                       </div>
-                    ))}
-                  </>
+                      {rows.map(decisionCard)}
+                    </div>
+                  ))
                 ) : (
                   <div>{shown.map(decisionCard)}</div>
                 )}

@@ -14,7 +14,6 @@
   },
   "strategies": {
     "title": "策略账户",
-    "subtitle": "各策略独立账户 · 本平台模拟盘执行 · 决策价与撮合价同源",
     "loading": "加载策略账户...",
     "offline": "离线",
     "name": {
@@ -136,7 +135,6 @@
     },
     "equity": {
       "title": "收益曲线",
-      "sub": "累计已实现盈亏",
       "empty": "暂无收益曲线",
       "emptyHint": "首笔平仓后自动出现"
     },
@@ -166,8 +164,6 @@
   },
   "backtest": {
     "title": "回测",
-    "subtitleStrategy": "本地 5m K线 · 与实盘同一撮合口径 · 右侧工作记录还原策略每一步",
-    "subtitleReplay": "逐根揭示历史行情 · 按收盘价开多开空、加减仓 · 练自己的盘感",
     "modeStrategy": "策略回测",
     "modeReplay": "手动复盘",
     "strategy": {
@@ -200,7 +196,6 @@
       "liquidation": "强平"
     },
     "idleTitle": "选好策略和区间，点「跑回测」",
-    "idleHint": "跑的时候 K 线会一段段揭开，右边同步记下策略的每一步",
     "form": {
       "strategy": "策略",
       "symbol": "币种",
@@ -216,7 +211,7 @@
       "running": "回测中…",
       "start": "跑回测"
     },
-    "queueHint": "排队中 · 第 <0>{{pos}}</0> 位 —— 相同参数的回测会直接复用结果，无需等待",
+    "queueHint": "排队中 · 第 <0>{{pos}}</0> 位",
     "progress": "{{done}} / {{total}} 根 · {{pct}}%",
     "failed": "回测失败",
     "replayAt": "回放 @ {{time}}",
@@ -254,7 +249,6 @@
     "trades": {
       "title": "成交明细",
       "count_other": "{{count}} 笔",
-      "jumpTip": "点击定位到图表",
       "col": {
         "open": "进场",
         "side": "方向",
@@ -298,29 +292,23 @@
       "coach": "AI 教练"
     },
     "start": "开始复盘",
-    "coverage": "本地数据 {{from}} ~ {{to}} · 盲测隐藏真实日期，结算后揭晓",
+    "coverage": "本地数据 {{from}} ~ {{to}}",
     "coverageLoading": "正在读取本地 K 线覆盖范围…",
-    "hintLine": "按所选周期逐根推进（空格 = 下一根，对局中可切 5m/15m/1h/4h/1d），只能按收盘价买卖，多空可双开、可加仓/减仓、杠杆随时调 · 复盘进度不保存，刷新即失",
+    "hintLine": "复盘进度不保存，刷新页面就没了",
     "blind": "盲测",
     "review": "复盘",
     "barsProgress": "{{played}} / {{total}} 根",
     "next": "下一根",
     "speed": "{{n}}根/秒",
-    "spaceHint": "空格 = 下一根 · 不可回退",
+    "spaceHint": "空格 = 下一根",
     "manual": "手动",
     "levLabel": "杠杆",
-    "levHint": "下一次开 / 加仓用",
     "openLabel": "开 / 加仓",
-    "openHint": "占可用现金的比例",
+    "openHint": "占可用现金",
     "closeLabel": "平 / 减仓",
-    "closeHint": "占该侧仓位数量的比例",
     "rewound": "切到大周期后进度退回了已经看过的位置，走到新的 K 线之前暂停交易",
     "aiHint": "AI 提示",
-    "aiHintTip": "让 AI（{{model}}）读一下当前盘面：结构 / 关键位 / 量能 / 持仓风险",
     "endGame": "结束本局",
-    "levTip": "杠杆：下一次开/加仓用；同向加仓换档后仓位显示有效杠杆",
-    "openPctTip": "开/加仓：占可用现金的比例",
-    "closePctTip": "平/减仓：占该侧仓位数量的比例",
     "openLong": "开多",
     "addLong": "加多",
     "openShort": "开空",
@@ -342,7 +330,6 @@
       "finalEquity": "最终权益 · 费 {{fees}}"
     },
     "aiReview": "AI 评估本局",
-    "aiReviewHint": "对照整局走势逐笔评你的进出场、行为模式与仓位杠杆 · {{model}}",
     "playAgain": "再来一局",
     "equity": "权益",
     "cash": "可用现金",
@@ -360,7 +347,6 @@
   },
   "testnet": {
     "title": "模拟盘监测",
-    "subtitle": "Binance Testnet · 策略实盘验证轨 · 真实盘口撮合",
     "refreshed": "已刷新",
     "banner": {
       "title": "Testnet 轨已停用：",
@@ -375,20 +361,18 @@
       "equity": "当前权益",
       "available": "可用 ₮{{value}}",
       "cumPnl": "累计盈亏",
-      "cumPnlSub": "含手续费 · 实时直拉",
+      "cumPnlSub": "含手续费",
       "fillRate": "进场成交率",
       "fillRateSub": "{{filled}}/{{placed}} 成交 · 超时 {{expired}}",
-      "fillRateHint": "fill 生死线",
       "winRate": "胜率",
       "winRateSub": "{{wins}}/{{total}} 笔盈利"
     },
     "equity": {
       "title": "权益曲线",
-      "hint": "累计已实现盈亏（从0起）"
+      "hint": "累计已实现盈亏"
     },
     "grid": {
       "title": "日交易网格",
-      "hint": "点格子看当天成交",
       "dayTrades": "{{date}} 当天成交（{{n}}）",
       "empty": "当天无成交明细"
     },
@@ -409,24 +393,21 @@
     },
     "fill": {
       "title": "fill 对账",
-      "hint": "回测 touch=fill 假设的真实检验",
       "rate": "成交率",
       "expired": "超时撤单",
       "expiredSub": "挂了没排到",
       "avgTime": "平均成交时长",
       "avgTimeSub": "挂单→成交",
       "maker": "零滑点确认",
-      "makerSub": "成交价=挂单价",
-      "note": "成交率 = 挂在回撤位的进场单真正被回踩成交的比例。回测假设\"价格触及即成交(100%)\"，实盘 GTX maker 单\"触及还要排队\"——此处成交率越接近回测假设，回测越可信；差距越大，回测越乐观。"
+      "note": "成交率越接近 100%，回测越可信"
     },
     "trades": {
       "title": "交易记录",
-      "hint": "近30天真实成交",
+      "hint": "近 30 天",
       "empty": "暂无成交记录"
     },
     "manual": {
       "title": "接口自检 · 手动交易",
-      "subtitle": "仅管理员 · 直连 testnet",
       "buy": "买/多",
       "sell": "卖/空",
       "market": "市价",
@@ -444,7 +425,7 @@
       "orderResult": "#{{id}} {{status}}{{at}}（{{side}} {{type}} {{qty}}）",
       "closeResult": "平仓 #{{id}} {{status}}{{at}}",
       "cancelResult": "已撤 {{symbol}} 全部挂单",
-      "note": "数量为币本位张数(如 BTC 0.002)。需先在 application.yml 配置 binance-testnet 的 api-key/secret-key；手动测试建议关闭自动执行(strategy.execution.enabled=false)，避免两套状态机冲突。"
+      "note": "数量为币本位张数（如 BTC 0.002）"
     }
   },
   "monitor": {
@@ -466,7 +447,6 @@
   },
   "feed": {
     "title": "feed 数据流健康",
-    "desc": "Binance 行情 WS（应当常连；断开=故障，点重试强制立即重连）。状态实时推送。",
     "allOk": "全部正常",
     "someDown": "有流异常",
     "loadError": "无法连接 feed（是否在线？）—点右上角刷新重试",

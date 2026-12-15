@@ -5,7 +5,6 @@ import { Bot, ChevronLeft, Lock, Receipt, Trophy } from 'lucide-react';
 import { rankingApi } from '../api';
 import { Avatar } from '../components/Avatar';
 import { EmptyState } from '../components/EmptyState';
-import { HelpTip } from '../components/HelpTip';
 import { PositionHistoryList } from '../components/PositionHistoryList';
 import { SideTag, SymIcon } from '../components/TradeBits';
 import { BigNum } from '../components/ui/big-num';
@@ -193,7 +192,7 @@ export function UserProfile() {
           <b className={cn('big num', s.profitPct >= 0 ? 'up' : 'dn')}>{fmtSignedPct(s.profitPct)}</b>
         </div>
         <div>
-          <span>{t('profile.tradingProfit')}<HelpTip text={t('profile.tradingProfitHint')} /></span>
+          <span>{t('profile.tradingProfit')}</span>
           <b className={cn('big num', s.tradingProfit >= 0 ? 'up' : 'dn')}>{fmtSigned(s.tradingProfit)}</b>
         </div>
       </div>

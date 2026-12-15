@@ -15,7 +15,6 @@
   /* 权益曲线和月历 */
   .p-tn .two{display:grid;grid-template-columns:minmax(0,1fr);column-gap:72px}
   .p-tn .two .month{max-width:420px}
-  .p-tn .two .fhint{margin-top:10px}
   /* 点开某一天：当天的成交 */
   .p-tn .day{margin-top:20px}
   .p-tn .day-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;font-size:14px}

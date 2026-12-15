@@ -37,12 +37,9 @@
   .p-mt .mnote{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 24px;align-items:end;margin-top:12px;padding:18px 20px}
   .p-mt .mnote .lead{margin-bottom:8px;font-size:12.5px;color:var(--color-muted-foreground)}
   .p-mt .mnote .rr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;color:var(--color-muted-foreground)}
-  /* 还没创建：三步 */
-  .p-mt .steps3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 32px;margin-top:24px;padding:22px 24px}
-  .p-mt .steps3 b{display:block;font-size:30px;line-height:1;color:var(--color-faint)}
-  .p-mt .steps3 span{display:block;margin-top:10px;font-size:14.5px;font-weight:500}
-  .p-mt .steps3 em{display:block;margin-top:3px;font-style:normal;font-size:12.5px;color:var(--color-muted-foreground)}
-
+  /* 还没创建：三步，一行小字 */
+  .p-mt .steps3{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:18px;font-size:13.5px;color:var(--color-muted-foreground)}
+  .p-mt .steps3 b{margin-right:8px;font-weight:500;color:var(--color-faint)}
   /* ---- 左边分节索引 + 右边一节一节 ---- */
   .p-mt .mbody{display:grid;grid-template-columns:180px minmax(0,1fr);gap:56px;align-items:start;margin-top:44px}
   /* 分节索引：跟着滚动亮；橙点 = 这一节有没保存的改动 */
@@ -52,9 +49,7 @@
   .p-mt .midx a .no{width:18px;font-size:11.5px;font-weight:400;color:var(--color-faint)}
   .p-mt .midx a i{width:6px;height:6px;margin-left:auto;border-radius:50%;background:var(--color-primary);opacity:0;transform:scale(.4);transition:opacity var(--t) var(--ease-control),transform var(--t) var(--ease-control)}
   .p-mt .midx a.dirty i{opacity:1;transform:none}
-  .p-mt .midx a.red{color:var(--color-loss)}
-  .p-mt .midx p{margin-top:12px;font-size:11.5px;line-height:1.5;color:var(--color-faint)}
-  .p-mt .mmain{display:flex;flex-direction:column;gap:64px;min-width:0}
+  .p-mt .midx a.red{color:var(--color-loss)}  .p-mt .mmain{display:flex;flex-direction:column;gap:64px;min-width:0}
   .p-mt .msec{scroll-margin-top:100px}
   .p-mt .msec-h{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:18px}
   .p-mt .msec-h h2{display:flex;align-items:baseline;gap:10px;font-size:20px;font-weight:600;letter-spacing:-.02em}
@@ -62,60 +57,16 @@
   .p-mt .msec-h .d{font-size:13px;color:var(--color-muted-foreground)}
   .p-mt .hint{margin-top:12px;font-size:12.5px;line-height:1.65;color:var(--color-muted-foreground)}
   .p-mt .hint.dn{color:var(--color-loss)}
-  .p-mt .swg{display:flex;flex-direction:column;gap:18px;margin-top:22px}
-  .p-mt .msec > .sw-row{margin-top:14px}
+  /* 两格并排：一格一块浅灰，名字在左、控件在右；紧跟在节标题或「谁来跑」后面时上面不留空 */
+  .p-mt .swg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+  .p-mt .msec-h + .swg,.p-mt .runby + .swg{margin-top:0}
+  .p-mt .swg > .wrap{display:grid}
+  .p-mt .swg .blk{min-height:58px;padding:10px 20px;border-radius:18px}
+  .p-mt .swg .cell{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .p-mt .swg .cell > b{font-size:14px;font-weight:500}
   .p-mt .sw-row{transition:opacity var(--t) var(--ease-control)}
   .p-mt .sw-row.off{opacity:.5}
   .p-mt .bigv{display:block;margin:6px 0 12px;font-size:34px;line-height:1;letter-spacing:-.04em}
-
-  /* ---- 经验账本 ---- */
-  .p-mt .lg-h{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;border-bottom:1px solid var(--color-border)}
-  .p-mt .lg-h .linkb{margin-bottom:10px;font-size:13px}
-  .p-mt .lhelp{margin-top:16px;padding:20px 22px;font-size:13.5px;line-height:1.65}
-  .p-mt .lhelp h4{margin:18px 0 8px;font-size:13px;font-weight:600}
-  .p-mt .lhelp h4:first-child{margin-top:0}
-  .p-mt .lhelp .two,.p-mt .lhelp .todo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 28px}
-  .p-mt .lhelp .two b,.p-mt .lhelp .todo b{display:block;font-weight:500}
-  .p-mt .lhelp .two span,.p-mt .lhelp .todo span,.p-mt .lhelp p{color:var(--color-muted-foreground)}
-  /* 一条经验怎么来的：四步，序号是浅灰细体大字 */
-  .p-mt .lhelp .flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 20px;counter-reset:f}
-  .p-mt .lhelp .flow > div{counter-increment:f}
-  .p-mt .lhelp .flow > div::before{content:counter(f);display:block;margin-bottom:4px;font-size:22px;font-weight:300;color:var(--color-faint)}
-  .p-mt .lhelp .flow b{display:block;font-weight:500}
-  .p-mt .lhelp .flow span{font-size:12.5px;color:var(--color-muted-foreground)}
-  .p-mt .le{padding:18px 0;border-bottom:1px solid var(--color-border)}
-  .p-mt .le:last-child{border-bottom:0}
-  .p-mt .le-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-  .p-mt .le-h .acts{display:flex;align-items:center;gap:6px;margin-left:auto}
-  .p-mt .le .tx{max-width:72ch;margin-top:10px;font-size:15px;line-height:1.65}
-  .p-mt .le .evd{margin-top:6px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground)}
-  .p-mt .le .ft{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:10px;font-size:12.5px;color:var(--color-muted-foreground)}
-  .p-mt .le .ft b{font-weight:500;color:var(--color-foreground)}
-  /* 停用：填一句理由 */
-  .p-mt .le .rt{display:flex;gap:8px;margin-top:12px}
-  .p-mt .le .rt .inp{flex:1;height:34px;border-radius:10px}
-  .p-mt .le .rt .inp input{font-size:13px;font-weight:400}
-  /* 大类：一行类头（点开按钮是个小徽章，箭头转 90°），下面的条目缩进、左边一条竖线；整块和别的条目之间一条分隔线 */
-  .p-mt .lgp{border-bottom:1px solid var(--color-border)}
-  .p-mt .lgp:last-child{border-bottom:0}
-  .p-mt .lgp > .le{border-bottom:0}
-  .p-mt .lgp-t .ic{transition:transform var(--t) var(--ease-control)}
-  .p-mt .lgp-t[aria-expanded="true"] .ic{transform:rotate(90deg)}
-  .p-mt .lgp-m{margin:0 0 16px 6px;padding-left:18px;border-left:2px solid var(--color-border)}
-  .p-mt .lgp-m .le{padding:12px 0}
-  .p-mt .lgp-u{margin-top:22px;font-size:12.5px;font-weight:500;color:var(--color-muted-foreground)}
-  @media (prefers-reduced-motion:reduce){.p-mt .lgp-t .ic{transition:none}}
-
-  /* ---- 尺子：一个个小标题；方向两张表并排，止损那几个数两列格子 ---- */
-  .p-mt .rl h3{margin:30px 0 4px;font-size:14px;font-weight:600}
-  .p-mt .rl h3 + .hint{margin:0 0 12px}
-  .p-mt .rl-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-  .p-mt .rl-two .blk{padding:16px 18px}
-  .p-mt .rl-cap{display:block;margin-bottom:8px;font-size:13px;font-weight:500}
-  .p-mt .rl .tbl td .sub{display:inline;margin-left:6px}
-  .p-mt .rl-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 32px;margin-top:10px;padding:18px 22px}
-  .p-mt .rl-facts > div{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}
-  .p-mt .rl-facts span{color:var(--color-muted-foreground)}
 
   /* ---- 币种：一个小舞台。8 张币卡，背后是选中那几个币的代号（细体大字，按选中的先后往右错开）----
      选中一张：顶边一条这个币自己颜色的线从左画出来，卡面浮起来、蒙一层很淡的同色，logo 由灰变彩，角上打一个勾；
@@ -203,15 +154,19 @@
   .p-mt .conseq .k{font-size:12.5px;color:var(--color-muted-foreground)}
   .p-mt .conseq .v{margin-top:4px;font-size:26px;letter-spacing:-.035em}
   .p-mt .conseq .v small{margin-left:3px;font-size:13px;font-weight:400;letter-spacing:0;color:var(--color-muted-foreground)}
-  .p-mt .asub{margin-top:18px;padding:18px 22px;transition:opacity var(--t) var(--ease-control)}
+  .p-mt .conseq .cap{grid-column:1/-1;font-size:12.5px;color:var(--color-muted-foreground)}
+  /* 两种警报各一张卡并排；.asub 是卡里开关下面那块，关着变淡 */
+  .p-mt .acards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .p-mt .acards > .blk{padding:18px 22px}
+  .p-mt .asub{margin-top:16px;transition:opacity var(--t) var(--ease-control)}
   .p-mt .asub.dim{opacity:.45}
   .p-mt .thr{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;font-size:13px}
   .p-mt .thr span{display:inline-flex;align-items:center;gap:6px}
   .p-mt .thr .ci{width:16px;height:16px}
 
   /* ---- 模型 ---- */
-  .p-mt .ep{max-width:480px}
-  .p-mt .ep .sel > button{height:46px;border-radius:12px;font-size:15px}
+  .p-mt .ep{align-self:center}
+  .p-mt .ep .sel > button{height:58px;border-radius:18px;padding-inline:20px;font-size:15px}
   /* 管理员才有的那排：走端点还是交给 agy */
   .p-mt .runby{margin-bottom:14px}
 
@@ -225,9 +180,7 @@
   /* 平台系统提示词：一块浅灰，点开看全文，带行号 */
   .p-mt .pv{margin-top:18px;border-radius:16px;background:var(--color-fill)}
   .p-mt .pv-h{display:flex;align-items:center;gap:8px;width:100%;padding:14px 18px;font-size:14px;font-weight:500;text-align:left}
-  .p-mt .pv-h .ic{width:14px;height:14px;color:var(--color-muted-foreground)}
-  .p-mt .pv-h .sub{font-size:12.5px;font-weight:400;color:var(--color-muted-foreground)}
-  .p-mt .pv-h .chev{margin-left:auto;transition:transform var(--t) var(--ease-control)}
+  .p-mt .pv-h .ic{width:14px;height:14px;color:var(--color-muted-foreground)}  .p-mt .pv-h .chev{margin-left:auto;transition:transform var(--t) var(--ease-control)}
   .p-mt .pv-h[aria-expanded="true"] .chev{transform:rotate(90deg)}
   .p-mt .pv-b{padding:0 18px 16px;font:12.5px/1.7 var(--font-mono);color:var(--color-muted-foreground)}
   .p-mt .pv-l{display:flex;gap:14px;margin:0 -6px;padding:0 6px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -240,9 +193,7 @@
 
   /* ---- 工具箱 ---- */
   .p-mt .tool-g{margin-top:22px}
-  .p-mt .tool-g > b{font-size:14px;font-weight:600}
-  .p-mt .tool-g > span{margin-left:10px;font-size:12.5px;color:var(--color-muted-foreground)}
-  .p-mt .tool{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;padding:12px 0;border-bottom:1px solid var(--color-border);font-size:13.5px;line-height:1.65}
+  .p-mt .tool-g > b{font-size:14px;font-weight:600}  .p-mt .tool{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;padding:12px 0;border-bottom:1px solid var(--color-border);font-size:13.5px;line-height:1.65}
   .p-mt .tool:last-child{border-bottom:0}
   .p-mt .tool > b{font-weight:500}
   .p-mt .tool > b small{display:block;font:400 11.5px var(--font-mono);color:var(--color-faint)}
@@ -293,7 +244,7 @@
     .p-mt .midx{top:56px;z-index:5;flex-direction:row;gap:4px;margin:0 -52px;padding:8px 52px;overflow-x:auto;background:var(--color-background)}
     .p-mt .midx a{flex:none;margin:0;padding:0 12px;background:var(--color-fill)}
     .p-mt .midx a.on{background:var(--color-foreground);color:var(--color-on-ink)}
-    .p-mt .midx a .no,.p-mt .midx p{display:none}
+    .p-mt .midx a .no{display:none}
     .p-mt .midx a i{margin-left:0}
     .p-mt .midx a:not(.dirty) i{display:none}
   }
@@ -304,8 +255,7 @@
     .p-mt{padding-bottom:160px}
     .p-mt .mname::after,.p-mt .mname input{font-size:32px}
     .p-mt .mnote{grid-template-columns:minmax(0,1fr)}
-    .p-mt .steps3,.p-mt .two2,.p-mt .conseq,.p-mt .lhelp .two,.p-mt .lhelp .todo,.p-mt .rl-two,.p-mt .rl-facts{grid-template-columns:minmax(0,1fr)}
-    .p-mt .lhelp .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .p-mt .two2,.p-mt .conseq,.p-mt .swg,.p-mt .acards{grid-template-columns:minmax(0,1fr)}
     .p-mt .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
     .p-mt .wm{--wmx:200px}
     .p-mt .wm b{font-size:96px}

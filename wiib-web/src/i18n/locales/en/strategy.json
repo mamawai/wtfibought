@@ -14,7 +14,6 @@
   },
   "strategies": {
     "title": "Strategy accounts",
-    "subtitle": "One account per strategy · Run on the platform paper account · Decision and fill price from one source",
     "loading": "Loading strategy accounts...",
     "offline": "Offline",
     "name": {
@@ -139,7 +138,6 @@
     },
     "equity": {
       "title": "PnL curve",
-      "sub": "Cumulative realized PnL",
       "empty": "No equity curve yet",
       "emptyHint": "It appears after the first closed trade"
     },
@@ -170,8 +168,6 @@
   },
   "backtest": {
     "title": "Backtest",
-    "subtitleStrategy": "Local 5m candles · Same matching as live · The log on the right replays every step",
-    "subtitleReplay": "Reveal candles one by one · Long or short at the close, add or reduce · Train your own read",
     "modeStrategy": "Strategy backtest",
     "modeReplay": "Manual review",
     "strategy": {
@@ -204,7 +200,6 @@
       "liquidation": "Liquidation"
     },
     "idleTitle": "Pick a strategy and a range, then run the backtest",
-    "idleHint": "As it runs, the chart is revealed bar by bar and every step the strategy takes is logged on the right",
     "form": {
       "strategy": "Strategy",
       "symbol": "Symbol",
@@ -220,7 +215,7 @@
       "running": "Running…",
       "start": "Run backtest"
     },
-    "queueHint": "Queued · position <0>{{pos}}</0> — identical parameters reuse the existing result, no waiting",
+    "queueHint": "Queued · position <0>{{pos}}</0>",
     "progress": "{{done}} / {{total}} bars · {{pct}}%",
     "failed": "Backtest failed",
     "replayAt": "Replay @ {{time}}",
@@ -261,7 +256,6 @@
       "title": "Trades",
       "count_one": "{{count}} trade",
       "count_other": "{{count}} trades",
-      "jumpTip": "Click to locate on the chart",
       "col": {
         "open": "Opened",
         "side": "Side",
@@ -306,29 +300,23 @@
       "coach": "AI coach"
     },
     "start": "Start review",
-    "coverage": "Local data {{from}} ~ {{to}} · Blind hides the real dates until settlement",
+    "coverage": "Local data {{from}} ~ {{to}}",
     "coverageLoading": "Reading local candle coverage…",
-    "hintLine": "One candle at a time on the chosen interval (Space = next; switch 5m/15m/1h/4h/1d mid-session). Trade at the close only; long and short can run together, add or reduce, change leverage any time · Progress is not saved and is lost on refresh",
+    "hintLine": "Progress isn't saved, a page refresh loses it",
     "blind": "Blind",
     "review": "Review",
     "barsProgress": "{{played}} / {{total}} bars",
     "next": "Next bar",
     "speed": "{{n}} bars/s",
-    "spaceHint": "Space = next bar · No going back",
+    "spaceHint": "Space = next bar",
     "manual": "Manual",
     "levLabel": "Leverage",
-    "levHint": "For the next open / add",
     "openLabel": "Open / add",
-    "openHint": "Share of available cash",
+    "openHint": "Of available cash",
     "closeLabel": "Close / reduce",
-    "closeHint": "Share of that side's position",
     "rewound": "Switching to a larger interval moved progress back to bars you've already seen. Trading is paused until a new bar opens",
     "aiHint": "AI hint",
-    "aiHintTip": "Ask AI ({{model}}) to read the chart: structure / key levels / volume / position risk",
     "endGame": "End session",
-    "levTip": "Applies to the next open or add; adding at a different setting shows the position's effective leverage",
-    "openPctTip": "Open / add: share of available cash",
-    "closePctTip": "Close / reduce: share of that side's size",
     "openLong": "Open long",
     "addLong": "Add long",
     "openShort": "Open short",
@@ -350,7 +338,6 @@
       "finalEquity": "Equity · fees {{fees}}"
     },
     "aiReview": "AI review this session",
-    "aiReviewHint": "Grades every entry and exit, your patterns and your sizing against the whole session · {{model}}",
     "playAgain": "Play again",
     "equity": "Equity",
     "cash": "Available cash",
@@ -369,7 +356,6 @@
   },
   "testnet": {
     "title": "Testnet monitor",
-    "subtitle": "Binance Testnet · Live validation track for strategies · Real order book matching",
     "refreshed": "Refreshed",
     "banner": {
       "title": "Testnet track disabled:",
@@ -384,20 +370,18 @@
       "equity": "Equity",
       "available": "Available ₮{{value}}",
       "cumPnl": "Cum. PnL",
-      "cumPnlSub": "Incl. fees · Live",
+      "cumPnlSub": "Incl. fees",
       "fillRate": "Entry fill rate",
       "fillRateSub": "{{filled}}/{{placed}} · {{expired}} expired",
-      "fillRateHint": "Fill is make-or-break",
       "winRate": "Win rate",
       "winRateSub": "{{wins}}/{{total}} profitable"
     },
     "equity": {
       "title": "Equity curve",
-      "hint": "Cumulative realized PnL (from 0)"
+      "hint": "Cumulative realized PnL"
     },
     "grid": {
       "title": "Daily trade grid",
-      "hint": "Tap a cell for that day's fills",
       "dayTrades": "{{date}} fills ({{n}})",
       "empty": "No fills that day"
     },
@@ -418,24 +402,21 @@
     },
     "fill": {
       "title": "fill reconciliation",
-      "hint": "Reality check on the backtest's touch=fill assumption",
       "rate": "Fill rate",
       "expired": "Expired orders",
       "expiredSub": "Queued but never filled",
       "avgTime": "Avg fill time",
       "avgTimeSub": "Placed → filled",
       "maker": "Zero-slippage confirmed",
-      "makerSub": "Fill price = order price",
-      "note": "Fill rate = the share of entry orders resting at the retracement level that actually fill on a pullback. The backtest assumes \"touch = fill (100%)\"; a live GTX maker order still has to wait in the queue. The closer this rate is to that assumption, the more trustworthy the backtest; the wider the gap, the more optimistic it is."
+      "note": "The closer the fill rate is to 100%, the more the backtest can be trusted"
     },
     "trades": {
       "title": "Trades",
-      "hint": "Real fills, last 30 days",
+      "hint": "Last 30 days",
       "empty": "No fills yet"
     },
     "manual": {
       "title": "API self-check · Manual trading",
-      "subtitle": "Admin only · Direct to testnet",
       "buy": "Buy / Long",
       "sell": "Sell / Short",
       "market": "Market",
@@ -453,7 +434,7 @@
       "orderResult": "#{{id}} {{status}}{{at}} ({{side}} {{type}} {{qty}})",
       "closeResult": "Close #{{id}} {{status}}{{at}}",
       "cancelResult": "Cancelled all {{symbol}} open orders",
-      "note": "Quantity is in coin-denominated contracts (e.g. BTC 0.002). Set the binance-testnet api-key/secret-key in application.yml first; for manual testing turn automatic execution off (strategy.execution.enabled=false) so the two state machines do not clash."
+      "note": "Quantity is in coin-denominated contracts (e.g. BTC 0.002)"
     }
   },
   "monitor": {
@@ -475,7 +456,6 @@
   },
   "feed": {
     "title": "feed stream health",
-    "desc": "Binance market-data WebSockets — should stay connected; disconnected = fault, Retry forces a reconnect. Status is pushed live.",
     "allOk": "All OK",
     "someDown": "Stream issue",
     "loadError": "Cannot reach feed — use Refresh at the top right",

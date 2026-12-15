@@ -44,9 +44,7 @@
   /* 还没有自己的 Trader：三步 */
   .p-ar .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 40px}
   .p-ar .steps i{display:block;font-style:normal;font-size:44px;line-height:1;letter-spacing:-.04em;color:var(--color-faint)}
-  .p-ar .steps b{display:block;margin-top:14px;font-size:17px;font-weight:600;letter-spacing:-.01em}
-  .p-ar .steps p{margin-top:6px;font-size:14px;line-height:1.65;color:var(--color-muted-foreground)}
-  .p-ar .cta-row{margin-top:28px}
+  .p-ar .steps b{display:block;margin-top:14px;font-size:17px;font-weight:600;letter-spacing:-.01em}  .p-ar .cta-row{margin-top:28px}
 
   @media (hover:hover){
     .p-ar .arow:hover::before{opacity:1}

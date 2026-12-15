@@ -11,12 +11,11 @@ type VolSort = 'none' | 'desc' | 'asc';
 const NEXT_SORT: Record<VolSort, VolSort> = { none: 'desc', desc: 'asc', asc: 'none' };
 
 /**
- * 币种行情表：一行说明 + 表头 + 列表。实时价（STOMP）+24h涨跌+迷你走势线 + 24h 成交额，点行进交易页。/coin、/tradfi 两个市场共用。
+ * 币种行情表：表头 + 列表。实时价（STOMP）+24h涨跌+迷你走势线 + 24h 成交额，点行进交易页。/coin、/tradfi 两个市场共用。
  * 表头的"名称 / 24h成交额"点了按成交额排；tagOf 给了就在每行名字下面挂个小标签（TradFi 全部里标分类）
  */
-export function CoinMarketGrid({ list = COIN_LIST, sub, tagOf }: {
+export function CoinMarketGrid({ list = COIN_LIST, tagOf }: {
   list?: CoinCfg[];
-  sub?: string;
   tagOf?: (c: CoinCfg) => string;
 }) {
   const { t } = useTranslation('market');
@@ -38,7 +37,6 @@ export function CoinMarketGrid({ list = COIN_LIST, sub, tagOf }: {
 
   return (
     <>
-      <p className="sub">{sub}</p>
       <div className="mhead">
         <button type="button" className={sort === 'none' ? undefined : 'on'} title={t('list.sortVol')}
                 onClick={() => { setSort(NEXT_SORT[sort]); setSnap(vols); }}>

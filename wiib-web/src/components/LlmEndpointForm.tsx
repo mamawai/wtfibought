@@ -19,8 +19,6 @@ export interface LlmEndpointValue {
   apiKey: string;
   /** 服务端联网搜索（responses / anthropic / gemini 协议可勾；openai 协议下后端归一 false） */
   webSearch: boolean;
-  /** Gemini 来源是 Antigravity（如经 CPA 反代）：gemini 协议勾了联网搜索才有这个勾选框，其余情况后端归一 false */
-  antigravity: boolean;
   /** 上下文窗口（token），界面按 K 填 */
   contextWindow: number;
 }
@@ -31,10 +29,17 @@ export const DEFAULT_CONTEXT_WINDOW = 256_000;
 const PROTOCOLS = ['openai', 'responses', 'anthropic', 'gemini'];
 /** 各协议的 Base URL 示例，只是占位不是白名单 */
 const BASE_URL_PH: Record<string, string> = {
-  openai: 'https://api.deepseek.com',
-  responses: 'https://api.deepseek.com',
+  openai: 'https://api.xxx.com',
+  responses: 'https://api.openai.com',
   anthropic: 'https://api.anthropic.com',
   gemini: 'https://generativelanguage.googleapis.com',
+};
+/** 各协议的模型名示例，和上面的地址示例配套 */
+const MODEL_PH: Record<string, string> = {
+  openai: 'xxx',
+  responses: 'gpt-5',
+  anthropic: 'claude-opus-5',
+  gemini: 'gemini-xxx',
 };
 /** 能在请求里声明服务端搜索工具的协议，与后端 AiProtocols.supportsServerSearch 同口径 */
 const SEARCHABLE = new Set(['responses', 'anthropic', 'gemini']);
@@ -42,10 +47,8 @@ const SEARCHABLE = new Set(['responses', 'anthropic', 'gemini']);
 export interface LlmEndpointFormProps {
   value: LlmEndpointValue;
   onChange: (patch: Partial<LlmEndpointValue>) => void;
-  /** 编辑已有端点：决定 key 是否必填、是否显示"留空=不换"。独立于 keyTail，见组件注释 */
+  /** 编辑已有端点：决定 key 是否必填、输入框里的灰字是不是"留空=不换" */
   exists?: boolean;
-  /** 已存在时显示的 key 尾号（纯展示） */
-  keyTail?: string;
   /** 拉模型清单 */
   onDetect: () => Promise<string[]>;
   /** 连通性探测 */
@@ -59,12 +62,8 @@ export interface LlmEndpointFormProps {
 /**
  * LLM 端点表单（样式见 LlmEndpointForm.css；BYOK 端点库里的一条：名称 + 协议 + Base URL + key + 模型 + 思考档位 + 上下文窗口）。
  * Admin 平台 LLM 配置也用它。detectModels 那段有个踩过的坑（见下）。
- *
- * exists 是独立 prop 而不是从 keyTail 推导：调用方常写
- * keyTail={exists ? mine?.apiKeyTail : undefined}，一旦 apiKeyTail 恰好是 undefined，
- * 推导出的 exists 就翻成 false，key 突然变必填、"留空=不换"提示消失。
  */
-export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, onTest, platform, actions }: LlmEndpointFormProps) {
+export function LlmEndpointForm({ value, onChange, exists, onDetect, onTest, platform, actions }: LlmEndpointFormProps) {
   const { toast } = useToast();
   const { t } = useTranslation('ai');
   // 同一页可能同时开着两份表单，标签和输入框的配对 id 要各不相同
@@ -106,7 +105,7 @@ export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, on
     }
   };
 
-  // 后端测连通性看的几项（协议、地址、key、模型、档位、联网搜索、Antigravity）改了，上次的测试结果不作数
+  // 后端测连通性看的几项（协议、地址、key、模型、档位、联网搜索）改了，上次的测试结果不作数
   const setProbed = (patch: Partial<LlmEndpointValue>) => {
     setTested(null);
     onChange(patch);
@@ -144,7 +143,7 @@ export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, on
         </label>
       </div>
       <div className="fld w2">
-        <label className="fl" htmlFor={`${uid}key`}><span>API Key</span>{exists && <small>{t('endpoint.keyTail', { tail: keyTail })}</small>}</label>
+        <label className="fl" htmlFor={`${uid}key`}>API Key</label>
         <label className="inp">
           <input id={`${uid}key`} type="password" value={value.apiKey} onChange={e => setProbed({ apiKey: e.target.value })} autoComplete="off"
                  placeholder={exists ? t('endpoint.keyPhExists') : t(platform ? 'endpoint.keyPhPlatform' : 'endpoint.keyPh')} />
@@ -155,9 +154,9 @@ export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, on
         <div className="mdl">
           <label className="inp">
             <input id={`${uid}model`} value={value.model} onChange={e => setProbed({ model: e.target.value })}
-                   placeholder="deepseek-chat" autoComplete="off" spellCheck={false} />
+                   placeholder={MODEL_PH[value.apiProtocol] ?? MODEL_PH.openai} autoComplete="off" spellCheck={false} />
           </label>
-          <button type="button" className={cn('btn', detecting && 'busy')} onClick={() => void detect()} title={t('endpoint.detectTitle')}
+          <button type="button" className={cn('btn', detecting && 'busy')} onClick={() => void detect()}
                   disabled={!value.baseUrl.trim() || (!exists && !value.apiKey.trim())}>
             <Search className="ic" /><span>{t('endpoint.detect')}</span>
           </button>
@@ -177,7 +176,7 @@ export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, on
         {/* 输入框是唯一真值，下面的小片只管往里填：各家档位名字自己定，写死五选一会挡住 xhigh 这类 */}
         <label className="inp">
           <input id={`${uid}effort`} value={value.reasoningEffort} onChange={e => setProbed({ reasoningEffort: e.target.value })}
-                 placeholder={t('endpoint.effortPh')} maxLength={16} autoComplete="off" />
+                 maxLength={16} autoComplete="off" />
         </label>
         <div className="chips">
           {EFFORT_PRESETS.map(o => (
@@ -187,9 +186,6 @@ export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, on
             </button>
           ))}
         </div>
-        {/* 模型支不支持这个参数查不到：协议的 /v1/models 只回 id/object/created/owned_by。
-            传给不支持的模型各家表现不一致（有的忽略，OpenAI 官方直接 400），所以只能让用户自己试 */}
-        <p className="hint">{t('endpoint.effortHint')}</p>
       </div>
       {/* 上下文窗口：按 K 填、按 token 存，只收数字和小数点；清空时存 0，交给后端报范围 */}
       {!platform && (
@@ -203,27 +199,19 @@ export function LlmEndpointForm({ value, onChange, exists, keyTail, onDetect, on
           <p className="hint">{t('endpoint.contextWindowHint')}</p>
         </div>
       )}
-      {/* 服务端联网搜索：chat-completions（openai 协议）没有标准的服务端搜索，勾不了。
+      {/* 服务端联网搜索：chat-completions（openai 协议）没有标准的服务端搜索，这个协议下不出这一项。
           勾了的保存前后端会探测，探测不过不让存；只有对话的主 agent 与调研子 agent 会用它 */}
-      {!platform && (
-        <label className={cn('ck w2', !searchable && 'off')}>
-          <input type="checkbox" checked={searchable && value.webSearch} disabled={!searchable}
-                 onChange={e => setProbed({ webSearch: e.target.checked })} />
+      {!platform && searchable && (
+        <label className="ck w2">
+          <input type="checkbox" checked={value.webSearch} onChange={e => setProbed({ webSearch: e.target.checked })} />
           <div>
             <b>{t('endpoint.webSearch')}</b>
-            <span>{searchable ? t('endpoint.webSearchHint') : t('endpoint.webSearchOpenAiHint')}</span>
+            <span>{t('endpoint.webSearchHint')}</span>
           </div>
         </label>
       )}
-      {/* Antigravity 来源：它不收搜索和本地工具在同一请求里，勾上后后端把搜索改成单独发一次只带搜索的请求 */}
-      {!platform && value.apiProtocol === 'gemini' && value.webSearch && (
-        <label className="ck w2">
-          <input type="checkbox" checked={value.antigravity} onChange={e => setProbed({ antigravity: e.target.checked })} />
-          <div><b>{t('endpoint.antigravity')}</b><span>{t('endpoint.antigravityHint')}</span></div>
-        </label>
-      )}
       <div className="ft w2">
-        <button type="button" className={cn('btn', testing && 'busy')} onClick={() => void test()} title={t('endpoint.testTitle')}
+        <button type="button" className={cn('btn', testing && 'busy')} onClick={() => void test()}
                 disabled={!value.baseUrl.trim() || !value.model.trim() || (!exists && !value.apiKey.trim())}>
           <Plug className="ic" /><span>{t('endpoint.test')}</span>
         </button>

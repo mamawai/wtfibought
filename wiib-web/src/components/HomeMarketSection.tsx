@@ -44,13 +44,12 @@ function StockRow({ stock }: { stock: BStock }) {
                    price={q.price == null ? null : q.price.toLocaleString('en-US', { maximumFractionDigits: 2 })} />;
 }
 
-/** 分类栏头：分类名 + 副标题 + 右侧「全部」 */
-function CatHead({ title, sub, to }: { title: string; sub: string; to: string }) {
+/** 分类栏头：分类名 + 右侧「全部」 */
+function CatHead({ title, to }: { title: string; to: string }) {
   const { t } = useTranslation('common');
   return (
     <h3>
       {title}
-      <span>{sub}</span>
       <Link to={to} className="go">{t('all')}<ChevronRight className="ic" /></Link>
     </h3>
   );
@@ -77,26 +76,26 @@ export function HomeMarketSection() {
       <div className="sec-h"><h2>{t('market.title')}</h2></div>
       <div className="mk">
         <div>
-          <CatHead title={t('market.stocks')} sub={t('market.stocksSub')} to="/bstock" />
+          <CatHead title={t('market.stocks')} to="/bstock" />
           {topStocks.length
             ? topStocks.map(s => <StockRow key={s.symbol} stock={s} />)
             : Array.from({ length: 2 }).map((_, i) => <i key={i} className="sk" />)}
         </div>
 
         <div>
-          <CatHead title={t('market.crypto')} sub={t('market.cryptoSub')} to="/coin" />
+          <CatHead title={t('market.crypto')} to="/coin" />
           <CoinRow symbol="BTCUSDT" />
           <CoinRow symbol="ETHUSDT" />
         </div>
 
         <div>
           {/* 大宗商品归在 TradFi 底下，首页仍单列一栏，「全部」进 TradFi 的大宗子标签 */}
-          <CatHead title={t('market.commodity')} sub={t('market.commoditySub')} to="/tradfi?sub=commodity" />
+          <CatHead title={t('market.commodity')} to="/tradfi?sub=commodity" />
           {tradfiListOf('commodity').map(c => <CoinRow key={c.symbol} symbol={c.symbol} />)}
         </div>
 
         <div>
-          <CatHead title={t('market.tradfi')} sub={t('market.tradfiSub')} to="/tradfi" />
+          <CatHead title={t('market.tradfi')} to="/tradfi" />
           {/* TradFi 代表：SpaceX（话题标的）+ SK海力士（成交最活跃） */}
           <CoinRow symbol="SPCXUSDT" />
           <CoinRow symbol="SKHYNIXUSDT" />

@@ -1,9 +1,8 @@
-/* 记录类页面共用（合约仓位历史 / 资金账单 / 全站成交 / 爆仓记录）：返回链接、页头下那段说明、筛选一排、手机上换成一列的列表 */
+/* 记录类页面共用（合约仓位历史 / 资金账单 / 全站成交 / 爆仓记录）：返回链接、筛选一排、手机上换成一列的列表 */
 @layer components {
   .rec .back{display:inline-flex;align-items:center;gap:3px;margin-bottom:10px;font-size:13px;color:var(--color-muted-foreground);transition:color var(--t) var(--ease-control)}
   .rec .back .ic{width:14px;height:14px}
   .rec .pg-h h1 small{margin-left:10px;font-size:13px;font-weight:400;letter-spacing:0;color:var(--color-muted-foreground)}
-  .rec .lead{max-width:76ch;margin-top:10px;font-size:13.5px;line-height:1.7;color:var(--color-muted-foreground)}
   .rec .fbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:24px 0 14px}
   .rec .fbar .sp{flex:1}
   .rec .tbl .sym .ci{width:20px;height:20px;flex:none}

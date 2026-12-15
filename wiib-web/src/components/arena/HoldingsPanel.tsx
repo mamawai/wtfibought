@@ -4,7 +4,6 @@ import { useMarkPrices } from '../../hooks/useMarkPrices';
 import { formatCoinPrice, getCoin } from '../../lib/coinConfig';
 import { cn, fmtDateTime, fmtSigned, fmtSignedPct } from '../../lib/utils';
 import type { AiTraderPlanView, FuturesOrder, FuturesPosition, TraderWatch } from '../../types';
-import { HelpTip } from '../HelpTip';
 import { PlanEntries } from './PlanEntries';
 import { PlanRevisions } from './PlanRevisions';
 import { marketStateText } from './traderTools';
@@ -247,7 +246,7 @@ export function WatchList({ watches }: { watches: TraderWatch[] }) {
   return (
     <>
       <div className="sec-h">
-        <h2>{t('wb.watch.title')}<small>{t('wb.watch.sum', { n: watches.length })}</small><HelpTip text={t('wb.watch.desc')} /></h2>
+        <h2>{t('wb.watch.title')}<small>{t('wb.watch.sum', { n: watches.length })}</small></h2>
       </div>
       {rows.length === 0
         ? <div className="empty left"><b>{t('wb.watch.none')}</b></div>

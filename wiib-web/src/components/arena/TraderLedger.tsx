@@ -73,11 +73,6 @@ export function TraderLedger({ traderId }: { traderId: number }) {
 
   return (
     <>
-      <p className="tab-note">
-        {t('detail.ledgerNote')}
-        {/* 拉下来的流水里有老记法的那种，才多说这一句 */}
-        {types.some(([name]) => name === 'CROSS_SETTLE') && t('detail.ledgerNoteLegacy')}
-      </p>
       {types.length > 1 && (
         <div className="chips">
           <button type="button" className="chip" aria-pressed={type == null} onClick={() => setType(null)}>

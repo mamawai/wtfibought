@@ -2,22 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import {
-  ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Loader2, Lock, MessageCircle, NotebookPen,
+  ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleHelp, Loader2, Lock, MessageCircle, NotebookPen,
   Plus, RotateCcw, Sparkles, Trash2, TriangleAlert, Zap,
 } from 'lucide-react';
 import { llmEndpointApi, traderApi } from '../api';
 import { AgyTag } from '../components/arena/AgyTag';
 import { CoinStage } from '../components/arena/CoinStage';
-import { ExperienceLedgerSection } from '../components/arena/ExperienceLedgerSection';
 import { HeartbeatStrip } from '../components/arena/HeartbeatStrip';
 import { PnlPct } from '../components/arena/PnlPct';
-import { RulerSection } from '../components/arena/RulerSection';
-import { ShadowSection } from '../components/arena/ShadowSection';
 import { STATUS_META } from '../components/arena/traderStatus';
 import { RangeRail, Slider, SwitchRow, WakeRuler } from '../components/arena/TraderControls';
 import {
-  BASE_EQUITY, beatsPerDay, INTERVALS, MAX_SYMBOLS, MAX_TRADERS, minToHm, parseWindow, posOf,
-  TRADER_SYMBOLS, valueAt, windowText, type WakeWin,
+  BASE_EQUITY, beatsPerDay, INTERVALS, MAX_TRADERS, minToHm, parseWindow, posOf,
+  valueAt, windowText, type WakeWin,
 } from '../components/arena/traderConfig';
 import { DATA_TOOLS, TRADE_TOOLS, toolName } from '../components/arena/traderTools';
 import { useKindLabel } from '../components/arena/useKindLabel';
@@ -105,9 +102,6 @@ const SECTIONS: { id: string; keys: (keyof TraderUpsertRequest)[] }[] = [
 /** 左侧索引：own=只有建好的 trader 才有这一节 */
 const INDEX: { id: string; no?: string; own?: boolean; red?: boolean }[] = [
   { id: 'name' },
-  { id: 'ledger', own: true },
-  { id: 'ruler', own: true },
-  { id: 'shadow', own: true },
   { id: 'coins', no: '01' },
   { id: 'beat', no: '02' },
   { id: 'spec', no: '03' },
@@ -178,7 +172,7 @@ export function MyTraderRoute() {
 }
 
 /**
- * 我的 Trader 配置台（样式见 MyTrader.css）：页顶切换条 → 页头（直接改名）→ 心跳条 + 一排动作 → 左侧分节索引 ‖ 经验账本、尺子、币种、
+ * 我的 Trader 配置台（样式见 MyTrader.css）：页顶切换条 → 页头（直接改名）→ 心跳条 + 一排动作（经验账本、影子单、判断准不准在另一页，这里有入口）→ 左侧分节索引 ‖ 币种、
  * 心跳与时段、仓位规格、警报与复盘、模型、交易指令、工具箱、危险区 → 有改动才从底边升起来的保存条。
  * 模型从 AI 页「模型配置」的端点库里选，不在这里填 key；提示词存库即热生效，下一根心跳就按新的来
  *
@@ -352,6 +346,8 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
   const selected = symbolsOf(form.symbols);
   const win = parseWindow(form.wakeWindow);
   const perDay = beatsPerDay(form.intervalCode, win);
+  // 时段填得不对：起止相同，或者里面一次心跳都没有
+  const winBad = win != null && (win.from === win.to || perDay === 0);
   // 表单里选的那条端点（没选就是默认端点）开没开联网搜索；没开的话联网搜索开关点不动
   const endpointSearch = (endpoints.find(e => e.id === form.llmEndpointId)
     ?? endpoints.find(e => e.isDefault) ?? endpoints[0])?.webSearch ?? false;
@@ -457,7 +453,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
           <div className="eye">{exists ? t('my.hero.eyebrow') : t('my.hero.eyebrowNew')}</div>
           <div className="nmrow">
             {/* ::after 放一份同样的字把框撑到字那么宽，输入框 size=1 不自己撑 */}
-            <label className="mname" data-v={`${form.name || t('my.hero.namePh')} `} title={t('my.hero.nameTip')} data-tour="name">
+            <label className="mname" data-v={`${form.name || t('my.hero.namePh')} `} data-tour="name">
               <input ref={nameRef} size={1} value={form.name} maxLength={NAME_MAX} placeholder={t('my.hero.namePh')}
                      aria-label={t('my.hero.nameAria')} autoComplete="off" spellCheck={false}
                      onChange={e => set({ name: e.target.value })} />
@@ -467,14 +463,16 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
               : <span className="tag">{t('my.hero.notCreated')}</span>}
             {mine?.pub.viaAgy && <AgyTag />}
           </div>
-          <div className="meta">
-            {exists ? [
-              mine.pub.model ?? t('term.noModel'),
-              t('wb.meta.beat', { iv: base.intervalCode }),
-              base.wakeWindow ? t('wb.meta.window', { win: base.wakeWindow.replace('-', '–') }) : t('detail.allDayWake'),
-              t('wb.meta.round', { n: mine.pub.roundNo }),
-            ].join(' · ') : t('my.hero.metaNew')}
-          </div>
+          {exists && (
+            <div className="meta">
+              {[
+                mine.pub.model ?? t('term.noModel'),
+                t('wb.meta.beat', { iv: base.intervalCode }),
+                base.wakeWindow ? t('wb.meta.window', { win: base.wakeWindow.replace('-', '–') }) : t('detail.allDayWake'),
+                t('wb.meta.round', { n: mine.pub.roundNo }),
+              ].join(' · ')}
+            </div>
+          )}
         </div>
         {exists ? (
           <div className="pnl">
@@ -521,6 +519,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
             </button>
             <span className="sp" />
             <button type="button" className="btn plain" onClick={() => setTour(true)}><CircleHelp className="ic" />{t('trader.tourBtn')}</button>
+            <Link className="btn" to={`/my-trader/${mine.pub.id}/ledger`} title={t('my.act.bookTip')}><BookOpen className="ic" />{t('my.act.book')}</Link>
             <Link className="btn ink" to={`/arena/${mine.pub.id}`}>{t('my.act.workbench')}<ArrowRight className="ic" /></Link>
           </div>
           <div className={cn('col', noteOpen && 'open')}>
@@ -528,7 +527,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
               {panel && (
                 <div className="mnote blk">
                   <div>
-                    <div className="lead">{panel.note ? t('my.note.current', { n: panel.noteRounds }) : t('my.note.lead')}</div>
+                    {panel.note && <div className="lead">{t('my.note.current', { n: panel.noteRounds })}</div>}
                     <label className="inp ta">
                       <textarea rows={2} value={noteText} maxLength={panel.noteMaxChars} placeholder={t('my.note.ph')}
                                 aria-label={t('my.act.note')} onChange={e => setNoteText(e.target.value)} />
@@ -555,11 +554,11 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
           </div>
         </>
       ) : (
-        <div className="steps3 blk">
+        <ol className="steps3">
           {[1, 2, 3].map(n => (
-            <div key={n}><b className="nf">{n}</b><span>{t(`my.steps.s${n}`)}</span><em>{t(`my.steps.s${n}Sub`)}</em></div>
+            <li key={n}><b className="nf">{n}</b>{t(`my.steps.s${n}`)}</li>
           ))}
-        </div>
+        </ol>
       )}
 
       <div className="mbody">
@@ -571,55 +570,54 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
               <span className="no">{x.no}</span>{t(`my.idx.${x.id}`)}<i />
             </a>
           ))}
-          <p>{t('my.idx.dirtyCap')}</p>
         </nav>
 
         <div className="mmain">
-          {exists && <ExperienceLedgerSection id={secId('ledger')} traderId={mine.pub.id} />}
-          {exists && <RulerSection id={secId('ruler')} traderId={mine.pub.id} />}
-          {exists && <ShadowSection id={secId('shadow')} traderId={mine.pub.id} />}
-
           <section id={secId('coins')} className="msec" data-tour="symbols">
-            <SecHead no="01" title={t('my.idx.coins')} desc={t('my.coins.desc', { n: TRADER_SYMBOLS.length, max: MAX_SYMBOLS })} />
+            <SecHead no="01" title={t('my.idx.coins')} />
             <CoinStage selected={selected} onToggle={toggleSymbol} />
           </section>
 
           <section id={secId('beat')} className="msec">
-            <SecHead no="02" title={t('my.idx.beat')} desc={t('my.beat.desc')} />
-            <div data-tour="interval">
-              <Seg value={form.intervalCode} onChange={iv => set({ intervalCode: iv })} label={t('my.beat.aria')}
-                   options={INTERVALS.map(iv => ({ value: iv, label: iv }))} />
-              <p className="hint">{t('my.beat.hint', { iv: form.intervalCode, n: perDay, note: t(`my.beat.note.${form.intervalCode}`) })}</p>
-            </div>
-            <div className="swg" data-tour="wake-window">
-              <SwitchRow checked={win != null}
-                         title={win ? t('my.window.onTitle') : t('my.window.offTitle')}
-                         desc={win ? t('my.window.onDesc') : t('my.window.offDesc')}
-                         onChange={on => {
-                           if (!on && win) setLastWin(win);
-                           set({ wakeWindow: on ? windowText(lastWin) : null });
-                         }} />
-              {/* 时间尺收着的时候也挂着，开合才有动画 */}
-              <div className={cn('col', win && 'open')}>
-                <div><WakeRuler win={win ?? lastWin} onChange={w => set({ wakeWindow: windowText(w) })} /></div>
+            <SecHead no="02" title={t('my.idx.beat')} />
+            {/* 一行两格：左边心跳周期，右边时段开关（下面那句是每天醒几次） */}
+            <div className="swg">
+              <div className="cell blk" data-tour="interval">
+                <b>{t('wb.hb.beat')}</b>
+                <Seg value={form.intervalCode} onChange={iv => set({ intervalCode: iv })} label={t('my.beat.aria')}
+                     options={INTERVALS.map(iv => ({ value: iv, label: iv }))} />
               </div>
-              <p className={cn('hint', win && (win.from === win.to || perDay === 0) && 'dn')}>
-                {!win ? t('my.window.readAll', { iv: form.intervalCode, n: perDay })
-                  : win.from === win.to ? t('my.window.readSame')
-                    : perDay === 0 ? t('my.window.readNone', { iv: form.intervalCode })
-                      : t('my.window.read', {
-                        from: minToHm(win.from), to: minToHm(win.to), n: perDay,
-                        cross: win.from > win.to ? t('my.window.cross') : '',
-                      })}
-              </p>
+              <div className="wrap" data-tour="wake-window">
+                <SwitchRow className="blk" checked={win != null}
+                           title={win ? t('my.window.onTitle') : t('my.window.offTitle')}
+                           desc={winBad ? undefined
+                             : !win ? t('my.window.readAll', { n: perDay })
+                               : t('my.window.read', {
+                                 from: minToHm(win.from), to: minToHm(win.to), n: perDay,
+                                 cross: win.from > win.to ? t('my.window.cross') : '',
+                               })}
+                           onChange={on => {
+                             if (!on && win) setLastWin(win);
+                             set({ wakeWindow: on ? windowText(lastWin) : null });
+                           }} />
+              </div>
             </div>
+            {/* 时间尺收着的时候也挂着，开合才有动画 */}
+            <div className={cn('col', win && 'open')}>
+              <div><WakeRuler win={win ?? lastWin} onChange={w => set({ wakeWindow: windowText(w) })} /></div>
+            </div>
+            {win && winBad && (
+              <p className="hint dn">
+                {win.from === win.to ? t('my.window.readSame') : t('my.window.readNone', { iv: form.intervalCode })}
+              </p>
+            )}
           </section>
 
           <section id={secId('spec')} className="msec">
-            <SecHead no="03" title={t('my.idx.spec')} desc={t('my.spec.desc')} />
+            <SecHead no="03" title={t('my.idx.spec')} />
             <div className="two2">
               <div className="fld" data-tour="leverage">
-                <div className="fl"><span>{t('my.spec.lev')}</span><span>{t('my.spec.levSub')}</span></div>
+                <div className="fl"><span>{t('my.spec.lev')}</span></div>
                 <b className="bigv nf">
                   {form.spec.leverageMin === form.spec.leverageMax
                     ? `${form.spec.leverageMin}×` : `${form.spec.leverageMin}× – ${form.spec.leverageMax}×`}
@@ -631,7 +629,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
                            labels={[t('my.spec.levMinAria'), t('my.spec.levMaxAria')]} />
               </div>
               <div className="fld" data-tour="margin">
-                <div className="fl"><span>{t('my.spec.margin')}</span><span>{t('my.spec.marginSub', { max: MARGIN_MAX })}</span></div>
+                <div className="fl"><span>{t('my.spec.margin')}</span><span>{t('my.spec.marginSub')}</span></div>
                 <b className="bigv nf">{fmtPct(form.spec.marginPctMax)}</b>
                 <Slider nodes={MAR_T} value={form.spec.marginPctMax} onChange={v => setSpec({ marginPctMax: v })}
                         snap={snapMargin} step={stepMargin} tick={v => `${v}%`} text={fmtPct} label={t('my.spec.marginAria')} />
@@ -646,53 +644,59 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
                 <div className="k">{t('my.spec.maxNotional', { lev: form.spec.leverageMax })}</div>
                 <div className="v nf">{fmtNum(BASE_EQUITY * form.spec.marginPctMax / 100 * form.spec.leverageMax, 0)}<small>U</small></div>
               </div>
+              <p className="cap">{t('my.spec.hint')}</p>
             </div>
-            <p className="hint">{t('my.spec.hint')}</p>
             <div className="swg" data-tour="position-rules">
-              <SwitchRow checked={form.spec.allowMultiPosition} onChange={v => setSpec({ allowMultiPosition: v })}
-                         title={t('cfg.multiPos')} desc={t('my.spec.multiDesc')} />
-              <SwitchRow checked={form.spec.allowHedge} onChange={v => setSpec({ allowHedge: v })} disabled={!form.spec.allowMultiPosition}
-                         title={t('cfg.hedge')} desc={form.spec.allowMultiPosition ? t('my.spec.hedgeDesc') : t('cfg.hedgeNeedMulti')} />
+              <SwitchRow className="blk" checked={form.spec.allowMultiPosition} onChange={v => setSpec({ allowMultiPosition: v })}
+                         title={t('cfg.multiPos')} />
+              {/* 多仓位关着时双开拨不动，这时才说一句为什么 */}
+              <SwitchRow className="blk" checked={form.spec.allowHedge} onChange={v => setSpec({ allowHedge: v })} disabled={!form.spec.allowMultiPosition}
+                         title={t('cfg.hedge')} desc={form.spec.allowMultiPosition ? undefined : t('cfg.hedgeNeedMulti')} />
             </div>
           </section>
 
           <section id={secId('alert')} className="msec">
             <SecHead no="04" title={t('my.idx.alert')} />
-            <SwitchRow checked={form.alertEnabled} onChange={v => set({ alertEnabled: v })} title={t('my.alert.title')} desc={t('my.alert.desc')} />
-            <div className={cn('asub blk', !form.alertEnabled && 'dim')}>
-              <div className="fld">
-                <div className="fl"><span>{t('my.alert.mult')}</span><span>{t('my.alert.multSub')}</span></div>
-                <b className="bigv nf">×{form.alertThresholdMult.toFixed(1)}</b>
-                <Slider nodes={SENS_T} value={form.alertThresholdMult} onChange={v => set({ alertThresholdMult: v })}
-                        snap={snapSens} step={(v, d) => snapSens(v + d * 0.1)} tick={v => `×${v.toFixed(1)}`}
-                        text={v => `×${v.toFixed(1)}`} label={t('my.alert.multAria')} disabled={!form.alertEnabled} />
+            {/* 两种警报各一张卡并排：开关在卡头，关着时下面那块变淡 */}
+            <div className="acards">
+              <div className="blk">
+                <SwitchRow checked={form.alertEnabled} onChange={v => set({ alertEnabled: v })} title={t('my.alert.title')} />
+                <div className={cn('asub', !form.alertEnabled && 'dim')}>
+                  <div className="fld">
+                    <div className="fl"><span>{t('my.alert.mult')}</span><span>{t('my.alert.multSub')}</span></div>
+                    <b className="bigv nf">×{form.alertThresholdMult.toFixed(1)}</b>
+                    <Slider nodes={SENS_T} value={form.alertThresholdMult} onChange={v => set({ alertThresholdMult: v })}
+                            snap={snapSens} step={(v, d) => snapSens(v + d * 0.1)} tick={v => `×${v.toFixed(1)}`}
+                            text={v => `×${v.toFixed(1)}`} label={t('my.alert.multAria')} disabled={!form.alertEnabled} />
+                  </div>
+                  {/* 每个选中币的生效阈值 = 平台基准 × 系数；基准还没取到的币不列 */}
+                  <div className="thr">
+                    {selected.filter(s => alertBase[s] != null).map(s => {
+                      const cfg = COIN_MAP[s];
+                      const Icon = cfg.icon;
+                      return <span key={s}><Icon className="ci" />{cfg.name} {(alertBase[s] * Math.max(1, form.alertThresholdMult)).toFixed(2)}%</span>;
+                    })}
+                  </div>
+                </div>
               </div>
-              {/* 每个选中币的生效阈值 = 平台基准 × 系数；基准还没取到的币不列 */}
-              <div className="thr">
-                {selected.filter(s => alertBase[s] != null).map(s => {
-                  const cfg = COIN_MAP[s];
-                  const Icon = cfg.icon;
-                  return <span key={s}><Icon className="ci" />{cfg.name} {(alertBase[s] * Math.max(1, form.alertThresholdMult)).toFixed(2)}%</span>;
-                })}
+              <div className="blk">
+                <SwitchRow checked={form.equityDropPct != null} onChange={v => set({ equityDropPct: v ? DROP_DEFAULT : null })}
+                           title={t('my.alert.dropTitle')} />
+                <div className={cn('asub', form.equityDropPct == null && 'dim')}>
+                  <div className="fld">
+                    <div className="fl"><span>{t('my.alert.dropPct')}</span></div>
+                    <b className="bigv nf">{form.equityDropPct ?? DROP_DEFAULT}%</b>
+                    <Slider nodes={DROP_T} value={form.equityDropPct ?? DROP_DEFAULT} onChange={v => set({ equityDropPct: v })}
+                            snap={snapDrop} step={(v, d) => snapDrop(v + d)} tick={v => `${v}%`}
+                            text={v => `${v}%`} label={t('my.alert.dropAria')} disabled={form.equityDropPct == null} />
+                  </div>
+                </div>
               </div>
-              <p className="hint">{t('my.alert.hint')}</p>
-            </div>
-            <SwitchRow checked={form.equityDropPct != null} onChange={v => set({ equityDropPct: v ? DROP_DEFAULT : null })}
-                       title={t('my.alert.dropTitle')} desc={t('my.alert.dropDesc')} />
-            <div className={cn('asub blk', form.equityDropPct == null && 'dim')}>
-              <div className="fld">
-                <div className="fl"><span>{t('my.alert.dropPct')}</span><span>{t('my.alert.dropPctSub')}</span></div>
-                <b className="bigv nf">{form.equityDropPct ?? DROP_DEFAULT}%</b>
-                <Slider nodes={DROP_T} value={form.equityDropPct ?? DROP_DEFAULT} onChange={v => set({ equityDropPct: v })}
-                        snap={snapDrop} step={(v, d) => snapDrop(v + d)} tick={v => `${v}%`}
-                        text={v => `${v}%`} label={t('my.alert.dropAria')} disabled={form.equityDropPct == null} />
-              </div>
-              <p className="hint">{t('my.alert.dropHint')}</p>
             </div>
             <div className="swg">
-              <SwitchRow checked={form.reviewEnabled} onChange={v => set({ reviewEnabled: v })} title={t('cfg.reviewOn')} desc={t('my.alert.reviewDesc')} />
-              <SwitchRow checked={form.learnedRestrictionHold} onChange={v => set({ learnedRestrictionHold: v })}
-                         title={t('cfg.restrictionHold')} desc={t('my.alert.restrictDesc')} />
+              <SwitchRow className="blk" checked={form.reviewEnabled} onChange={v => set({ reviewEnabled: v })} title={t('cfg.reviewOn')} />
+              <SwitchRow className="blk" checked={form.learnedRestrictionHold} onChange={v => set({ learnedRestrictionHold: v })}
+                         title={t('cfg.restrictionHold')} />
             </div>
           </section>
 
@@ -706,8 +710,9 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
                    onChange={v => set({ agyModel: v === 'agy' ? (base.agyModel ?? '') : null })}
                    options={[{ value: 'endpoint', label: t('my.model.byEndpoint') }, { value: 'agy', label: 'agy & MCP' }]} />
             )}
+            {/* 一行两格：左边选模型，右边联网搜索 */}
             {onAgy ? (
-              <>
+              <div className="swg">
                 {agyError ? (
                   <div className="note w"><TriangleAlert className="ic" /><div>{agyError}</div></div>
                 ) : (
@@ -717,25 +722,19 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
                             onChange={v => set({ agyModel: v })} />
                   </div>
                 )}
-                <p className="hint">{t('my.model.agyHint')}</p>
-                <div className="swg">
-                  <SwitchRow checked={form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
-                             title={t('my.model.search')} desc={t('my.model.agySearchDesc')} />
-                </div>
-              </>
+                <SwitchRow className="blk" checked={form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
+                           title={t('my.model.search')} />
+              </div>
             ) : (
-              <>
+              <div className="swg">
                 <LlmEndpointSelect endpoints={endpoints} value={form.llmEndpointId} onChange={id => set({ llmEndpointId: id })} className="ep" />
-                <p className="hint">{t('my.model.hint')}</p>
-                {/* 端点列表到手了才摆这个开关：没到手时分不清端点开没开搜索 */}
+                {/* 端点列表到手了才摆这个开关：没到手时分不清端点开没开搜索；端点没开搜索时拨不动，这时才说一句为什么 */}
                 {endpoints.length > 0 && (
-                  <div className="swg">
-                    <SwitchRow checked={endpointSearch && form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
-                               disabled={!endpointSearch} title={t('my.model.search')}
-                               desc={endpointSearch ? t('my.model.searchDesc') : t('my.model.searchNeedEndpoint')} />
-                  </div>
+                  <SwitchRow className="blk" checked={endpointSearch && form.webSearchEnabled} onChange={v => set({ webSearchEnabled: v })}
+                             disabled={!endpointSearch} title={t('my.model.search')}
+                             desc={endpointSearch ? undefined : t('my.model.searchNeedEndpoint')} />
                 )}
-              </>
+              </div>
             )}
           </section>
 
@@ -835,7 +834,7 @@ function PromptSection({ form, set, defaultInstructions, traderId }: {
   const isDefault = !!defaultInstructions && prompt === defaultInstructions;
   return (
     <section id={secId('prompt')} className="msec" data-tour="prompt">
-      <SecHead no="06" title={t('my.idx.prompt')} desc={t('my.prompt.desc')} />
+      <SecHead no="06" title={t('my.idx.prompt')} />
       <div className="prow">
         <span className={cn('tag', !isDefault && 'o')}>{isDefault ? t('my.prompt.isDefault') : t('my.prompt.edited')}</span>
         <span>
@@ -861,7 +860,7 @@ function PromptSection({ form, set, defaultInstructions, traderId }: {
       </div>
       <div className="pv">
         <button type="button" className="pv-h" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-          <Lock className="ic" />{t('my.prompt.sys')}<span className="sub">{t('my.prompt.sysSub')}</span>
+          <Lock className="ic" />{t('my.prompt.sys')}
           <ChevronRight className="ic chev" />
         </button>
         <div className={cn('col', open && 'open')}>
@@ -891,7 +890,7 @@ function Toolbox({ agy }: { agy: boolean }) {
   ] as const;
   return (
     <section id={secId('tools')} className="msec">
-      <SecHead title={t('my.idx.tools')} desc={t('skills.summary', { trade: TRADE_TOOLS.length, data: DATA_TOOLS.length })} />
+      <SecHead title={t('my.idx.tools')} />
       <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         {open ? t('my.tools.close') : t('my.tools.open', { n: TRADE_TOOLS.length + DATA_TOOLS.length })}
       </button>
@@ -899,7 +898,7 @@ function Toolbox({ agy }: { agy: boolean }) {
         <div>
           {groups.map(g => (
             <div key={g.key} className="tool-g">
-              <b>{t(`skills.${g.key}`)}</b><span>{t(`skills.${g.key}Hint`)}</span>
+              <b>{t(`skills.${g.key}`)}</b>
               {g.tools.map(id => (
                 <div key={id} className="tool">
                   <b>{toolName(id)}<small>{id}</small></b>
@@ -908,7 +907,6 @@ function Toolbox({ agy }: { agy: boolean }) {
               ))}
             </div>
           ))}
-          <p className="hint">{t('skills.foot')}</p>
         </div>
       </div>
     </section>

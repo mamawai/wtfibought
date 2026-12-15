@@ -481,7 +481,7 @@ export function PromptGen() {
         </div>
       </div>
       <div className="ft">
-        <span>{endpoints.length === 0 ? t('noEndpoint') : restarting ? t('restartHint') : t('startHint')}</span>
+        <span>{endpoints.length === 0 ? t('noEndpoint') : restarting ? t('restartHint') : null}</span>
         {restarting && <button type="button" className="btn" onClick={() => setRestarting(false)}>{t('cancelRestart')}</button>}
         <button type="button" className="btn ink" onClick={start} disabled={busy || endpoints.length === 0}>{t('start')}</button>
       </div>
@@ -497,7 +497,6 @@ export function PromptGen() {
               <ChevronLeft className="ic" />{t('back')}
             </Link>
             <h1>{t('title')}</h1>
-            <p>{t('desc')}</p>
             {/* 为谁写：有对话说这段对话的，还没开说开始后的 */}
             {active ? (
               <p>{view?.traderName ? t('forTrader', { name: view.traderName }) : t('forNoTrader')}</p>
@@ -571,7 +570,7 @@ export function PromptGen() {
                         <>
                           {shown?.finalVersion && <span className="tag g"><Check className="ic" />{t('final')}</span>}
                           {canContinue && (
-                            <SureButton className="btn sm" sureLabel={t('rollbackSure')} title={t('rollbackConfirm', { no: shown.no })}
+                            <SureButton className="btn sm" sureLabel={t('rollbackSure')}
                                         onConfirm={() => continueFrom(shown.no)}>
                               {t('continueFrom')}
                             </SureButton>
@@ -649,7 +648,7 @@ function QuestionCard({ question, picked, onPick, onSubmit, onSkip }: {
         ))}
       </div>
       <div className="f">
-        <small>{t('typeHint')}</small>
+        <span className="sp" />
         {!question.required && <button type="button" className="btn" onClick={onSkip}>{t('skip')}</button>}
         <button type="button" className="btn ink" onClick={onSubmit} disabled={!picked}>{t('submit')}</button>
       </div>
@@ -740,7 +739,6 @@ function Composer({ busy, stopping, placeholder, onSend, onStop, onRestart }: {
           )}
         </div>
       </div>
-      <div className="hintl">{t('ai:composer.hint')}</div>
     </div>
   );
 }

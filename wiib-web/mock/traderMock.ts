@@ -7,7 +7,7 @@
  */
 import type { Plugin } from 'vite';
 import type { ServerResponse } from 'node:http';
-import type { TraderExperience, TraderExperienceGroup, TraderExperienceTally, TraderRuler } from '../src/types';
+import type { TraderExperience, TraderExperienceGroup, TraderExperienceTally, TraderRuler, TraderShadow } from '../src/types';
 import { basePrice, hasFutures, klines, livePrice, roundPrice } from './market';
 import { handleQuotes } from './stompMock';
 import { LEDGER_BIZ_TYPES, LEDGER_ENTRIES, rankingRows } from './account';
@@ -18,6 +18,8 @@ import {
 
 /** 页面首屏拿到的时间要贴着"现在"，写死时间戳会让曲线和时间线看着像上个月的 */
 const now = () => Date.now();
+/** 那一刻所在的整点。影子单记着记下它那一轮的唤醒时刻，两个接口各算各的，落在同一个整点上才对得上 */
+const onHour = (t: number) => Math.floor(t / HOUR) * HOUR;
 
 // ==================== 竞技场排行 ====================
 // 按收益率降序摆好——前端直接拿数组下标当名次，不再自己排
@@ -118,9 +120,9 @@ const PLANS = [
 // ==================== 配置台：模型端点、经验账本、平台默认指令 ====================
 
 const ENDPOINTS = [
-  { id: 12, name: 'Claude 主力', apiProtocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5', reasoningEffort: 'high', webSearch: true, antigravity: false, contextWindow: 800_000, apiKeyTail: 'x7Qd', isDefault: true },
-  { id: 13, name: 'GPT 轻量', apiProtocol: 'responses', baseUrl: 'https://api.openai.com', model: 'gpt-5-mini', reasoningEffort: null, webSearch: true, antigravity: false, contextWindow: 320_000, apiKeyTail: '9fKe', isDefault: false },
-  { id: 14, name: 'DeepSeek 备用', apiProtocol: 'openai', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', reasoningEffort: null, webSearch: false, antigravity: false, contextWindow: 128_000, apiKeyTail: 'b2Lm', isDefault: false },
+  { id: 12, name: 'Claude 主力', apiProtocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5', reasoningEffort: 'high', webSearch: true, contextWindow: 800_000, apiKeyTail: 'x7Qd', isDefault: true },
+  { id: 13, name: 'GPT 轻量', apiProtocol: 'responses', baseUrl: 'https://api.openai.com', model: 'gpt-5-mini', reasoningEffort: null, webSearch: true, contextWindow: 320_000, apiKeyTail: '9fKe', isDefault: false },
+  { id: 14, name: 'DeepSeek 备用', apiProtocol: 'openai', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', reasoningEffort: null, webSearch: false, contextWindow: 128_000, apiKeyTail: 'b2Lm', isDefault: false },
 ];
 
 /** 一条经验名下单子的账，没给的都是 0 */
@@ -174,6 +176,47 @@ const EXPERIENCE_GROUPS: TraderExperienceGroup[] = [
 ];
 
 /** 尺子：62 笔里做空占大头，4h 方向和随便选差不多，24h 略差；亏损后同向再开那几笔亏得多 */
+/**
+ * 影子单：新的在前。各种样子都有一张——还开着的、到目标、到止损、到期、限价没成交、K 线不全；
+ * 填了编号的（10、11 在大类 21 下，2、9 在大类 22 下）、没填的、编号已经不在账本里的（99）；进过每日反思的和还没进的。
+ * 47、45 记在 8999 那一轮，点时间能跳到工作台那一轮
+ */
+const shadows = (): TraderShadow[] => {
+  const t = now();
+  const round = onHour(t) - 6 * HOUR;
+  const row = (id: number, placedAt: number, s: Pick<TraderShadow, 'symbol' | 'side' | 'entryPrice' | 'stopPrice' | 'targetPrice' | 'whyNot' | 'status'>
+    & Partial<TraderShadow>): TraderShadow => ({
+    id, placedAt, limitPrice: null, ledgerRef: null, expiresAt: placedAt + DAY, outcome: null, exitPrice: null, r: null,
+    settledAt: null, wakeTime: onHour(placedAt), reviewId: null, ...s,
+  });
+  return [
+    row(48, t - 40 * MIN, { symbol: 'BTCUSDT', side: 'LONG', entryPrice: 63120, stopPrice: 62480, targetPrice: 64400, status: 'OPEN',
+      whyNot: '和当前 4h 看法相反，把握不够' }),
+    row(47, round + 4 * MIN, { symbol: 'SOLUSDT', side: 'SHORT', entryPrice: 214.6, stopPrice: 218.2, targetPrice: 208.5, status: 'OPEN',
+      ledgerRef: 10, wakeTime: round, whyNot: '守 #10：1h ADX 只有 17，跌破支撑不市价追空，等回抽到破位点再看' }),
+    row(46, t - 20 * HOUR, { symbol: 'ZECUSDT', side: 'SHORT', entryPrice: 723.7, stopPrice: 746, targetPrice: 705, status: 'SETTLED',
+      ledgerRef: 10, outcome: 'TARGET', exitPrice: 705, r: 0.82, settledAt: t - 14 * HOUR, whyNot: '守 #10，地板位不追空' }),
+    row(45, round + 9 * MIN, { symbol: 'ZECUSDT', side: 'SHORT', entryPrice: 709.87, stopPrice: 733.5, targetPrice: 688.85, status: 'SETTLED',
+      ledgerRef: 10, wakeTime: round, outcome: 'STOP', exitPrice: 733.5, r: -1.02, settledAt: t - 2 * HOUR, reviewId: 8800,
+      whyNot: '守 #10：震荡行情里不在 710 地板位市价追空。15m 刚放量跌破 712，但 1h ADX 只有 16.4、布林带宽不到 9%，近 6 小时路径效率 0.11，'
+        + '止损按 1.5 个 1h ATR 要放到 733.5，离入场 3.3%，到 688.85 的目标只有 0.89R；这种位置追进去，反抽一根就够到止损。' }),
+    row(44, t - 2 * DAY, { symbol: 'SOLUSDT', side: 'SHORT', entryPrice: 221.4, stopPrice: 225.1, targetPrice: 216.2, status: 'SETTLED',
+      ledgerRef: 11, outcome: 'TARGET', exitPrice: 216.2, r: 1.31, settledAt: t - 2 * DAY + 5 * HOUR, reviewId: 8800,
+      whyNot: '守 #11，15m 缩量收破前低，等下一根放量确认' }),
+    row(43, t - 2 * DAY - 3 * HOUR, { symbol: 'BTCUSDT', side: 'LONG', entryPrice: 61850, stopPrice: 61200, targetPrice: 63400, status: 'SETTLED',
+      outcome: 'EXPIRED', exitPrice: 62010, r: 0.22, settledAt: t - DAY - 3 * HOUR, reviewId: 8800, whyNot: '同方向的风险已经用满' }),
+    row(42, t - 3 * DAY, { symbol: 'BTCUSDT', side: 'SHORT', entryPrice: 62400, stopPrice: 63050, targetPrice: 61100, status: 'SETTLED',
+      ledgerRef: 2, outcome: 'STOP', exitPrice: 63050, r: -1.03, settledAt: t - 3 * DAY + 2 * HOUR, reviewId: 8640,
+      whyNot: '守 #2，SOL、ETH 已经各有一张空单，再开就是三倍敞口' }),
+    row(41, t - 3 * DAY - 5 * HOUR, { symbol: 'ETHUSDT', side: 'LONG', limitPrice: 3080, entryPrice: 3080, stopPrice: 3035, targetPrice: 3190,
+      status: 'UNFILLED', ledgerRef: 9, settledAt: t - 2 * DAY - 5 * HOUR, reviewId: 8640, whyNot: '守 #9，BTC 多单还拿着' }),
+    row(40, t - 4 * DAY, { symbol: 'SOLUSDT', side: 'LONG', entryPrice: 206.3, stopPrice: 202.9, targetPrice: 212, status: 'NO_DATA',
+      settledAt: t - 3 * DAY, whyNot: '盘口太薄，先不做' }),
+    row(39, t - 4 * DAY - 6 * HOUR, { symbol: 'BTCUSDT', side: 'LONG', entryPrice: 60480, stopPrice: 59900, targetPrice: 61700, status: 'SETTLED',
+      ledgerRef: 99, outcome: 'TARGET', exitPrice: 61700, r: 2.1, settledAt: t - 4 * DAY, reviewId: 8640, whyNot: '守 #99，日线还在前高下方' }),
+  ];
+};
+
 const RULER: TraderRuler = {
   trades: 62,
   direction: [
@@ -334,7 +377,7 @@ const decisions = () => {
       latencyMs: 21400, error: null, createdAt: '2026-09-05 09:15:02', hasTrace: true,
     },
     {
-      id: 8999, traderId: 1, roundNo: 3, wakeTime: t - 6 * HOUR, intervalCode: '4h',
+      id: 8999, traderId: 1, roundNo: 3, wakeTime: onHour(t) - 6 * HOUR, intervalCode: '4h',
       kind: 'MANUAL', status: 'OK', equity: 11320, positionId: null,
       reasoning: '主人问要不要减仓避风险。看了下 BTC 4h 结构没坏，未实现盈利 +226，止损已在保本上方——最坏情况是保本出局，不构成需要减仓的风险。维持不动。',
       actionsJson: actions([
@@ -1291,6 +1334,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (path === '/api/ai/llm-endpoints/bindings') return ok(res, { CHAT_MAIN: 12, CHAT_LIGHT: 13 });
         if (/^\/api\/ai\/trader\/\d+\/experiences$/.test(path)) return ok(res, { groups: EXPERIENCE_GROUPS, entries: EXPERIENCES });
         if (/^\/api\/ai\/trader\/\d+\/ruler$/.test(path)) return ok(res, RULER);
+        if (/^\/api\/ai\/trader\/\d+\/shadows$/.test(path)) return ok(res, shadows());
         if (path === '/api/ai/trader/default-instructions') return ok(res, DEFAULT_INSTRUCTIONS);
         if (path === '/api/ai/trader/alert-thresholds') {
           return ok(res, { BNBUSDT: 0.5, BTCUSDT: 0.5, DOGEUSDT: 0.8, ETHUSDT: 0.7, HYPEUSDT: 1.1, SOLUSDT: 0.8, XRPUSDT: 0.8, ZECUSDT: 1.7 });

@@ -9,7 +9,6 @@ import { useCrossAccount } from '../../hooks/useCrossAccount';
 import { useSubmitFx } from '../../hooks/useSubmitFx';
 import { useToast } from '../ui/use-toast';
 import { Seg } from '../ui/seg';
-import { HelpTip } from '../HelpTip';
 import { EmptyState } from '../EmptyState';
 import { LeverageSlider } from '../LeverageSlider';
 import { SureButton } from '../SureButton';
@@ -131,7 +130,6 @@ export function FuturesPositionsCard({ symbol, refreshKey, onOrdersChanged, onPo
         <h2>
           {t('pos.titleAll')}
           {subtitle && <small>{subtitle}</small>}
-          <HelpTip text={`${t(symbol ? 'pos.helpSymbol' : 'pos.helpAll')}\n${t('pos.helpRealized')}`} />
         </h2>
         <span className="r">
           <button type="button" className="ib" onClick={e => { spinIcon(e); void fetchPositions(); }} aria-label={t('pos.refresh')} title={t('pos.refresh')}>
@@ -526,13 +524,13 @@ function PositionItem({ pos, brackets, onCoinPage, onMutated }: {
             {panel === 'stoploss' && (
               <>
                 <div className="fld">
-                  <div className="fl"><span>{t('sltp.sl')}<HelpTip text={t('sltp.posHelp')} /></span></div>
+                  <div className="fl">{t('sltp.sl')}</div>
                   <SLTPEditor rows={slRows} onChange={setSlRows} kind="SL" posQty={pos.quantity} minQty={MIN_QTY}
                     entryPrice={pos.entryPrice} margin={pos.margin} side={pos.side} unit={cfg.name}
                     minPriceStep={PRICE_STEP} priceFormatter={fmtPrice} />
                 </div>
                 <div className="fld">
-                  <div className="fl"><span>{t('sltp.tp')}<HelpTip text={t('sltp.posHelp')} /></span></div>
+                  <div className="fl">{t('sltp.tp')}</div>
                   <SLTPEditor rows={tpRows} onChange={setTpRows} kind="TP" posQty={pos.quantity} minQty={MIN_QTY}
                     entryPrice={pos.entryPrice} margin={pos.margin} side={pos.side} unit={cfg.name}
                     minPriceStep={PRICE_STEP} priceFormatter={fmtPrice} />

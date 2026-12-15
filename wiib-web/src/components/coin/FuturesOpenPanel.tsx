@@ -9,7 +9,6 @@ import { useToast } from '../ui/use-toast';
 import { Seg } from '../ui/seg';
 import { FuturesActionButton } from '../FuturesActionButton';
 import { LeverageSlider } from '../LeverageSlider';
-import { HelpTip } from '../HelpTip';
 import { cn, fmtNum } from '../../lib/utils';
 import { getCoin, getCoinPriceDecimals, getCoinPriceStep, formatCoinPrice } from '../../lib/coinConfig';
 import { useTradeFilter } from '../../lib/tradeFilters';
@@ -399,13 +398,13 @@ export function FuturesOpenPanel({ symbol, currentPrice, brackets, positionsKey,
       {/* 开仓止损/止盈：价格留空就是不设 */}
       <div className={cn('two sltp', !sltpOpen && 'max-md:hidden')}>
         <div className="fld">
-          <div className="fl"><span>{t('sltp.sl')}<HelpTip text={t('sltp.slHelpOpen')} /></span></div>
+          <div className="fl">{t('sltp.sl')}</div>
           <SLTPEditor rows={slRows} onChange={setSlRows} kind="SL" posQty={orderQty} minQty={MIN_QTY}
             entryPrice={priceForCalc || currentPrice} margin={openEstimate?.margin ?? 0} side={side} unit={cfg.name}
             minPriceStep={PRICE_STEP} priceFormatter={fmtPrice} />
         </div>
         <div className="fld">
-          <div className="fl"><span>{t('sltp.tp')}<HelpTip text={t('sltp.tpHelpOpen')} /></span></div>
+          <div className="fl">{t('sltp.tp')}</div>
           <SLTPEditor rows={tpRows} onChange={setTpRows} kind="TP" posQty={orderQty} minQty={MIN_QTY}
             entryPrice={priceForCalc || currentPrice} margin={openEstimate?.margin ?? 0} side={side} unit={cfg.name}
             minPriceStep={PRICE_STEP} priceFormatter={fmtPrice} />
@@ -422,10 +421,7 @@ export function FuturesOpenPanel({ symbol, currentPrice, brackets, positionsKey,
         leverage={effLeverage}
       />
 
-      <p className="hint">
-        {t(isCross ? 'open.hintCross' : 'open.hintIsolated')}
-        {openLiqPrice ? t('open.hintLiq', { liq: liqText }) : ''}
-      </p>
+      <p className="hint">{t(isCross ? 'open.hintCross' : 'open.hintIsolated')}</p>
     </div>
   );
 }

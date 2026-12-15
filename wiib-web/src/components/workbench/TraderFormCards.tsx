@@ -74,7 +74,7 @@ type Tag = 'main' | 'clear';
  *   <li>一个都没有：只说一句、只给取消；</li>
  *   <li>只有一个：卡上直接显示它的面板（上次唤醒、拦因、剩余留言），可点条件全看面板——
  *       面板没拿到就禁用主按钮，宁可点不动，也不能瞎发真实交易请求；</li>
- *   <li>有几个：卡上只有通用说明，按下按钮再弹出选择，每行显示那个 trader 自己的状态，30 秒没选就收起、这次不执行。</li>
+ *   <li>有几个：卡上不显示哪一个的面板，按下按钮再弹出选择，每行显示那个 trader 自己的状态，30 秒没选就收起、这次不执行。</li>
  * </ul>
  */
 export function TraderFormCard({ form, prefill, status, result, onSettle, onCancel }: TraderFormCardProps): ReactElement {
@@ -167,7 +167,7 @@ export function TraderFormCard({ form, prefill, status, result, onSettle, onCanc
   const hint = loadFailed || onlyPanel === 'failed' ? t('card.loadFailed') : t('card.loading');
   // 撤回露不露：一个看它有没有未读留言；几个时总露着，没留言的那几行在选择里点不了
   const hasNote = multi || !!panel?.note;
-  // 轮次在前端也钳一道，纯粹为了让"接下来 N 次"这句不说假话；后端一样会钳。上限没到时先原样显示
+  // 轮次在前端也钳一道，后端一样会钳。上限没到时先原样显示
   const maxRounds = limits?.noteMaxRounds ?? Math.max(1, rounds);
   const roundsShown = Math.min(Math.max(1, rounds), maxRounds);
   const overChars = limits != null && note.length > limits.noteMaxChars;
@@ -249,16 +249,14 @@ export function TraderFormCard({ form, prefill, status, result, onSettle, onCanc
           )}
           <label className="inp ta">
             <textarea rows={2} value={note} onChange={e => setNote(e.target.value)}
-                      placeholder={t('card.notePh')} aria-label={t('card.noteLabel')} />
+                      placeholder={t('my.note.ph')} aria-label={t('card.noteLabel')} />
             <span className={cn('cnt', overChars && 'over')}>{note.length}/{limits?.noteMaxChars ?? '—'}</span>
           </label>
           <div className="rounds">
             <span>{t('card.roundsLabel')}</span>
             <Stepper value={roundsShown} onChange={setRounds} min={1} max={maxRounds} disabled={!limits}
                      label={t('card.roundsLabel')} lessLabel={t('my.note.less')} moreLabel={t('my.note.more')} />
-            <span>{t('card.roundsHint', { count: roundsShown })}</span>
           </div>
-          {multi && <p>{t('card.multiHint')}</p>}
         </>
       ) : form === 'wake' ? (
         <>
@@ -268,8 +266,6 @@ export function TraderFormCard({ form, prefill, status, result, onSettle, onCanc
               <div><span>{t('card.nextWake')}</span><b>{panel ? stamp(panel.nextWakeAt) : hint}</b></div>
             </div>
           )}
-          <p>{t('card.wakeHint')}</p>
-          {multi && <p>{t('card.multiHint')}</p>}
           {panel?.wakeBlockedReason && <p className="err">{panel.wakeBlockedReason}</p>}
         </>
       ) : (
@@ -280,10 +276,6 @@ export function TraderFormCard({ form, prefill, status, result, onSettle, onCanc
               <div><span>{t('card.material')}</span><b>{panel ? (panel.hasReviewMaterial ? t('card.yes') : t('card.no')) : hint}</b></div>
             </div>
           )}
-          {/* 无新素材不禁用按钮：后端会直接跳过，既免费又安全，没必要拦人 */}
-          {panel && !panel.hasReviewMaterial && <p>{t('card.skipHint')}</p>}
-          <p>{t('card.reviewAdvice')}</p>
-          {multi && <p>{t('card.multiHint')}</p>}
           {panel?.reviewBlockedReason && <p className="err">{panel.reviewBlockedReason}</p>}
         </>
       )}

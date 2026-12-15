@@ -5,12 +5,12 @@ import { Switch } from '../ui/switch';
 import { bjMinute, minToHm, posOf, REVIEW_MIN, valueAt, type WakeWin } from './traderConfig';
 
 /** 开关行：左边标题 + 一句后果，右边开关；点不动时整行淡下去（样式见 MyTrader.css .sw-row） */
-export function SwitchRow({ checked, onChange, title, desc, disabled }: {
-  checked: boolean; onChange: (on: boolean) => void; title: string; desc: string; disabled?: boolean;
+export function SwitchRow({ checked, onChange, title, desc, disabled, className }: {
+  checked: boolean; onChange: (on: boolean) => void; title: string; desc?: string; disabled?: boolean; className?: string;
 }) {
   return (
-    <div className={cn('sw-row', disabled && 'off')}>
-      <div><b>{title}</b><span>{desc}</span></div>
+    <div className={cn('sw-row', disabled && 'off', className)}>
+      <div><b>{title}</b>{desc && <span>{desc}</span>}</div>
       <Switch checked={checked} onChange={onChange} disabled={disabled} label={title} />
     </div>
   );

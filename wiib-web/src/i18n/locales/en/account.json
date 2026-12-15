@@ -9,8 +9,6 @@
     "bought": "Bought on {{since}}",
     "firstListed": "{{coin}} only started trading on Binance that day",
     "pricedAt": "Valued at {{asOf}} prices",
-    "adminIntro": "No sign-in method is set up yet, so you'll enter as the admin.",
-    "adminHint": "Once LinuxDo, Google or password sign-in is configured, it replaces this button.",
     "enterAsAdmin": "Enter as admin",
     "loading": "Loading...",
     "google": "Sign in with Google",
@@ -57,13 +55,13 @@
     "logout": "Log out",
     "reset": {
       "title": "Reset account",
-      "desc": "Clears all positions, orders and asset history and restores your balance to the starting capital. Comments and mute status are unaffected. One reset per calendar week, refreshed on Monday.",
+      "desc": "Clears all positions and restores the starting capital",
       "action": "Reset my account"
     }
   },
   "toggle": {
     "title": "Make my holdings and position history public",
-    "desc": "When on, anyone can open your profile from the leaderboard and see your current holdings, futures position history and trades. Turning it off does not affect the leaderboard — that only shows total assets and return.",
+    "desc": "When on, others can open your profile from the leaderboard and see your holdings and trades",
     "on": "Your holdings and position history are now public",
     "off": "Hidden — others can no longer open your profile",
     "failed": "Failed to save"
@@ -113,7 +111,6 @@
     "totalAssets": "Total assets",
     "return": "Return",
     "tradingProfit": "Trading PnL",
-    "tradingProfitHint": "Net PnL from futures, spot and prediction",
     "spotTitle": "Spot holdings",
     "futuresTitle": "Futures positions",
     "noPositions": "No open positions",
@@ -135,8 +132,7 @@
       "title": "Daily margin interest rate",
       "current": "Current: {{value}}",
       "value": "{{pct}}%/day ({{decimal}})",
-      "placeholder": "Percentage, e.g. 0.05 means 0.05%/day",
-      "hint": "The input is a percentage; 0.05%/day is decimal=0.0005."
+      "placeholder": "e.g. 0.05"
     },
     "invite": {
       "title": "Invite codes",
@@ -160,7 +156,6 @@
     "llm": {
       "title": "LLM configuration",
       "add": "Add",
-      "hint": "One entry = one LLM (API Key + Base URL + model name); the same key with a different model needs its own entry.",
       "empty": "No LLM configs",
       "effortBadge": "Effort: {{value}}",
       "removeSure": "Confirm delete",
@@ -172,7 +167,6 @@
     },
     "assign": {
       "title": "Switch LLM",
-      "hint": "Pick the LLM for each slot; it applies as soon as you save. Model names live under LLM configuration above. The fallback is only called when the main slot errors, and can be left unset.",
       "select": "Select LLM",
       "none": "No fallback",
       "option": "{{name}} ({{model}})",
@@ -191,7 +185,7 @@
       "backfill": "Backfill news",
       "backfillBad": "The count must be a whole number from 1 to {{max}}",
       "backfillDone": "Backfill done: fetched the latest {{fetched}} items, {{inserted}} new ones stored; English translations follow on the next scheduled runs",
-      "backfillHint": "For gaps longer than the scheduled fetch window. BlockBeats only returns the newest items going back, with no time-range filter; every 100 items uses one call, up to {{max}}. Stores Chinese only and skips items already stored."
+      "backfillHint": "Up to {{max}}"
     }
   }
 }

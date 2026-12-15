@@ -50,7 +50,7 @@ const BTN_ON = 'bg-pop-h text-foreground';
  */
 const BAR = 'absolute left-1/2 -translate-x-1/2 bottom-8 z-[7] w-max max-w-[calc(100%-16px)]';
 
-/** 绘制中提示条：工具名 + 落点进度 + 怎么操作 + 取消。手机上没有 Esc，取消全靠这颗 × */
+/** 绘制中提示条：工具名 + 落点进度 + 取消，触屏多一句怎么落点。手机上没有 Esc，取消全靠这颗 × */
 function DrawHint({ d }: { d: DrawingsApi }) {
   const { t } = useTranslation('market');
   const tool = d.tool!;
@@ -66,9 +66,9 @@ function DrawHint({ d }: { d: DrawingsApi }) {
           ))}
         </span>
       )}
-      <span className="min-w-0 truncate text-[11.5px] text-muted-foreground">
-        {IS_COARSE ? t('draw.hintTouch') : t('draw.hintMouse')}
-      </span>
+      {IS_COARSE && (
+        <span className="min-w-0 truncate text-[11.5px] text-muted-foreground">{t('draw.hintTouch')}</span>
+      )}
       <button type="button" title={t('draw.cancel')} aria-label={t('draw.cancel')}
               onClick={() => d.setTool(null)} className={BTN}>
         <X className="w-[15px] h-[15px]" />

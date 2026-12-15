@@ -29,7 +29,7 @@ export function EconCalendarCard() {
   return (
     <>
       <div className="sec-h">
-        <h2>{t('calendar.title')}<small>{t('calendar.note')}</small></h2>
+        <h2>{t('calendar.title')}</h2>
         <Link to="/calendar" className="go">{t('calendar:viewAll')}<ChevronRight className="ic" /></Link>
       </div>
       <div className="g12">
