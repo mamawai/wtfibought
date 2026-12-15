@@ -395,7 +395,7 @@ class GeminiChatModelTest {
     // ========== 包装搜索（WebSearchTool）==========
 
     /**
-     * Antigravity 来源的搜索单独发：用生产的 ToolCallingManager，请求里只有 google_search，没有函数声明也不开 toolConfig；
+     * trader 的搜索单独发：用生产的 ToolCallingManager，请求里只有 google_search，没有函数声明也不开 toolConfig；
      * 阻塞路径把分块来的 grounding 并下来，答复和来源（按 url 去重）交回模型。没 grounding 就是没搜，不当搜索结果
      */
     @Test
@@ -411,7 +411,7 @@ class GeminiChatModelTest {
                     "groundingChunks":[{"web":{"uri":"https://a.com/1","title":"a.com"}},{"web":{"uri":"https://b.com/2","title":"b.com"}}]}}],
                  "usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":9,"totalTokenCount":14}}"""
         };
-        WebSearchTool tool = new WebSearchTool(model(null, true, ToolCallingManager.builder().build()));
+        WebSearchTool tool = new WebSearchTool(model(null, true, ToolCallingManager.builder().build()), "只报搜到的");
 
         String out = tool.webSearch("BTC ETF 资金流");
         JsonNode result = MAPPER.readTree(out);
@@ -423,9 +423,6 @@ class GeminiChatModelTest {
         assertThat(result.path("answer").asString(null)).isEqualTo("据报道，ETF 净流入");
         assertThat(result.get("sources")).extracting(s -> s.path("url").asString(null))
                 .containsExactly("https://a.com/1", "https://b.com/2");
-        // 过程轨从回执读来源：保险丝把预算提示贴在回执末尾也读得出；占位回执算没搜成
-        assertThat(WebSearchTool.sourcesOf(out + "\n\n（系统提示：本轮工具调用预算已用完）")).hasSize(2);
-        assertThat(WebSearchTool.sourcesOf("未执行：本轮模型调用已达上限，工具被跳过。")).isNull();
 
         chunks = PLAIN;
         assertThat(MAPPER.readTree(tool.webSearch("BTC ETF 资金流")).path("available").asBoolean(true)).isFalse();

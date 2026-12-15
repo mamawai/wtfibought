@@ -33,7 +33,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 思考档位：none → {@code thinkingConfig.thinkingBudget=0}；其余 → {@code thinkingConfig.thinkingLevel}（大写枚举，留空不传档位），
  * 并带 {@code includeThoughts=true}：思考期间也有帧，首帧/帧间隔超时才量得准。思考摘要帧解析时跳过。
  * 服务端搜索声明 {@code {google_search:{}}}，和函数工具同一请求时带 {@code toolConfig.includeServerSideToolInvocations=true}
- * （官方 API 的要求；Antigravity 来源带了也不收，那种端点的搜索走 {@link WebSearchTool} 单独发）；
+ * （官方 API 的要求）；
  * 搜索只有完成态（groundingMetadata），没有"开始"信号。
  * <p>
  * parts 原样回传：每条 model 消息的原始 parts 数组挂在收尾帧消息的 {@link #PARTS_KEY} 上，之后每次请求都原样回放

@@ -34,7 +34,7 @@ public class LlmEndpointController {
 
     /** key 只回尾 4 位；contextWindow 单位 token */
     public record EndpointView(long id, String name, String apiProtocol, String baseUrl, String model,
-                               String reasoningEffort, boolean webSearch, boolean antigravity, int contextWindow,
+                               String reasoningEffort, boolean webSearch, int contextWindow,
                                String apiKeyTail, boolean isDefault) {
     }
 
@@ -44,8 +44,7 @@ public class LlmEndpointController {
 
     private EndpointView view(UserLlmEndpoint e) {
         return new EndpointView(e.getId(), e.getName(), e.getApiProtocol(), e.getBaseUrl(), e.getModel(),
-                e.getReasoningEffort(), Boolean.TRUE.equals(e.getWebSearch()), Boolean.TRUE.equals(e.getAntigravity()),
-                e.getContextWindow(), service.keyTail(e), Boolean.TRUE.equals(e.getIsDefault()));
+                e.getReasoningEffort(), Boolean.TRUE.equals(e.getWebSearch()), e.getContextWindow(), service.keyTail(e), Boolean.TRUE.equals(e.getIsDefault()));
     }
 
     @GetMapping

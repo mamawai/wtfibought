@@ -23,7 +23,6 @@ import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
-import com.mawai.wiibagent.llm.WebSearchTool;
 import com.mawai.wiibagent.toolkit.CrossAssetToolkit;
 import com.mawai.wiibagent.toolkit.DerivativesToolkit;
 import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
@@ -38,7 +37,6 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -188,36 +186,22 @@ public class ChatAgentFactory {
     }
 
     /**
-     * 叶子的缓存键 = 模型配置指纹 + 语言 + 上下文窗口 + 主/轻两条端点的 Antigravity 来源 + 主模型端点名。语言变则整套系统提示词与工具描述变，
-     * 叶子须重建；窗口烤在叶子里，改了也得换一套；Antigravity 来源决定搜索走原生还是 web_search，工具表跟着变；
+     * 叶子的缓存键 = 模型配置指纹 + 语言 + 上下文窗口 + 主模型端点名。语言变则整套系统提示词与工具描述变，
+     * 叶子须重建；窗口烤在叶子里，改了也得换一套；
      * 端点名烤在展示用的模型标签里（{@link #modelLabel}），改了名也得换一套。
      * <p>
      * 这几样只加在这一层，不进 {@link ChatModelFactory#fingerprint}：模型实例与它们无关，
-     * 切语言、改窗口、切 Antigravity、改端点名都不重建 SDK 客户端与连接池。
+     * 切语言、改窗口、改端点名都不重建 SDK 客户端与连接池。
      */
     static String leafKey(ChatEndpoints eps, AgentLang lang) {
         // 指纹是十六进制串，用冒号接后面几样不会与它的任何取值相撞；端点名是用户随手填的，只能接在最后
         return ChatModelFactory.fingerprint(eps) + ':' + lang.code() + ':' + eps.deep().getContextWindow()
-                + ':' + eps.deep().getAntigravity() + ':' + eps.lightOrDeep().getAntigravity()
                 + ':' + eps.deep().getName();
     }
 
-    /**
-     * 给被授权搜索的 agent 挂工具，搜索按端点给：Antigravity 来源多挂一个本地工具 web_search
-     * （它不收服务端搜索和函数工具在同一请求里，见 {@link WebSearchTool}）；其余端点开了搜索就每次调用捎服务端搜索许可
-     *
-     * @param model 这个 agent 自己的模型（带账本）：web_search 那次搜索也用它发
-     */
-    private void toolsWithSearch(LlmClient.Builder client, UserLlmEndpoint endpoint, ChatModel model, AgentLang lang,
-                                 Object... toolkits) {
-        // antigravity 只在 gemini 协议且勾了搜索时为 true（存库时归一）
-        if (Boolean.TRUE.equals(endpoint.getAntigravity())) {
-            Object[] withSearchTool = Arrays.copyOf(toolkits, toolkits.length + 1);
-            withSearchTool[toolkits.length] = new WebSearchTool(model);
-            client.tools(localizedTools.of(lang, withSearchTool));
-        } else {
-            client.tools(localizedTools.of(lang, toolkits)).webSearch(LlmEndpointService.searches(endpoint));
-        }
+    /** 给被授权搜索的 agent 挂工具：端点开了搜索，就每次调用捎上服务端搜索许可 */
+    private void toolsWithSearch(LlmClient.Builder client, UserLlmEndpoint endpoint, AgentLang lang, Object... toolkits) {
+        client.tools(localizedTools.of(lang, toolkits)).webSearch(LlmEndpointService.searches(endpoint));
     }
 
     private Leaves build(ChatEndpoints eps, AgentLang lang) {
@@ -273,8 +257,7 @@ public class ChatAgentFactory {
                 .model(deep)
                 .systemPrompt(mainInstruction(lang, LlmEndpointService.searches(endpoint)))
                 .origin(origin(endpoint));
-        // 工具的模型在这一层绑死："当前用的是谁的 key"只有这里知道
-        toolsWithSearch(client, endpoint, deep, lang,
+        toolsWithSearch(client, endpoint, lang,
                 // 行情 ×4 / K线与指标 ×3 / 衍生品序列 / 新闻 / 财经日历 / 大户持仓 / 跨资产快照 / 资金流 / 深研判 / trader 只读 ×6 / trader 动作表单 ×3 / 行为分析 / 派子 agent
                 marketToolkit,
                 indicatorToolkit,
@@ -316,7 +299,7 @@ public class ChatAgentFactory {
                 .model(model)
                 .systemPrompt(prompts.get(lang, kind.promptKey()));
         switch (kind) {
-            case RESEARCHER -> toolsWithSearch(client, light, model, lang, newsToolkit.boundTo(lang));
+            case RESEARCHER -> toolsWithSearch(client, light, lang, newsToolkit.boundTo(lang));
             case ANALYST -> client.tools(localizedTools.of(lang, marketToolkit, indicatorToolkit));
         }
         ReactLoop loop = ReactLoop.builder().client(client.build())
