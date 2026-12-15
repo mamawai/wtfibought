@@ -20,6 +20,37 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    version: '3.6.0',
+    date: '2026-12-15',
+    items: [
+      {
+        kind: 'new',
+        title: { zh: '影子单', en: 'Shadow orders' },
+        desc: { zh: 'Trader 把认真考虑过但没做的单子记下来，系统按之后的 5 分钟 K 线算出它要是做了是赚是亏，结果在经验账本页看。', en: 'Traders note down trades they seriously considered but did not take; the system works out from the following 5-minute candles how each would have ended, shown on the ledger page.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: '每日反思', en: 'Daily reflection' },
+        desc: { zh: '每天 08:00 的统一复盘改成每日反思：把做了的单子和没做的影子单放在一起看，能回查过去某一轮，并写一段简报给 Trader 下次醒来读。', en: 'The 08:00 daily review becomes a daily reflection: it looks at the trades taken together with the shadow orders, can look up any past round, and writes a brief the Trader reads on its next wake.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: '经验账本单独成页', en: 'The ledger gets its own page' },
+        desc: { zh: '经验账本、影子单、判断准不准放进一个新页面：每条经验带编号，可以筛选和排序，和影子单互相点着跳。', en: 'The ledger, shadow orders and accuracy now live on one new page: every lesson has a number, the list can be filtered and sorted, and lessons and shadow orders link to each other.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '页面说明精简', en: 'Less small print' },
+        desc: { zh: '全站标题下面的说明和表单下面的提示大幅删减；Trader 配置台改成两栏，开关放回它管的那块内容里。', en: 'Descriptions under headings and hints under form fields are cut back across the site; the Trader setup page moves to two columns, with each switch inside the block it controls.' },
+      },
+      {
+        kind: 'fix',
+        title: { zh: '暂停的 Trader 权益不更新', en: 'Paused Traders showed stale equity' },
+        desc: { zh: '暂停期间留下的仓位止盈止损后，榜单和净值曲线现在会跟着更新。', en: 'When positions left open hit their stop or target while a Trader is paused, the leaderboard and equity curve now follow.' },
+      },
+    ],
+  },
+  {
     version: '3.5.0',
     date: '2026-12-06',
     items: [
