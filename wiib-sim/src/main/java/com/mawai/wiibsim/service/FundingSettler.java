@@ -14,7 +14,6 @@ import com.mawai.wiibsim.mapper.FuturesPaperOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -56,8 +55,6 @@ public class FundingSettler implements Alarms.Source {
     private static final long MAX_BACKOFF_MS = 60_000L;
     /** 仓位锁没拿到等这么久再收 */
     private static final long LOCK_RETRY_MS = 5_000L;
-    /** 旧版本记"上次看到的下次结算时刻"的键，上线后接过来就删 */
-    static final String OLD_SEEN_PREFIX = "futures:funding:next:";
 
     private final FuturesFundingPeriodMapper periodMapper;
     private final FuturesFundingHoldingMapper holdingMapper;
@@ -69,11 +66,9 @@ public class FundingSettler implements Alarms.Source {
     private final Alarms alarms;
     private final TradeWatermark watermark;
     private final BinanceRestClient restClient;
-    private final StringRedisTemplate redis;
     private final TransactionTemplate tx;
 
     private final ReentrantLock fetching = new ReentrantLock();
-    private volatile boolean migrated;
 
     /** 墙钟注入点 */
     LongSupplier nowMs = System::currentTimeMillis;
@@ -86,10 +81,6 @@ public class FundingSettler implements Alarms.Source {
      */
     public void reconcile() {
         if (!alarms.isOpen()) return;
-        if (!migrated) {
-            migrateOldSeen();
-            migrated = true;
-        }
         long now = nowMs.getAsLong();
         for (String symbol : traderSymbolService.allFuturesSymbols()) {
             try {
@@ -108,29 +99,6 @@ public class FundingSettler implements Alarms.Source {
                 }
             } catch (Exception e) {
                 log.warn("[Funding] 对表失败 symbol={}: {}", symbol, e.toString());
-            }
-        }
-    }
-
-    /**
-     * 接旧版本的账：旧代码记着"上次看到的下次结算时刻"，它比 feed 现在给的早，说明那一期旧代码还没收，记成一期按到点规则处理。
-     * 然后删掉这些键：回滚到旧版本时它们不在，旧代码只会重新记，不会把新版本收过的再收一遍
-     */
-    private void migrateOldSeen() {
-        for (String symbol : traderSymbolService.allFuturesSymbols()) {
-            String key = OLD_SEEN_PREFIX + symbol;
-            try {
-                String v = redis.opsForValue().get(key);
-                if (v == null) continue;
-                long seen = Long.parseLong(v);
-                CacheService.FundingRate f = cacheService.getFundingRate(symbol);
-                if (f != null && seen < f.nextTime()) {
-                    periodMapper.upsertScheduled(symbol, seen);
-                    log.info("[Funding] 接旧版本没收完的一期 {} {}", symbol, seen);
-                }
-                redis.delete(key);
-            } catch (Exception e) {
-                log.warn("[Funding] 接旧版本的结算时刻失败 symbol={}: {}", symbol, e.toString());
             }
         }
     }

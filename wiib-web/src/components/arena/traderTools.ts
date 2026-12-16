@@ -211,7 +211,7 @@ export function tradeArgsSummary(a: ActionRow): string {
       return [g('symbol'), tr('args.watches', { n: String(n) })].filter(Boolean).join(' · ');
     }
     case 'open_shadow':
-      // 没填入场价就是按现价；早期的影子单没有数量
+      // 没填入场价就是按现价；时间线里早期的记录没有数量
       return [g('symbol'), sideText(g('side')), g('quantity') && tr('args.qty', { n: g('quantity') }),
         g('entryPrice') ? tr('args.limit', { p: px(g('entryPrice')) }) : tr('plan.marketEntry'),
         g('stopLossPrice') && tr('args.sl', { p: px(g('stopLossPrice')) }), g('targetPrice') && tr('args.target', { p: px(g('targetPrice')) })]

@@ -14,17 +14,17 @@ type StateFilter = 'all' | 'SETTLED' | 'OPEN' | 'VOID';
 /** 「为什么不做」超过这么多字才收成两行、给一个展开 */
 const WHY_FOLD = 64;
 
-/** 几张、赚的几张、亏的几张、合计几 R；有钱的几张、合计净多少（早期没填数量的没有钱）；只数出了结果的 */
-interface Sum { n: number; win: number; loss: number; r: number; priced: number; pnl: number }
+/** 几张、赚的几张、亏的几张、合计几 R、合计净多少；只数出了结果的 */
+interface Sum { n: number; win: number; loss: number; r: number; pnl: number }
 
 function sum(rows: TraderShadow[]): Sum {
   return rows.reduce((acc, s) => {
     const r = s.r ?? 0;
     return {
       n: acc.n + 1, win: acc.win + (r > 0 ? 1 : 0), loss: acc.loss + (r < 0 ? 1 : 0), r: acc.r + r,
-      priced: acc.priced + (s.pnl != null ? 1 : 0), pnl: acc.pnl + (s.pnl ?? 0),
+      pnl: acc.pnl + (s.pnl ?? 0),
     };
-  }, { n: 0, win: 0, loss: 0, r: 0, priced: 0, pnl: 0 });
+  }, { n: 0, win: 0, loss: 0, r: 0, pnl: 0 });
 }
 
 function stateOf(s: TraderShadow): Exclude<StateFilter, 'all'> {
@@ -110,7 +110,7 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
           <div className="k">{t('shadow.stat.settled')}</div>
           <div className={cn('v nf', tone(all.r))}>{fmtSigned(all.r)}R</div>
           <div className="s">
-            {all.priced > 0 ? t('shadow.stat.money', { count: all.n, pnl: fmtSignedUsd(all.pnl) }) : t('shadow.stat.cards', { count: all.n })}
+            {t('shadow.stat.money', { count: all.n, pnl: fmtSignedUsd(all.pnl) })}
           </div>
         </div>
         <div>
@@ -224,7 +224,7 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
                 </div>
                 <div className="c-ord">
                   <b>{s.symbol} {sideText(s.side)}</b>
-                  <span className="qty nf">{s.quantity != null ? t('shadow.qty', { qty: px(s.quantity) }) : t('shadow.noQty')}</span>
+                  <span className="qty nf">{t('shadow.qty', { qty: px(s.quantity) })}</span>
                   {s.ledgerRef != null && <RefLink id={s.ledgerRef} known={entries.has(s.ledgerRef)} onEntry={onEntry} />}
                   {/* 为什么不真做：它写的原话 */}
                   <p className={cn('why', folded && 'clamp')}>{s.whyNot}</p>

@@ -27,8 +27,6 @@ import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.dto.PaperOrderView;
-import com.mawai.wiibcommon.market.BinanceRestClient;
-import com.mawai.wiibcommon.market.KlineHistoryStore;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.context.ApplicationEventPublisher;
@@ -110,8 +108,7 @@ class TradeToolsTest {
     private final AtomicBoolean openingAllowed = new AtomicBoolean(true);
     private final AccountGate gate = new AccountGate();
     private final AiTraderShadowMapper shadowMapper = mock(AiTraderShadowMapper.class);
-    private final TraderShadowStore shadowStore = new TraderShadowStore(shadowMapper, mock(KlineHistoryStore.class),
-            simTradeClient, mock(BinanceRestClient.class));
+    private final TraderShadowStore shadowStore = new TraderShadowStore(shadowMapper, simTradeClient);
     /** 经验账本里它看得到的条目编号 */
     private final Set<Long> shownLedgerIds = Set.of(184L);
     private final TradeTools tools = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),

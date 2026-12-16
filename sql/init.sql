@@ -276,10 +276,10 @@ CREATE TABLE IF NOT EXISTS futures_paper_order (
 );
 CREATE INDEX IF NOT EXISTS idx_fpo_status_symbol ON futures_paper_order (status, symbol);
 COMMENT ON TABLE futures_paper_order IS '纸面单：按真单的规则成交（市价按盘口、限价挂着严格穿过、止损止盈摸到按盘口），收手续费和资金费，但不碰任何账户；AI Trader 的影子单在 sim 里的那一半，sim 不认识 trader';
-COMMENT ON COLUMN futures_paper_order.client_key IS '调用方给的幂等键：shadow-{影子单行号}，老影子单导入是 legacy-shadow-{行号}';
+COMMENT ON COLUMN futures_paper_order.client_key IS '调用方给的幂等键：shadow-{影子单行号}';
 COMMENT ON COLUMN futures_paper_order.status IS 'PENDING限价挂着/OPEN已成交/CLOSED已平/UNFILLED到期没成交/NO_DATA恢复时K线一直拉不齐';
 COMMENT ON COLUMN futures_paper_order.outcome IS 'CLOSED时：STOP止损/TARGET目标/EXPIRED满24小时按盘口市价平';
-COMMENT ON COLUMN futures_paper_order.created_at_ms IS '记下的时刻ms；老影子单导入是它原来的记下时刻';
+COMMENT ON COLUMN futures_paper_order.created_at_ms IS '记下的时刻ms';
 COMMENT ON COLUMN futures_paper_order.expire_at_ms IS '到期时刻ms：记下满24小时';
 COMMENT ON COLUMN futures_paper_order.entry_maker IS '入场按挂单费率收：限价挂着被穿过成交的是，现价入场、挂上就吃到的不是';
 COMMENT ON COLUMN futures_paper_order.filled_at_ms IS '成交时刻ms：触发它的那一格行情的时刻';
@@ -1006,7 +1006,7 @@ CREATE TABLE IF NOT EXISTS ai_trader_shadow (
     wake_time      BIGINT NOT NULL,
     symbol         VARCHAR(20) NOT NULL,
     side           VARCHAR(8) NOT NULL,
-    quantity       NUMERIC(30,8),
+    quantity       NUMERIC(30,8) NOT NULL,
     limit_price    NUMERIC(20,8),
     entry_price    NUMERIC(20,8) NOT NULL,
     stop_price     NUMERIC(20,8) NOT NULL,
@@ -1033,22 +1033,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_ats_open_side ON ai_trader_shadow (trader_i
 COMMENT ON TABLE ai_trader_shadow IS 'AI Trader 的影子单：它认真考虑过但没真做的单子，一张一行；不占资金，成交和结果在 sim 的纸面单（futures_paper_order）里按真单规则跑，结束了抄回来';
 COMMENT ON COLUMN ai_trader_shadow.wake_time IS '记下它的那一轮的唤醒时刻ms，和那一轮决策行的wake_time是同一个值';
 COMMENT ON COLUMN ai_trader_shadow.side IS '方向：LONG/SHORT';
-COMMENT ON COLUMN ai_trader_shadow.quantity IS '它填的数量；老影子单为NULL（没有钱）';
+COMMENT ON COLUMN ai_trader_shadow.quantity IS '它填的数量';
 COMMENT ON COLUMN ai_trader_shadow.limit_price IS '限价入场价；没填为NULL，按现价入场';
-COMMENT ON COLUMN ai_trader_shadow.entry_price IS '入场价：成交了是实际成交价；限价还没成交是限价；老影子单是限价或记下那一刻的标记价';
+COMMENT ON COLUMN ai_trader_shadow.entry_price IS '入场价：成交了是实际成交价；限价还没成交是限价';
 COMMENT ON COLUMN ai_trader_shadow.why_not IS '它写的为什么不真做';
 COMMENT ON COLUMN ai_trader_shadow.ledger_ref IS '它填的和经验账本哪一条有关（ai_trader_experience.id）；没填为NULL';
 COMMENT ON COLUMN ai_trader_shadow.review_id IS '进了哪一篇每日反思（ai_trader_decision的REVIEW行id）；NULL=还没进。进过的才算进账本里"拦下几张"的数';
-COMMENT ON COLUMN ai_trader_shadow.paper_order_id IS 'sim 里对应的纸面单（futures_paper_order.id）；NULL=老影子单还没转，或建单结果还没确认';
+COMMENT ON COLUMN ai_trader_shadow.paper_order_id IS 'sim 里对应的纸面单（futures_paper_order.id）；NULL=建单结果还没确认';
 COMMENT ON COLUMN ai_trader_shadow.placed_at IS '记下的时刻ms';
 COMMENT ON COLUMN ai_trader_shadow.expires_at IS '到期时刻ms：记下满24小时';
 COMMENT ON COLUMN ai_trader_shadow.status IS '状态：OPEN还没出结果/SETTLED出了结果/UNFILLED到期时限价一直没成交/NO_DATA K线拉不齐、算不出；后两种没有R，不计入任何合计';
 COMMENT ON COLUMN ai_trader_shadow.outcome IS '结局：TARGET到目标/STOP到止损/EXPIRED满24小时按盘口市价平；没出结果为NULL';
-COMMENT ON COLUMN ai_trader_shadow.exit_price IS '出场价：止损止盈按盘口成交的价、到期按盘口市价平的价；老影子单是止损价、目标价或到期前最后一根5m的收盘价';
-COMMENT ON COLUMN ai_trader_shadow.entry_fee IS '入场手续费；老影子单是每单位';
-COMMENT ON COLUMN ai_trader_shadow.exit_fee IS '出场手续费；老影子单是每单位';
-COMMENT ON COLUMN ai_trader_shadow.funding IS '资金费，付为正、收为负；老影子单是每单位；NULL=还没算';
-COMMENT ON COLUMN ai_trader_shadow.pnl IS '要是做了的净盈亏USDT（价差−手续费−资金费）；老影子单没数量为NULL';
+COMMENT ON COLUMN ai_trader_shadow.exit_price IS '出场价：止损止盈按盘口成交的价、到期按盘口市价平的价';
+COMMENT ON COLUMN ai_trader_shadow.entry_fee IS '入场手续费';
+COMMENT ON COLUMN ai_trader_shadow.exit_fee IS '出场手续费';
+COMMENT ON COLUMN ai_trader_shadow.funding IS '资金费，付为正、收为负';
+COMMENT ON COLUMN ai_trader_shadow.pnl IS '要是做了的净盈亏USDT（价差−手续费−资金费）；没有R的（还没出结果、限价没成交、算不出）为NULL';
 COMMENT ON COLUMN ai_trader_shadow.r IS '结果几R：（出场−入场）×方向×数量−手续费−资金费，除以 数量×|入场−止损|';
 COMMENT ON COLUMN ai_trader_shadow.settled_at IS '出结果的时刻ms：触发止损止盈的那一刻，或到期时刻';
 

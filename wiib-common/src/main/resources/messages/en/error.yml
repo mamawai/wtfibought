@@ -55,7 +55,6 @@ error:
   futuresLeverageMismatch: Leverage differs from your existing position on this coin - adjust it first
   futuresMarginModeConflict: Margin mode differs from your existing position on this coin
   futuresLiquidating: Your cross-margin account has hit its liquidation line and is being liquidated - closing is blocked for now
-  paperImportNearFunding: Within 2 minutes of a funding settlement - import again later
   # Prediction codes 1900+
   predictionRoundLocked: This round is locked
   predictionBetNotFound: No such bet

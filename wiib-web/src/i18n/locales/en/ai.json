@@ -553,7 +553,6 @@
     "target": "Target",
     "result": "Result",
     "qty": "qty {{qty}}",
-    "noQty": "early one, no quantity",
     "pnl": "net {{pnl}} had it been taken",
     "outcome": {
       "TARGET": "target reached",
@@ -565,7 +564,7 @@
       "UNFILLED": "limit never filled",
       "NO_DATA": "candles could not be fetched, no result"
     },
-    "hint": "Each one runs in the simulator like a real order, without touching the account. Without an entry price it fills at the order book when recorded; with one it is a resting limit that fills at the limit only once price trades through it. A stop or target touched closes it at the order book of that moment, the stop first when both are touched together. If neither is touched 24 hours after recording, it closes at the market from the order book. Fees are charged as for a real order, and funding at each settlement while it is held. 1R is the distance from the entry fill to the stop. Limits that never filled are left out of the totals. Early shadow orders recorded without a quantity have R but no money."
+    "hint": "Each one runs in the simulator like a real order, without touching the account. Without an entry price it fills at the order book when recorded; with one it is a resting limit that fills at the limit only once price trades through it. A stop or target touched closes it at the order book of that moment, the stop first when both are touched together. If neither is touched 24 hours after recording, it closes at the market from the order book. Fees are charged as for a real order, and funding at each settlement while it is held. 1R is the distance from the entry fill to the stop. Limits that never filled are left out of the totals."
   },
   "ruler": {
     "title": "Accuracy",

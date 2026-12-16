@@ -6,7 +6,6 @@ import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesOrderProtectionRequest;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
-import com.mawai.wiibcommon.dto.PaperOrderImport;
 import com.mawai.wiibcommon.dto.PaperOrderQuery;
 import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
@@ -152,11 +151,6 @@ public class SimTradeClient {
     /** 建一张纸面单（影子单在 sim 里的那一半）：按 clientKey 幂等；按实际成交价复核止损没过的回 REJECTED 不留单 */
     public PaperOrderView createPaperOrder(PaperOrderRequest request) {
         return unwrap(api.createPaperOrder(request));
-    }
-
-    /** 导入一张老影子单接着实时跟：按 clientKey 幂等；K 线拉不齐 sim 回业务失败，下次再来 */
-    public PaperOrderView importPaperOrder(PaperOrderImport request) {
-        return unwrap(api.importPaperOrder(request));
     }
 
     public List<PaperOrderView> queryPaperOrders(PaperOrderQuery query) {

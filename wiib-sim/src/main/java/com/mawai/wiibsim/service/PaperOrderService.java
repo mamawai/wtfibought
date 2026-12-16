@@ -1,7 +1,6 @@
 package com.mawai.wiibsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mawai.wiibcommon.dto.PaperOrderImport;
 import com.mawai.wiibcommon.dto.PaperOrderQuery;
 import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
@@ -11,7 +10,6 @@ import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineBar;
-import com.mawai.wiibcommon.market.TradeFilterDefaults;
 import com.mawai.wiibsim.config.TradeFilterRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.mapper.FuturesFundingPeriodMapper;
@@ -35,7 +33,7 @@ import java.util.function.LongSupplier;
  * <li>触发：和真单走同一个入口 {@link TradeStreamConsumer}，逐笔成交、补漏 K 线、30 秒巡检都覆盖（{@link #hits}）。
  * 限价严格穿过按挂单价成交（maker），止损止盈摸到就按那一刻盘口吃（taker）。</li>
  * <li>满 24 小时：闹钟准时处理，先等到期前的成交处理完，没成交的归档，拿着的按盘口市价平（{@link #expire}）。</li>
- * <li>过点超过 1 分钟才处理（停机、卡住）、导入老影子单：按单走 1m K 线（{@link #walk}）。</li>
+ * <li>过点超过 1 分钟才处理（停机、卡住）：按单走 1m K 线补（{@link #walk}）。</li>
  * </ul>
  * 改状态一律带条件，同一时刻几条路径进来只有一条改得成；时刻都记触发它的那一格行情的时刻
  */
@@ -52,8 +50,6 @@ public class PaperOrderService implements Alarms.Source {
     /** 1m K 线没拉齐隔多久再来、最多来几次 */
     private static final long KLINE_RETRY_MS = 60_000L;
     private static final int KLINE_MAX_ATTEMPTS = 30;
-    /** 导入老单时离结算不到这么久就不导 */
-    private static final long FUNDING_GUARD_MS = 120_000L;
     private static final long MINUTE_MS = 60_000L;
     private static final int SCALE = 8;
 
@@ -74,7 +70,7 @@ public class PaperOrderService implements Alarms.Source {
     /** 墙钟注入点 */
     LongSupplier nowMs = System::currentTimeMillis;
 
-    // ==================== 建单、导入、查询 ====================
+    // ==================== 建单、查询 ====================
 
     /** 建一张。幂等键已有就原样返回；按实际成交价复核止损没过的不留单，回 REJECTED 和成交价 */
     public PaperOrderView create(PaperOrderRequest req) {
@@ -125,60 +121,6 @@ public class PaperOrderService implements Alarms.Source {
             arm(o);
         });
         refreshSymbols();
-        return view(o);
-    }
-
-    /**
-     * 导入一张老影子单接着实时跟。先在内存里按 1m K 线把老算法算到的时刻之后补到现在，
-     * 再按币安结算记录补上成交以来（到现在或结束时刻）的资金费，然后落库：
-     * K 线、结算记录拉不齐就整个失败（不落库），调用方下次再导。数量给名义数量（第一档那么小），钱不算
-     */
-    public PaperOrderView importLegacy(PaperOrderImport req) {
-        FuturesPaperOrder existing = byKey(req.clientKey());
-        if (existing != null) return view(existing);
-        side(req.side());
-        BigDecimal ref = req.entryPrice() != null ? req.entryPrice() : req.limitPrice();
-        if (ref == null) throw new BizException(ErrorCode.FUTURES_INVALID_QUANTITY);
-        FuturesPaperOrder o = new FuturesPaperOrder();
-        o.setClientKey(req.clientKey());
-        o.setSymbol(req.symbol());
-        o.setSide(req.side());
-        o.setQuantity(nominalQuantity(req.symbol(), ref));
-        o.setLimitPrice(req.limitPrice());
-        o.setStopPrice(req.stopPrice());
-        o.setTargetPrice(req.targetPrice());
-        o.setCreatedAtMs(req.createdAtMs());
-        o.setExpireAtMs(req.expireAtMs());
-        o.setAttempts(0);
-        o.setFundingTotal(BigDecimal.ZERO);
-        if (FuturesPaperOrder.OPEN.equals(req.status())) {
-            o.setStatus(FuturesPaperOrder.OPEN);
-            o.setEntryPrice(req.entryPrice());
-            o.setEntryMaker(req.limitPrice() != null);
-            o.setEntryFee(fee(req.entryPrice(), o.getQuantity(), req.limitPrice() != null));
-            o.setFilledAtMs(req.filledAtMs());
-        } else {
-            o.setStatus(FuturesPaperOrder.PENDING);
-        }
-        long now = nowMs.getAsLong();
-        long until = Math.min(now, o.getExpireAtMs());
-        // 老算法算到的时刻已经过了到期（它到期要多等一根 5m）：至少拉到期前那一根，拿它的收盘价平
-        long from = Math.min(req.fromMs(), until - 1);
-        List<KlineBar> bars = bars(o.getSymbol(), from, until);
-        if (bars == null) throw new BizException(ErrorCode.CRYPTO_PRICE_UNAVAILABLE);
-        walk(o, bars, from, until);
-        if (o.getFilledAtMs() != null) {
-            BigDecimal funding = fundingSince(o, o.live() ? now : o.getClosedAtMs());
-            if (funding == null) throw new BizException(ErrorCode.CRYPTO_PRICE_UNAVAILABLE);
-            o.setFundingTotal(funding);
-            // 前后 2 分钟内有结算的不导，等下次
-            if (nearFunding(o.getSymbol(), now, nowMs.getAsLong())) throw new BizException(ErrorCode.PAPER_IMPORT_NEAR_FUNDING);
-        }
-        tx.executeWithoutResult(_ -> {
-            mapper.insert(o);
-            if (o.live()) arm(o);
-        });
-        if (o.live()) refreshSymbols();
         return view(o);
     }
 
@@ -343,7 +285,7 @@ public class PaperOrderService implements Alarms.Source {
             return;
         }
         String before = o.getStatus();
-        walk(o, bars, from, t);
+        walk(o, bars);
         if (!persistWalk(o, before)) {
             alarms.set(alarmName(o.getId()), nowMs.getAsLong() + CLOSE_RETRY_MS, () -> expire(o.getId()));
         }
@@ -367,18 +309,16 @@ public class PaperOrderService implements Alarms.Source {
     }
 
     /**
-     * 按单走 1m K 线（恢复、导入共用），结果写在 o 上。开盘早于 until 的根都算，
-     * 只是走到到期的，横跨到期时刻的那一根里有到期之后的行情，不拿它判。
+     * 按单走 1m K 线一直到到期，结果写在 o 上。横跨到期时刻的那一根里有到期之后的行情，不拿它判。
      * 挂着的：第一根严格穿过限价的按限价成交，那一根只看止损不看目标（分不清先后）。
      * 拿着的：逐根先看止损再看目标，碰到按触发价平（跳空按开盘价），不扫盘口。
      * 走到到期还活着：挂着的记没成交；拿着的按到期前最后的价平（横跨到期那根的开盘价，没有就是前一根的收盘价），结局到期
      */
-    void walk(FuturesPaperOrder o, List<KlineBar> bars, long fromMs, long untilMs) {
+    void walk(FuturesPaperOrder o, List<KlineBar> bars) {
         boolean isLong = o.isLong();
-        boolean toExpiry = untilMs >= o.getExpireAtMs();
+        long t = o.getExpireAtMs();
         for (KlineBar bar : bars) {
-            if (bar.openTime() >= untilMs) break;
-            if (toExpiry && bar.closeTime() >= untilMs) break;
+            if (bar.closeTime() >= t) break;
             boolean justFilled = false;
             if (FuturesPaperOrder.PENDING.equals(o.getStatus())) {
                 boolean crossed = isLong ? bar.low().compareTo(o.getLimitPrice()) < 0 : bar.high().compareTo(o.getLimitPrice()) > 0;
@@ -401,8 +341,6 @@ public class PaperOrderService implements Alarms.Source {
                 return;
             }
         }
-        if (!toExpiry) return;
-        long t = o.getExpireAtMs();
         if (FuturesPaperOrder.PENDING.equals(o.getStatus())) {
             o.setStatus(FuturesPaperOrder.UNFILLED);
             o.setClosedAtMs(t);
@@ -423,10 +361,7 @@ public class PaperOrderService implements Alarms.Source {
         o.setClosedAtMs(at);
     }
 
-    /**
-     * [fromMs 所在分钟, untilMs) 的 1m K 线，要一根不缺；正在走的那一分钟（还没收盘）也算进来。
-     * 拉不到、熔断中、有缺口返回 null
-     */
+    /** [fromMs 所在分钟, untilMs) 的 1m K 线，要一根不缺；拉不到、熔断中、有缺口返回 null */
     private List<KlineBar> bars(String symbol, long fromMs, long untilMs) {
         long first = fromMs / MINUTE_MS * MINUTE_MS;
         long last = (untilMs - 1) / MINUTE_MS * MINUTE_MS;
@@ -442,30 +377,6 @@ public class PaperOrderService implements Alarms.Source {
             expect += MINUTE_MS;
         }
         return expect == last + MINUTE_MS ? out : null;
-    }
-
-    /**
-     * 成交之后、end 之前的每一期资金费合计（付为正），按币安结算记录的费率和结算时标记价。
-     * 结算记录的时刻比整点多几毫秒，按最近的整分钟算结算时刻。取不到记录返回 null
-     */
-    private BigDecimal fundingSince(FuturesPaperOrder o, long end) {
-        List<BinanceRestClient.FundingRecord> records = restClient.fundingRecords(o.getSymbol(), o.getFilledAtMs(), end + MINUTE_MS);
-        if (records == null) return null;
-        BigDecimal total = BigDecimal.ZERO;
-        for (BinanceRestClient.FundingRecord r : records) {
-            long t = Math.round(r.fundingTime() / (double) MINUTE_MS) * MINUTE_MS;
-            if (t <= o.getFilledAtMs() || t >= end) continue;
-            BigDecimal amount = r.markPrice().multiply(o.getQuantity()).multiply(r.rate());
-            total = total.add(o.isLong() ? amount : amount.negate());
-        }
-        return total.setScale(SCALE, RoundingMode.HALF_UP);
-    }
-
-    /** [fromMs − 2 分钟, toMs + 2 分钟] 里有这个币的结算时刻（期表里的，过去的、要来的都算） */
-    private boolean nearFunding(String symbol, long fromMs, long toMs) {
-        return periodMapper.selectCount(new LambdaQueryWrapper<FuturesFundingPeriod>()
-                .eq(FuturesFundingPeriod::getSymbol, symbol)
-                .between(FuturesFundingPeriod::getFundingTime, fromMs - FUNDING_GUARD_MS, toMs + FUNDING_GUARD_MS)) > 0;
     }
 
     // ==================== 闹钟、索引的重定 ====================
@@ -515,15 +426,6 @@ public class PaperOrderService implements Alarms.Source {
     private BigDecimal fee(BigDecimal price, BigDecimal qty, boolean maker) {
         BigDecimal rate = maker ? tradingConfig.getFuturesOpenCommissionRate() : tradingConfig.getFuturesTakerCommissionRate();
         return price.multiply(qty).multiply(rate).setScale(SCALE, RoundingMode.HALF_UP);
-    }
-
-    /** 名义数量：够这个币最小名义额的最小步长整数倍，吃盘口就是第一档 */
-    private BigDecimal nominalQuantity(String symbol, BigDecimal price) {
-        TradeFilterDefaults.Filter f = filters.allFutures().get(symbol);
-        if (f == null) f = TradeFilterDefaults.futures(symbol);
-        if (f == null) return BigDecimal.ONE;
-        BigDecimal steps = f.minNotional().divide(price.multiply(f.stepSize()), 0, RoundingMode.CEILING);
-        return f.stepSize().multiply(steps).max(f.minQty());
     }
 
     private static boolean side(String side) {

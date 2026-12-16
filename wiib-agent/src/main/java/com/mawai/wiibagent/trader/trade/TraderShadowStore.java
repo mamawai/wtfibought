@@ -4,16 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
-import com.mawai.wiibcommon.dto.PaperOrderImport;
 import com.mawai.wiibcommon.dto.PaperOrderQuery;
 import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.FuturesFeeRates;
-import com.mawai.wiibcommon.market.KlineBar;
-import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibcommon.market.TradeFilterDefaults;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.RequiredArgsConstructor;
@@ -31,28 +27,21 @@ import java.util.function.LongSupplier;
 /**
  * 影子单：trader 认真考虑过但没真做的单子。这里管记、查和把结果抄回来，不碰账户。
  * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、满 24 小时按盘口市价平）；
- * 用到的时候（同币同向再记一张、主人页列出来、每日反思备料）去 sim 同步一次，结束而且资金费收完了就抄回来、算 R 和钱。
- * <p>
- * 老影子单（没有数量）原来按 5m K 线算：还开着的同步时就地转成纸面单接着跑，已经结束的补上资金费重算 R。
- * 5m 逐根走（{@link #walk}）只剩老单这一个用处
+ * 用到的时候（同币同向再记一张、主人页列出来、每日反思备料）去 sim 同步一次，结束而且资金费收完了就抄回来、算 R 和钱
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class TraderShadowStore {
 
-    static final long BAR_MS = KlineHistoryStore.DEFAULT_BAR_MILLIS;
     /** 记下多久到期 */
     static final long LIFE_MS = 24 * 3_600_000L;
     /** 建单结果不明的，过了这么久 sim 那边还查不到就当没建成，删掉 */
     static final long UNKNOWN_GIVE_UP_MS = 5 * 60_000L;
-    private static final long MINUTE_MS = 60_000L;
     private static final int SCALE = 8;
 
     private final AiTraderShadowMapper mapper;
-    private final KlineHistoryStore historyStore;
     private final SimTradeClient simTradeClient;
-    private final BinanceRestClient restClient;
 
     /** 墙钟注入点 */
     LongSupplier nowMs = System::currentTimeMillis;
@@ -270,29 +259,14 @@ public class TraderShadowStore {
 
     /**
      * 同步这些行（就地改，删掉的从列表里拿掉）。sim 不可用就照库里现状，不往外抛：主人页、每日反思照样能用。
-     * <ul>
-     * <li>老单还开着的：就地转成纸面单；老单已结束、资金费还没算的：补上重算 R。</li>
-     * <li>建单结果不明的：按幂等键去 sim 问，有就接上，过了一会儿还没有就删行。</li>
-     * <li>接上纸面单还没结束的（含交接时被老版本按 5m 算掉的，它们没有资金费）：结束而且资金费收完了就抄回来。</li>
-     * </ul>
+     * 建单结果不明的：按幂等键去 sim 问，有就接上，过了一会儿还没有就删行；
+     * 接上纸面单还没结束的：结束而且资金费收完了就抄回来
      */
     void sync(List<AiTraderShadow> rows) {
-        for (AiTraderShadow s : rows) {
-            if (s.getQuantity() != null || s.getPaperOrderId() != null) continue;
-            try {
-                if (AiTraderShadow.STATUS_OPEN.equals(s.getStatus())) {
-                    convert(s);
-                } else if (s.getFunding() == null) {
-                    backfill(s);
-                }
-            } catch (Exception e) {
-                log.warn("[Shadow] 老影子单转换、补资金费失败，下次再来 id={} msg={}", s.getId(), e.toString());
-            }
-        }
         try {
             resolveUnknown(rows);
             List<AiTraderShadow> tracked = rows.stream().filter(s -> s.getPaperOrderId() != null
-                    && (AiTraderShadow.STATUS_OPEN.equals(s.getStatus()) || s.getFunding() == null)).toList();
+                    && AiTraderShadow.STATUS_OPEN.equals(s.getStatus())).toList();
             if (tracked.isEmpty()) return;
             List<PaperOrderView> views = simTradeClient.queryPaperOrders(
                     new PaperOrderQuery(tracked.stream().map(AiTraderShadow::getPaperOrderId).toList(), null));
@@ -304,9 +278,9 @@ public class TraderShadowStore {
         }
     }
 
-    /** 建单结果不明（带数量、没接上纸面单）的：按幂等键问 sim，有就接上；过了一会儿还没有就当没建成，删行 */
+    /** 建单结果不明（没接上纸面单）的：按幂等键问 sim，有就接上；过了一会儿还没有就当没建成，删行 */
     private void resolveUnknown(List<AiTraderShadow> rows) {
-        List<AiTraderShadow> unknown = rows.stream().filter(s -> s.getQuantity() != null && s.getPaperOrderId() == null
+        List<AiTraderShadow> unknown = rows.stream().filter(s -> s.getPaperOrderId() == null
                 && AiTraderShadow.STATUS_OPEN.equals(s.getStatus())).toList();
         if (unknown.isEmpty()) return;
         List<PaperOrderView> found = simTradeClient.queryPaperOrders(
@@ -336,22 +310,20 @@ public class TraderShadowStore {
             }
             return;
         }
-        s.setEntryPrice(v.entryPrice());
-        BigDecimal qty = v.quantity();
-        // 老单没有自己的数量：手续费、资金费按每单位存，钱不算
-        BigDecimal per = s.getQuantity() == null ? qty : BigDecimal.ONE;
-        s.setFunding(div(v.fundingTotal(), per));
+        if (v.entryPrice() != null) s.setEntryPrice(v.entryPrice());
+        s.setFunding(v.fundingTotal());
         s.setSettledAt(v.closedAtMs());
         switch (v.status()) {
             case "CLOSED" -> {
+                BigDecimal qty = v.quantity();
                 s.setStatus(AiTraderShadow.STATUS_SETTLED);
                 s.setOutcome(v.outcome());
                 s.setExitPrice(v.exitPrice());
-                s.setEntryFee(div(v.entryFee(), per));
-                s.setExitFee(div(v.exitFee(), per));
+                s.setEntryFee(v.entryFee());
+                s.setExitFee(v.exitFee());
                 BigDecimal net = net(s, v.entryPrice(), v.exitPrice(), qty, v.entryFee(), v.exitFee(), v.fundingTotal());
                 s.setR(net.divide(v.entryPrice().subtract(s.getStopPrice()).abs().multiply(qty), 2, RoundingMode.HALF_UP));
-                s.setPnl(s.getQuantity() == null ? null : net.setScale(SCALE, RoundingMode.HALF_UP));
+                s.setPnl(net.setScale(SCALE, RoundingMode.HALF_UP));
             }
             case "UNFILLED" -> s.setStatus(AiTraderShadow.STATUS_UNFILLED);
             default -> s.setStatus(AiTraderShadow.STATUS_NO_DATA);
@@ -364,170 +336,6 @@ public class TraderShadowStore {
                                   BigDecimal entryFee, BigDecimal exitFee, BigDecimal funding) {
         BigDecimal move = "LONG".equals(s.getSide()) ? exit.subtract(entry) : entry.subtract(exit);
         return move.multiply(qty).subtract(entryFee).subtract(exitFee).subtract(funding);
-    }
-
-    private static BigDecimal div(BigDecimal v, BigDecimal by) {
-        return (v == null ? BigDecimal.ZERO : v).divide(by, SCALE, RoundingMode.HALF_UP);
-    }
-
-    // ==================== 老影子单 ====================
-
-    /**
-     * 还开着的老单转成纸面单：按 5m K 线走到连着的最后一根；在这之前就出了结果的，补资金费按已结束处理；
-     * 没出的导进 sim（从那根之后按 1m K 线补、资金费由 sim 补），带条件接上
-     */
-    private void convert(AiTraderShadow s) {
-        Walked w = walkStored(s);
-        if (w.done()) {
-            mapper.updateById(s);
-            backfill(s);
-            return;
-        }
-        boolean filled = w.filledAt() != null;
-        PaperOrderView v = simTradeClient.importPaperOrder(new PaperOrderImport("legacy-" + clientKey(s), s.getSymbol(),
-                s.getSide(), s.getLimitPrice(), s.getStopPrice(), s.getTargetPrice(), s.getPlacedAt(), s.getExpiresAt(),
-                filled ? "OPEN" : "PENDING", filled ? s.getEntryPrice() : null, w.filledAt(), w.until()));
-        if (mapper.attachPaper(s.getId(), v.id()) > 0) {
-            s.setPaperOrderId(v.id());
-            log.info("[Shadow] 老影子单转成纸面单 id={} paper={}", s.getId(), v.id());
-        }
-    }
-
-    /**
-     * 已结束的老单补资金费：成交之后、出结果之前的每一期（按币安结算记录），重算 R。都按每单位记。
-     * 没成交、算不出的没有 R，资金费记 0。结算记录取不到下次再来
-     */
-    private void backfill(AiTraderShadow s) {
-        if (!AiTraderShadow.STATUS_SETTLED.equals(s.getStatus())) {
-            s.setFunding(BigDecimal.ZERO);
-            mapper.updateById(s);
-            return;
-        }
-        Long filledAt = walkStored(copyOf(s)).filledAt();
-        if (filledAt == null) return;
-        List<BinanceRestClient.FundingRecord> records = restClient.fundingRecords(s.getSymbol(), filledAt, s.getSettledAt() + MINUTE_MS);
-        if (records == null) return;
-        BigDecimal funding = BigDecimal.ZERO;
-        for (BinanceRestClient.FundingRecord r : records) {
-            long t = Math.round(r.fundingTime() / (double) MINUTE_MS) * MINUTE_MS;
-            if (t <= filledAt || t >= s.getSettledAt()) continue;
-            BigDecimal amount = r.markPrice().multiply(r.rate());
-            funding = funding.add("LONG".equals(s.getSide()) ? amount : amount.negate());
-        }
-        BigDecimal entryFee = s.getEntryPrice().multiply(s.getLimitPrice() != null ? FuturesFeeRates.MAKER : FuturesFeeRates.TAKER);
-        BigDecimal exitFee = s.getExitPrice().multiply(FuturesFeeRates.TAKER);
-        s.setFunding(funding.setScale(SCALE, RoundingMode.HALF_UP));
-        s.setEntryFee(entryFee.setScale(SCALE, RoundingMode.HALF_UP));
-        s.setExitFee(exitFee.setScale(SCALE, RoundingMode.HALF_UP));
-        BigDecimal net = net(s, s.getEntryPrice(), s.getExitPrice(), BigDecimal.ONE, entryFee, exitFee, funding);
-        s.setR(net.divide(s.getEntryPrice().subtract(s.getStopPrice()).abs(), 2, RoundingMode.HALF_UP));
-        mapper.updateById(s);
-    }
-
-    /** 拿库里的 5m K 线（先补缺）走这张老单 */
-    private Walked walkStored(AiTraderShadow s) {
-        long from = firstBar(s);
-        try {
-            historyStore.backfillMissing(s.getSymbol(), from, Math.min(s.getExpiresAt(), nowMs.getAsLong()));
-        } catch (Exception e) {
-            log.warn("[Shadow] 补 5m K 线失败 id={} {} msg={}", s.getId(), s.getSymbol(), e.toString());
-        }
-        return walk(s, historyStore.load(s.getSymbol(), KlineHistoryStore.DEFAULT_INTERVAL, from, s.getExpiresAt() - BAR_MS + 1));
-    }
-
-    /** 只为找成交时刻再走一遍，不动原来那张 */
-    private static AiTraderShadow copyOf(AiTraderShadow s) {
-        AiTraderShadow c = new AiTraderShadow();
-        c.setId(s.getId());
-        c.setSymbol(s.getSymbol());
-        c.setSide(s.getSide());
-        c.setLimitPrice(s.getLimitPrice());
-        c.setEntryPrice(s.getEntryPrice());
-        c.setStopPrice(s.getStopPrice());
-        c.setTargetPrice(s.getTargetPrice());
-        c.setPlacedAt(s.getPlacedAt());
-        c.setExpiresAt(s.getExpiresAt());
-        c.setStatus(AiTraderShadow.STATUS_OPEN);
-        return c;
-    }
-
-    /** 记下那根的下一根 5m 的开盘时刻，结果从这根起算 */
-    private static long firstBar(AiTraderShadow s) {
-        return s.getPlacedAt() - Math.floorMod(s.getPlacedAt(), BAR_MS) + BAR_MS;
-    }
-
-    /**
-     * 老单逐根走完的情况：done 出了结果（写在 s 上）；filledAt 成交的那一刻（现价入场是记下时刻，限价是穿过它的那根的开盘，没成交为空）；
-     * until 连着走到哪一刻（最后一根的收盘）
-     */
-    record Walked(boolean done, Long filledAt, long until) {
-    }
-
-    /**
-     * 老单逐根走，出了结果就写到 s 上。没填入场价的从第一根起就在场；填了限价的要有价穿过限价才算成交
-     * （多单要有价低于限价，空单要有价高于，正好等于不算）。
-     * 每根先看止损再看目标，同一根里两个都碰到算止损；限价成交的那一根里目标不算。
-     * 只走从第一根起一根接一根连着的那一段，缺了一根，后面的都不用。
-     * 到期多等一根 5m 再算（最后那根要先入库）：K 线不全的记算不出；全的，成交了按最后一根的收盘价出，一直没成交记没成交
-     *
-     * @param bars 记下那根的下一根起、收盘不晚于到期时刻的 5m，按先后
-     */
-    static Walked walk(AiTraderShadow s, List<KlineBar> bars) {
-        boolean isLong = "LONG".equals(s.getSide());
-        BigDecimal limit = s.getLimitPrice();
-        Long filledAt = limit == null ? s.getPlacedAt() : null;
-        KlineBar last = null;
-        // 下一根该是哪个开盘时刻
-        long next = firstBar(s);
-        for (KlineBar bar : bars) {
-            if (bar.openTime() != next) {
-                break;
-            }
-            next += BAR_MS;
-            boolean filledNow = false;
-            if (filledAt == null) {
-                if (isLong ? bar.low().compareTo(limit) >= 0 : bar.high().compareTo(limit) <= 0) {
-                    continue;
-                }
-                filledAt = bar.openTime();
-                filledNow = true;
-            }
-            last = bar;
-            if (isLong ? bar.low().compareTo(s.getStopPrice()) <= 0 : bar.high().compareTo(s.getStopPrice()) >= 0) {
-                settled(s, AiTraderShadow.OUTCOME_STOP, s.getStopPrice(), bar.openTime() + BAR_MS);
-                return new Walked(true, filledAt, next);
-            }
-            if (!filledNow && (isLong ? bar.high().compareTo(s.getTargetPrice()) >= 0 : bar.low().compareTo(s.getTargetPrice()) <= 0)) {
-                settled(s, AiTraderShadow.OUTCOME_TARGET, s.getTargetPrice(), bar.openTime() + BAR_MS);
-                return new Walked(true, filledAt, next);
-            }
-        }
-        if (System.currentTimeMillis() < s.getExpiresAt() + BAR_MS) {
-            return new Walked(false, filledAt, next);
-        }
-        // 连着的那段没走到收盘不晚于到期时刻的最后一根
-        if (next + BAR_MS <= s.getExpiresAt()) {
-            s.setStatus(AiTraderShadow.STATUS_NO_DATA);
-            s.setSettledAt(s.getExpiresAt());
-        } else if (last == null) {
-            s.setStatus(AiTraderShadow.STATUS_UNFILLED);
-            s.setSettledAt(s.getExpiresAt());
-        } else {
-            settled(s, AiTraderShadow.OUTCOME_EXPIRED, last.close(), s.getExpiresAt());
-        }
-        return new Walked(true, filledAt, next);
-    }
-
-    /** 老单出了结果：R 是出入场价差扣掉手续费，除以入场参照价到止损的距离（资金费之后由 {@link #backfill} 补上重算） */
-    private static void settled(AiTraderShadow s, String outcome, BigDecimal exit, long settledAt) {
-        BigDecimal entry = s.getEntryPrice();
-        BigDecimal move = "LONG".equals(s.getSide()) ? exit.subtract(entry) : entry.subtract(exit);
-        s.setStatus(AiTraderShadow.STATUS_SETTLED);
-        s.setOutcome(outcome);
-        s.setExitPrice(exit);
-        s.setR(move.subtract(fees(entry, s.getLimitPrice() != null, exit))
-                .divide(entry.subtract(s.getStopPrice()).abs(), 2, RoundingMode.HALF_UP));
-        s.setSettledAt(settledAt);
     }
 
     /** 来回手续费：入场一侧限价按 maker、按现价进按 taker，出场一侧按出场价 taker */

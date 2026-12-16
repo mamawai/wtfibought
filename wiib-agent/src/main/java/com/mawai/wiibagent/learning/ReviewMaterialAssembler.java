@@ -254,14 +254,13 @@ public class ReviewMaterialAssembler {
 
     /**
      * 四格表一行：做了的是本批单子，按净盈亏；没做的是这一期出了结果的影子单，按 R，另给要是做了的净盈亏。
-     * 没有 R 的（限价没成交、算不出）不算；没填数量的老影子单没有钱，钱里不算它们，单独说一句几张
+     * 没有 R 的（限价没成交、算不出）不算
      */
     private String shadowGrid(List<AiTraderShadow> due, List<CaseFileBuilder.TradeCase> cases, AgentLang lang) {
         List<BigDecimal> nets = cases.stream().map(CaseFileBuilder.TradeCase::net).filter(Objects::nonNull).toList();
         List<AiTraderShadow> settled = due.stream().filter(s -> s.getR() != null).toList();
         List<AiTraderShadow> miss = settled.stream().filter(s -> s.getR().signum() > 0).toList();
         List<AiTraderShadow> dodge = settled.stream().filter(s -> s.getR().signum() <= 0).toList();
-        long noMoney = settled.stream().filter(s -> s.getPnl() == null).count();
         return prompts.get(lang, "reviewer.label.shadowGrid", Map.ofEntries(
                 Map.entry("winN", nets.stream().filter(n -> n.signum() > 0).count()),
                 Map.entry("winNet", ExperienceLedger.money(sum(nets.stream().filter(n -> n.signum() > 0).toList()))),
@@ -272,14 +271,12 @@ public class ReviewMaterialAssembler {
                 Map.entry("missNet", sumPnl(miss)),
                 Map.entry("dodgeN", dodge.size()),
                 Map.entry("dodgeR", sumR(dodge)),
-                Map.entry("dodgeNet", sumPnl(dodge)),
-                Map.entry("noMoney", noMoney == 0 ? ""
-                        : prompts.get(lang, "reviewer.label.shadowGridNoMoney", Map.of("n", noMoney)))));
+                Map.entry("dodgeNet", sumPnl(dodge))));
     }
 
-    /** 这几张要是做了的净盈亏合计；没填数量的老影子单没有钱，不算 */
+    /** 这几张要是做了的净盈亏合计 */
     private static String sumPnl(List<AiTraderShadow> list) {
-        return ExperienceLedger.money(sum(list.stream().map(AiTraderShadow::getPnl).filter(Objects::nonNull).toList()));
+        return ExperienceLedger.money(sum(list.stream().map(AiTraderShadow::getPnl).toList()));
     }
 
     private static BigDecimal sum(List<BigDecimal> values) {
@@ -311,8 +308,7 @@ public class ReviewMaterialAssembler {
             sb.append(prompts.get(lang, "reviewer.label.shadowRow", Map.ofEntries(
                     Map.entry("id", s.getId()), Map.entry("placed", SGT.shortFormat(s.getPlacedAt())),
                     Map.entry("symbol", s.getSymbol()), Map.entry("side", s.getSide()),
-                    Map.entry("qty", s.getQuantity() == null ? prompts.get(lang, "reviewer.label.shadowQtyNone")
-                            : prompts.get(lang, "reviewer.label.shadowQty", Map.of("qty", price(s.getQuantity())))),
+                    Map.entry("qty", price(s.getQuantity())),
                     Map.entry("entry", price(s.getEntryPrice())),
                     Map.entry("entryKind", prompts.get(lang, s.getLimitPrice() == null
                             ? "reviewer.label.shadowEntryMarket" : "reviewer.label.shadowEntryLimit")),
@@ -373,11 +369,9 @@ public class ReviewMaterialAssembler {
         if (AiTraderShadow.STATUS_NO_DATA.equals(s.getStatus())) {
             return prompts.get(lang, "reviewer.label.shadowResultNoData");
         }
-        String money = s.getPnl() == null ? ""
-                : prompts.get(lang, "reviewer.label.shadowMoney", Map.of("pnl", ExperienceLedger.money(s.getPnl())));
         return prompts.get(lang, "reviewer.label.shadowResult." + s.getOutcome().toLowerCase(Locale.ROOT), Map.of(
                 "at", SGT.shortFormat(s.getSettledAt()), "exit", price(s.getExitPrice()), "r", ExperienceLedger.money(s.getR()),
-                "money", money));
+                "pnl", ExperienceLedger.money(s.getPnl())));
     }
 
     private static boolean sameWay(FuturesPositionDTO p, AiTraderShadow s) {

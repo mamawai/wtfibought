@@ -874,8 +874,8 @@ export interface TraderShadow {
   id: number;
   symbol: string;
   side: 'LONG' | 'SHORT';
-  /** 它填的数量；早期的老影子单为 null，没有钱 */
-  quantity: number | null;
+  /** 它填的数量 */
+  quantity: number;
   /** 限价入场价；null=按现价入场 */
   limitPrice: number | null;
   /** 入场价：成交了是实际成交价，限价还没成交是限价 */
@@ -895,7 +895,7 @@ export interface TraderShadow {
   /** TARGET=到目标，STOP=到止损，EXPIRED=满 24 小时按盘口市价平；没出结果为 null */
   outcome: 'TARGET' | 'STOP' | 'EXPIRED' | null;
   exitPrice: number | null;
-  /** 要是做了的净盈亏 USDT（价差扣掉手续费和资金费）；老影子单没数量为 null */
+  /** 要是做了的净盈亏 USDT（价差扣掉手续费和资金费）；没有 R 的（还没出结果、限价没成交、算不出）为 null */
   pnl: number | null;
   /** 结果几 R：净盈亏除以 数量 × 入场价到止损的距离 */
   r: number | null;

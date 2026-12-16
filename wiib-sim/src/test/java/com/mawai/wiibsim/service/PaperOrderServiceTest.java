@@ -2,19 +2,15 @@ package com.mawai.wiibsim.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibcommon.dto.PaperOrderImport;
 import com.mawai.wiibcommon.dto.PaperOrderQuery;
 import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
 import com.mawai.wiibcommon.entity.FuturesFundingPeriod;
 import com.mawai.wiibcommon.entity.FuturesPaperOrder;
-import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineBar;
-import com.mawai.wiibcommon.market.TradeFilterDefaults;
 import com.mawai.wiibsim.config.TradeFilterRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
-import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibsim.mapper.FuturesFundingPeriodMapper;
 import com.mawai.wiibsim.mapper.FuturesPaperOrderMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -32,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -43,7 +38,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 纸面单：现价按盘口成交、按实际成交价复核止损；限价严格穿过按挂单价成交；止损止盈摸到按盘口吃，同格止损在前；
- * 只认到期之前的行情；满 24 小时准时平或归档；晚太久按 1m K 线补；拿着那段的资金费都有定论才算结果定了；导入老单先补完再落库
+ * 只认到期之前的行情；满 24 小时准时平或归档；晚太久按 1m K 线补；拿着那段的资金费都有定论才算结果定了
  */
 class PaperOrderServiceTest {
 
@@ -63,7 +58,7 @@ class PaperOrderServiceTest {
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
     private PaperOrderService service;
 
-    /** 查离结算近不近那句用了 .between()，裸 mock 下要先补期表的表信息 */
+    /** 查没定论的期那句用了 .in()，裸 mock 下要先补期表的表信息 */
     @BeforeAll
     static void initTableInfoCache() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), FuturesFundingPeriod.class);
@@ -75,7 +70,6 @@ class PaperOrderServiceTest {
         ValueOperations<String, String> values = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(values);
         when(alarms.isOpen()).thenReturn(true);
-        when(filters.allFutures()).thenReturn(Map.of(SYMBOL, TradeFilterDefaults.futures(SYMBOL)));
         doAnswer(inv -> {
             inv.<FuturesPaperOrder>getArgument(0).setId(7L);
             return 1;
@@ -344,7 +338,7 @@ class PaperOrderServiceTest {
         o.setExpireAtMs(3 * MIN);
         List<KlineBar> bars = bars(0L, 3, "103", Map.of(0, new String[]{"104", "103"}, 1, new String[]{"106", "99"}));
 
-        service.walk(o, bars, 0L, 3 * MIN);
+        service.walk(o, bars);
 
         assertThat(o.getStatus()).isEqualTo(FuturesPaperOrder.CLOSED);
         assertThat(o.getOutcome()).isEqualTo(FuturesPaperOrder.OUTCOME_EXPIRED);
@@ -364,7 +358,7 @@ class PaperOrderServiceTest {
                 new KlineBar(0L, MIN - 1, d("100"), d("101"), d("99"), d("100.5"), BigDecimal.ONE),
                 new KlineBar(MIN, 2 * MIN - 1, d("100.4"), d("101"), d("97"), d("97.5"), BigDecimal.ONE));
 
-        service.walk(o, bars, 0L, o.getExpireAtMs());
+        service.walk(o, bars);
 
         assertThat(o.getOutcome()).isEqualTo(FuturesPaperOrder.OUTCOME_EXPIRED);
         assertThat(o.getExitPrice()).isEqualByComparingTo("100.4");
@@ -388,52 +382,5 @@ class PaperOrderServiceTest {
         assertThat(service.query(q)).singleElement().satisfies(v -> assertThat(v.settled()).isFalse());
         p.setFundingTime(o.getClosedAtMs());
         assertThat(service.query(q)).singleElement().satisfies(v -> assertThat(v.settled()).isTrue());
-    }
-
-    // ==================== 导入老影子单 ====================
-
-    @Test
-    void 导入_K线不齐整个失败_不落库() {
-        long created = NOW - 2 * 3_600_000L;
-        when(rest.futuresBars1m(eq(SYMBOL), anyLong(), anyLong()))
-                .thenReturn(bars(created - created % MIN, 3, "100", Map.of()));
-
-        assertThatThrownBy(() -> service.importLegacy(new PaperOrderImport("legacy-shadow-1", SYMBOL, "LONG", null,
-                d("98"), d("104"), created, created + DAY, FuturesPaperOrder.OPEN, d("100"), created, created)))
-                .isInstanceOf(BizException.class);
-        verify(mapper, never()).insert(any(FuturesPaperOrder.class));
-    }
-
-    /**
-     * 名义数量按最小名义额：BTC 价 100、步长 0.001、最小 50 USDT → 0.5。
-     * 成交以来的资金费按结算记录补：成交前那一期不算，成交后那一期 100 × 0.5 × 0.0004 = 0.02（多头付）
-     */
-    @Test
-    void 导入_补完还活着的挂索引定闹钟_名义数量_补成交以来的资金费() {
-        long created = NOW - 2 * 3_600_000L;
-        long from = created - created % MIN;
-        int n = (int) ((NOW - 1 - from) / MIN + 1);
-        when(rest.futuresBars1m(eq(SYMBOL), anyLong(), anyLong())).thenReturn(bars(from, n, "100", Map.of()));
-        long settled = from + 60 * MIN;
-        when(rest.fundingRecords(eq(SYMBOL), anyLong(), anyLong())).thenReturn(List.of(
-                new BinanceRestClient.FundingRecord(from - 60 * MIN + 3, d("0.0004"), d("100")),
-                new BinanceRestClient.FundingRecord(settled + 3, d("0.0004"), d("100"))));
-
-        PaperOrderView v = service.importLegacy(new PaperOrderImport("legacy-shadow-1", SYMBOL, "LONG", null,
-                d("98"), d("104"), created, created + DAY, FuturesPaperOrder.OPEN, d("100"), created, created));
-
-        assertThat(v.status()).isEqualTo(FuturesPaperOrder.OPEN);
-        assertThat(v.quantity()).isEqualByComparingTo("0.5");
-        assertThat(v.fundingTotal()).isEqualByComparingTo("0.02");
-        verify(index).addStops(any());
-        verify(alarms).set(eq("paper:7"), eq(created + DAY), any());
-
-        // 同样一张，赶上离结算不到 2 分钟：不导，等下次
-        when(mapper.selectOne(any())).thenReturn(null);
-        when(periodMapper.selectCount(any())).thenReturn(1L);
-        assertThatThrownBy(() -> service.importLegacy(new PaperOrderImport("legacy-shadow-2", SYMBOL, "LONG", null,
-                d("98"), d("104"), created, created + DAY, FuturesPaperOrder.OPEN, d("100"), created, created)))
-                .isInstanceOfSatisfying(BizException.class, e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PAPER_IMPORT_NEAR_FUNDING));
-        verify(mapper).insert(any(FuturesPaperOrder.class));
     }
 }

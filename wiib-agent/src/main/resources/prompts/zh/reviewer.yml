@@ -252,19 +252,16 @@ reviewer:
 
     # ---- 影子单 ----
     # 这一期：结果出在复盘窗口右端之前、还没进过每日反思的，按出结果的先后，最多 20 张
-    shadowHeader: 【影子单】（你认真考虑过、决定不真做、当时记下来的单子。结果是模拟盘按真单的规则跑出来的：按现价入场的按那一刻的盘口成交，填了限价的挂着、有价穿过才按限价成交；碰到止损或目标按那一刻的盘口平，记下满 24 小时两个都没碰到按那一刻的盘口市价平；1R＝入场成交价到止损的距离，已扣手续费和资金费。早期没填数量的老影子单只有 R、没有钱。这一期收的是出了结果、还没进过每日反思的，按出结果的先后排；每张前面方括号里是影子单编号。时刻为新加坡时间）
+    shadowHeader: 【影子单】（你认真考虑过、决定不真做、当时记下来的单子。结果是模拟盘按真单的规则跑出来的：按现价入场的按那一刻的盘口成交，填了限价的挂着、有价穿过才按限价成交；碰到止损或目标按那一刻的盘口平，记下满 24 小时两个都没碰到按那一刻的盘口市价平；1R＝入场成交价到止损的距离，已扣手续费和资金费。这一期收的是出了结果、还没进过每日反思的，按出结果的先后排；每张前面方括号里是影子单编号。时刻为新加坡时间）
     shadowNone: 这一期没有影子单
-    shadowRow: "[S{{id}}] {{placed}} 记 ｜ {{symbol}} {{side}} {{qty}} 入场 {{entry}}（{{entryKind}}）止损 {{stop}} 目标 {{target}} ｜ 为什么不真做：{{whyNot}}{{ref}} ｜ 结果：{{result}}"
-    shadowQty: "数量 {{qty}}"
-    shadowQtyNone: 没填数量
+    shadowRow: "[S{{id}}] {{placed}} 记 ｜ {{symbol}} {{side}} 数量 {{qty}} 入场 {{entry}}（{{entryKind}}）止损 {{stop}} 目标 {{target}} ｜ 为什么不真做：{{whyNot}}{{ref}} ｜ 结果：{{result}}"
     shadowEntryMarket: 现价入场
     shadowEntryLimit: 限价
     shadowRef: " ｜ 填的账本编号 #{{id}}"
     shadowResult:
-      target: "{{at}} 到目标，{{r}}R{{money}}"
-      stop: "{{at}} 到止损，{{r}}R{{money}}"
-      expired: "满 24 小时按 {{exit}} 平，{{r}}R{{money}}"
-    shadowMoney: "，要是做了净 {{pnl}} USDT"
+      target: "{{at}} 到目标，{{r}}R，要是做了净 {{pnl}} USDT"
+      stop: "{{at}} 到止损，{{r}}R，要是做了净 {{pnl}} USDT"
+      expired: "满 24 小时按 {{exit}} 平，{{r}}R，要是做了净 {{pnl}} USDT"
     shadowResultUnfilled: 限价到期一直没成交，不计入合计
     shadowResultNoData: K 线拉不齐，算不出结果，不计入合计
     # 记下它的那一轮：决策编号可以拿去用 round_detail 查，后面是那一轮结论里这个币的段（最多 240 字）
@@ -278,8 +275,7 @@ reviewer:
     shadowAlongsideHeld: 还拿着
     # 四格表：做了的是本批单子，没做的是这一期出了结果的影子单；同一行也接在复盘正文后面给主人看
     shadowGridHeader: 四格表（做了的是本批单子，按净盈亏；没做的是这一期出了结果的影子单，按 R，另给要是做了的净盈亏）：
-    shadowGrid: "做了赚的 {{winN}} 笔，合计 {{winNet}} USDT ｜ 做了亏的 {{lossN}} 笔，合计 {{lossNet}} USDT ｜ 没做、要是做了是赚的 {{missN}} 张，合计 {{missR}}R、{{missNet}} USDT ｜ 没做、要是做了是亏的 {{dodgeN}} 张，合计 {{dodgeR}}R、{{dodgeNet}} USDT{{noMoney}}"
-    shadowGridNoMoney: "（没做的里有 {{n}} 张是没填数量的老影子单，钱里没算它们）"
+    shadowGrid: "做了赚的 {{winN}} 笔，合计 {{winNet}} USDT ｜ 做了亏的 {{lossN}} 笔，合计 {{lossNet}} USDT ｜ 没做、要是做了是赚的 {{missN}} 张，合计 {{missR}}R、{{missNet}} USDT ｜ 没做、要是做了是亏的 {{dodgeN}} 张，合计 {{dodgeR}}R、{{dodgeNet}} USDT"
     shadowByRefHeader: 按填的账本编号（这一期，和本局累计含这一期）：
     shadowByRef: "- #{{id}}：这一期 {{n}} 张，合计 {{r}}R；本局累计 {{allN}} 张，合计 {{allR}}R"
     shadowBySide: "按方向（这一期 / 本局累计含这一期）：做多 {{longN}} 张 {{longR}}R / {{longAllN}} 张 {{longAllR}}R；做空 {{shortN}} 张 {{shortR}}R / {{shortAllN}} 张 {{shortAllR}}R"

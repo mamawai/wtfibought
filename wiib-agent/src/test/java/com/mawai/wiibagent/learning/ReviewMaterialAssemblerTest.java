@@ -1044,13 +1044,14 @@ class ReviewMaterialAssemblerTest {
 
     // ==================== 影子单 ====================
 
-    /** 一张影子单：BTCUSDT，入场 100000，按方向摆止损和目标；别的栏用例自己设 */
+    /** 一张影子单：BTCUSDT，数量 0.01，入场 100000，按方向摆止损和目标；别的栏用例自己设 */
     private static AiTraderShadow shadow(long id, String side, long placedAt, long settledAt, String status) {
         boolean isLong = "LONG".equals(side);
         AiTraderShadow s = new AiTraderShadow();
         s.setId(id);
         s.setSymbol("BTCUSDT");
         s.setSide(side);
+        s.setQuantity(new BigDecimal("0.01"));
         s.setEntryPrice(new BigDecimal("100000"));
         s.setStopPrice(new BigDecimal(isLong ? "99000" : "101000"));
         s.setTargetPrice(new BigDecimal(isLong ? "101500" : "98500"));
@@ -1076,7 +1077,6 @@ class ReviewMaterialAssemblerTest {
         stopped.setOutcome(AiTraderShadow.OUTCOME_STOP);
         stopped.setExitPrice(new BigDecimal("99000"));
         stopped.setR(new BigDecimal("-1.02"));
-        stopped.setQuantity(new BigDecimal("0.01"));
         stopped.setPnl(new BigDecimal("-10.2"));
         AiTraderShadow unfilled = shadow(8L, "SHORT", FROM - 22 * H, FROM + 2 * H, AiTraderShadow.STATUS_UNFILLED);
         unfilled.setLimitPrice(new BigDecimal("100000"));
@@ -1131,10 +1131,10 @@ class ReviewMaterialAssemblerTest {
         assertThat(m.shadowGrid()).isEqualTo("做了赚的 0 笔，合计 +0.00 USDT ｜ 做了亏的 1 笔，合计 -100.00 USDT"
                 + " ｜ 没做、要是做了是赚的 0 张，合计 +0.00R、+0.00 USDT ｜ 没做、要是做了是亏的 1 张，合计 -1.02R、-10.20 USDT");
         assertThat(m.shadowBlock()).startsWith("【影子单】").endsWith("""
-                [S8] %s 记 ｜ BTCUSDT SHORT 没填数量 入场 100000（限价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：限价到期一直没成交，不计入合计
+                [S8] %s 记 ｜ BTCUSDT SHORT 数量 0.01 入场 100000（限价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：限价到期一直没成交，不计入合计
                     记下它的那一轮没找到
                     它开着的那段时间没有同币同向的真单
-                [S11] %s 记 ｜ BTCUSDT SHORT 没填数量 入场 100000（现价入场）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：K 线拉不齐，算不出结果，不计入合计
+                [S11] %s 记 ｜ BTCUSDT SHORT 数量 0.01 入场 100000（现价入场）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：K 线拉不齐，算不出结果，不计入合计
                     记下它的那一轮没找到
                     它开着的那段时间没有同币同向的真单
                 [S7] %s 记 ｜ BTCUSDT LONG 数量 0.01 入场 100000（现价入场）止损 99000 目标 101500 ｜ 为什么不真做：守 #5：震荡里不追多 ｜ 填的账本编号 #5 ｜ 结果：%s 到止损，-1.02R，要是做了净 -10.20 USDT

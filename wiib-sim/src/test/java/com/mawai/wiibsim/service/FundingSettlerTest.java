@@ -13,8 +13,6 @@ import com.mawai.wiibsim.mapper.FuturesPaperOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,7 +33,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 资金费按期结算：每分钟按 feed 的下次结算时刻对表记期、定闹钟，改了间隔的作废；到点快照谁拿着，过点超过 1 分钟算停机不收；
- * 按币安这一期的记录（费率、结算时标记价）和快照数量收，真单走仓位的扣法、纸面单只记数；记录没出来退避再来；上线接旧版本没收的那一期
+ * 按币安这一期的记录（费率、结算时标记价）和快照数量收，真单走仓位的扣法、纸面单只记数；记录没出来退避再来
  */
 class FundingSettlerTest {
 
@@ -52,15 +50,11 @@ class FundingSettlerTest {
     private final TraderSymbolService traderSymbols = mock(TraderSymbolService.class);
     private final Alarms alarms = mock(Alarms.class);
     private final BinanceRestClient rest = mock(BinanceRestClient.class);
-    private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
-    @SuppressWarnings("unchecked")
-    private final ValueOperations<String, String> values = mock(ValueOperations.class);
     private final List<FuturesFundingHolding> inserted = new ArrayList<>();
     private FundingSettler settler;
 
     @BeforeEach
     void setUp() {
-        when(redis.opsForValue()).thenReturn(values);
         when(alarms.isOpen()).thenReturn(true);
         when(traderSymbols.allFuturesSymbols()).thenReturn(Set.of(SYMBOL));
         when(cache.getFundingRate(SYMBOL)).thenReturn(new CacheService.FundingRate(new BigDecimal("0.0001"), T, T - H));
@@ -69,7 +63,7 @@ class FundingSettlerTest {
             return 1;
         }).when(holdingMapper).insert(any(FuturesFundingHolding.class));
         settler = new FundingSettler(periodMapper, holdingMapper, positionMapper, paperMapper, settlement, cache,
-                traderSymbols, alarms, new TradeWatermark(), rest, redis, new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                traderSymbols, alarms, new TradeWatermark(), rest, new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
     private static FuturesFundingPeriod period(long id, long time, String status) {
@@ -134,19 +128,6 @@ class FundingSettlerTest {
         verify(alarms).set(eq("funding:BTCUSDT:" + T), eq(T), any());
         verify(alarms).set(eq("funding:BTCUSDT:" + next), eq(next), any());
         verify(alarms).cancel("funding:BTCUSDT:" + (T + 8 * H));
-    }
-
-    /** 旧版本记着 seen=00:00，feed 已经给 08:00：旧代码还没收 00:00 那期，接过来；然后删键 */
-    @Test
-    void 上线接旧版本没收的那一期_删旧键() {
-        settler.nowMs = () -> T - H;
-        when(values.get(FundingSettler.OLD_SEEN_PREFIX + SYMBOL)).thenReturn(String.valueOf(T - 8 * H));
-
-        settler.reconcile();
-        settler.reconcile();
-
-        verify(periodMapper).upsertScheduled(SYMBOL, T - 8 * H);
-        verify(redis, times(1)).delete(FundingSettler.OLD_SEEN_PREFIX + SYMBOL);
     }
 
     // ==================== 到点 ====================

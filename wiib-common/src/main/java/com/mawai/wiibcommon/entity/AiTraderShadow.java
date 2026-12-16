@@ -12,8 +12,7 @@ import java.time.LocalDateTime;
 
 /**
  * trader 记下的一张影子单：它认真考虑过但没真做的单子。不占资金。
- * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、满 24 小时按盘口市价平），结束了抄回来。
- * 老影子单（没有数量）是按 5m K 线算的，还开着的会转成纸面单接着跑
+ * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、满 24 小时按盘口市价平），结束了抄回来
  */
 @Data
 @TableName("ai_trader_shadow")
@@ -45,13 +44,13 @@ public class AiTraderShadow {
     /** LONG / SHORT */
     private String side;
 
-    /** 它填的数量；老影子单为空（没有钱） */
+    /** 它填的数量 */
     private BigDecimal quantity;
 
     /** 限价入场价；没填为空，按现价入场 */
     private BigDecimal limitPrice;
 
-    /** 入场价：成交了是实际成交价，限价还没成交是限价；老影子单是限价或记下那一刻的标记价。R 按它到止损的距离算 */
+    /** 入场价：成交了是实际成交价，限价还没成交是限价。R 按它到止损的距离算 */
     private BigDecimal entryPrice;
 
     private BigDecimal stopPrice;
@@ -78,16 +77,14 @@ public class AiTraderShadow {
 
     private BigDecimal exitPrice;
 
-    /** 入场手续费；老影子单是每单位 */
     private BigDecimal entryFee;
 
-    /** 出场手续费；老影子单是每单位 */
     private BigDecimal exitFee;
 
-    /** 资金费，付为正、收为负；老影子单是每单位；null=还没算 */
+    /** 资金费，付为正、收为负 */
     private BigDecimal funding;
 
-    /** 要是做了的净盈亏 USDT：价差 − 手续费 − 资金费；老影子单没数量为空 */
+    /** 要是做了的净盈亏 USDT：价差 − 手续费 − 资金费；没有 R 的（还没出结果、限价没成交、算不出）为空 */
     private BigDecimal pnl;
 
     /** 结果几 R：（出场 − 入场）× 方向 × 数量 − 手续费 − 资金费，除以 数量 × |入场 − 止损| */
@@ -96,7 +93,7 @@ public class AiTraderShadow {
     /** 出结果的时刻 ms：触发止损止盈的那一刻，或到期时刻（没成交、算不出的也记到期时刻） */
     private Long settledAt;
 
-    /** sim 里对应的纸面单；null=老影子单还没转，或建单结果还没确认 */
+    /** sim 里对应的纸面单；null=建单结果还没确认 */
     private Long paperOrderId;
 
     /** 进了哪一篇每日反思（REVIEW 行 id）；null=还没进 */

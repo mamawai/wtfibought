@@ -271,19 +271,16 @@ reviewer:
 
     # ---- Shadow orders ----
     # This period: those whose result came before the right end of the review window and that have not been through a daily review, in order of result, at most 20
-    shadowHeader: "[SHADOW ORDERS] (trades you seriously considered, decided not to take and wrote down at the time. The result is run by the simulator under the same rules as real orders: without an entry price it fills at the order book of that moment, with one it is a resting limit that only fills at the limit once price trades through it; a stop or target touched closes at the order book of that moment, and after 24h with neither it closes at the market from the order book; 1R = the distance from the entry fill to the stop, fees and funding deducted. Early shadow orders recorded without a quantity have R but no money. This period holds those that have a result and have not been through a daily review, in order of result; the id in square brackets leads each one. Singapore time)"
+    shadowHeader: "[SHADOW ORDERS] (trades you seriously considered, decided not to take and wrote down at the time. The result is run by the simulator under the same rules as real orders: without an entry price it fills at the order book of that moment, with one it is a resting limit that only fills at the limit once price trades through it; a stop or target touched closes at the order book of that moment, and after 24h with neither it closes at the market from the order book; 1R = the distance from the entry fill to the stop, fees and funding deducted. This period holds those that have a result and have not been through a daily review, in order of result; the id in square brackets leads each one. Singapore time)"
     shadowNone: no shadow orders this period
-    shadowRow: "[S{{id}}] recorded {{placed}} | {{symbol}} {{side}} {{qty}} entry {{entry}} ({{entryKind}}) stop {{stop}} target {{target}} | why not for real: {{whyNot}}{{ref}} | result: {{result}}"
-    shadowQty: "quantity {{qty}}"
-    shadowQtyNone: no quantity
+    shadowRow: "[S{{id}}] recorded {{placed}} | {{symbol}} {{side}} quantity {{qty}} entry {{entry}} ({{entryKind}}) stop {{stop}} target {{target}} | why not for real: {{whyNot}}{{ref}} | result: {{result}}"
     shadowEntryMarket: at the current price
     shadowEntryLimit: limit
     shadowRef: " | filed under ledger #{{id}}"
     shadowResult:
-      target: "target reached {{at}}, {{r}}R{{money}}"
-      stop: "stop reached {{at}}, {{r}}R{{money}}"
-      expired: "closed at {{exit}} after 24h, {{r}}R{{money}}"
-    shadowMoney: ", net {{pnl}} USDT had it been taken"
+      target: "target reached {{at}}, {{r}}R, net {{pnl}} USDT had it been taken"
+      stop: "stop reached {{at}}, {{r}}R, net {{pnl}} USDT had it been taken"
+      expired: "closed at {{exit}} after 24h, {{r}}R, net {{pnl}} USDT had it been taken"
     shadowResultUnfilled: the limit never filled before it expired, not counted in any total
     shadowResultNoData: the candles could not be fetched in full, so no result can be computed, not counted in any total
     # The round that recorded it: the decision id can be looked up with round_detail; then that round's section for this symbol (at most 240 characters)
@@ -297,8 +294,7 @@ reviewer:
     shadowAlongsideHeld: still held
     # The four-way table: taken = this batch's trades, not taken = this period's shadow orders with a result; the same line is appended to the review text for the owner
     shadowGridHeader: "Four-way table (taken = this batch's trades, by net P&L; not taken = this period's shadow orders with a result, by R, plus the net P&L had they been taken):"
-    shadowGrid: "taken and won: {{winN}}, net {{winNet}} USDT | taken and lost: {{lossN}}, net {{lossNet}} USDT | not taken, would have won: {{missN}}, {{missR}}R and {{missNet}} USDT in total | not taken, would have lost: {{dodgeN}}, {{dodgeR}}R and {{dodgeNet}} USDT in total{{noMoney}}"
-    shadowGridNoMoney: " ({{n}} of the not-taken are early shadow orders recorded without a quantity; the money leaves them out)"
+    shadowGrid: "taken and won: {{winN}}, net {{winNet}} USDT | taken and lost: {{lossN}}, net {{lossNet}} USDT | not taken, would have won: {{missN}}, {{missR}}R and {{missNet}} USDT in total | not taken, would have lost: {{dodgeN}}, {{dodgeR}}R and {{dodgeNet}} USDT in total"
     shadowByRefHeader: "By the ledger number they were filed under (this period, and this round so far including it):"
     shadowByRef: "- #{{id}}: {{n}} this period, {{r}}R in total; {{allN}} this round so far, {{allR}}R in total"
     shadowBySide: "By direction (this period / this round so far including it): long {{longN}} at {{longR}}R / {{longAllN}} at {{longAllR}}R; short {{shortN}} at {{shortR}}R / {{shortAllN}} at {{shortAllR}}R"
