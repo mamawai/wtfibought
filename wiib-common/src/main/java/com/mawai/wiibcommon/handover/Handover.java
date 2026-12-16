@@ -162,7 +162,7 @@ public class Handover {
 
     /**
      * 恢复：收尾 → 在任，Redis 记回自己，逐个开口（一个开失败不挡后面的）。让位后接手失败时脚本调，或保险到点。
-     * 已经在任的直接回成功；让位后不能恢复的服务（见 {@link HandoverPolicy#resumable}）拒掉
+     * 已经在任的直接回成功；让位后不能恢复的服务（见 {@link HandoverPolicy#resumable()}）拒掉
      */
     public synchronized void resume() {
         if (role == Role.ACTIVE) {
@@ -195,6 +195,7 @@ public class Handover {
             try {
                 Thread.sleep(wait);
                 while (!settleInsurance(gen, wait)) {
+                    //noinspection BusyWait
                     Thread.sleep(insuranceRetryMs);
                 }
             } catch (InterruptedException e) {
@@ -331,6 +332,7 @@ public class Handover {
                 return false;
             }
             try {
+                //noinspection BusyWait
                 Thread.sleep(POLL_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
