@@ -1076,6 +1076,8 @@ class ReviewMaterialAssemblerTest {
         stopped.setOutcome(AiTraderShadow.OUTCOME_STOP);
         stopped.setExitPrice(new BigDecimal("99000"));
         stopped.setR(new BigDecimal("-1.02"));
+        stopped.setQuantity(new BigDecimal("0.01"));
+        stopped.setPnl(new BigDecimal("-10.2"));
         AiTraderShadow unfilled = shadow(8L, "SHORT", FROM - 22 * H, FROM + 2 * H, AiTraderShadow.STATUS_UNFILLED);
         unfilled.setLimitPrice(new BigDecimal("100000"));
         AiTraderShadow noData = shadow(11L, "SHORT", FROM - 20 * H, FROM + 4 * H, AiTraderShadow.STATUS_NO_DATA);
@@ -1127,18 +1129,18 @@ class ReviewMaterialAssemblerTest {
 
         assertThat(m.shadowIds()).containsExactly(8L, 11L, 7L);
         assertThat(m.shadowGrid()).isEqualTo("做了赚的 0 笔，合计 +0.00 USDT ｜ 做了亏的 1 笔，合计 -100.00 USDT"
-                + " ｜ 没做、要是做了是赚的 0 张，合计 +0.00R ｜ 没做、要是做了是亏的 1 张，合计 -1.02R");
+                + " ｜ 没做、要是做了是赚的 0 张，合计 +0.00R、+0.00 USDT ｜ 没做、要是做了是亏的 1 张，合计 -1.02R、-10.20 USDT");
         assertThat(m.shadowBlock()).startsWith("【影子单】").endsWith("""
-                [S8] %s 记 ｜ BTCUSDT SHORT 入场 100000（限价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：限价到期一直没成交，不计入合计
+                [S8] %s 记 ｜ BTCUSDT SHORT 没填数量 入场 100000（限价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：限价到期一直没成交，不计入合计
                     记下它的那一轮没找到
                     它开着的那段时间没有同币同向的真单
-                [S11] %s 记 ｜ BTCUSDT SHORT 入场 100000（记下时的标记价）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：到期时 5m K线不全，算不出结果，不计入合计
+                [S11] %s 记 ｜ BTCUSDT SHORT 没填数量 入场 100000（现价入场）止损 101000 目标 98500 ｜ 为什么不真做：把握不够 ｜ 结果：K 线拉不齐，算不出结果，不计入合计
                     记下它的那一轮没找到
                     它开着的那段时间没有同币同向的真单
-                [S7] %s 记 ｜ BTCUSDT LONG 入场 100000（记下时的标记价）止损 99000 目标 101500 ｜ 为什么不真做：守 #5：震荡里不追多 ｜ 填的账本编号 #5 ｜ 结果：%s 到止损，-1.02R
+                [S7] %s 记 ｜ BTCUSDT LONG 数量 0.01 入场 100000（现价入场）止损 99000 目标 101500 ｜ 为什么不真做：守 #5：震荡里不追多 ｜ 填的账本编号 #5 ｜ 结果：%s 到止损，-1.02R，要是做了净 -10.20 USDT
                     记下它的那一轮（决策 #321）对这个币的结论：看法：4h 看涨 动作：HOLD，守 #5 不追多
                     它开着的那段时间同币同向的真单：[1] %s 开（在本批单子里）、[2] %s 开（还拿着）
-                四格表（做了的是本批单子，按净盈亏；没做的是这一期出了结果的影子单，按 R）：
+                四格表（做了的是本批单子，按净盈亏；没做的是这一期出了结果的影子单，按 R，另给要是做了的净盈亏）：
                 %s
                 按填的账本编号（这一期，和本局累计含这一期）：
                 - #5：这一期 1 张，合计 -1.02R；本局累计 2 张，合计 -0.52R

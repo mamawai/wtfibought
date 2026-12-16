@@ -2,6 +2,7 @@ package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.dto.FuturesAddMarginRequest;
 import com.mawai.wiibcommon.entity.CryptoOrder;
+import com.mawai.wiibcommon.entity.FuturesFundingHolding;
 import com.mawai.wiibcommon.entity.FuturesPosition;
 import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibcommon.entity.UserLedger;
@@ -15,6 +16,7 @@ import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibsim.controller.InternalFuturesTradeController;
 import com.mawai.wiibsim.ledger.LedgerTx;
 import com.mawai.wiibsim.mapper.CryptoOrderMapper;
+import com.mawai.wiibsim.mapper.FuturesFundingHoldingMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.LedgerProbeMapper;
 import com.mawai.wiibsim.mapper.UserLedgerMapper;
@@ -92,9 +94,26 @@ class LedgerProxyRealRunTest {
     @Autowired
     private LedgerTx ledgerTx;
 
+    @Autowired
+    private FuturesFundingHoldingMapper holdingMapper;
+
     private final List<Long> createdUserIds = new ArrayList<>();
     private final List<Long> createdPositionIds = new ArrayList<>();
     private final List<Long> createdOrderIds = new ArrayList<>();
+
+    /** 仓位在结算那一刻的资金费快照（多头），随用户一起清 */
+    private FuturesFundingHolding newHolding(Long posId, Long uid, String qty) {
+        FuturesFundingHolding h = new FuturesFundingHolding();
+        h.setPeriodId(System.nanoTime());
+        h.setHolderType(FuturesFundingHolding.POSITION);
+        h.setHolderId(posId);
+        h.setUserId(uid);
+        h.setSide("LONG");
+        h.setQuantity(new BigDecimal(qty));
+        h.setStatus(FuturesFundingHolding.PENDING);
+        holdingMapper.insert(h);
+        return h;
+    }
 
     private Long newUser(String balance) {
         String tag = "ledger-test-" + System.nanoTime();
@@ -131,6 +150,7 @@ class LedgerProxyRealRunTest {
         createdPositionIds.clear();
         createdOrderIds.forEach(cryptoOrderMapper::deleteById);
         createdOrderIds.clear();
+        createdUserIds.forEach(holdingMapper::deleteByUserId);
         createdUserIds.forEach(ledgerMapper::deleteByUserId);
         createdUserIds.forEach(userMapper::deleteById);
         createdUserIds.clear();
@@ -371,7 +391,7 @@ class LedgerProxyRealRunTest {
      * <p>
      * 余额刻意给 0：支付方三级兜底的第一级 atomicUpdateBalance 必然返 null，才会掉到扣保证金那级。
      * 断言写成"delta == 实际少掉的保证金、balanceAfter == 库里当前保证金"这种相对式；
-     * mark 价取实时缓存（取不到退回开仓价 20000）、数量 0.001、费率 1%，费只有几块钱，
+     * 结算时标记价 20000、快照数量 0.001、费率 1%，费只有几毛钱，
      * 远小于 5000 保证金，稳定走"够扣"那一级（这一级之后不做强平复核）。
      */
     @Test
@@ -381,7 +401,8 @@ class LedgerProxyRealRunTest {
         BigDecimal marginBefore = positionMapper.selectById(posId).getMargin();
 
         // 正费率 + LONG = 本仓应付；生产入口：拿仓位锁，经 ledgerTx 进事务段
-        futuresSettlementService.chargeFundingFeeOne(positionMapper.selectById(posId), new BigDecimal("0.0100"));
+        futuresSettlementService.chargeHolding(newHolding(posId, uid, "0.00100000"), new BigDecimal("0.0100"),
+                new BigDecimal("20000"));
 
         BigDecimal marginAfter = positionMapper.selectById(posId).getMargin();
         assertThat(marginAfter).as("保证金必须真被扣了，否则本用例什么都没验到").isLessThan(marginBefore);
@@ -412,9 +433,10 @@ class LedgerProxyRealRunTest {
         Long uid = newUser("0.00");
         Long posId = newIsolatedPosition(uid, "BTCUSDT", new BigDecimal("0.01"), new BigDecimal("0.00100000"));
 
-        // chargeFundingFeeOne 里的事务段，不含之后的强平复核
+        // chargeHolding 里的事务段，不含之后的强平复核
+        FuturesFundingHolding h = newHolding(posId, uid, "0.00100000");
         var result = ledgerTx.call(LedgerBizType.FUNDING_FEE_PAY, () -> futuresSettlementService
-                .doChargeFundingFeeOne(posId, new BigDecimal("0.0100"), new BigDecimal("20000")));
+                .doChargeHolding(h, new BigDecimal("0.0100"), new BigDecimal("20000")));
 
         assertThat(result.checkLiquidation())
                 .as("checkLiquidation=true 只可能来自'扣光'那一级，false 说明走成了'够扣'、本用例没测到东西")

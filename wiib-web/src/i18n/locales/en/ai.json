@@ -494,8 +494,8 @@
   },
   "shadow": {
     "title": "Shadow orders",
-    "desc": "Trades it seriously considered but did not take, and how they would have gone. Only you see each result; it sees just the totals in its ledger, updated once a day",
-    "emptySub": "Once it records the first one, each order and its result from the candles is listed here",
+    "desc": "Trades it seriously considered but did not take, run by the simulator under the rules of real orders to show how they would have gone. Only you see each result; it sees just the totals in its ledger, updated once a day",
+    "emptySub": "Once it records the first one, each order and how it would have gone is listed here",
     "stat": {
       "settled": "With a result, had all been taken",
       "long": "Of those, long",
@@ -504,8 +504,10 @@
       "void": "No result to compute",
       "cards_one": "{{count}} order",
       "cards_other": "{{count}} orders",
+      "money_one": "{{count}} order · net {{pnl}} had it been taken",
+      "money_other": "{{count}} orders · net {{pnl}} had they been taken",
       "openSub": "waiting for a result or expiry",
-      "voidSub": "limit never filled, or candles missing"
+      "voidSub": "limit never filled, or candles could not be fetched"
     },
     "rHelp": "What R means: 1R is the money this trade would lose if it exited at its stop. +2R made twice that; -1R lost the full stop. R lets large and small trades be compared.",
     "howTitle": "How results are computed",
@@ -550,17 +552,20 @@
     "stop": "Stop",
     "target": "Target",
     "result": "Result",
+    "qty": "qty {{qty}}",
+    "noQty": "early one, no quantity",
+    "pnl": "net {{pnl}} had it been taken",
     "outcome": {
       "TARGET": "target reached",
       "STOP": "stop reached",
-      "EXPIRED": "expired at the close"
+      "EXPIRED": "closed at the market after 24h"
     },
     "status": {
       "OPEN": "no result yet",
       "UNFILLED": "limit never filled",
-      "NO_DATA": "candles missing, no result"
+      "NO_DATA": "candles could not be fetched, no result"
     },
-    "hint": "Results are worked out by code from 5m candles, starting with the candle after the one it was recorded in: without an entry price it enters at the mark price of that moment, with one it is a limit that fills only once price trades through it; the stop reached first closes it at the stop, the target reached first at the target, and a candle that reaches both counts as the stop; if neither is reached within 24 hours it closes at the close of that moment. 1R is the distance from the entry to the stop, and results are after fees on both sides. Limits that never filled, and orders whose 5m candles were still incomplete when they expired, are left out of the totals."
+    "hint": "Each one runs in the simulator like a real order, without touching the account. Without an entry price it fills at the order book when recorded; with one it is a resting limit that fills at the limit only once price trades through it. A stop or target touched closes it at the order book of that moment, the stop first when both are touched together. If neither is touched 24 hours after recording, it closes at the market from the order book. Fees are charged as for a real order, and funding at each settlement while it is held. 1R is the distance from the entry fill to the stop. Limits that never filled are left out of the totals. Early shadow orders recorded without a quantity have R but no money."
   },
   "ruler": {
     "title": "Accuracy",
@@ -900,7 +905,7 @@
       "set_take_profit": "Replaces the whole set of take-profit orders: up to 3 rungs, each a price plus the percent of the position it closes; they may move nearer, farther, or be removed. <0>Every rung must stay on the profit side of the current price</0>; to leave right now it has to close.",
       "write_plan": "Only for a position with no plan on record, market read included; plans are immutable — a new thesis means adding or re-opening.",
       "cancel_order": "Cancel one or more pending limit orders.",
-      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, no order, with an entry, a stop, a target and why it is not taking it for real. Code later works out from 5m candles how it would have gone: stop first, target first, or the close 24 hours after it was recorded. <0>Only one may be open per coin per direction</0>. It cannot see the results itself; they are in the Shadow orders section above.",
+      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, with a quantity, an entry, a stop, a target and why it is not taking it for real. The simulator runs it under the rules of real orders: fills at the order book, closes when the stop or target is touched, closes at the market exactly 24 hours after it was recorded, fees and funding charged. <0>Only one may be open per coin per direction</0>. It cannot see the results itself; they are in the Shadow orders section above.",
       "set_watch": "Watch conditions on one coin: price touches a level, a candle of some period closes above or below it, or a set time arrives. It is woken the moment one is met; at most one upward, one downward and one timed per coin, each fires once. Any coin the platform tracks can be watched, not only the tradable ones. A condition may also carry a standing order: when it fires the platform itself moves a stop, closes part or all of a position, or cancels a pending order — <0>risk-reducing only, never an entry</0>. A condition can also be flagged as the falsification line of its view on that coin; when it fires, the round it wakes first asks it to review the view.",
       "get_account": "Balance / positions / pending orders. Already injected every round; normally only called to re-check after its own orders.",
       "klines": "192 raw OHLCV bars, each with its taker buy volume, last one still forming; it can also ask for just the most recent few. For bar-by-bar pattern checks or its own swing rules.",

@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.config.BinanceProperties;
+import com.mawai.wiibsim.mapper.FuturesPaperOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.SetOperations;
@@ -31,6 +32,7 @@ class TraderSymbolServiceTest {
     @SuppressWarnings("unchecked")
     private final SetOperations<String, String> set = mock(SetOperations.class);
     private final FuturesPositionMapper positionMapper = mock(FuturesPositionMapper.class);
+    private final FuturesPaperOrderMapper paperMapper = mock(FuturesPaperOrderMapper.class);
     private final TraderSymbolService service = service();
 
     private TraderSymbolService service() {
@@ -39,14 +41,15 @@ class TraderSymbolServiceTest {
         BinanceProperties props = new BinanceProperties();
         props.setSymbols(List.of("BTCUSDT"));
         props.setCryptoFuturesSymbols(List.of("HYPEUSDT"));
-        TraderSymbolService s = new TraderSymbolService(redis, positionMapper, props);
+        TraderSymbolService s = new TraderSymbolService(redis, positionMapper, paperMapper, props);
         s.nowMs = () -> T;
         return s;
     }
 
     @Test
-    void 集合是非feed币的仓位加上未过期的登记_变了才写() {
+    void 集合是非feed币的仓位和纸面单加上未过期的登记_变了才写() {
         when(positionMapper.openSymbols()).thenReturn(List.of("BTCUSDT", "HYPEUSDT", "PEPEUSDT"));
+        when(paperMapper.liveSymbols()).thenReturn(List.of("SEIUSDT", "BTCUSDT"));
         when(zset.range(TraderSymbolService.WATCH_KEY, 0, -1)).thenReturn(Set.of("WIFUSDT", "PEPEUSDT"));
         when(set.members(TRADER_SYMBOLS)).thenReturn(Set.of("DOGSUSDT"));
 
@@ -54,11 +57,11 @@ class TraderSymbolServiceTest {
 
         // 先清掉过期的登记，再比当前集合：feed 的 BTC、HYPE 不进，多的加、少的删
         verify(zset).removeRangeByScore(TraderSymbolService.WATCH_KEY, Double.NEGATIVE_INFINITY, (double) T);
-        verify(set).add(TRADER_SYMBOLS, "PEPEUSDT", "WIFUSDT");
+        verify(set).add(TRADER_SYMBOLS, "PEPEUSDT", "SEIUSDT", "WIFUSDT");
         verify(set).remove(TRADER_SYMBOLS, "DOGSUSDT");
 
         // 没变：只读不写
-        when(set.members(TRADER_SYMBOLS)).thenReturn(Set.of("PEPEUSDT", "WIFUSDT"));
+        when(set.members(TRADER_SYMBOLS)).thenReturn(Set.of("PEPEUSDT", "SEIUSDT", "WIFUSDT"));
         service.refresh();
         verify(set, times(2)).members(TRADER_SYMBOLS);
         verifyNoMoreInteractions(set);

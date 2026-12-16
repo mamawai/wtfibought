@@ -26,6 +26,8 @@ import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
 import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
+import com.mawai.wiibcommon.dto.PaperOrderView;
+import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.support.ToolCallbacks;
@@ -67,7 +69,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -106,7 +110,8 @@ class TradeToolsTest {
     private final AtomicBoolean openingAllowed = new AtomicBoolean(true);
     private final AccountGate gate = new AccountGate();
     private final AiTraderShadowMapper shadowMapper = mock(AiTraderShadowMapper.class);
-    private final TraderShadowStore shadowStore = new TraderShadowStore(shadowMapper, mock(KlineHistoryStore.class));
+    private final TraderShadowStore shadowStore = new TraderShadowStore(shadowMapper, mock(KlineHistoryStore.class),
+            simTradeClient, mock(BinanceRestClient.class));
     /** 经验账本里它看得到的条目编号 */
     private final Set<Long> shownLedgerIds = Set.of(184L);
     private final TradeTools tools = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
@@ -908,46 +913,102 @@ class TradeToolsTest {
         verify(simTradeClient).openPosition(eq(99L), any());
     }
 
-    /** 影子单：写不全的、账本编号它看不到的、不可交易的币、同币同向已有一张开着的都拒；通过的记一行、进动作轨迹，不碰账户 */
+    /** sim 回的一张纸面单 */
+    private static PaperOrderView paper(long id, String status, String entry, long createdAt, boolean settled) {
+        return new PaperOrderView(id, "shadow-" + id, "BTCUSDT", "SHORT", new BigDecimal("0.01"), null,
+                new BigDecimal("102000"), new BigDecimal("97000"), status, null, createdAt, createdAt + TraderShadowStore.LIFE_MS,
+                entry == null ? null : new BigDecimal(entry), null, null, null, null, null, BigDecimal.ZERO, settled);
+    }
+
+    /**
+     * 影子单：写不全的、数量对不上步长的、账本编号它看不到的、不可交易的币、同币同向已有一张没结束的都拒；
+     * 通过的先插行再去 sim 建纸面单，入场价换成实际成交价，进动作轨迹，不碰账户
+     */
     @Test
     void openShadowGuardAndRecord() {
         // 现价 100000
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, null, "守规矩不追空", null))
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, null, "守规矩不追空", null))
                 .startsWith("REJECTED").contains("targetPrice");
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, 97000.0, "守规矩不追空", 999L))
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.0105, null, 102000.0, 97000.0, "守规矩不追空", null))
+                .startsWith("REJECTED").contains("0.001");
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守规矩不追空", 999L))
                 .startsWith("REJECTED").contains("999");
-        assertThat(tools.openShadow("ETHUSDT", "SHORT", null, 102000.0, 97000.0, "守规矩不追空", null))
+        assertThat(tools.openShadow("ETHUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守规矩不追空", null))
                 .startsWith("REJECTED").contains("白名单");
         AiTraderShadow open = new AiTraderShadow();
+        open.setId(5L);
         open.setSymbol("BTCUSDT");
         open.setSide("SHORT");
+        open.setQuantity(new BigDecimal("0.01"));
+        open.setPaperOrderId(50L);
         open.setEntryPrice(new BigDecimal("99000"));
         open.setStopPrice(new BigDecimal("101000"));
         open.setTargetPrice(new BigDecimal("96000"));
         open.setPlacedAt(System.currentTimeMillis());
         open.setExpiresAt(open.getPlacedAt() + TraderShadowStore.LIFE_MS);
+        open.setStatus(AiTraderShadow.STATUS_OPEN);
         when(shadowMapper.selectOne(any())).thenReturn(open);
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, 97000.0, "守 #184", 184L))
+        when(shadowMapper.selectById(5L)).thenReturn(open);
+        when(simTradeClient.queryPaperOrders(any())).thenReturn(List.of(paper(50L, "OPEN", "99000", open.getPlacedAt(), false)));
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守 #184", 184L))
                 .startsWith("REJECTED").contains("已有一张影子单开着").contains("入场 99000");
         verify(shadowMapper, never()).insert(any(AiTraderShadow.class));
 
         when(shadowMapper.selectOne(any())).thenReturn(null);
-        String ok = tools.openShadow("BTCUSDT", "SHORT", null, 102000.0, 97000.0, "守 #184", 184L);
+        doAnswer(inv -> {
+            inv.<AiTraderShadow>getArgument(0).setId(7L);
+            return 1;
+        }).when(shadowMapper).insert(any(AiTraderShadow.class));
+        when(simTradeClient.createPaperOrder(any())).thenReturn(paper(55L, "OPEN", "99980", 1_800_000_000_000L, false));
+        String ok = tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守 #184", 184L);
 
         ArgumentCaptor<AiTraderShadow> saved = ArgumentCaptor.forClass(AiTraderShadow.class);
         verify(shadowMapper).insert(saved.capture());
         AiTraderShadow s = saved.getValue();
         assertThat(s.getLimitPrice()).isNull();
-        assertThat(s.getEntryPrice()).isEqualByComparingTo("100000");
+        assertThat(s.getQuantity()).isEqualByComparingTo("0.01");
         assertThat(s.getLedgerRef()).isEqualTo(184L);
         assertThat(s.getWakeTime()).isEqualTo(1785171600000L);
-        assertThat(s.getExpiresAt() - s.getPlacedAt()).isEqualTo(TraderShadowStore.LIFE_MS);
-        assertThat(MAPPER.readTree(ok).path("targetPrice").asDouble()).isEqualTo(97000.0);
+        // 接上纸面单：入场价是实际成交价，记下、到期时刻以 sim 为准
+        assertThat(s.getPaperOrderId()).isEqualTo(55L);
+        assertThat(s.getEntryPrice()).isEqualByComparingTo("99980");
+        assertThat(s.getPlacedAt()).isEqualTo(1_800_000_000_000L);
+        verify(simTradeClient).createPaperOrder(argThat(r -> r.clientKey().equals("shadow-7")
+                && r.quantity().compareTo(new BigDecimal("0.01")) == 0 && r.limitPrice() == null));
+        assertThat(MAPPER.readTree(ok).path("entryPrice").asDouble()).isEqualTo(99980.0);
         assertThat(tools.actions()).last().satisfies(a -> {
             assertThat(a.path("tool").asString()).isEqualTo("open_shadow");
             assertThat(a.path("status").asString()).isEqualTo("ok");
         });
-        verifyNoInteractions(simTradeClient);
+    }
+
+    /**
+     * 建纸面单的三种不顺：按实际成交价止损不够远（没记下，拒因说成交价）、sim 业务拒（删行回拒因）、
+     * sim 没回结果（行留着，回结果未知，别重记）
+     */
+    @Test
+    void openShadowWhenSimRejectsOrDoesNotAnswer() {
+        doAnswer(inv -> {
+            inv.<AiTraderShadow>getArgument(0).setId(7L);
+            return 1;
+        }).when(shadowMapper).insert(any(AiTraderShadow.class));
+
+        // 现价 100000 时止损 100200 够远（来回手续费 2 倍约 160），盘口吃到 100100 就只剩 100
+        PaperOrderView rejected = paper(0L, PaperOrderView.REJECTED, "100100", 0L, false);
+        when(simTradeClient.createPaperOrder(any())).thenReturn(rejected);
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 100200.0, 97000.0, "x", null))
+                .startsWith("REJECTED").contains("100100");
+        verify(shadowMapper).deleteById(7L);
+
+        when(simTradeClient.createPaperOrder(any())).thenThrow(new SimTradeClient.SimBizException(1601, "价格不可用"));
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "x", null)).startsWith("REJECTED");
+        verify(shadowMapper, times(2)).deleteById(7L);
+
+        reset(simTradeClient);
+        when(simTradeClient.createPaperOrder(any())).thenThrow(new ResourceAccessException("timeout"));
+        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "x", null)).startsWith("UNKNOWN:");
+        verify(shadowMapper, times(2)).deleteById(7L);
+        assertThat(tools.actions()).last().satisfies(a -> assertThat(a.path("status").asString()).isEqualTo("unknown"));
     }
 
     /** 盯盘条件：护栏逐条拒（同一路超过一条、kind、周期、已越过的价位、过去的时刻、note 超长、白名单），通过的整组落库并进动作轨迹 */

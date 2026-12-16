@@ -2,8 +2,9 @@ package com.mawai.wiibsim.task;
 
 import com.mawai.wiibsim.config.TradeFilterRegistry;
 import com.mawai.wiibsim.service.CryptoOrderService;
+import com.mawai.wiibsim.service.Alarms;
 import com.mawai.wiibsim.service.CrossLiquidationService;
-import com.mawai.wiibsim.service.FundingRateService;
+import com.mawai.wiibsim.service.FundingSettler;
 import com.mawai.wiibsim.service.FuturesLiquidationService;
 import com.mawai.wiibsim.service.FuturesPositionIndexService;
 import com.mawai.wiibsim.service.FuturesSettlementService;
@@ -41,7 +42,8 @@ public class ScheduledTasks {
     private final FuturesLiquidationService futuresLiquidationService;
     private final PredictionService predictionService;
     private final TraderSymbolService traderSymbolService;
-    private final FundingRateService fundingRateService;
+    private final FundingSettler fundingSettler;
+    private final Alarms alarms;
     private final TradeStreamConsumer tradeStreamConsumer;
     private final FuturesPositionIndexService futuresPositionIndexService;
     private final TradeFilterRegistry tradeFilterRegistry;
@@ -142,25 +144,26 @@ public class ScheduledTasks {
         });
     }
 
-    /** 资金费：每分钟看一遍有仓位的币，到了各自的结算时刻按 Binance 这一期的实际结算费率收 */
+    /** 资金费对表：每分钟按 feed 写的下次结算时刻记期、定闹钟；收在闹钟里，结算时刻准时快照 */
     @Scheduled(fixedRate = 60 * 1000)
-    public void settleFundingFees() {
+    public void reconcileFundingPeriods() {
         executor.execute(() -> {
             try {
-                fundingRateService.settleDue();
+                fundingSettler.reconcile();
             } catch (Exception e) {
-                log.error("资金费结算失败", e);
+                log.error("资金费对表失败", e);
             }
         });
     }
 
-    /** futures每小时：限价单索引、仓位强平/止损/止盈索引对账 */
+    /** futures每小时：限价单索引、仓位强平/止损/止盈索引对账；纸面单索引、闹钟按库重定 */
     @Scheduled(cron = "0 0 * * * *")
     public void futuresHourlyMaintenance() {
         executor.execute(() -> {
             try {
                 futuresSettlementService.reconcileLimitOrderIndex();
                 futuresPositionIndexService.reconcilePositionIndex();
+                alarms.rearmAll();
             } catch (Exception e) {
                 log.error("futures小时维护失败", e);
             }

@@ -105,6 +105,11 @@ public interface FuturesPositionMapper extends BaseMapper<FuturesPosition> {
             "WHERE id = #{positionId} AND status = 'OPEN'")
     int atomicAddFundingFeeTotal(@Param("positionId") Long positionId, @Param("fee") BigDecimal fee);
 
+    /** 已平的仓位补记资金费（结算那一刻还拿着、收的时候已经平了）：不改 updated_at，已平仓位拿它当平仓时刻 */
+    @Update("UPDATE futures_position SET funding_fee_total = funding_fee_total + #{fee} " +
+            "WHERE id = #{positionId} AND status <> 'OPEN'")
+    int addFundingFeeTotalClosed(@Param("positionId") Long positionId, @Param("fee") BigDecimal fee);
+
     /** 原子加仓：更新均价、加数量、加保证金 */
     @Update("UPDATE futures_position SET entry_price = #{newEntryPrice}, quantity = quantity + #{addQty}, " +
             "margin = margin + #{addMargin}, updated_at = NOW() " +

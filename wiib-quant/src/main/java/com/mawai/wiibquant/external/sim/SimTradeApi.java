@@ -8,6 +8,10 @@ import com.mawai.wiibcommon.dto.FuturesOrderProtectionRequest;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.dto.FuturesStopLossRequest;
 import com.mawai.wiibcommon.dto.FuturesTakeProfitRequest;
+import com.mawai.wiibcommon.dto.PaperOrderImport;
+import com.mawai.wiibcommon.dto.PaperOrderQuery;
+import com.mawai.wiibcommon.dto.PaperOrderRequest;
+import com.mawai.wiibcommon.dto.PaperOrderView;
 import com.mawai.wiibcommon.dto.PositionHistoryDTO;
 import com.mawai.wiibcommon.entity.UserLedger;
 import com.mawai.wiibcommon.util.Result;
@@ -93,4 +97,15 @@ public interface SimTradeApi {
 
     @PostExchange("/delete-account")
     Result<Void> deleteAccount(@RequestParam String username);
+
+    /** 纸面单（AI Trader 影子单）：建单，按 clientKey 幂等 */
+    @PostExchange("/paper-orders")
+    Result<PaperOrderView> createPaperOrder(@RequestBody PaperOrderRequest request);
+
+    /** 纸面单：导入一张老影子单接着实时跟，按 clientKey 幂等 */
+    @PostExchange("/paper-orders/import")
+    Result<PaperOrderView> importPaperOrder(@RequestBody PaperOrderImport request);
+
+    @PostExchange("/paper-orders/query")
+    Result<List<PaperOrderView>> queryPaperOrders(@RequestBody PaperOrderQuery query);
 }

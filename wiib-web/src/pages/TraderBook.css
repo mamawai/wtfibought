@@ -96,10 +96,12 @@
   .p-tb .sh .c-when{font-size:13px}
   .p-tb .sh .c-ord b{font-weight:600}
   .p-tb .sh .c-ord .ref{margin-left:8px;font-size:13px}
+  .p-tb .sh .c-ord .qty{margin-left:8px;font-size:13px;color:var(--color-muted-foreground)}
   .p-tb .sh .why{max-width:72ch;margin-top:4px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground);overflow-wrap:anywhere}
   .p-tb .sh .why.clamp{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .p-tb .sh .more{margin-top:2px;font-size:12.5px}
   .p-tb .sh .sub{display:block;margin-top:2px;font-size:12px;color:var(--color-muted-foreground)}
+  .p-tb .sh .pnl{display:block;margin-top:2px;font-size:13px}
   .p-tb .sh .c-r{font-weight:600}
 
   /* ---- 判断准不准：一块回答一个问题。问句当标题、一句话说看什么、数字、怎么看、怎么算的 ---- */

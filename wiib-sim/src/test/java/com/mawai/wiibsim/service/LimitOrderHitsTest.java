@@ -11,6 +11,7 @@ import com.mawai.wiibsim.config.TradeFilterRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.ledger.LedgerTx;
 import com.mawai.wiibsim.mapper.CryptoOrderMapper;
+import com.mawai.wiibsim.mapper.FuturesFundingHoldingMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
@@ -73,7 +74,7 @@ class LimitOrderHitsTest {
             mock(FuturesRiskService.class), mock(CrossMarginService.class), mock(CrossLiquidationService.class),
             mock(FairLockRegistry.class), new LedgerTx(new TransactionTemplate(mock(PlatformTransactionManager.class))),
             mock(TradeEventPublisher.class), new LimitOrderIndex(cacheService), mock(ClosedPositionCleanup.class),
-            Thread::startVirtualThread);
+            mock(FuturesFundingHoldingMapper.class), Thread::startVirtualThread);
 
     /** 开多挂单 50，挂在 createdAt */
     private FuturesOrder openLong(long createdAt) {

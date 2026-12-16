@@ -54,6 +54,7 @@ error:
   futuresLeverageMismatch: 杠杆与该币现有仓位不一致，请先调整杠杆
   futuresMarginModeConflict: 保证金模式与该币现有仓位不一致
   futuresLiquidating: 全仓账户已触及强平线，正在强平，暂时不能平仓
+  paperImportNearFunding: 离资金费结算不到 2 分钟，稍后再导入
   # Prediction错误码 1900+
   predictionRoundLocked: 回合已锁定
   predictionBetNotFound: 下注不存在

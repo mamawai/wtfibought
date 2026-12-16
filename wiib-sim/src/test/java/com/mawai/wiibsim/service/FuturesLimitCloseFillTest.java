@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibsim.config.FuturesLeverageBracketRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.ledger.LedgerTx;
+import com.mawai.wiibsim.mapper.FuturesFundingHoldingMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
@@ -60,7 +61,8 @@ class FuturesLimitCloseFillTest {
                 mock(CrossLiquidationService.class), mock(FairLockRegistry.class),
                 new LedgerTx(new TransactionTemplate(mock(PlatformTransactionManager.class))),
                 mock(TradeEventPublisher.class), limitIndex,
-                new ClosedPositionCleanup(indexService, orderMapper, userMapper, limitIndex), Thread::startVirtualThread);
+                new ClosedPositionCleanup(indexService, orderMapper, userMapper, limitIndex),
+                mock(FuturesFundingHoldingMapper.class), Thread::startVirtualThread);
     }
 
     /** 逐仓多原来 1 个，被止损平掉 0.5，剩 0.5 @100、保证金 5；挂着的平仓单 110 平 1 个 */

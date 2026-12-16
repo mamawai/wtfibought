@@ -531,19 +531,21 @@ tool:
 
   open_shadow: |-
     Record a shadow order: a trade you seriously considered but decided not to take for real. It uses no
-    margin, places no order and does not touch the account.
-    Code later works out from 5m candles how it would have gone: without entryPrice it enters at the current
-    mark price; with one it is a limit that fills only once price trades through it. Whichever of the stop
-    and the target is reached first closes it at that price, and a 5m candle that reaches both counts as the
-    stop; if neither is reached within 24 hours of recording it closes at the close of that moment. A limit
-    that never filled, and one whose 5m candles are incomplete so no result can be computed, do not count.
-    The result is not reported to you on the spot and does not wake you.
+    margin and does not touch the account. The simulator runs it under the same rules as a real order:
+    without entryPrice it fills now at the order book; with one it is a resting limit that fills at the limit
+    only once price trades through it (a limit that would fill at once is rejected, as for a real order).
+    A stop or target touched closes it at the order book of that moment, the stop first when both are
+    touched together; if neither is touched exactly 24 hours after recording, it closes at the market then.
+    Fees are charged as for a real order and funding is charged at each settlement while it is held.
+    A limit that never filled does not count. The result is not reported to you on the spot and does not wake you.
+    quantity is required: the size you would have used for real (step size and minimum notional as for a real order).
     stopLossPrice and targetPrice are required, each on its proper side of the entry (for a long the stop
     below and the target above, the reverse for a short); the stop must be at least twice the round-trip fees
     away from the entry (entry side at the maker rate with entryPrice and the taker rate without, exit side at
-    the taker rate at the stop price), and a closer one is rejected; whyNot is one sentence on why you are not taking
-    it for real; ledgerRef is optional: if this order relates to an entry in your experience ledger, give
-    its number (digits only).
+    the taker rate at the stop price), and a closer one is rejected; without entryPrice this is checked again
+    against the actual fill, and the order is not recorded if the fill leaves the stop too close; whyNot is one
+    sentence on why you are not taking it for real; ledgerRef is optional: if this order relates to an entry in
+    your experience ledger, give its number (digits only).
     Only one shadow order may be open per symbol per direction at a time; no new one can be recorded until it
     has a result or expires, and a recorded one cannot be withdrawn.
     In a round that handles one symbol only, you can record one for that symbol only.

@@ -853,6 +853,8 @@ trader:
     # Shadow orders: one per symbol per direction; a ledger number must be one it can see
     shadowAlreadyOpen: "{{symbol}} {{side}} already has a shadow order open (recorded {{placed}}, entry {{entry}}, stop {{stop}}, target {{target}}); no new one can be recorded until it has a result or expires ({{expires}})"
     shadowLedgerRef: "ledgerRef {{ref}} is not one of the numbers listed in your experience ledger; give only a listed number, or leave it out when none applies"
+    # The simulator did not answer the create request: the row stays and is confirmed on a later sync
+    shadowUnknown: "This shadow order may already be recorded (the simulator did not answer); it will be confirmed automatically. Do not record the same one again"
     # Several rounds can run at once: just before acting the symbol turns out to have changed since this round last looked, so the action is held and the change is shown first (TradeTools.changedSince)
     changed: "This {{tool}} was not executed. {{symbol}} has changed since you last looked{{by}}. What you last saw: {{before}}. Now: {{now}}. If you still want it, submit again against the latest state."
     othersChanged: "This {{tool}} was not executed. Positions on other symbols have changed since you last looked{{by}}. What you last saw: {{before}}. Now: {{now}}. If you still want it, submit again against the latest state."

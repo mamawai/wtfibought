@@ -867,16 +867,18 @@ export interface AgyModel {
 }
 
 /**
- * 影子单：trader 认真考虑过但没真做的单子，不占资金、不下单。
- * 结果由代码按 5m K 线算：先到止损、先到目标，或记下满 24 小时按收盘价出
+ * 影子单：trader 认真考虑过但没真做的单子，不占资金。
+ * 在模拟盘里按真单的规则跑：盘口成交，碰到止损、目标按盘口平，记下满 24 小时按盘口市价平，手续费、资金费照收
  */
 export interface TraderShadow {
   id: number;
   symbol: string;
   side: 'LONG' | 'SHORT';
-  /** 限价入场价；null=按记下那一刻的标记价入场 */
+  /** 它填的数量；早期的老影子单为 null，没有钱 */
+  quantity: number | null;
+  /** 限价入场价；null=按现价入场 */
   limitPrice: number | null;
-  /** 入场参照价：限价，或记下那一刻的标记价 */
+  /** 入场价：成交了是实际成交价，限价还没成交是限价 */
   entryPrice: number;
   stopPrice: number;
   targetPrice: number;
@@ -888,12 +890,14 @@ export interface TraderShadow {
   placedAt: number;
   /** 到期时刻 ms */
   expiresAt: number;
-  /** OPEN=还没出结果，SETTLED=出了结果，UNFILLED=到期时限价一直没成交，NO_DATA=到期时 5m K 线不全、算不出 */
+  /** OPEN=还没出结果，SETTLED=出了结果，UNFILLED=到期时限价一直没成交，NO_DATA=K 线拉不齐、算不出 */
   status: 'OPEN' | 'SETTLED' | 'UNFILLED' | 'NO_DATA';
-  /** TARGET=到目标，STOP=到止损，EXPIRED=到期按收盘价出；没出结果为 null */
+  /** TARGET=到目标，STOP=到止损，EXPIRED=满 24 小时按盘口市价平；没出结果为 null */
   outcome: 'TARGET' | 'STOP' | 'EXPIRED' | null;
   exitPrice: number | null;
-  /** 结果几 R：出入场价差扣掉手续费，除以入场价到止损的距离 */
+  /** 要是做了的净盈亏 USDT（价差扣掉手续费和资金费）；老影子单没数量为 null */
+  pnl: number | null;
+  /** 结果几 R：净盈亏除以 数量 × 入场价到止损的距离 */
   r: number | null;
   /** 出结果的时刻 ms */
   settledAt: number | null;

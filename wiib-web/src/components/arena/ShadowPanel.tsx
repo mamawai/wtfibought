@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Loader2, RefreshCw, X } from 'lucide-react';
 import { Select } from '../ui/select';
-import { cn, fmtDateTime, fmtSigned } from '../../lib/utils';
+import { cn, fmtDateTime, fmtSigned, fmtSignedUsd } from '../../lib/utils';
 import type { TraderExperience, TraderShadow } from '../../types';
 import { px, sideText } from './traderTools';
 
@@ -14,14 +14,17 @@ type StateFilter = 'all' | 'SETTLED' | 'OPEN' | 'VOID';
 /** 「为什么不做」超过这么多字才收成两行、给一个展开 */
 const WHY_FOLD = 64;
 
-/** 几张、赚的几张、亏的几张、合计几 R；只数出了结果的 */
-interface Sum { n: number; win: number; loss: number; r: number }
+/** 几张、赚的几张、亏的几张、合计几 R；有钱的几张、合计净多少（早期没填数量的没有钱）；只数出了结果的 */
+interface Sum { n: number; win: number; loss: number; r: number; priced: number; pnl: number }
 
 function sum(rows: TraderShadow[]): Sum {
   return rows.reduce((acc, s) => {
     const r = s.r ?? 0;
-    return { n: acc.n + 1, win: acc.win + (r > 0 ? 1 : 0), loss: acc.loss + (r < 0 ? 1 : 0), r: acc.r + r };
-  }, { n: 0, win: 0, loss: 0, r: 0 });
+    return {
+      n: acc.n + 1, win: acc.win + (r > 0 ? 1 : 0), loss: acc.loss + (r < 0 ? 1 : 0), r: acc.r + r,
+      priced: acc.priced + (s.pnl != null ? 1 : 0), pnl: acc.pnl + (s.pnl ?? 0),
+    };
+  }, { n: 0, win: 0, loss: 0, r: 0, priced: 0, pnl: 0 });
 }
 
 function stateOf(s: TraderShadow): Exclude<StateFilter, 'all'> {
@@ -36,7 +39,7 @@ function RefLink({ id, known, onEntry }: { id: number; known: boolean; onEntry: 
 }
 
 /**
- * 账本页的「影子单」页签（样式见 TraderBook.css .st / .sh）：它认真考虑过但没真做的单子，和代码按 K 线算出来的结果。
+ * 账本页的「影子单」页签（样式见 TraderBook.css .st / .sh）：它认真考虑过但没真做的单子，和模拟盘按真单规则跑出来的结果。
  * 只给主人看，trader 自己看不到逐张的结果。几格合计 → 按它填的规矩编号合起来的小表 → 筛选 → 逐张列（窄屏一张一张叠着排）。
  * 每张标着是哪一轮记的（点时间去工作台那一轮）、进没进过每日反思
  *
@@ -106,7 +109,9 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
         <div>
           <div className="k">{t('shadow.stat.settled')}</div>
           <div className={cn('v nf', tone(all.r))}>{fmtSigned(all.r)}R</div>
-          <div className="s">{t('shadow.stat.cards', { count: all.n })}</div>
+          <div className="s">
+            {all.priced > 0 ? t('shadow.stat.money', { count: all.n, pnl: fmtSignedUsd(all.pnl) }) : t('shadow.stat.cards', { count: all.n })}
+          </div>
         </div>
         <div>
           <div className="k">{t('shadow.stat.long')}</div>
@@ -219,6 +224,7 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
                 </div>
                 <div className="c-ord">
                   <b>{s.symbol} {sideText(s.side)}</b>
+                  <span className="qty nf">{s.quantity != null ? t('shadow.qty', { qty: px(s.quantity) }) : t('shadow.noQty')}</span>
                   {s.ledgerRef != null && <RefLink id={s.ledgerRef} known={entries.has(s.ledgerRef)} onEntry={onEntry} />}
                   {/* 为什么不真做：它写的原话 */}
                   <p className={cn('why', folded && 'clamp')}>{s.whyNot}</p>
@@ -234,6 +240,9 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
                 <div className="c-res">
                   {s.status === 'SETTLED' ? t(`shadow.outcome.${s.outcome}`) : t(`shadow.status.${s.status}`)}
                   {s.exitPrice != null && <span className="nf"> @ {px(s.exitPrice)}</span>}
+                  {s.pnl != null && (
+                    <span className={cn('pnl nf', tone(s.pnl))}>{t('shadow.pnl', { pnl: fmtSignedUsd(s.pnl) })}</span>
+                  )}
                   {s.status === 'SETTLED' && (
                     <span className="sub">
                       {s.settledAt != null && <span className="nf">{fmtDateTime(s.settledAt)}</span>}

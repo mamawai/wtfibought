@@ -12,7 +12,10 @@ import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
+import java.math.BigDecimal;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -406,6 +409,43 @@ public class BinanceRestClient extends BaseRestClientConfig {
                 .build().toUri();
         log.info("Binance REST fundingRateHistory: {}", uri);
         return getGuarded(uri);
+    }
+
+    /** 一条资金费结算记录：结算时刻（比整点多几毫秒）、这一期的费率、结算时的标记价 */
+    public record FundingRecord(long fundingTime, BigDecimal rate, BigDecimal markPrice) {
+    }
+
+    /**
+     * [fromMs, toMs] 里的资金费结算记录，按时刻排好，最多 1000 条。请求失败、熔断中、回包解析不了返回 null，
+     * 没有记录返回空列表
+     */
+    public List<FundingRecord> fundingRecords(String symbol, long fromMs, long toMs) {
+        String baseUrl = props.getFuturesRestBaseUrl();
+        if (baseUrl == null || baseUrl.isBlank()) return null;
+        URI uri = UriComponentsBuilder
+                .fromUriString(baseUrl + "/fapi/v1/fundingRate")
+                .queryParam("symbol", symbol)
+                .queryParam("startTime", fromMs)
+                .queryParam("endTime", toMs)
+                .queryParam("limit", 1000)
+                .build().toUri();
+        log.info("Binance REST fundingRecords: {}", uri);
+        String json = getGuarded(uri);
+        if (json == null) return null;
+        try {
+            List<FundingRecord> out = new ArrayList<>();
+            for (JsonNode r : MAPPER.readValue(json, ArrayNode.class)) {
+                BigDecimal rate = r.path("fundingRate").asDecimal(null);
+                BigDecimal mark = r.path("markPrice").asDecimal(null);
+                if (rate == null || mark == null) continue;
+                out.add(new FundingRecord(r.path("fundingTime").asLong(0L), rate, mark));
+            }
+            out.sort(Comparator.comparingLong(FundingRecord::fundingTime));
+            return out;
+        } catch (Exception e) {
+            log.warn("解析资金费结算记录失败 symbol={}: {}", symbol, e.toString());
+            return null;
+        }
     }
 
 }

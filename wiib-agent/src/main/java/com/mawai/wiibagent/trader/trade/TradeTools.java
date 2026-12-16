@@ -19,6 +19,7 @@ import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.dao.DuplicateKeyException;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -1165,16 +1166,17 @@ public class TradeTools {
 
     // ==================== 影子单 ====================
 
-    /** 记一张影子单：它考虑过但不真做的单子。不动账户，结果之后由代码按 K 线算 */
+    /** 记一张影子单：它考虑过但不真做的单子。不动账户：在 sim 里按真单规则成交、结束了抄回来 */
     @Tool(name = SHADOW_TOOL)
     public String openShadow(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                              @ToolParam(description = "LONG or SHORT") String side,
-                             @ToolParam(description = "Limit entry price; omit to enter at the current mark price", required = false) Double entryPrice,
+                             @ToolParam(description = "Quantity in coins, sized as you would for a real order") Double quantity,
+                             @ToolParam(description = "Limit entry price; omit to enter at the current price", required = false) Double entryPrice,
                              @ToolParam(description = "Stop-loss price, REQUIRED") Double stopLossPrice,
                              @ToolParam(description = "Target price, REQUIRED") Double targetPrice,
                              @ToolParam(description = "One sentence: why you are not taking this trade for real") String whyNot,
                              @ToolParam(description = "Number of the experience-ledger entry this is about, if any", required = false) Long ledgerRef) {
-        ObjectNode args = MAPPER.createObjectNode().put("symbol", symbol).put("side", side)
+        ObjectNode args = MAPPER.createObjectNode().put("symbol", symbol).put("side", side).put("quantity", quantity)
                 .put("entryPrice", entryPrice).put("stopLossPrice", stopLossPrice).put("targetPrice", targetPrice)
                 .put("whyNot", whyNot).put("ledgerRef", ledgerRef);
         if (roundExpired()) {
@@ -1190,7 +1192,7 @@ public class TradeTools {
         }
         try {
             BigDecimal mark = markPrice.apply(symbol);
-            TraderShadowStore.Spec spec = new TraderShadowStore.Spec(symbol, side, decimal(entryPrice),
+            TraderShadowStore.Spec spec = new TraderShadowStore.Spec(symbol, side, decimal(quantity), decimal(entryPrice),
                     decimal(stopLossPrice), decimal(targetPrice), whyNot, ledgerRef);
             String reject = TraderShadowStore.validate(spec, mark, prompts, ctx.lang());
             if (reject != null) {
@@ -1199,27 +1201,62 @@ public class TradeTools {
             if (ledgerRef != null && !shownLedgerIds.get().contains(ledgerRef)) {
                 return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowLedgerRef", Map.of("ref", ledgerRef)));
             }
-            // 同一个币同一个方向只留一张：查和记排着队做，几轮同时在跑也不会记重
-            return gate.exclusive(() -> placeShadow(spec, mark, args));
+            // 影子单不碰账户，不进账户闸；同一个币同一个方向只留一张由库里的唯一索引兜着
+            return placeShadow(spec, mark, args);
         } catch (Exception e) {
             return fail(SHADOW_TOOL, args, e);
         }
     }
 
-    /** 这个币这个方向没有开着的影子单才记；有就拒，把开着的那张说清楚 */
+    /**
+     * 这个币这个方向没有没结束的影子单才记；有就拒，把那张说清楚。
+     * 记的结果：记下了回入场价（现价入场是实际成交价）和到期时刻；按实际成交价止损不够远的没记下，按成交价说拒因；
+     * 模拟盘没回结果的说可能已记下、别重记
+     */
     private String placeShadow(TraderShadowStore.Spec spec, BigDecimal mark, ObjectNode args) {
         AiTraderShadow open = shadows.openOne(ctx.traderId(), ctx.roundNo(), spec.symbol(), spec.side());
         if (open != null) {
-            return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowAlreadyOpen", Map.of(
-                    "symbol", open.getSymbol(), "side", open.getSide(), "placed", SGT.shortFormat(open.getPlacedAt()),
-                    "entry", plain(open.getEntryPrice()), "stop", plain(open.getStopPrice()),
-                    "target", plain(open.getTargetPrice()), "expires", SGT.shortFormat(open.getExpiresAt()))));
+            return alreadyOpen(open, args);
         }
-        AiTraderShadow s = shadows.place(ctx.traderId(), ctx.roundNo(), ctx.wakeTime(), spec, mark, System.currentTimeMillis());
-        return ok(SHADOW_TOOL, args, MAPPER.createObjectNode()
-                .put("shadowId", s.getId()).put("symbol", s.getSymbol()).put("side", s.getSide())
-                .put("entryPrice", s.getEntryPrice()).put("stopLossPrice", s.getStopPrice()).put("targetPrice", s.getTargetPrice())
-                .put("expiresAt", SGT.format(s.getExpiresAt())));
+        TraderShadowStore.Placed placed;
+        try {
+            placed = shadows.place(ctx.traderId(), ctx.roundNo(), ctx.wakeTime(), spec, mark);
+        } catch (DuplicateKeyException e) {
+            // 同时在跑的另一轮先记上了同一个方向
+            AiTraderShadow other = shadows.openOne(ctx.traderId(), ctx.roundNo(), spec.symbol(), spec.side());
+            return other == null ? fail(SHADOW_TOOL, args, e) : alreadyOpen(other, args);
+        } catch (SimTradeClient.SimBizException e) {
+            return rejected(SHADOW_TOOL, args, simReason(e));
+        }
+        return switch (placed) {
+            case TraderShadowStore.Placed.Ok(AiTraderShadow s) -> ok(SHADOW_TOOL, args, MAPPER.createObjectNode()
+                    .put("shadowId", s.getId()).put("symbol", s.getSymbol()).put("side", s.getSide())
+                    .put("quantity", s.getQuantity()).put("entryPrice", s.getEntryPrice())
+                    .put("stopLossPrice", s.getStopPrice()).put("targetPrice", s.getTargetPrice())
+                    .put("expiresAt", SGT.format(s.getExpiresAt())));
+            case TraderShadowStore.Placed.Rejected(BigDecimal entry) -> {
+                // 按实际成交价把现价入场重查一遍，拒因说的就是那个价
+                TraderShadowStore.Spec atFill = new TraderShadowStore.Spec(spec.symbol(), spec.side(), spec.quantity(), null,
+                        spec.stopPrice(), spec.targetPrice(), spec.whyNot(), spec.ledgerRef());
+                String reason = TraderShadowStore.validate(atFill, entry, prompts, ctx.lang());
+                yield rejected(SHADOW_TOOL, args, reason != null ? reason
+                        : prompts.get(ctx.lang(), "trader.guard.stopLossDirection", Map.of("rule", prompts.get(ctx.lang(),
+                        "LONG".equals(spec.side()) ? "trader.guard.stopLossRuleLong" : "trader.guard.stopLossRuleShort"),
+                        "entry", plain(entry))));
+            }
+            case TraderShadowStore.Placed.Unknown(AiTraderShadow s) -> {
+                String msg = prompts.get(ctx.lang(), "trader.reject.shadowUnknown");
+                record(action(SHADOW_TOOL, args).put("status", UNKNOWN).put("error", msg).put("shadowId", s.getId()));
+                yield replyPrefix(UNKNOWN) + msg;
+            }
+        };
+    }
+
+    private String alreadyOpen(AiTraderShadow open, ObjectNode args) {
+        return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowAlreadyOpen", Map.of(
+                "symbol", open.getSymbol(), "side", open.getSide(), "placed", SGT.shortFormat(open.getPlacedAt()),
+                "entry", plain(open.getEntryPrice()), "stop", plain(open.getStopPrice()),
+                "target", plain(open.getTargetPrice()), "expires", SGT.shortFormat(open.getExpiresAt()))));
     }
 
     private static String plain(BigDecimal v) {

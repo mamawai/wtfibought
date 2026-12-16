@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.config.BinanceProperties;
+import com.mawai.wiibsim.mapper.FuturesPaperOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,8 +20,8 @@ import static com.mawai.wiibcommon.market.MarketStreamChannels.TRADER_SYMBOLS;
 
 /**
  * 交易员集合：feed 按它另开两条连接订行情（markPrice、miniTicker）。
- * = 非 feed 币的 OPEN 仓位所在的币 ∪ 交易员登记的、今天要下单的币（登记 2 小时后过期）。
- * 每分钟按库里的仓位和登记重算一次，变了才写 Redis set；登记那一刻也算一次，feed 10 秒内就能订上。
+ * = 非 feed 币的 OPEN 仓位所在的币 ∪ 还在跑的纸面单所在的币 ∪ 交易员登记的、今天要下单的币（登记 2 小时后过期）。
+ * 每分钟按库里的仓位和登记重算一次，变了才写 Redis set；登记那一刻、建纸面单那一刻也算一次，feed 10 秒内就能订上。
  */
 @Slf4j
 @Service
@@ -33,6 +34,7 @@ public class TraderSymbolService {
 
     private final StringRedisTemplate redis;
     private final FuturesPositionMapper positionMapper;
+    private final FuturesPaperOrderMapper paperOrderMapper;
     private final BinanceProperties binanceProperties;
 
     /** 墙钟注入点 */
@@ -58,6 +60,7 @@ public class TraderSymbolService {
         redis.opsForZSet().removeRangeByScore(WATCH_KEY, Double.NEGATIVE_INFINITY, nowMs.getAsLong());
         SortedSet<String> wanted = new TreeSet<>(redis.opsForZSet().range(WATCH_KEY, 0, -1));
         wanted.addAll(positionMapper.openSymbols());
+        wanted.addAll(paperOrderMapper.liveSymbols());
         // feed 配置里的币它本来就订着
         wanted.removeAll(binanceProperties.getAllFuturesSymbols());
         Set<String> current = redis.opsForSet().members(TRADER_SYMBOLS);

@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.mawai.wiibcommon.entity.FuturesFundingHolding;
 import com.mawai.wiibcommon.entity.FuturesOrder;
 import com.mawai.wiibcommon.entity.FuturesPosition;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
@@ -13,6 +14,7 @@ import com.mawai.wiibsim.config.FuturesLeverageBracketRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.ledger.LedgerCtx;
 import com.mawai.wiibsim.ledger.LedgerTx;
+import com.mawai.wiibsim.mapper.FuturesFundingHoldingMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
@@ -59,10 +61,13 @@ public class FuturesSettlementService {
     private final TradeEventPublisher eventPublisher;
     private final LimitOrderIndex limitIndex;
     private final ClosedPositionCleanup closedPositionCleanup;
+    /** 资金费快照：收之前先认领 */
+    private final FuturesFundingHoldingMapper holdingMapper;
     /** 补处理孤儿单交给它，关停时等它清零 */
     private final Executor executor;
 
-    record FundingFeeChargeResult(boolean success, boolean checkLiquidation) {}
+    /** amount：实际扣到（正）或收到（负）的数 */
+    record FundingFeeChargeResult(boolean success, boolean checkLiquidation, BigDecimal amount) {}
 
     /** 冷启动上任时重建索引；交接上任不做，旧实例一直维护着 */
     @EventListener
@@ -482,74 +487,84 @@ public class FuturesSettlementService {
 
     // ==================== 资金费率扣除 ====================
 
-    /** 一个币某个结算时刻的资金费：给这些仓位按 rate 逐个收，单仓失败不影响别的 */
-    public void chargeFundingFee(String symbol, long fundingTime, BigDecimal rate, List<FuturesPosition> positions) {
-        int failCount = 0;
-        for (FuturesPosition pos : positions) {
-            try {
-                if (!chargeFundingFeeOne(pos, rate)) failCount++;
-            } catch (Exception e) {
-                log.error("futures扣除资金费率失败 posId={}", pos.getId(), e);
-                failCount++;
-            }
-        }
-        log.info("资金费结算完成 symbol={} 结算时刻={} 费率={} 成功{} 失败{}",
-                symbol, fundingTime, rate, positions.size() - failCount, failCount);
-    }
-
-    boolean chargeFundingFeeOne(FuturesPosition pos, BigDecimal rate) {
-        // 名义额按结算时刻的 mark 价算（对齐 Binance），等锁期间价格变了也不换；mark 取不到传 null，退回开仓价
-        BigDecimal markPrice = markPriceOrNull(pos.getSymbol());
-
-        Lock lock = lockRegistry.tryLockAsSystem(posKey(pos.getId()));
+    /**
+     * 按资金费快照收一个真单仓位的这一期：金额 = 结算时标记价 × 快照数量 × 费率（到分），费率为正多付空收。
+     * 拿不到仓位锁返回 false，调用方过一会儿再来；收过的（快照已认领）、仓位或用户没了的都算处理完
+     */
+    public boolean chargeHolding(FuturesFundingHolding h, BigDecimal rate, BigDecimal markPrice) {
+        Lock lock = lockRegistry.tryLockAsSystem(posKey(h.getHolderId()));
         if (lock == null) {
-            log.warn("futures资金费获锁超时，本期未收 posId={}", pos.getId());
+            log.warn("futures资金费获锁超时，稍后再收 posId={}", h.getHolderId());
             return false;
         }
-
         FundingFeeChargeResult result;
         try {
-            result = ledgerTx.call(FUNDING_FEE_PAY, () -> doChargeFundingFeeOne(pos.getId(), rate, markPrice));
+            result = ledgerTx.call(FUNDING_FEE_PAY, () -> doChargeHolding(h, rate, markPrice));
         } finally {
             lock.unlock();
         }
-
         if (result.checkLiquidation()) {
-            if (pos.isCross()) {
-                crossLiquidationService.checkUser(pos.getUserId());
-            } else {
-                FuturesPosition latest = positionMapper.selectById(pos.getId());
-                if (latest != null && "OPEN".equals(latest.getStatus())) {
-                    BigDecimal price = markPriceOrNull(latest.getSymbol());
-                    if (price == null) {
-                        log.warn("futures资金费扣光保证金后取不到mark价，本次跳过强平复核 posId={}", latest.getId());
-                    } else {
-                        riskService.checkAndLiquidate(latest.getId(), price);
-                    }
+            FuturesPosition latest = positionMapper.selectById(h.getHolderId());
+            if (latest == null) return true;
+            if (latest.isCross()) {
+                crossLiquidationService.checkUser(latest.getUserId());
+            } else if ("OPEN".equals(latest.getStatus())) {
+                BigDecimal price = markPriceOrNull(latest.getSymbol());
+                if (price == null) {
+                    log.warn("futures资金费扣光保证金后取不到mark价，本次跳过强平复核 posId={}", latest.getId());
+                } else {
+                    riskService.checkAndLiquidate(latest.getId(), price);
                 }
             }
         }
-        return result.success();
+        return true;
     }
 
     /**
-     * 调用方压的 FUNDING_FEE_PAY 在这里只干两件事：让本方法内的流水挂得上 symbol，以及给将来新增的资金分支一个兜底。
-     * 收/付两笔各自 mark 精确类型，所以这个默认值实际不会被用到。
-     * <p>
-     * 调用方拿着仓位锁；markPrice 是结算时刻的 mark 价，null 退回开仓价。
+     * 调用方拿着仓位锁、压着 FUNDING_FEE_PAY 的记账事务。第一句先认领快照：认领不到说明收过了，直接返回；
+     * 后面动钱出错整个回滚，快照也回到没收
      */
-    FundingFeeChargeResult doChargeFundingFeeOne(Long positionId, BigDecimal rate, BigDecimal markPrice) {
-        FuturesPosition pos = positionMapper.selectById(positionId);
-        if (pos == null || !"OPEN".equals(pos.getStatus())) {
-            return new FundingFeeChargeResult(false, false);
+    FundingFeeChargeResult doChargeHolding(FuturesFundingHolding h, BigDecimal rate, BigDecimal markPrice) {
+        if (holdingMapper.casCharged(h.getId()) == 0) return new FundingFeeChargeResult(true, false, BigDecimal.ZERO);
+        FuturesPosition pos = positionMapper.selectById(h.getHolderId());
+        if (pos == null) {
+            holdingMapper.setAmount(h.getId(), BigDecimal.ZERO);
+            return new FundingFeeChargeResult(true, false, BigDecimal.ZERO);
         }
         LedgerCtx.symbol(pos.getSymbol());
-
-        BigDecimal notionalPrice = markPrice != null ? markPrice : pos.getEntryPrice();
-        BigDecimal notional = notionalPrice.multiply(pos.getQuantity());
         // 真实转移机制：正=本仓应付，负=本仓应收（费率>0 多付空收，费率<0 反向）
-        BigDecimal transfer = fundingTransfer(pos.getSide(), notional, rate);
-        if (transfer.signum() == 0) return new FundingFeeChargeResult(true, false);
+        BigDecimal transfer = fundingTransfer(h.getSide(), markPrice.multiply(h.getQuantity()), rate);
+        FundingFeeChargeResult result = "OPEN".equals(pos.getStatus())
+                ? chargeOpen(pos, transfer) : chargeClosed(pos, transfer);
+        holdingMapper.setAmount(h.getId(), result.amount());
+        return result;
+    }
+
+    /**
+     * 快照之后已经平掉（含强平）的仓位：收的进余额；付的从余额扣，扣到零为止，差的不收。
+     * funding_fee_total 记实际扣到的数，不动 updated_at（已平仓位拿它当平仓时刻）。全仓用户刷新索引、之后做账户级复核
+     */
+    private FundingFeeChargeResult chargeClosed(FuturesPosition pos, BigDecimal transfer) {
+        User user = userMapper.selectByIdForUpdate(pos.getUserId());
+        if (user == null || transfer.signum() == 0) return new FundingFeeChargeResult(true, false, BigDecimal.ZERO);
+        BigDecimal amount = transfer.signum() < 0 ? transfer : transfer.min(user.getBalance().max(BigDecimal.ZERO));
+        if (amount.signum() == 0) return new FundingFeeChargeResult(true, false, BigDecimal.ZERO);
+        if (pos.isCross()) {
+            crossMarginService.settle(pos.getUserId(), amount.negate(),
+                    amount.signum() > 0 ? FUNDING_FEE_PAY : FUNDING_FEE_RECV, "POSITION", pos.getId());
+        } else {
+            LedgerCtx.mark(amount.signum() > 0 ? FUNDING_FEE_PAY : FUNDING_FEE_RECV, "POSITION", pos.getId());
+            userMapper.atomicSettleBalance(pos.getUserId(), amount.negate());
+        }
+        if (positionMapper.addFundingFeeTotalClosed(pos.getId(), amount) == 0) {
+            throw new BizException(ErrorCode.CONCURRENT_UPDATE_FAILED);
+        }
+        return new FundingFeeChargeResult(true, pos.isCross() && amount.signum() > 0, amount);
+    }
+
+    /** 还开着的仓位，金额已经按快照算好；收付和兜底同原来那套 */
+    private FundingFeeChargeResult chargeOpen(FuturesPosition pos, BigDecimal transfer) {
+        if (transfer.signum() == 0) return new FundingFeeChargeResult(true, false, BigDecimal.ZERO);
 
         if (pos.isCross()) {
             // 全仓：资金费直接对余额结算（可为负，没有"扣保证金"兜底——保证金只是占用数字）；应付方结算后账户级复核
@@ -557,7 +572,7 @@ public class FuturesSettlementService {
                     transfer.signum() > 0 ? FUNDING_FEE_PAY : FUNDING_FEE_RECV, "POSITION", pos.getId());
             int added = positionMapper.atomicAddFundingFeeTotal(pos.getId(), transfer);
             if (added == 0) throw new BizException(ErrorCode.CONCURRENT_UPDATE_FAILED);
-            return new FundingFeeChargeResult(true, transfer.signum() > 0);
+            return new FundingFeeChargeResult(true, transfer.signum() > 0, transfer);
         }
 
         if (transfer.signum() < 0) {
@@ -566,7 +581,7 @@ public class FuturesSettlementService {
             userMapper.atomicUpdateBalance(pos.getUserId(), transfer.negate());
             int added = positionMapper.atomicAddFundingFeeTotal(pos.getId(), transfer);
             if (added == 0) throw new BizException(ErrorCode.CONCURRENT_UPDATE_FAILED);
-            return new FundingFeeChargeResult(true, false);
+            return new FundingFeeChargeResult(true, false, transfer);
         }
 
         // 支付方三级兜底：余额 → 保证金 → 保证金扣光并触发强平复核
@@ -578,7 +593,7 @@ public class FuturesSettlementService {
         if (afterPay != null) {
             int added = positionMapper.atomicAddFundingFeeTotal(pos.getId(), fee);
             if (added == 0) throw new BizException(ErrorCode.CONCURRENT_UPDATE_FAILED);
-            return new FundingFeeChargeResult(true, false);
+            return new FundingFeeChargeResult(true, false, fee);
         }
 
         // 后两级扣的是仓位保证金，不穿过 user 表。那条 SQL 的参数里只有 positionId，
@@ -591,7 +606,7 @@ public class FuturesSettlementService {
             BigDecimal liqPrice = positionIndexService.calcStaticLiqPrice(pos.getSymbol(), pos.getSide(), pos.getEntryPrice(),
                     marginAfter, pos.getQuantity());
             positionIndexService.updateLiquidationPrice(pos.getId(), pos.getSymbol(), pos.getSide(), liqPrice);
-            return new FundingFeeChargeResult(true, false);
+            return new FundingFeeChargeResult(true, false, fee);
         }
 
         // 扣光那条连金额参数都没有（SET margin = 0），扣的就是当前全部保证金，同样由调用点带进来。
@@ -600,7 +615,7 @@ public class FuturesSettlementService {
         // 读不到（仓位已关/已删）说明没什么可扣，直接返回——紧跟的 UPDATE 本来也一行不改
         BigDecimal deducted = positionMapper.selectMarginForUpdate(pos.getId());
         if (deducted == null) {
-            return new FundingFeeChargeResult(false, false);
+            return new FundingFeeChargeResult(false, false, BigDecimal.ZERO);
         }
         LedgerCtx.markPositionFee(pos.getUserId(), pos.getId(), deducted);
         marginAfter = positionMapper.atomicDeductFundingFeePartial(pos.getId());
@@ -612,9 +627,9 @@ public class FuturesSettlementService {
                         updated.getMargin(), updated.getQuantity());
                 positionIndexService.updateLiquidationPrice(updated.getId(), updated.getSymbol(), updated.getSide(), liqPrice);
             }
-            return new FundingFeeChargeResult(true, true);
+            return new FundingFeeChargeResult(true, true, deducted);
         }
-        return new FundingFeeChargeResult(false, false);
+        return new FundingFeeChargeResult(false, false, BigDecimal.ZERO);
     }
 
     // ==================== ZSet索引重建/对账 ====================

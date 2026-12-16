@@ -10,6 +10,7 @@ import com.mawai.wiibsim.config.TradeFilterRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.ledger.LedgerTx;
 import com.mawai.wiibsim.mapper.CryptoOrderMapper;
+import com.mawai.wiibsim.mapper.FuturesFundingHoldingMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
@@ -141,7 +142,7 @@ class LimitOrderIndexOrderingTest {
                 mock(FairLockRegistry.class),
                 new LedgerTx(new TransactionTemplate(mock(PlatformTransactionManager.class))),
                 mock(TradeEventPublisher.class), new LimitOrderIndex(cacheService), mock(ClosedPositionCleanup.class),
-                Thread::startVirtualThread);
+                mock(FuturesFundingHoldingMapper.class), Thread::startVirtualThread);
     }
 
     /** 事务里挂限价索引：提交之后才真的挂上 */

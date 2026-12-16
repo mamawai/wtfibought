@@ -716,6 +716,8 @@ trader:
     # 影子单：同一个币同一个方向只留一张；填的账本编号得是它看得到的
     shadowAlreadyOpen: "{{symbol}} {{side}} 已有一张影子单开着（{{placed}} 记的，入场 {{entry}}，止损 {{stop}}，目标 {{target}}），出结果或到期（{{expires}}）之前不能再记"
     shadowLedgerRef: "ledgerRef 填的 {{ref}} 不是你的经验账本里列出来的编号；只能填列出来的，没有相关的就不填"
+    # 模拟盘没回建单结果：行留着，之后同步时确认
+    shadowUnknown: 这张影子单可能已经记下了（模拟盘没回结果），之后会自动确认；别再记同一张
     # 几轮同时在跑：动手前发现这个币在它上次查看之后变了，这次不执行，先把变化告诉它（TradeTools.changedSince）
     changed: "这次 {{tool}} 没有执行。{{symbol}} 在你上次查看之后变了{{by}}。你上次看到的：{{before}}。现在：{{now}}。仍要做，就按最新状态重新提交。"
     othersChanged: "这次 {{tool}} 没有执行。别的币的仓位在你上次查看之后变了{{by}}。你上次看到的：{{before}}。现在：{{now}}。仍要做，就按最新状态重新提交。"

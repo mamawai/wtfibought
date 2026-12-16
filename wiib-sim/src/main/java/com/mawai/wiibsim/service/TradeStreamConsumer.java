@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +76,10 @@ public class TradeStreamConsumer implements Intake {
     private final FuturesLiquidationService liquidationService;
     private final CryptoOrderService cryptoOrderService;
     private final TraderSymbolService traderSymbolService;
+    /** 纸面单和真单同一个入口触发 */
+    private final PaperOrderService paperOrderService;
+    /** 每个币处理到哪一刻了：纸面单满 24 小时先等它追上 */
+    private final TradeWatermark watermark;
     /** 读线程和每一批的处理都交给它，关停时等它清零 */
     private final Executor executor;
 
@@ -103,6 +108,7 @@ public class TradeStreamConsumer implements Intake {
         props.getAllFuturesSymbols().forEach(s -> all.add(futuresTradesKey(s)));
         props.getAllSpotSymbols().forEach(s -> all.add(spotTradesKey(s)));
         keys = all;
+        watermark.streams(props.getAllFuturesSymbols());
         boolean resume = lastAliveMs > 0 && System.currentTimeMillis() - lastAliveMs <= MAX_GAP_MS;
         groupFrom = resume ? ReadOffset.from(lastAliveMs + "-0") : ReadOffset.latest();
         running = true;
@@ -206,8 +212,10 @@ public class TradeStreamConsumer implements Intake {
         while (running) {
             List<String> idle = keys.stream().filter(k -> !busy.contains(k)).toList();
             List<MapRecord<String, Object, Object>> records;
+            long readAt = System.currentTimeMillis();
             try {
                 records = idle.isEmpty() ? List.of() : read(idle, ReadOffset.lastConsumed());
+                markDrained(idle, records, readAt);
             } catch (Exception e) {
                 if (!running) return;
                 log.warn("[TradeStream] 读成交失败，{}ms 后重试: {}", RETRY_MS, e.toString());
@@ -233,6 +241,15 @@ public class TradeStreamConsumer implements Intake {
         }
     }
 
+    /** 这次读之前到的都读到了：读的这些币里这次没读到东西的，记下读之前那一刻 */
+    private void markDrained(List<String> read, List<MapRecord<String, Object, Object>> records, long readAt) {
+        Set<String> got = new HashSet<>();
+        records.forEach(r -> got.add(r.getStream()));
+        for (String key : read) {
+            if (key.startsWith(FUTURES_TRADES_PREFIX) && !got.contains(key)) watermark.drained(symbolOf(key), readAt);
+        }
+    }
+
     /** 一批成交：找命中、执行完再 ACK。执行失败的项自己放回索引，下一笔穿过再来；整批出错也 ACK，不卡住后面的成交 */
     private void processAndAck(String key, List<MapRecord<String, Object, Object>> batch) {
         try {
@@ -240,7 +257,11 @@ public class TradeStreamConsumer implements Intake {
             List<PriceTick> ticks = batch.stream()
                     .filter(r -> !r.getValue().isEmpty())
                     .map(r -> PriceTick.of(TradeRecord.of(r.getValue()))).toList();
-            if (!ticks.isEmpty()) TradeHit.runByUser(hits(key.startsWith(FUTURES_TRADES_PREFIX), symbolOf(key), ticks));
+            boolean futures = key.startsWith(FUTURES_TRADES_PREFIX);
+            if (!ticks.isEmpty()) {
+                TradeHit.runByUser(hits(futures, symbolOf(key), ticks));
+                if (futures) watermark.processed(symbolOf(key), ticks.stream().mapToLong(PriceTick::at).max().getAsLong());
+            }
         } catch (Exception e) {
             log.error("[TradeStream] 处理成交失败 key={} 条数={}", key, batch.size(), e);
         }
@@ -302,6 +323,12 @@ public class TradeStreamConsumer implements Intake {
             hits.addAll(settlementService.limitHits(symbol, ticks));
         } catch (Exception e) {
             log.error("[TradeStream] 判限价单失败 symbol={}", symbol, e);
+        }
+        // 纸面单出错不连累真单（索引只查不摘，下一笔还能捞到）
+        try {
+            hits.addAll(paperOrderService.hits(symbol, ticks));
+        } catch (Exception e) {
+            log.error("[TradeStream] 判纸面单失败 symbol={}", symbol, e);
         }
         return hits;
     }

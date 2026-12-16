@@ -56,9 +56,11 @@ class TradeStreamConsumerTest {
     private final FuturesLiquidationService liquidation = mock(FuturesLiquidationService.class);
     private final CryptoOrderService crypto = mock(CryptoOrderService.class);
     private final TraderSymbolService traderSymbols = mock(TraderSymbolService.class);
+    private final PaperOrderService paper = mock(PaperOrderService.class);
+    private final TradeWatermark watermark = new TradeWatermark();
     private final TrackedExecutor executor = new TrackedExecutor("background");
     private final TradeStreamConsumer consumer = new TradeStreamConsumer(redis, props, rest, cache,
-            settlement, liquidation, crypto, traderSymbols, executor);
+            settlement, liquidation, crypto, traderSymbols, paper, watermark, executor);
 
     @BeforeEach
     void setUp() {
@@ -68,6 +70,7 @@ class TradeStreamConsumerTest {
         when(settlement.limitHits(anyString(), anyList())).thenReturn(List.of());
         when(liquidation.stopHits(anyString(), anyList())).thenReturn(List.of());
         when(crypto.limitHits(anyString(), anyList())).thenReturn(List.of());
+        when(paper.hits(anyString(), anyList())).thenReturn(List.of());
     }
 
     @AfterEach

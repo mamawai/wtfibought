@@ -9,6 +9,7 @@ import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibsim.config.FuturesLeverageBracketRegistry;
 import com.mawai.wiibsim.config.TradingConfig;
 import com.mawai.wiibsim.ledger.LedgerTx;
+import com.mawai.wiibsim.mapper.FuturesFundingHoldingMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
@@ -91,7 +92,7 @@ class FuturesLimitOpenFillTest {
                 mock(CrossLiquidationService.class), mock(FairLockRegistry.class),
                 new LedgerTx(new TransactionTemplate(mock(PlatformTransactionManager.class))), eventPublisher,
                 limitIndex, new ClosedPositionCleanup(positionIndexService, orderMapper, userMapper, limitIndex),
-                Thread::startVirtualThread);
+                mock(FuturesFundingHoldingMapper.class), Thread::startVirtualThread);
     }
 
     private static FuturesPosition pos(long id, String side, String mode, int leverage,
