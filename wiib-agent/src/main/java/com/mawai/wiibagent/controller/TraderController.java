@@ -277,18 +277,18 @@ public class TraderController {
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
-    // ========== 经验提醒（主人看、删） ==========
+    // ========== 经验提醒（主人看、删；公开详情里也带一份在用的） ==========
 
-    /** 主人页一条行情经验或没做的单子：regime 是 DOWN / UP / RANGE */
+    /** 一条行情经验或没做的单子：regime 是 DOWN / UP / RANGE */
     public record ReminderView(long id, String regime, String text, LocalDateTime updatedAt) {
     }
 
-    /** 主人页一条毛病：status 是 ACTIVE（在提醒）或 EXPIRED（过期，trader 不再看到）；spans 是代码记的哪几天出现、哪几天正常 */
+    /** 一条毛病：status 是 ACTIVE（在提醒）或 EXPIRED（过期，trader 不再看到，只有主人页有）；spans 是代码记的哪几天出现、哪几天正常 */
     public record MistakeView(long id, String title, String text, String latestCase, String status,
                               List<TraderReminders.Span> spans, LocalDateTime updatedAt) {
     }
 
-    /** 主人页的经验提醒：market 是真做过的单子来的行情经验，mistakes 是自己的毛病（含过期的），untaken 是影子单来的没做的单子 */
+    /** 经验提醒三类：market 是真做过的单子来的行情经验，mistakes 是自己的毛病（主人页含过期的），untaken 是影子单来的没做的单子 */
     public record RemindersView(List<ReminderView> market, List<MistakeView> mistakes, List<ReminderView> untaken) {
     }
 
@@ -299,13 +299,17 @@ public class TraderController {
         if (t == null) {
             return Result.fail(messages.get("trader.notFound"));
         }
-        List<AiTraderReminder> all = reminders.list(t.getId(), t.getRoundNo());
-        return Result.ok(new RemindersView(
+        return Result.ok(remindersView(reminders.list(t.getId(), t.getRoundNo())));
+    }
+
+    /** 一批经验提醒按三类分好 */
+    private static RemindersView remindersView(List<AiTraderReminder> all) {
+        return new RemindersView(
                 marketViews(all, AiTraderReminder.KIND_MARKET),
                 all.stream().filter(r -> AiTraderReminder.KIND_MISTAKE.equals(r.getKind()))
                         .map(r -> new MistakeView(r.getId(), r.getTitle(), r.getText(), r.getLatestCase(), r.getStatus(),
                                 TraderReminders.spans(r), r.getUpdatedAt())).toList(),
-                marketViews(all, AiTraderReminder.KIND_UNTAKEN)));
+                marketViews(all, AiTraderReminder.KIND_UNTAKEN));
     }
 
     /** kind 是 MARKET（行情经验）或 UNTAKEN（没做的单子） */
@@ -315,7 +319,7 @@ public class TraderController {
     }
 
     @DeleteMapping("/{id}/reminder/{rid}")
-    @Operation(summary = "主人删一条经验提醒（之后哪里都不再出现），删完重写公开页的全文")
+    @Operation(summary = "主人删一条经验提醒（之后哪里都不再出现），删完重写全文")
     public Result<Void> deleteReminder(@CurrentUserId long userId, @PathVariable long id, @PathVariable long rid) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -409,8 +413,8 @@ public class TraderController {
     }
 
     /**
-     * 详情视图：公开视图 + 实时持仓/挂单 + 本局存活计划 + 经验提醒全文。
-     * memory=经验提醒全文（不分行情全列，trader 每轮只看按它判断的行情挑过的那部分），没有=null；
+     * 详情视图：公开视图 + 实时持仓/挂单 + 本局存活计划 + 经验提醒。
+     * reminders=本局在用的经验提醒，按三类分好（不分行情全列，trader 每轮只看按它判断的行情挑过的那部分）；过期的毛病不在里面；
      * lastReviewAt 是本局最近一次整理记忆的时刻（ms），没有=null。
      * 公开口径与时间线一致：REVIEW 行本就带 memoryAfter 快照。
      * nextWakeAt=下次例行唤醒时刻，不在运行中为 null；watches=本局还在盯的条件（参数本就在时间线的 set_watch 动作里公开）。
@@ -419,7 +423,7 @@ public class TraderController {
                                    List<FuturesPositionDTO> positions,
                                    List<FuturesOrderResponse> pendingOrders,
                                    List<AiTraderPlan> plans,
-                                   String memory, Long lastReviewAt,
+                                   RemindersView reminders, Long lastReviewAt,
                                    Long nextWakeAt, List<AiTraderWatch> watches) {
     }
 
@@ -444,8 +448,10 @@ public class TraderController {
             log.warn("[Trader] 详情持仓查询失败 traderId={} msg={}", id, e.getMessage());
         }
         Long nextWakeAt = AiTrader.STATUS_RUNNING.equals(t.getStatus()) ? scheduler.nextRoutineWakeAt(t) : null;
+        List<AiTraderReminder> active = reminders.list(t.getId(), t.getRoundNo()).stream()
+                .filter(r -> AiTraderReminder.STATUS_ACTIVE.equals(r.getStatus())).toList();
         return Result.ok(new TraderDetailView(publicView(t, viewer, modelName(t)), positions, pending,
-                plans, t.getMemory(), traderService.latestReviewTime(t),
+                plans, remindersView(active), traderService.latestReviewTime(t),
                 nextWakeAt, watchStore.armed(id, t.getRoundNo())));
     }
 

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS ai_trader_reminder (
     updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_atr_trader_round ON ai_trader_reminder (trader_id, round_no, status);
-COMMENT ON TABLE ai_trader_reminder IS 'AI Trader 的经验提醒：整理记忆时写，一条一行；trader 每轮先判断各币的行情，只看对应行情的行情经验，毛病每轮都看。渲染全文写回 ai_trader.memory 给公开页和对话看';
+COMMENT ON TABLE ai_trader_reminder IS 'AI Trader 的经验提醒：整理记忆时写，一条一行；trader 每轮先判断各币的行情，只看对应行情的行情经验，毛病每轮都看。渲染全文写回 ai_trader.memory 给对话看';
 COMMENT ON COLUMN ai_trader_reminder.kind IS 'MARKET=行情经验（真做过的单子来的） / UNTAKEN=没做的单子（影子单来的，分量低） / MISTAKE=自己的毛病';
 COMMENT ON COLUMN ai_trader_reminder.regime IS '只有 MARKET、UNTAKEN：哪种行情下用，DOWN下跌/UP上涨/RANGE震荡';
 COMMENT ON COLUMN ai_trader_reminder.title IS '只有 MISTAKE：这类毛病叫什么';
@@ -32,7 +32,7 @@ COMMENT ON COLUMN ai_trader_reminder.updated_review_id IS '最近一次改动它
 -- ai_trader.memory 存经验提醒的渲染全文，从空开始。
 -- 迁移跑完到旧实例退出这段时间，旧版本还可能把旧账本文字写回这一列；新版本每天 08:00 给每个交易员对一遍全文，到时会盖掉
 UPDATE ai_trader SET memory = NULL;
-COMMENT ON COLUMN ai_trader.memory IS '经验提醒的渲染全文：整理记忆之后、主人删一条之后由代码从ai_trader_reminder渲染覆盖写，每天08:00没整理的交易员也对一遍、不一样就重写；公开页和对话读它，trader不读（它每轮拿的是按行情挑过的那部分）；开新局清空';
+COMMENT ON COLUMN ai_trader.memory IS '经验提醒的渲染全文：整理记忆之后、主人删一条之后由代码从ai_trader_reminder渲染覆盖写，每天08:00没整理的交易员也对一遍、不一样就重写；对话读它，公开页直接读ai_trader_reminder，trader不读（它每轮拿的是按行情挑过的那部分）；开新局清空';
 COMMENT ON COLUMN ai_trader.review_enabled IS '记忆开关：开着每天08:00整理一次记忆(REVIEW决策行)，也就是经验提醒，唤醒时按trader写下的看法给它看；关掉就不再整理，也不给trader看';
 COMMENT ON COLUMN ai_trader.learned_restriction_hold IS '不再使用，下一次发布删除';
 COMMENT ON COLUMN ai_trader.wake_window IS '唤醒时段（新加坡时间，HH:mm-HH:mm，5分钟粒度，两端含，可跨午夜），NULL=全天。例行唤醒、盯盘命中、持仓事件、波动警报、权益回落警报时段外都不叫；手动唤醒不受限；08:00的整理记忆不看时段。时段外静默不唤醒不写SKIPPED行';

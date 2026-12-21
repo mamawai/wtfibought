@@ -1,6 +1,6 @@
 # reminder domain catalog (English): the text the experience reminders (TraderReminders) render.
-# The two blocks the trader sees each round (forWake), the full text written to ai_trader.memory for the public page and the chat
-# (renderAll), and the changes listed in the memory update's public REVIEW text (apply).
+# The two blocks the trader sees each round (forWake), the full text written to ai_trader.memory for the chat and kept in the
+# memory update's own row (renderAll), and the changes listed in the memory update's public REVIEW text (apply).
 reminder:
 
   # What the trader sees each round (forWake): first what came from trades actually taken, then what came from shadow orders
@@ -10,7 +10,7 @@ reminder:
     # Market experience grouped by market type: symbols are the ones code put in that kind of market from the 4h direction and market type in this round's views block
     regimeIntro: "From the 4h direction and market type you wrote in this round's views block, code files {{symbols}} under a {{regime}}; the entries below only apply in a {{regime}}. If the view changes, they no longer apply."
 
-  # The full text written to ai_trader.memory (renderAll): every market type listed, for the public page and the chat
+  # The full text written to ai_trader.memory (renderAll): every market type listed, for the chat; the memory update's row on the timeline carries a copy
   all:
     takenHeader: "[EXPERIENCE REMINDERS] Memories gathered from trades actually taken. Each round the trader first judges what kind of market each symbol is in and only sees the market experience for that kind; its own mistakes it sees every round."
     untakenHeader: "[TRADES NOT TAKEN] Gathered from shadow orders: never actually traded, results worked out by the simulator, so they carry less weight than trades actually taken; the trader likewise only sees the part for the market it judged."
@@ -24,7 +24,7 @@ reminder:
     range: ranging market
   entry: "- {{text}}"
   # A mistake takes three lines: name and reminder; which days it showed up and which days were fine (kept by code); the latest case.
-  # The last two are written as sub-items so each keeps its own line when the public page draws the text as Markdown
+  # The last two are written as sub-items so each keeps its own line when the timeline draws the text as Markdown
   mistake: "- {{title}}: {{text}}"
   spans: "  - {{spans}}."
   latestCase: "  - Latest: {{case}}"

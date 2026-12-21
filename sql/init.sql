@@ -828,7 +828,7 @@ COMMENT ON COLUMN ai_trader.web_search_enabled IS '主人开关：联网搜索�
 COMMENT ON COLUMN ai_trader.wake_window IS '唤醒时段（新加坡时间，HH:mm-HH:mm，5分钟粒度，两端含，可跨午夜），NULL=全天。例行唤醒、盯盘命中、持仓事件、波动警报、权益回落警报时段外都不叫；手动唤醒不受限；08:00的整理记忆不看时段。时段外静默不唤醒不写SKIPPED行';
 COMMENT ON COLUMN ai_trader.llm_endpoint_id IS '这个trader用的端点(user_llm_endpoint.id)，NULL=跟随用户默认端点；端点删除时清空。用agy跑的（agy_model非空）不用它，清掉agy_model就回到它';
 COMMENT ON COLUMN ai_trader.agy_model IS '用agy（谷歌Antigravity的官方命令行）跑时的模型名：agy models列出来的那种，名字里带档位，如gemini-4-neon-high；NULL=照旧走端点。只有管理员（1号用户）的trader设得上，同时只给一只';
-COMMENT ON COLUMN ai_trader.memory IS '经验提醒的渲染全文：整理记忆之后、主人删一条之后由代码从ai_trader_reminder渲染覆盖写，每天08:00没整理的交易员也对一遍、不一样就重写；公开页和对话读它，trader不读（它每轮拿的是按行情挑过的那部分）；开新局清空';
+COMMENT ON COLUMN ai_trader.memory IS '经验提醒的渲染全文：整理记忆之后、主人删一条之后由代码从ai_trader_reminder渲染覆盖写，每天08:00没整理的交易员也对一遍、不一样就重写；对话读它，公开页直接读ai_trader_reminder，trader不读（它每轮拿的是按行情挑过的那部分）；开新局清空';
 COMMENT ON COLUMN ai_trader.owner_note IS '主人留言：trader动作面板写入，随提示词注入，每注入一次owner_note_rounds减1，减到0连同本列一起清空（注入与递减在TraderPromptAssembler同一处）。与memory的分工：memory是整理记忆沉淀的长期笔记，本列是主人阶段性交代的一句话';
 COMMENT ON COLUMN ai_trader.owner_note_rounds IS '留言剩余注入轮次，0=无待读留言。1即"念一次就清"，上限24（1h档≈1天）。递减走条件SQL(正文匹配作前置+原子递减)：唤醒读的是调度时刻的快照，以正文匹配保证只递减自己注入的那条';
 COMMENT ON COLUMN ai_trader.unreported_events IS '对账出来、还没成功告诉过模型的事件行，JSON数组[{symbol,text}]（symbol=归哪个币，不归某一个币的为null）：管那个币的那一轮在开场白里报，那一轮成功了才清';
@@ -1072,7 +1072,7 @@ CREATE TABLE IF NOT EXISTS ai_trader_reminder (
     updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_atr_trader_round ON ai_trader_reminder (trader_id, round_no, status);
-COMMENT ON TABLE ai_trader_reminder IS 'AI Trader 的经验提醒：整理记忆时写，一条一行；trader 每轮先判断各币的行情，只看对应行情的行情经验，毛病每轮都看。渲染全文写回 ai_trader.memory 给公开页和对话看';
+COMMENT ON TABLE ai_trader_reminder IS 'AI Trader 的经验提醒：整理记忆时写，一条一行；trader 每轮先判断各币的行情，只看对应行情的行情经验，毛病每轮都看。渲染全文写回 ai_trader.memory 给对话看';
 COMMENT ON COLUMN ai_trader_reminder.kind IS 'MARKET=行情经验（真做过的单子来的） / UNTAKEN=没做的单子（影子单来的，分量低） / MISTAKE=自己的毛病';
 COMMENT ON COLUMN ai_trader_reminder.regime IS '只有 MARKET、UNTAKEN：哪种行情下用，DOWN下跌/UP上涨/RANGE震荡';
 COMMENT ON COLUMN ai_trader_reminder.title IS '只有 MISTAKE：这类毛病叫什么';

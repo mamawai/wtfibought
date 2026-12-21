@@ -42,7 +42,7 @@ public class AiTrader {
     private String customPrompt;
 
     /**
-     * 经验提醒的全文：整理记忆之后（没素材那天有毛病过期也算）、主人删一条之后由代码从 ai_trader_reminder 渲染写入，给公开页和对话看；
+     * 经验提醒的全文：整理记忆之后、主人删一条之后由代码从 ai_trader_reminder 渲染写入，每天 08:00 没整理的交易员也对一遍；给对话看；
      * trader 不读它（每轮拿的是按它判断的行情挑过的那部分）。ALWAYS：清空=写 null
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)

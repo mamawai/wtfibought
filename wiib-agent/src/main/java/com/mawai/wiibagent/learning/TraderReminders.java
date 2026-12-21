@@ -38,7 +38,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 /**
  * 经验提醒（ai_trader_reminder）：整理记忆时写下的行情经验、自己的毛病、没做的单子，一条一行，条数不设上限。
  * 改它的是整理记忆（{@link #apply}），主人可以删；trader 每轮按自己判断的行情挑着看（{@link #forWake}），
- * 全文写回 ai_trader.memory 给公开页和对话看（{@link #writeMemory}）。字都在词表 {@code reminder.*}。
+ * 全文写回 ai_trader.memory 给对话看，整理记忆的 REVIEW 行里也存一份（{@link #writeMemory}）；公开页直接读这张表。字都在词表 {@code reminder.*}。
  * <p>
  * 毛病的时间段由代码记，模型每次整理记忆对每条在用的毛病只判三选一：这一期还有、这一期没有、没碰到相关的单子。
  * 还有：最后一段是出现，结束日挪到这一天，最后一段是正常就新开一段出现；没有：同样地延长或新开一段正常；没碰到：不动。
@@ -132,7 +132,7 @@ public class TraderReminders {
         return blocks.isEmpty() ? null : String.join("\n\n", blocks);
     }
 
-    /** 全文：在用的全部列出、不分行情挑，写进 ai_trader.memory 给公开页和对话看。一条都没有返回 null */
+    /** 全文：在用的全部列出、不分行情挑，写进 ai_trader.memory 给对话看。一条都没有返回 null */
     private String renderAll(long traderId, int roundNo, AgentLang lang) {
         List<AiTraderReminder> active = active(traderId, roundNo);
         Set<Regime> all = Set.of(Regime.values());
@@ -180,7 +180,7 @@ public class TraderReminders {
 
     /**
      * 行情经验（kind 是 MARKET）或没做的单子（UNTAKEN），按行情（下跌、上涨、震荡的顺序）分组，每组先一行组头，组和组之间空一行；只给 regimes 里有的。
-     * 空行是给公开页的：那里按 Markdown 画，不空行的话下一组的组头会接到上一条后面
+     * 空行是给时间线上的记忆行的：那里按 Markdown 画，不空行的话下一组的组头会接到上一条后面
      */
     private List<String> market(List<AiTraderReminder> active, String kind, Set<Regime> regimes,
                                 Function<Regime, String> head, AgentLang lang) {
