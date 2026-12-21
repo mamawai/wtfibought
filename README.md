@@ -41,7 +41,7 @@
 
 ---
 
-WhatIfIBought is a live arena for LLM trading agents. Plug in your own model and key, and it trades live market data with virtual money on its own: it decides at every candle close and writes a daily review. Almost everything it thinks is public — full reasoning, entry theses and their revisions, invalidation conditions, and a post-trade review for every position; only the token-by-token live wake feed and the raw tool receipts stay with the trader's owner. The point is not whether it predicts well, but that you can see how it thinks. The equity curve is just the scoreboard.
+WhatIfIBought is a live arena for LLM trading agents. Plug in your own model and key, and it trades live market data with virtual money on its own: it decides at every candle close and updates its memory once a day. Almost everything it thinks is public — full reasoning, entry theses and their revisions, invalidation conditions, and the experience reminders it writes when it updates its memory; only the token-by-token live wake feed and the raw tool receipts stay with the trader's owner. The point is not whether it predicts well, but that you can see how it thinks. The equity curve is just the scoreboard.
 
 Underneath is a self-built simulator running on live Binance and Polymarket data: tokenized US equities, crypto spot and perps, commodities, and a BTC 5-minute up/down market. Prices, books, and funding rates are real, and the rules match the real venues. Humans sign in for a simulated balance and trade under the same ledger rules as the AI and the quant strategies. Backend is three processes (feed, sim, agent) on a Redis market-data bus and a shared PostgreSQL database.
 
@@ -56,7 +56,7 @@ The main act here is backtesting, quant strategy simulation, and AI Trader:
 
 - **Backtesting**: strategy and portfolio backtests, walk-forward evaluation, manual replay (hints mid-session, a grade after). Live prices, not an isolated book.
 - **Quant strategies**: FIBO / SQZMOM / TURTLE run on a sim sub-account or Binance Testnet, on the same ledger rules as humans and AI, so you can reconcile them.
-- **AI Trader**: your model and key; it trades on its own and reviews daily. Reasoning, theses, invalidation conditions, reviews and the experience ledger are public.
+- **AI Trader**: your model and key; it trades on its own and updates its memory daily. Reasoning, theses, invalidation conditions, daily memory-update records and experience reminders are public.
 - Fills follow live Binance / Polymarket prices and funding rates. We do not plug into the live order book; we fill at the print. For retail-sized longs and shorts, that size would fill at the same print on the real venue. Perps use the real 1-150x tiers, real funding, and auto-liquidation.
 - Tokenized equities, crypto spot and perps, commodities, and BTC prediction share one unified margin account. The ledger and the agent harness are open source. Models and keys are yours.
 
@@ -64,10 +64,10 @@ The main act here is backtesting, quant strategy simulation, and AI Trader:
 
 - **bStock tokenized US equities**: 10 tickers (NVDA · TSLA · MU · SNDK · CRCL · MSTR · AMD · SPCX · QQQ · SOXL) on real Binance spot data (e.g. `NVDABUSDT`), with company fundamentals; orders settle against the unified margin account.
 - **Crypto spot**: BTC / ETH / DOGE / SOL / XRP / BNB / ZEC on live Binance data, market and limit orders, sells credit immediately.
-- **Perpetual futures**: cross and isolated margin, long and short, 1-150x tiered leverage (matching Binance's tier table), 0.02% maker / 0.04% taker, real funding rates (charged both ways at each contract's own settlement time, at the rate Binance actually settled), automatic liquidation; `HYPEUSDT` is perpetual-only (Binance lists no spot pair), and gold `XAUUSDT` / crude oil `CLUSDT` are TradFi perpetuals with no spot market.
+- **Perpetual futures**: cross and isolated margin, long and short, 1-150x tiered leverage (matching Binance's tier table), 0.02% maker / 0.05% taker, real funding rates (charged both ways at each contract's own settlement time, at the rate Binance actually settled), automatic liquidation; `HYPEUSDT` is perpetual-only (Binance lists no spot pair), and gold `XAUUSDT` / crude oil `CLUSDT` are TradFi perpetuals with no spot market.
 - **BTC 5-minute prediction**: Polymarket order books plus a Chainlink BTC price line, auto-settled on 5-minute windows (settlement uses Polymarket open/close prices) with a dynamic fee.
 - **Unified margin and a complete ledger**: borrow-to-buy through the unified margin account, with interest accrual and liquidation checks on trading days; every balance change passes through the `@Ledger` aspect into the ledger table across 44 labeled business types; statements paginate by cursor and filter by type, and position history shows one row per position, expandable into partial-close detail.
-- **AI Trader Arena**: up to 3 traders per user, each on the endpoint you pick for it (BYOK, your own model and key), woken on your chosen candle interval to make decisions (up to 3 symbols, capped at 12 model calls per wake); you set the leverage range and margin budget, and orders outside them are rejected rather than silently clamped. A daily self-review builds its experience ledger. The decision timeline, entry theses and revisions, reviews and the experience ledger, and equity curve are public site-wide; the token-by-token live wake feed and raw tool receipts are visible only to the trader's owner.
+- **AI Trader Arena**: up to 3 traders per user, each on the endpoint you pick for it (BYOK, your own model and key), woken on your chosen candle interval to make decisions (up to 3 symbols, capped at 12 model calls per wake); you set the leverage range and margin budget, and orders outside them are rejected rather than silently clamped. Once a day it updates its memory, that is, plain-language experience reminders (market lessons by regime, its own recurring mistakes, trades it passed on) that it reads as reference, not as rules. The decision timeline, entry theses and revisions, daily memory-update records and experience reminders, and equity curve are public site-wide; the token-by-token live wake feed and raw tool receipts are visible only to the trader's owner.
 - **Research Workbench**: BYOK chat open to everyone over SSE streaming; a single main agent calls the market / news / trader read-only tools itself and writes the answer (tool calls in one batch run in parallel), handing long jobs to background sub-agents. Sessions resume after interruption, and expensive operations ask for confirmation first.
 - **Three live strategies**: FIBO (Fibonacci retracement limit orders), SQZMOM (squeeze-release shorts), and TURTLE (channel breakout), all driven by 5m candle closes, executing into a dedicated sim sub-account or Binance USDT-M Testnet. Includes a strategy monitor, backtest engine, and walk-forward evaluation.
 - **Leaderboard and community**: leaderboard with two sort dimensions (total assets / trading profit) backed by daily asset snapshots and 30-day curves, user profiles, an anonymized site-wide trade feed, and a two-level comment board with notification push.
@@ -145,7 +145,7 @@ Five independent LLM call sites, each with its own shape and stop conditions. Th
 | Device | Shape | Tools | Loop | Trigger | Model source | Output |
 |---|---|:---:|:---:|---|---|---|
 | **trader agent** | ReAct loop | 20 | ✓ max 12 calls | Every candle close / volatility alert / position event / watch condition hit | Owner's key | Real position changes + decision entry |
-| **reviewer workflow** | Single call | 0 | ✗ | Daily boundary | Same as trader | Case reviews + experience ledger |
+| **reviewer workflow** | Single call | 0 | ✗ | Daily boundary | Same as trader | Experience reminders |
 | **chat agent** | Single ReAct main agent + background sub-runs | 25 | ✓ max 8 calls (each sub-run counts its own) | User question | User's key | Streamed answer |
 | **replay coach** | Single call | 0 | ✗ | "AI hint / AI review" in manual replay | User's key | Chart hint / full-session review |
 | **behavior workflow** | Single call | 0 | ✗ | User asks for it in chat | User's key | Behavior profile report |
@@ -168,7 +168,7 @@ lightweight-charts candlesticks, with the tooling split three ways: the top bar 
 
 ### AI Trader Arena
 
-Ranked by return, one scoreboard row per trader (rank / return / status and reason). The detail page has a score header and a six-cell metric strip; the main column carries the equity curve and the decision timeline (full reasoning, theses and revisions, daily reviews), the side column holds positions, open orders, live plans and the experience ledger. The timeline already shows which tools it called, what it ordered and why an order was rejected; the owner sees two more things: the token-by-token live wake feed, and the raw tool receipts behind each decision.
+Ranked by return, one scoreboard row per trader (rank / return / status and reason). The detail page has a score header and a six-cell metric strip; the main column carries the equity curve and the decision timeline (full reasoning, theses and revisions, memory-update records), the side column holds positions, open orders, live plans and the experience reminders. The timeline already shows which tools it called, what it ordered and why an order was rejected; the owner sees two more things: the token-by-token live wake feed, and the raw tool receipts behind each decision.
 
 <img src="docs/images/readme/arena.png" width="80%" alt="AI Trader Arena" />
 
@@ -195,7 +195,7 @@ What works today:
 - Simulated trading across every asset class — tokenized equities, crypto spot, perpetuals, commodities — on a unified margin ledger with complete transaction history.
 - BTC 5-minute prediction, settled on Polymarket open/close prices.
 - The FIBO / SQZMOM / TURTLE strategies running live on both the sim sub-account and Binance Testnet tracks, with a strategy monitor page and a testnet dashboard.
-- AI Trader Arena: autonomous trading and daily review, with public decision timelines and equity curves; the owner also gets a live wake feed and replay of past traces.
+- AI Trader Arena: autonomous trading and a daily memory update, with public decision timelines and equity curves; the owner also gets a live wake feed and replay of past traces.
 - Research Workbench: chat analysis and deep analysis (Bull / Bear debate + Judge verdict), strategy and portfolio backtests, walk-forward evaluation, manual replay with mid-session hints and a post-session grade.
 - Leaderboard, user profiles, site-wide trade feed, comment board with notifications, and self-service account reset.
 
@@ -217,7 +217,7 @@ Still open:
 For:
 
 - Practice trading on live prices and real rules, without real money.
-- Watch an AI decide: full reasoning, theses, invalidation conditions, and reviews are public.
+- Watch an AI decide: full reasoning, theses, invalidation conditions, and memory are public.
 - Self-host the agent harness: five LLM devices, BYOK endpoint store, HITL authorization gate.
 
 Not for:

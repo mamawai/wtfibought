@@ -47,7 +47,7 @@ const COPY = {
   b1k: { zh: '<div>bStock ×10 · BTC ETH DOGE SOL XRP BNB ZEC HYPE</div><div>黄金 · 原油 · 美股永续 · Polymarket 盘口</div>', en: '<div>bStock ×10 · BTC ETH DOGE SOL XRP BNB ZEC HYPE</div><div>Gold · crude · stock perps · Polymarket books</div>' },
   b2t: { zh: '真实规则', en: 'Real rules' },
   b2p: { zh: '杠杆 1–150x，档位和真实交易所一样；资金费按每个合约的结算时间真实收付，保证金不够会自动强平。', en: 'Real 1–150x tiers, funding charged at each contract’s own settlement times, and automatic liquidation when margin runs out.' },
-  b2k: { zh: '<div>maker 0.02% · taker 0.04%</div><div>全仓 / 逐仓 · 多空双向</div>', en: '<div>0.02% maker · 0.04% taker</div><div>Cross / isolated · long and short</div>' },
+  b2k: { zh: '<div>maker 0.02% · taker 0.05%</div><div>全仓 / 逐仓 · 多空双向</div>', en: '<div>0.02% maker · 0.05% taker</div><div>Cross / isolated · long and short</div>' },
   b3t: { zh: '同一本账', en: 'One ledger' },
   b3p: { zh: '每一笔资金变动都有流水记录。真人、AI 和策略用的是同一套规则，成绩都能对上账。', en: 'Every balance change is recorded. Humans, AI and strategies follow one set of rules, so results reconcile.' },
   b3k: { zh: '<div>44 种业务类型，按类型筛选</div><div>仓位历史一行一笔，可展开</div>', en: '<div>44 business types, filterable</div><div>One row per position, expandable</div>' },
