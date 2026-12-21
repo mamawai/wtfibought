@@ -19,6 +19,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * <h2>指标字段速查</h2>
  * {@link #calcAll} 只出数值；均线排列（ma_alignment）和 MACD 柱状图趋势（macd_hist_trend）这两个标签只在
  * research 离线回测的 {@link #calcResearchSnapshot} 里有。
+ * 表里是默认周期（{@link Periods#defaults()}）下的字段名；换了周期，名字里带的数跟着换。根数不够某个周期要的，那个字段不出。
  * <table border="1">
  * <tr><th>字段</th><th>名称</th><th>说明</th></tr>
  * <tr><td>ma7 / ma25 / ma99</td><td>简单移动平均线</td>
@@ -66,7 +67,35 @@ public class CryptoIndicatorCalculator {
     /** 算一份指标至少要的 K 线根数 */
     private static final int MIN_BARS = 30;
 
+    /**
+     * {@link #calcAll} 用的各指标周期。
+     *
+     * @param ma         MA 周期表
+     * @param ema        EMA 周期表
+     * @param rsi        RSI 周期
+     * @param macd       MACD 的 [快线, 慢线, 信号线]
+     * @param boll       布林带周期
+     * @param bollStdDev 布林带上下轨离中轨几倍标准差
+     * @param atr        ATR 周期
+     * @param kdj        KDJ 的 [RSV 根数, K 平滑, D 平滑]
+     * @param adx        ADX 与 ±DI 的周期
+     * @param volume     均量、量比、OBV 均线的周期
+     */
+    public record Periods(List<Integer> ma, List<Integer> ema, int rsi, List<Integer> macd, int boll,
+                          double bollStdDev, int atr, List<Integer> kdj, int adx, int volume) {
+
+        public static Periods defaults() {
+            return new Periods(List.of(7, 25, 99), List.of(12, 20, 26), 14, List.of(12, 26, 9), 20, 2, 14,
+                    List.of(9, 3, 3), 14, 20);
+        }
+    }
+
     // ==================== 1. 综合计算入口 ====================
+
+    /** 默认周期的 {@link #calcAll(List, Periods)} */
+    public static Map<String, Object> calcAll(List<BigDecimal[]> klines) {
+        return calcAll(klines, Periods.defaults());
+    }
 
     /**
      * 根据 K 线序列一次性计算全套技术指标。
@@ -76,9 +105,10 @@ public class CryptoIndicatorCalculator {
      *
      * @param klines K 线列表，每行是 {@code [high, low, close, volume]}，按时间升序，末根按已收盘对待
      *               （还在走的那根由调用方先剔掉）；至少需要 30 根才能计算，少于 30 根直接返回 {@code {"error": "K线数据不足"}}
+     * @param p      各指标周期；根数不够某个周期要的，那个字段不出
      * @return 指标字段 Map（字段定义见类级 Javadoc 表格）；输入不足时只含一个 {@code error} 字段
      */
-    public static Map<String, Object> calcAll(List<BigDecimal[]> klines) {
+    public static Map<String, Object> calcAll(List<BigDecimal[]> klines, Periods p) {
         if (klines == null || klines.size() < MIN_BARS) return Map.of("error", "K线数据不足");
 
         // 把 K 线拆成四条并列序列，后续每个指标只挑自己需要的那几条。
@@ -93,31 +123,26 @@ public class CryptoIndicatorCalculator {
             volumes.add(k[3]);
         }
 
-        int size = closes.size();
         Map<String, Object> r = new LinkedHashMap<>();
 
         // --- 均线 (MA / EMA) ---
-        r.put("ma7", ma(closes, 7));
-        r.put("ma25", ma(closes, 25));
-        if (size >= 99) r.put("ma99", ma(closes, 99));
-        r.put("ema12", ema(closes, 12));
-        r.put("ema20", ema(closes, 20));
-        r.put("ema26", ema(closes, 26));
+        for (int period : p.ma()) putIfComputed(r, "ma" + period, ma(closes, period));
+        for (int period : p.ema()) putIfComputed(r, "ema" + period, ema(closes, period));
 
         // --- RSI ---
-        List<BigDecimal> rsiSeries = rsiSeries(closes, 14);
+        List<BigDecimal> rsiSeries = rsiSeries(closes, p.rsi());
         if (!rsiSeries.isEmpty()) {
-            r.put("rsi14", rsiSeries.getLast());
+            r.put("rsi" + p.rsi(), rsiSeries.getLast());
         }
 
         // --- MACD：只要三个数，根数不够就没有这三项 ---
-        Map<String, Object> macdResult = macdFull(closes, 12, 26, 9);
+        Map<String, Object> macdResult = macdFull(closes, p.macd().get(0), p.macd().get(1), p.macd().get(2));
         copyIfPresent(macdResult, r, "macd_dif");
         copyIfPresent(macdResult, r, "macd_dea");
         copyIfPresent(macdResult, r, "macd_hist");
 
         // --- 布林带 (上下轨 + %B + 带宽) ---
-        Map<String, BigDecimal> boll = boll(closes, 20, 2);
+        Map<String, BigDecimal> boll = boll(closes, p.boll(), p.bollStdDev());
         if (!boll.isEmpty()) {
             r.put("boll_upper", boll.get("upper"));
             r.put("boll_mid", boll.get("mid"));
@@ -128,10 +153,10 @@ public class CryptoIndicatorCalculator {
         }
 
         // --- ATR (Wilder/RMA 平滑) ---
-        r.put("atr14", atr(highs, lows, closes, 14));
+        putIfComputed(r, "atr" + p.atr(), atr(highs, lows, closes, p.atr()));
 
         // --- KDJ 随机指标 ---
-        Map<String, BigDecimal> kdj = kdj(highs, lows, closes, 9, 3, 3);
+        Map<String, BigDecimal> kdj = kdj(highs, lows, closes, p.kdj().get(0), p.kdj().get(1), p.kdj().get(2));
         if (!kdj.isEmpty()) {
             r.put("kdj_k", kdj.get("k"));
             r.put("kdj_d", kdj.get("d"));
@@ -139,7 +164,7 @@ public class CryptoIndicatorCalculator {
         }
 
         // --- ADX (趋势强度 + 方向线) ---
-        Map<String, BigDecimal> adxResult = adx(highs, lows, closes, 14);
+        Map<String, BigDecimal> adxResult = adx(highs, lows, closes, p.adx());
         if (!adxResult.isEmpty()) {
             r.put("adx", adxResult.get("adx"));
             r.put("plus_di", adxResult.get("plus_di"));
@@ -150,29 +175,32 @@ public class CryptoIndicatorCalculator {
         List<BigDecimal> obvSeries = obv(closes, volumes);
         if (!obvSeries.isEmpty()) {
             r.put("obv", obvSeries.getLast());
-            // 当 OBV 序列不足 20 时退化为全序列均值，避免丢字段
-            BigDecimal obvMa = ma(obvSeries, Math.min(20, obvSeries.size()));
-            r.put("obv_ma20", obvMa);
+            putIfComputed(r, "obv_ma" + p.volume(), ma(obvSeries, p.volume()));
         }
 
         // --- 成交量 ---
-        r.put("volume_ma20", ma(volumes, Math.min(20, size)));
-        r.put("volume_ratio", volumeRatio(volumes, 20));
+        putIfComputed(r, "volume_ma" + p.volume(), ma(volumes, p.volume()));
+        putIfComputed(r, "volume_ratio", volumeRatio(volumes, p.volume()));
 
         return r;
     }
 
+    /** 算得出才放：根数不够周期要的，这个字段就不出 */
+    private static void putIfComputed(Map<String, Object> r, String key, BigDecimal value) {
+        if (value != null) r.put(key, value);
+    }
+
     /**
-     * 最近 points 根各自的指标，旧在前：每一根用截到它为止的那一段调 {@link #calcAll}，只留数值型字段。
-     * 末一个就是 calcAll(klines) 的数值部分；
-     * 越早的点用到的 K 线越少，ATR、ADX 这类记忆长的指标和以那一根结尾单算一次会有很小的差别。
+     * 最近 points 根各自的指标，旧在前：每一根用截到它为止的那一段调 {@link #calcAll(List, Periods)}，只留数值型字段。
+     * 末一个就是 calcAll(klines, p) 的数值部分；
+     * 越早的点用到的 K 线越少，ATR、ADX 这类递推的指标和以那一根结尾单算一次会有差别，周期越长差得越多。
      * 截到那一根不够 {@value #MIN_BARS} 根的点不出
      */
-    public static List<Map<String, BigDecimal>> calcSeries(List<BigDecimal[]> klines, int points) {
+    public static List<Map<String, BigDecimal>> calcSeries(List<BigDecimal[]> klines, int points, Periods p) {
         List<Map<String, BigDecimal>> out = new ArrayList<>();
         for (int end = Math.max(MIN_BARS, klines.size() - points + 1); end <= klines.size(); end++) {
             Map<String, BigDecimal> row = new LinkedHashMap<>();
-            calcAll(klines.subList(0, end)).forEach((field, v) -> {
+            calcAll(klines.subList(0, end), p).forEach((field, v) -> {
                 if (v instanceof BigDecimal d) {
                     row.put(field, d);
                 }
@@ -556,7 +584,7 @@ public class CryptoIndicatorCalculator {
      *
      * @return 含 {@code upper / mid / lower} 三个 key 的 Map；样本不足返回空 Map
      */
-    static Map<String, BigDecimal> boll(List<BigDecimal> closes, int period, int mult) {
+    static Map<String, BigDecimal> boll(List<BigDecimal> closes, int period, double mult) {
         BigDecimal mid = ma(closes, period);
         if (mid == null) return Map.of();
         BigDecimal sumSq = BigDecimal.ZERO;

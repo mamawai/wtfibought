@@ -69,7 +69,7 @@ class CryptoIndicatorCalculatorTest {
             klines.add(new BigDecimal[]{close.add(bd("1")), close.subtract(bd("1")), close, BigDecimal.valueOf(100 + i)});
         }
 
-        List<Map<String, BigDecimal>> series = CryptoIndicatorCalculator.calcSeries(klines, 10);
+        List<Map<String, BigDecimal>> series = CryptoIndicatorCalculator.calcSeries(klines, 10, CryptoIndicatorCalculator.Periods.defaults());
 
         Map<String, Object> single = new LinkedHashMap<>(CryptoIndicatorCalculator.calcAll(klines));
         single.values().removeIf(v -> !(v instanceof BigDecimal));
@@ -78,7 +78,7 @@ class CryptoIndicatorCalculatorTest {
         Map<String, Object> earlier = new LinkedHashMap<>(CryptoIndicatorCalculator.calcAll(klines.subList(0, 149)));
         earlier.values().removeIf(v -> !(v instanceof BigDecimal));
         assertThat(series.get(8)).isEqualTo(earlier);
-        assertThat(CryptoIndicatorCalculator.calcSeries(klines.subList(0, 40), 20)).hasSize(11);
+        assertThat(CryptoIndicatorCalculator.calcSeries(klines.subList(0, 40), 20, CryptoIndicatorCalculator.Periods.defaults())).hasSize(11);
     }
 
     private static BigDecimal bd(String value) {
