@@ -850,10 +850,8 @@ export interface TraderOwnerView {
   alertThresholdMult: number;
   /** 权益回落警报的比例%，null=没启用 */
   equityDropPct: number | null;
-  /** 复盘开关：管单笔复盘（DEBRIEF 行）和统一复盘（REVIEW 行）两种 */
+  /** 记忆开关：开着每天 08:00 整理一次记忆、写好经验提醒；关了不整理记忆 */
   reviewEnabled: boolean;
-  /** 经验账本里限制型规律能否作为观望理由；false=只供参考 */
-  learnedRestrictionHold: boolean;
   /** 联网搜索开关：开了且所用端点也开了联网搜索，它醒来才有 web_search、才多问一句要不要搜；用 agy 跑的只看这个开关 */
   webSearchEnabled: boolean;
   /** 唤醒时段 "HH:mm-HH:mm"，null=全天 */
@@ -884,15 +882,13 @@ export interface TraderShadow {
   targetPrice: number;
   /** 它写的为什么不真做 */
   whyNot: string;
-  /** 它填的和经验账本哪一条有关，没填为 null */
-  ledgerRef: number | null;
   /** 记下的时刻 ms */
   placedAt: number;
-  /** 到期时刻 ms */
+  /** 到期时刻 ms：记下的时刻加它记的时候定的时长 */
   expiresAt: number;
   /** OPEN=还没出结果，SETTLED=出了结果，UNFILLED=到期时限价一直没成交，NO_DATA=K 线拉不齐、算不出 */
   status: 'OPEN' | 'SETTLED' | 'UNFILLED' | 'NO_DATA';
-  /** TARGET=到目标，STOP=到止损，EXPIRED=满 24 小时按盘口市价平；没出结果为 null */
+  /** TARGET=到目标，STOP=到止损，EXPIRED=到期按盘口市价平；没出结果为 null */
   outcome: 'TARGET' | 'STOP' | 'EXPIRED' | null;
   exitPrice: number | null;
   /** 要是做了的净盈亏 USDT（价差扣掉手续费和资金费）；没有 R 的（还没出结果、限价没成交、算不出）为 null */
@@ -903,97 +899,42 @@ export interface TraderShadow {
   settledAt: number | null;
   /** 记下它的那一轮的唤醒时刻 ms，和那一轮决策行的 wakeTime 是同一个值 */
   wakeTime: number;
-  /** 进了哪一篇每日反思；null=还没进 */
+  /** 哪一次整理记忆时看过它；null=还没看过 */
   reviewId: number | null;
 }
 
-/** 经验账本一条。复盘把单子归到它名下，代码按单子记账、自动转正降级退役；RETIRED 的留在退役名单不注入 */
-export interface TraderExperience {
+/** 经验提醒标的行情：下跌 / 上涨 / 震荡 */
+export type TraderRegime = 'DOWN' | 'UP' | 'RANGE';
+
+/** 一条行情经验，或一条没做的单子（影子单得来的，分量低）：都标着在哪种行情下 */
+export interface TraderRegimeReminder {
   id: number;
-  roundNo: number;
-  /** 单子类型代码；null=通用 */
-  playType: string | null;
-  kind: 'GAP' | 'HYPOTHESIS' | 'RULE' | 'FINDING';
-  slot: 'ENTRY' | 'FAIL_DEF' | 'FAIL_HANDLE' | 'PROFIT_HANDLE' | 'RISK' | 'EXEC';
-  direction: 'OPPORTUNITY' | 'RESTRICTION' | 'EXECUTION';
+  regime: TraderRegime;
   text: string;
-  evidence: string | null;
-  status: 'ACTIVE' | 'RETIRED';
-  /** 主人钉住：代码不降级不退役，复盘也删不掉 */
-  pinned: boolean;
-  retireReason: string | null;
-  /** 来源条目的编号；没有为 null */
-  sourceId: number | null;
-  /** trader 结论里引用过它的次数：开仓轮 / 观望轮 */
-  citedOpen: number;
-  citedHold: number;
-  /** 第几段，从 0 起：每转正或降级一次加一 */
-  segmentNo: number;
-  /** 连着几篇复盘名下没有新单子 */
-  idleReviews: number;
-  createdAt: string;
-  /** 所属大类的编号；null=没归类（停用的条目不挂在大类下） */
-  groupId: number | null;
-  /**
-   * trader 现在看不看得到：没归类的是现役的规律，或破满 2 次的现役执行缺口（按开仓那一轮数，同一轮开的几笔算一次）；
-   * 归进大类的看大类
-   */
-  shown: boolean;
-  tally: TraderExperienceTally;
+  updatedAt: string;
 }
 
-/** 主人页的经验账本：本局全部大类和条目 */
-export interface TraderLedger {
-  groups: TraderExperienceGroup[];
-  entries: TraderExperience[];
-}
-
-/**
- * 经验账本的一个大类：同一类问题的几条经验归在一起，统一复盘建类、归入、改名、移出。
- * 归进来的条目不再单独转正、降级、停用，都按大类合起来的账判；大类停用时下面的条目随它一起停用（条目自己的状态不动）。
- * 下面的条目都走了就删掉，主人钉住的留着
- */
-export interface TraderExperienceGroup {
+/** 自己的毛病一条：整理记忆时写名字、提醒和最近一次的单子，出现、正常的日期段由代码记 */
+export interface TraderMistakeReminder {
   id: number;
-  roundNo: number;
-  name: string;
-  kind: 'GAP' | 'HYPOTHESIS' | 'RULE';
-  direction: TraderExperience['direction'];
-  status: 'ACTIVE' | 'RETIRED';
-  /** 主人钉住：代码不降级不停用，复盘也删不掉 */
-  pinned: boolean;
-  retireReason: string | null;
-  idleReviews: number;
-  createdAt: string;
-  /** trader 现在看不看得到：现役的规律类，或合起来破满 2 次的执行缺口类 */
-  shown: boolean;
-  /**
-   * under 系列是下面在用的条目名下的单子合起来（同一笔只算一次）；
-   * segment 系列是转正、降级看的那份：当前段的，不算各条新增时自带的单子
-   */
-  tally: TraderExperienceTally;
+  /** 这类毛病叫什么，一句话 */
+  title: string;
+  /** 一句通俗的提醒 */
+  text: string;
+  /** 最近一次的具体单子，只写事实；没有为 null */
+  latestCase: string | null;
+  /** EXPIRED=最后一次出现之后 7 天没再犯：trader 不再看到，主人页留着 */
+  status: 'ACTIVE' | 'EXPIRED';
+  /** SEEN=这段日子出现过，CLEAR=这段日子正常；日期 yyyy-MM-dd */
+  spans: { state: 'SEEN' | 'CLEAR'; from: string; to: string }[];
+  updatedAt: string;
 }
 
-/**
- * 一条经验名下单子的账，代码按单子记。
- * 名下：机会型、执行型是照它做的单子；限制型是没听它、还是做了的单子
- */
-export interface TraderExperienceTally {
-  /** 累计：几笔、赚几笔、亏几笔、合计净盈亏（USDT）、覆盖几个不同的日子 */
-  under: number;
-  wins: number;
-  losses: number;
-  net: number;
-  days: number;
-  /** 当前这一段：转正和降级只看这段 */
-  segmentUnder: number;
-  segmentNet: number;
-  segmentDays: number;
-  /** 执行缺口：守几次、破几次，按开仓那一轮数 */
-  kept: number;
-  broken: number;
-  /** 引用了它、但单子不属于它说的情况的次数 */
-  miscited: number;
+/** 主人页的经验提醒：行情经验、自己的毛病、没做的单子三类 */
+export interface TraderReminders {
+  market: TraderRegimeReminder[];
+  mistakes: TraderMistakeReminder[];
+  untaken: TraderRegimeReminder[];
 }
 
 /**
@@ -1183,7 +1124,7 @@ export interface AiTraderPlanView {
   openedWakeTime: number;
   /** [{time,type,change,reason}] */
   revisionsJson: string | null;
-  /** 主人标记忽略：true=AI 统计与复盘不再参考；公开战绩照常 */
+  /** 主人标记忽略：true=AI 统计与整理记忆不再参考；公开战绩照常 */
   stale: boolean | null;
 }
 
@@ -1191,17 +1132,19 @@ export interface AiTraderPlanView {
 export interface TradeDecisionRef {
   id: number;
   wakeTime: number;
-  kind: 'TRADE' | 'ALERT' | 'MANUAL' | 'EVENT' | 'WATCH' | 'DRAWDOWN' | 'DEBRIEF' | 'PRESET' | 'REVIEW';
+  kind: 'TRADE' | 'ALERT' | 'MANUAL' | 'EVENT' | 'WATCH' | 'DRAWDOWN' | 'PRESET';
   reasoning: string | null;
   reason: string | null;
 }
 
 /**
- * 一笔持仓期间的路径事实，和交易员用 trade_history 查到的是同一份：最大浮盈几 R、几分钟到 +0.5R、
- * 到过首批下单时设的几档止盈、首批共设了几档（加仓时改的不算）。没有计划止损或一直没浮盈的没有最大浮盈，首批没设止盈的没有到过几档，没到过 +0.5R 的没有用时
+ * 一笔持仓期间的路径事实：最大浮盈、最大逆向各几 R、几分钟到 +0.5R、到过首批下单时设的几档止盈、首批共设了几档（加仓时改的不算）；
+ * 交易员用 trade_history 查到的是其中除了到 +0.5R 用时的几项。没有计划止损的没有几 R，一直没浮盈的没有最大浮盈，
+ * 首批没设止盈的没有到过几档，没到过 +0.5R 的没有用时
  */
 export interface TradeHeldView {
   maxFavorableR: number | null;
+  maxAdverseR: number | null;
   minutesToHalfR: number | null;
   targetsHit: number | null;
   targets: number;
@@ -1220,7 +1163,7 @@ export interface TradeRecordView {
   closedAt: number;
   /**
    * 了结方式的语言无关码：takeProfit / stopLoss / manual / liquidated / UNKNOWN
-   * （与复盘素材同一套推断）。文案查 ai:trade.closeManner.*，配色也认这个码
+   * （与整理记忆的素材同一套推断）。文案查 ai:trade.closeManner.*，配色也认这个码
    */
   closeMannerKey: string;
   plan: AiTraderPlanView | null;
@@ -1229,29 +1172,17 @@ export interface TradeRecordView {
   openDecision: TradeDecisionRef | null;
   /** 只有主动平仓才有：止损/止盈带走的依据就是计划里的原始止损/目标 */
   closeDecision: TradeDecisionRef | null;
-  /** 这笔的单笔复盘（时间线上的 DEBRIEF 行，只带 id 和时刻）；复盘成功后才有，wakeTime 减 closedAt 是平仓后多久做的 */
-  debrief: TradeDecisionRef | null;
-  /** 能点"立即复盘"：计划正好绑着这个仓位、没忽略、没复盘成功过、没在复盘、平仓那根 K 线已经收进来 */
-  debriefable: boolean;
-  /** 正在复盘的就是这一笔（自动的或手动点的） */
-  debriefing: boolean;
-  /** 还没复盘成功、最近一次失败的原因；没失败过为 null */
-  debriefError: string | null;
-  /** 这笔进了的那篇统一复盘（时间线上的 REVIEW 行，只带 id 和时刻）；还没进为 null */
-  review: TradeDecisionRef | null;
-  /** 单笔复盘做完了、还没进统一复盘的，预计进哪一篇（那篇的时刻）；别的情况为 null */
-  reviewDueAt: number | null;
 }
 
-/** trader 详情：公开视图 + 实时持仓/挂单 + 本局生效中的交易计划 + 经验账本 */
+/** trader 详情：公开视图 + 实时持仓/挂单 + 本局生效中的交易计划 + 经验提醒 */
 export interface TraderDetailView {
   trader: TraderPublicView;
   positions: FuturesPosition[];
   pendingOrders: FuturesOrder[];
   plans: AiTraderPlanView[];
-  /** 经验账本渲染文本：统一复盘落账后由代码渲染；trader 每次唤醒都读 */
+  /** 经验提醒全文（行情经验、自己的毛病、没做的单子），整理记忆之后由代码写出；公开，谁都看得到；还没有为 null */
   memory: string | null;
-  /** 最近一次复盘写 memory 的 wakeTime(ms)，没有=null */
+  /** 最近一次整理记忆写 memory 的 wakeTime(ms)，没有=null */
   lastReviewAt: number | null;
   /** 下次例行唤醒时刻(ms)；不在运行中为 null */
   nextWakeAt: number | null;
@@ -1295,19 +1226,16 @@ export interface AiTraderDecisionView {
    * TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒 MANUAL=主人手动唤醒（对话轨 wake_trader）
    * EVENT=持仓事件唤醒（止损/强平/限价成交当场叫醒，止盈不叫） WATCH=它自己布的盯盘条件命中
    * DRAWDOWN=权益回落警报唤醒（权益从最高点回落到主人设的比例，提前看一次整盘）
-   * REVIEW=每日反思（每天一篇，reasoning=全文，brief=它自己写的一小段简报，无equity）
-   * DEBRIEF=单笔复盘（一笔单子平仓满 24 小时后自动复盘，主人也可以在交易卡上提前点，reasoning=复盘全文，无equity）
+   * REVIEW=整理记忆（每天一篇，reasoning=全文，无equity；老的行另有 brief）
    * PRESET=预案命中后平台代它执行的动作（没跑模型，reasoning=条件与执行结果，无equity）
    */
-  kind: 'TRADE' | 'ALERT' | 'MANUAL' | 'EVENT' | 'WATCH' | 'DRAWDOWN' | 'REVIEW' | 'DEBRIEF' | 'PRESET';
-  /** 这一轮只处理的那个币；看整盘的一轮、复盘行、预案行为 null */
+  kind: 'TRADE' | 'ALERT' | 'MANUAL' | 'EVENT' | 'WATCH' | 'DRAWDOWN' | 'REVIEW' | 'PRESET';
+  /** 这一轮只处理的那个币；看整盘的一轮、整理记忆行、预案行为 null */
   symbol: string | null;
-  /** 仅 DEBRIEF 行：这篇单笔复盘对应的仓位编号 */
-  positionId: number | null;
   status: 'OK' | 'ERROR' | 'SKIPPED';
   equity: number | null;
   reasoning: string | null;
-  /** 仅 REVIEW 行：每日反思的简报，一小段白话；老的复盘行和没写出来的为 null */
+  /** 仅老的 REVIEW 行：那一篇的简报，一小段白话；别的行为 null */
   brief: string | null;
   /** [{tool,args,status,result/rejected/error}...]；status=unknown 表示重发也没问到结果，可能已成交 */
   actionsJson: string | null;
@@ -1335,7 +1263,7 @@ export interface TraderEquityPoint {
 
 // ---- 唤醒过程：实时流（/ai/trader/{id}/live、/ai/trader/live）与落库轨迹（trace_json）----
 
-/** 会走实时流的唤醒类型（复盘不进这条通道） */
+/** 会走实时流的唤醒类型（整理记忆不进这条通道） */
 export type WakeKind = 'TRADE' | 'ALERT' | 'MANUAL' | 'EVENT' | 'WATCH' | 'DRAWDOWN';
 /** 工具回执状态：成功、拒绝、失败、未知、部分完成。 */
 export type WakeToolStatus = 'ok' | 'rejected' | 'error' | 'unknown' | 'partial' | 'not_attempted' | 'unavailable';
@@ -1388,8 +1316,8 @@ export interface WakeEnd {
  */
 export interface WakeTrace {
   v: number;
-  /** 落库轨迹里还有两种复盘的（DEBRIEF、REVIEW）：它们不是唤醒，没有权益、持仓、挂单 */
-  kind: WakeKind | 'DEBRIEF' | 'REVIEW';
+  /** 落库轨迹里还有整理记忆（REVIEW）：它不是唤醒，没有权益、持仓、挂单 */
+  kind: WakeKind | 'REVIEW';
   /** 这一轮只处理的那个币；看整盘的那一轮、老的轨迹没有 */
   symbol?: string | null;
   wakeTime: number;
@@ -1440,8 +1368,8 @@ export interface TraderUpsertRequest {
   alertThresholdMult: number;
   /** 权益回落警报的比例%，null=不启用 */
   equityDropPct: number | null;
+  /** 记忆开关：开着每天整理一次记忆、写好经验提醒；关了不整理记忆 */
   reviewEnabled: boolean;
-  learnedRestrictionHold: boolean;
   /** 联网搜索开关；所选端点没开联网搜索的，后端存 false（用 agy 跑的不看端点） */
   webSearchEnabled: boolean;
   /** 唤醒时段 "HH:mm-HH:mm"（新加坡时间），null=全天 */

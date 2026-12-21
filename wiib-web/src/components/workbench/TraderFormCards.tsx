@@ -130,7 +130,7 @@ export function TraderFormCard({ form, prefill, status, result, onSettle, onCanc
 
   /**
    * 提交统一出口：只有真办成了才落地这张卡。
-   * 业务拒绝（trader 暂停中、上次复盘还在跑…）和网络失败都就地显示、卡留着可编辑——
+   * 业务拒绝（trader 暂停中、上次整理记忆还在跑…）和网络失败都就地显示、卡留着可编辑——
    * 落地是单向的，卡一关草稿跟着没，而这些拒绝多半去处理一下就能重试。
    */
   const submit = (tag: Tag, call: () => Promise<TraderActionResult>, settled: (message: string) => string) => {

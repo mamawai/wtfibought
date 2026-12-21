@@ -74,7 +74,7 @@
     "minOrder": "最小 {{step}} {{unit}}",
     "minMargin": "最低保证金 {{amount}}",
     "positionValue": "仓位价值",
-    "fee": "手续费 taker 0.04%",
+    "fee": "手续费 taker 0.05%",
     "mmr": "维持保证金率",
     "tierShort": "档 {{tier}}",
     "estLiq": "预估强平价",

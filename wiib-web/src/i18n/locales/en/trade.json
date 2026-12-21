@@ -74,7 +74,7 @@
     "minOrder": "Min {{step}} {{unit}}",
     "minMargin": "min margin {{amount}}",
     "positionValue": "Position value",
-    "fee": "Fee taker 0.04%",
+    "fee": "Fee taker 0.05%",
     "mmr": "Maintenance margin rate",
     "tierShort": "tier {{tier}}",
     "estLiq": "Est. liq. price",

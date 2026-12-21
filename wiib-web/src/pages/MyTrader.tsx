@@ -69,7 +69,6 @@ const EMPTY_FORM: TraderUpsertRequest = {
   name: '', symbols: 'BTCUSDT', intervalCode: '1h', customPrompt: '',
   llmEndpointId: null, agyModel: null,
   spec: DEFAULT_SPEC, alertEnabled: true, alertThresholdMult: 1, equityDropPct: null, reviewEnabled: true,
-  learnedRestrictionHold: false,
   webSearchEnabled: false,
   wakeWindow: null,
 };
@@ -82,7 +81,6 @@ function formOf(v: TraderOwnerView): TraderUpsertRequest {
     alertEnabled: v.alertEnabled, alertThresholdMult: v.alertThresholdMult,
     equityDropPct: v.equityDropPct,
     reviewEnabled: v.reviewEnabled,
-    learnedRestrictionHold: v.learnedRestrictionHold,
     webSearchEnabled: v.webSearchEnabled,
     wakeWindow: v.wakeWindow,
   };
@@ -94,7 +92,7 @@ const SECTIONS: { id: string; keys: (keyof TraderUpsertRequest)[] }[] = [
   { id: 'coins', keys: ['symbols'] },
   { id: 'beat', keys: ['intervalCode', 'wakeWindow'] },
   { id: 'spec', keys: ['spec'] },
-  { id: 'alert', keys: ['alertEnabled', 'alertThresholdMult', 'equityDropPct', 'reviewEnabled', 'learnedRestrictionHold'] },
+  { id: 'alert', keys: ['alertEnabled', 'alertThresholdMult', 'equityDropPct', 'reviewEnabled'] },
   { id: 'model', keys: ['llmEndpointId', 'agyModel', 'webSearchEnabled'] },
   { id: 'prompt', keys: ['customPrompt'] },
 ];
@@ -172,8 +170,8 @@ export function MyTraderRoute() {
 }
 
 /**
- * 我的 Trader 配置台（样式见 MyTrader.css）：页顶切换条 → 页头（直接改名）→ 心跳条 + 一排动作（经验账本、影子单、判断准不准在另一页，这里有入口）→ 左侧分节索引 ‖ 币种、
- * 心跳与时段、仓位规格、警报与复盘、模型、交易指令、工具箱、危险区 → 有改动才从底边升起来的保存条。
+ * 我的 Trader 配置台（样式见 MyTrader.css）：页顶切换条 → 页头（直接改名）→ 心跳条 + 一排动作（经验提醒、影子单、判断准不准在另一页，这里有入口）→ 左侧分节索引 ‖ 币种、
+ * 心跳与时段、仓位规格、警报与记忆、模型、交易指令、工具箱、危险区 → 有改动才从底边升起来的保存条。
  * 模型从 AI 页「模型配置」的端点库里选，不在这里填 key；提示词存库即热生效，下一根心跳就按新的来
  *
  * @param traderId 这页配的是哪个 trader；null=新建页
@@ -694,9 +692,8 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
               </div>
             </div>
             <div className="swg">
-              <SwitchRow className="blk" checked={form.reviewEnabled} onChange={v => set({ reviewEnabled: v })} title={t('cfg.reviewOn')} />
-              <SwitchRow className="blk" checked={form.learnedRestrictionHold} onChange={v => set({ learnedRestrictionHold: v })}
-                         title={t('cfg.restrictionHold')} />
+              <SwitchRow className="blk" checked={form.reviewEnabled} onChange={v => set({ reviewEnabled: v })}
+                         title={t('cfg.reviewOn')} desc={t('cfg.reviewDesc')} />
             </div>
           </section>
 
@@ -745,7 +742,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
           {/* 删掉后回 /my-trader：剩下的第一个，一个不剩就新建 */}
           {exists && (
             <DangerZone mine={mine} busy={busy != null}
-                        onReset={carry => void run('reset', () => traderApi.reset(mine.pub.id, carry), t('toast.reset'), load)}
+                        onReset={() => void run('reset', () => traderApi.reset(mine.pub.id), t('toast.reset'), load)}
                         onDelete={name => void run('delete', () => traderApi.remove(mine.pub.id, name), t('toast.deleted'),
                           () => navigate('/my-trader', { replace: true }))} />
           )}
@@ -915,10 +912,9 @@ function Toolbox({ agy }: { agy: boolean }) {
 
 /** 危险区：重置要按住一会儿，删除要打对名字；两个都撤不回 */
 function DangerZone({ mine, busy, onReset, onDelete }: {
-  mine: TraderOwnerView; busy: boolean; onReset: (carry: boolean) => void; onDelete: (name: string) => void;
+  mine: TraderOwnerView; busy: boolean; onReset: () => void; onDelete: (name: string) => void;
 }) {
   const { t } = useTranslation('ai');
-  const [carry, setCarry] = useState(true);
   const [holding, setHolding] = useState(false);
   const [delName, setDelName] = useState('');
   const timer = useRef<number | null>(null);
@@ -930,7 +926,7 @@ function DangerZone({ mine, busy, onReset, onDelete }: {
     timer.current = window.setTimeout(() => {
       timer.current = null;
       setHolding(false);
-      onReset(carry);
+      onReset();
     }, HOLD_MS);
   };
   const stopHold = () => {
@@ -952,10 +948,6 @@ function DangerZone({ mine, busy, onReset, onDelete }: {
         <div>
           <b>{t('trader.reset')}</b>
           <p>{t('my.danger.resetDesc', { round: mine.pub.roundNo + 1 })}</p>
-          <label className="ck">
-            <input type="checkbox" checked={carry} onChange={e => setCarry(e.target.checked)} />
-            {t('my.danger.carry')}
-          </label>
         </div>
         {/* 按住才生效：底下一层红从左往右填满，中途松手退回 */}
         <button type="button" className={cn('btn risk hold', holding && 'holding')} disabled={busy}

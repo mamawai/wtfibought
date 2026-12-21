@@ -12,7 +12,7 @@ export const TRADE_TOOLS = [
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
   'derivatives_history', 'whale_positions', 'price_reach', 'news_search', 'cross_asset_snapshot', 'econ_calendar',
-  'fund_flows', 'web_search', 'trade_history', 'daily_briefs',
+  'fund_flows', 'web_search', 'trade_history',
 ] as const;
 
 /** 工具 id → 词表 key（存 key 不存文案：模块级常量只算一次，切语言不会失效） */
@@ -31,9 +31,9 @@ const TOOL_KEY: Record<string, string> = {
   search_web: 'tool.webSearch',
   // 不是模型调的工具：预案命中后平台执行的那一下，时间线上按一条动作显示
   preset: 'tool.preset',
-  // 查历史用的：trade_history 唤醒和单笔复盘都挂，round_detail 两种复盘都挂，news_archive 只在单笔复盘
-  round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory', news_archive: 'tool.newsArchive',
-  // 唤醒时读自己每日反思写的简报
+  // 查历史用的：trade_history 唤醒时挂，round_detail 整理记忆时挂
+  round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory',
+  // 只在老的唤醒轨迹里：读每日简报的工具
   daily_briefs: 'tool.dailyBriefs',
 };
 
@@ -211,10 +211,11 @@ export function tradeArgsSummary(a: ActionRow): string {
       return [g('symbol'), tr('args.watches', { n: String(n) })].filter(Boolean).join(' · ');
     }
     case 'open_shadow':
-      // 没填入场价就是按现价；时间线里早期的记录没有数量
+      // 没填入场价就是按现价；没填时长是默认的 24 小时，不写；时间线里早期的记录没有数量
       return [g('symbol'), sideText(g('side')), g('quantity') && tr('args.qty', { n: g('quantity') }),
         g('entryPrice') ? tr('args.limit', { p: px(g('entryPrice')) }) : tr('plan.marketEntry'),
-        g('stopLossPrice') && tr('args.sl', { p: px(g('stopLossPrice')) }), g('targetPrice') && tr('args.target', { p: px(g('targetPrice')) })]
+        g('stopLossPrice') && tr('args.sl', { p: px(g('stopLossPrice')) }), g('targetPrice') && tr('args.target', { p: px(g('targetPrice')) }),
+        g('lifeHours') && tr('args.life', { h: g('lifeHours') })]
         .filter(Boolean).join(' · ');
     default:
       return '';
@@ -239,6 +240,18 @@ function entriesText(entries: EntryResult[]): string {
   ].filter(Boolean).join(' ')).join(' / ');
 }
 
+/** indicators 自己传了的周期：「MA 20/50 · RSI 21 · BOLL 30 2.5σ」；没传的是默认，不写 */
+function indicatorPeriods(args: Record<string, unknown>): string {
+  const v = (k: string) => {
+    const x = args[k];
+    return Array.isArray(x) ? x.join('/') : x != null ? String(x) : '';
+  };
+  const boll = [v('bollPeriod'), v('bollStdDev') && `${v('bollStdDev')}σ`].filter(Boolean).join(' ');
+  return [['MA', v('maPeriods')], ['EMA', v('emaPeriods')], ['RSI', v('rsiPeriod')], ['MACD', v('macdPeriods')],
+    ['BOLL', boll], ['ATR', v('atrPeriod')], ['KDJ', v('kdjPeriods')], ['ADX', v('adxPeriod')], ['VOL', v('volumePeriod')]]
+    .filter(([, p]) => p).map(([name, p]) => `${name} ${p}`).join(' · ');
+}
+
 /**
  * 数据工具的参数说人话：「BTCUSDT 4h · 200 根」而不是 symbol=BTCUSDT interval=4h limit=200。
  * 认不出的工具回 null，调用方退回 k=v 原样显示。
@@ -254,7 +267,8 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
       return [[g('symbol'), g('interval')].filter(Boolean).join(' '),
         n && i18n.t('ai:live.bars', { count: Number(n) }),
         // indicators 要了最近几根的序列
-        g('series') && i18n.t('ai:live.series', { count: Number(g('series')) })].filter(Boolean).join(' · ');
+        g('series') && i18n.t('ai:live.series', { count: Number(g('series')) }),
+        tool === 'indicators' && indicatorPeriods(args)].filter(Boolean).join(' · ');
     }
     case 'derivatives_history':
       return [g('symbol'), g('period')].filter(Boolean).join(' ');

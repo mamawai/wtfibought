@@ -36,7 +36,7 @@ export function HeartbeatStrip({ traderId, intervalCode, wakeWindow, running, id
     return () => clearInterval(timer);
   }, []);
 
-  // 最近几次唤醒里找第一条没被跳过的；复盘、预案执行那些行接口已经不给
+  // 最近几次唤醒里找第一条没被跳过的；整理记忆、预案执行那些行接口已经不给
   const [last, setLast] = useState<AiTraderDecisionView | null>(null);
   useEffect(() => {
     let stale = false;

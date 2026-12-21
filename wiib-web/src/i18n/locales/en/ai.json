@@ -11,9 +11,8 @@
     "trader": "Trader",
     "backToArena": "Back to arena",
     "manualWake": "Manual wake-up",
-    "reviewNow": "Review now",
-    "dailyReview": "Daily reflection",
-    "debrief": "Debrief",
+    "reviewNow": "Update memory now",
+    "dailyReview": "Memory",
     "reject": "Reject"
   },
   "tab": {
@@ -96,7 +95,7 @@
     "rangeAll": "All",
     "historyRoundBanner": "Equity and timeline are from R{{viewing}}. Everything else is from the current round, R{{cur}}.",
     "lastAt": "Last {{time}}",
-    "noMemory": "The experience ledger is still empty — it fills after the first daily reflection with trades",
+    "noMemory": "No experience reminders yet — the first memory update with trades writes them",
     "tradesTitle": "Closed trades",
     "noTrades": "No closed trades in this round yet",
     "ledgerTitle": "Funds ledger",
@@ -113,8 +112,8 @@
     "loadMore": "Load earlier",
     "round": "Round",
     "allDayWake": "wakes all day",
-    "notesTitle": "Notes",
-    "memoryShort": "Ledger",
+    "notesTitle": "Memory",
+    "memoryShort": "Experience reminders",
     "dayN": "Day {{n}}",
     "closedCount": "Closed trades",
     "tradesN_one": "{{count}} trade",
@@ -125,7 +124,7 @@
     "lookedAt": "Read",
     "curveAria": "Equity curve. Use the left and right arrow keys to step through points",
     "configure": "Configure",
-    "book": "Ledger"
+    "book": "Reminders"
   },
   "tool": {
     "openPosition": "Open position",
@@ -146,10 +145,9 @@
     "orderbookDepth": "Order book",
     "optionIv": "Option IV",
     "newsSearch": "News",
-    "newsArchive": "News archive",
     "roundDetail": "Round detail",
     "tradeHistory": "Past trades",
-    "dailyBriefs": "Reflection briefs",
+    "dailyBriefs": "Daily briefs",
     "klineStructure": "Structure",
     "derivativesHistory": "Derivatives history",
     "whalePositions": "Whale positions",
@@ -174,14 +172,13 @@
     "position": "Position #{{id}}",
     "order": "Order #{{id}}",
     "watches": "{{n}} watch conditions",
-    "tradeList": "list"
+    "tradeList": "list",
+    "life": "expires in {{h}}h"
   },
   "decision": {
     "error": "Failed",
     "skipped": "Skipped",
-    "reviewFailed": "Daily reflection failed",
-    "debriefFailed": "Debrief failed",
-    "position": "Position #{{id}}"
+    "reviewFailed": "Memory update failed"
   },
   "live": {
     "prompt": "Prompt",
@@ -244,10 +241,6 @@
     "noPlan": "No plan on record",
     "openDecision": "Entry decision",
     "closeDecision": "Exit decision",
-    "debriefNow": "Debrief now",
-    "debriefing": "Debriefing",
-    "debriefFailed": "Last debrief failed: {{e}}",
-    "debriefAfter": "{{d}} after the close",
     "closeManner": {
       "liquidated": "liquidated",
       "stopLoss": "taken by stop",
@@ -258,7 +251,7 @@
     "staleMark": "Ignore this trade",
     "staleUnmark": "Unignore",
     "staleBadge": "Ignored",
-    "staleHint": "Only affects the AI's stats and reviews; the public record stays the same. Reversible anytime."
+    "staleHint": "Only affects the AI's stats and memory updates; the public record stays the same. Reversible anytime."
   },
   "trader": {
     "tourBtn": "Setup guide",
@@ -277,7 +270,7 @@
     },
     "wakeWindow": {
       "title": "When it wakes up",
-      "body": "Round the clock by default: it wakes on every candle close. Set a window and it only wakes inside it (Singapore time, may cross midnight, e.g. 21:00–08:30 for the night session only).\nOutside the window scheduled wake-ups, volatility alerts, watch hits and position events all stop; positions rely on the stop-loss and take-profit orders and standing orders it left. Manual wake-ups are never blocked.\nDebriefs and the daily reflection ignore the window: a trade is debriefed 24 hours after it closes, and the daily reflection still runs at 08:00."
+      "body": "Round the clock by default: it wakes on every candle close. Set a window and it only wakes inside it (Singapore time, may cross midnight, e.g. 21:00–08:30 for the night session only).\nOutside the window there are no scheduled wake-ups, and volatility alerts, equity drawdown alerts, watch hits and position events do not wake it either; watch conditions are still checked and a hit is reported in the next round, and its stop-loss and take-profit orders and standing orders are still carried out. Manual wake-ups are never blocked.\nThe memory update ignores the window and still runs at 08:00 every day."
     },
     "symbols": {
       "title": "Which coins it may trade",
@@ -312,8 +305,8 @@
     "multiPos": "Allow multiple positions",
     "hedge": "Allow hedging",
     "hedgeNeedMulti": "Turn on multiple positions first",
-    "reviewOn": "Review (debriefs + daily reflection)",
-    "restrictionHold": "Let it use learned \"do not open\" rules as a reason to stay flat",
+    "reviewOn": "Memory",
+    "reviewDesc": "On: it updates its memory at 08:00 every day, keeping its experience reminders up to date for it to consult. Off: no memory update, and it is not shown the existing reminders either.",
     "manageEndpoints": "Manage endpoints",
     "customPromptPh": "e.g. Long only; risk at most 2% of equity per trade; prefer swings held 4 to 24 hours.",
     "genPrompt": "Prompt Generator",
@@ -322,179 +315,49 @@
     "save": "Save config",
     "create": "Create Trader"
   },
-  "ledger": {
-    "title": "Experience ledger",
-    "desc": "What it has learned from its own trades; promoted rules are read on every wake",
-    "helpOpen": "How it works",
-    "helpClose": "Hide guide",
-    "tab": { "active": "Lessons", "findings": "Notes for you", "retired": "Switched off" },
-    "empty": "The ledger is still empty — it fills after the first daily reflection with trades",
-    "emptyTab": { "active": "No lessons in use yet", "findings": "No notes for you", "retired": "Nothing switched off" },
-    "loadFailed": "Could not load the ledger",
-    "retry": "Retry",
-    "general": "general",
-    "kind": { "GAP": "missed", "HYPOTHESIS": "unproven", "RULE": "rule", "FINDING": "note for you" },
-    "kindTip": {
-      "RULE": "Rule: a lesson promoted because the trades under it held up; it reads it on every wake",
-      "HYPOTHESIS": "Unproven: something the review spotted that does not have enough trades under it yet; it can't see this, so it does not affect orders",
-      "GAP": "Missed: something it wrote down to do, or a hard line with a number in your instructions; only whether it was done is counted, and once missed twice it is reminded on every wake",
-      "FINDING": "Note for you: your instructions themselves may be costing it money; only you see this"
-    },
-    "slot": { "ENTRY": "when to enter", "FAIL_DEF": "what counts as wrong", "FAIL_HANDLE": "when wrong", "PROFIT_HANDLE": "when winning", "RISK": "risk control", "EXEC": "execution" },
-    "slotTip": "Which part of a trade this is about",
-    "dir": { "OPPORTUNITY": "says go", "RESTRICTION": "says don't open", "EXECUTION": "discipline" },
-    "dirTip": {
-      "OPPORTUNITY": "Tells it when a trade is on",
-      "RESTRICTION": "Tells it when not to open; whether that alone is a reason to stay out is the switch in \"04 Alerts & review\"",
-      "EXECUTION": "Execution discipline"
-    },
-    "evidenceOf": "Evidence: {{v}}",
-    "tally_one": "followed in <b>{{count}}</b> trade: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "tally_other": "followed in <b>{{count}}</b> trades: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "tallyAgainst_one": "violated in <b>{{count}}</b> trade: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "tallyAgainst_other": "violated in <b>{{count}}</b> trades: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "miscited_one": "plus {{count}} citation where the situation did not match",
-    "miscited_other": "plus {{count}} citations where the situation did not match",
-    "segmentHyp_one": "toward promotion: <b>{{count}}</b> trade, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "segmentHyp_other": "toward promotion: <b>{{count}}</b> trades, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "segmentRule_one": "since promotion: <b>{{count}}</b> trade, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "segmentRule_other": "since promotion: <b>{{count}}</b> trades, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-    "days_one": "{{count}} day",
-    "days_other": "{{count}} days",
-    "gapTally_one": "came up <b>{{count}}</b> time, done <b>{{kept}}</b>",
-    "gapTally_other": "came up <b>{{count}}</b> times, done <b>{{kept}}</b>",
-    "cited": "used: {{open}} when opening · {{hold}} when holding off",
-    "times_one": "{{count}} time",
-    "times_other": "{{count}} times",
-    "state": { "on": "Read on every wake", "hyp": "It can't see this yet; it will once promoted", "stay": "It can't see this; this kind is never promoted", "gap": "It can't see this yet; it is reminded once missed twice", "me": "Only you see this", "off": "Switched off · it can't see it" },
-    "pinned": "pinned",
-    "pin": "Pin",
-    "unpin": "Unpin",
-    "retire": "Switch off",
-    "retireOk": "Switch off",
-    "retireDefault": "Switched off by owner",
-    "retireReasonAria": "Why (the review sees it and will not bring the idea back)",
-    "retiredReasonOf": "Switched off because: {{v}}",
-    "revive": "Restore",
+  "reminders": {
+    "title": "Experience reminders",
+    "desc": "Reminders the memory update writes from its own trades, in plain words with no win/loss record attached. It treats them as reference only: it reads the market first, then checks which ones apply.",
+    "loadFailed": "Could not load the experience reminders",
+    "empty": "No experience reminders yet",
+    "emptySub": "The first memory update with trades writes the first ones",
+    "updated": "updated {{d}}",
     "delete": "Delete",
     "deleteSure": "Confirm delete",
-    "deleteConfirm": "Deleting removes this entry along with the record of trades under it; the review may propose it again later. Delete?",
-    "ungrouped": "In no group",
-    "retiredAlone": "Switched off on their own",
-    "overview": "Each time it wakes it sees <b>{{seen}}</b> entries (rules <b>{{rules}}</b>, not followed <b>{{gaps}}</b>). Unproven: <b>{{waiting}}</b>, of which <b>{{thin}}</b> have fewer than {{need}} trades behind them.",
-    "noTip": "This is the number it writes when it cites this entry in a conclusion",
-    "groupNo": "G{{id}}",
-    "filter": {
-      "kind": "Kind",
-      "kindAll": "All kinds",
-      "dir": "Direction",
-      "dirAll": "All directions",
-      "seen": "Whether it sees it",
-      "seen_all": "Seen and unseen",
-      "seen_on": "Ones it sees",
-      "seen_off": "Ones it does not see",
-      "clear": "Clear filters",
-      "none": "No entries match"
+    "deleteTip": "Delete this one; it can't be undone",
+    "regime": { "DOWN": "Falling market", "UP": "Rising market", "RANGE": "Ranging market" },
+    "market": {
+      "title": "Market lessons",
+      "hint": "What tends to work in a given kind of market. Kept apart by market: once it judges which kind of market a coin is in, it sees only the lessons for that kind; if it can't tell, it sees none."
     },
-    "sort": {
-      "label": "Sort",
-      "default": "Default order",
-      "under": "Most trades first",
-      "net": "Highest total first",
-      "cited": "Most cited first"
+    "mistakes": {
+      "title": "Its own mistakes",
+      "hint": "The kinds of mistakes it tends to make. Each day's memory update judges whether each one showed up that day; the code records which days it showed up and which days were fine. Seven days after it last showed up it expires, and it no longer sees it.",
+      "range": "{{from}} to {{to}}",
+      "SEEN": "showed up {{when}}",
+      "CLEAR": "fine {{when}}",
+      "sep": "; ",
+      "latest": "Latest: {{v}}",
+      "expired": "expired",
+      "showExpired_one": "Show {{count}} expired",
+      "showExpired_other": "Show {{count}} expired",
+      "hideExpired": "Hide expired"
     },
-    "blocked_one": "held back <b>{{count}}</b> shadow order, <b>{{r}}R</b> had it been taken",
-    "blocked_other": "held back <b>{{count}}</b> shadow orders, <b>{{r}}R</b> in total had they all been taken",
-    "shadowCited_one": "<b>{{count}}</b> shadow order filed under it, <b>{{r}}R</b> had it been taken",
-    "shadowCited_other": "<b>{{count}}</b> shadow orders filed under it, <b>{{r}}R</b> in total had they all been taken",
-    "shadowWait_one": "{{count}} shadow order filed under it, not in a daily reflection yet",
-    "shadowWait_other": "{{count}} shadow orders filed under it, not in a daily reflection yet",
-    "shadowWaitMore_one": "{{count}} more not in a daily reflection yet",
-    "shadowWaitMore_other": "{{count}} more not in a daily reflection yet",
-    "shadowTip": "Open the shadow orders behind this. The total counts only those that have been through a daily reflection, the same number it sees in its own ledger",
-    "shadowTail": "Trades not taken (shadow orders that have been through a daily reflection this round): {{longN}} long, {{longR}}R in total had they all been taken; {{shortN}} short, {{shortR}}R. It sees this line at the end of its ledger too.",
-    "group": {
-      "tag_one": "group · {{count}} entry",
-      "tag_other": "group · {{count}} entries",
-      "tagTip": "Lessons about the same kind of problem, filed together; open it to see each one",
-      "tally_one": "together followed in <b>{{count}}</b> trade: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "tally_other": "together followed in <b>{{count}}</b> trades: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "tallyAgainst_one": "together violated in <b>{{count}}</b> trade: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "tallyAgainst_other": "together violated in <b>{{count}}</b> trades: <b>{{w}}</b> won, <b>{{l}}</b> lost, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "gapTally_one": "together came up <b>{{count}}</b> time, done <b>{{kept}}</b>",
-      "gapTally_other": "together came up <b>{{count}}</b> times, done <b>{{kept}}</b>",
-      "tallyTip": "The trades under the entries in use, added up; a trade filed under two entries counts once",
-      "segmentHyp_one": "toward promotion: <b>{{count}}</b> trade, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "segmentHyp_other": "toward promotion: <b>{{count}}</b> trades, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "segmentRule_one": "since promotion: <b>{{count}}</b> trade, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "segmentRule_other": "since promotion: <b>{{count}}</b> trades, net <b>{{net}}</b> USDT, over <b>{{days}}</b>",
-      "segmentTip": "Trades each entry came with when it was added do not count",
-      "state": {
-        "on": "Read on every wake, the group and every entry in it",
-        "hyp": "It can't see this yet; it will once the books added up hold and it is promoted",
-        "stay": "It can't see this; none of these entries is ever promoted",
-        "gap": "It can't see this yet; it is reminded once missed twice in total"
-      },
-      "split": "Take apart",
-      "splitSure": "Confirm",
-      "splitConfirm": "Taking it apart puts its entries back in no group, each with its own books; the review may file them together again later. Take it apart?",
-      "deleteConfirm": "Delete this group: the entries switched off with it are switched off one by one, and the entries and their books stay. Delete?"
-    },
-    "help": {
-      "whatTitle": "What this is",
-      "what": "Lessons it has drawn from its own trades. Each one keeps a tally: how many trades met that situation, how much they made and how much they lost.",
-      "kindsTitle": "The four labels",
-      "kindRULE": "A lesson the tally has shown to work. It reads it every time it wakes.",
-      "kindHYPOTHESIS": "Newly proposed, with too few trades so far. It cannot see it, so its orders are unaffected.",
-      "kindGAP": "Something it wrote down to do, or a hard line with a number in your instructions (say, lose at most 2% per trade), that it then did not do. Only counted as done or not done, regardless of profit. After 2 misses it is reminded every time it wakes.",
-      "kindFINDING": "The daily reflection found that your instructions may be costing it money. Only you see this.",
-      "flowTitle": "How a lesson becomes a rule",
-      "step1": "The daily reflection at 08:00 writes down what it noticed as \"unproven\".",
-      "step2": "Each trade that closes gets its own debrief 24 hours later, which decides which lesson it belongs to and adds it to that lesson's tally.",
-      "step3": "With 5 trades from 3 different days and a tally in its favour, it is promoted to \"rule\" automatically.",
-      "step4": "If 5 more trades after that turn the tally the other way, it drops back to \"unproven\" automatically.",
-      "rowTitle": "How to read the small line under each lesson",
-      "rowTally": "\"Followed 9 trades, 6 won 3 lost, total +1,284\": the tally of trades that followed this lesson. A \"says don't open\" lesson says \"violated\" instead, meaning trades opened against it.",
-      "rowShadow": "The underlined sentence: trades it did not take because of this lesson (shadow orders), and how they would have gone. Click it to see which ones.",
-      "rowState": "The last sentence: whether it can read this lesson right now.",
-      "todoTitle": "What you need to do",
-      "todoLead": "Usually nothing. Promotion and demotion are done by code from the tally. Only three cases need you:",
-      "todo": {
-        "findingTitle": "You see a \"note for you\"",
-        "finding": "Change that requirement in \"Instructions\" on the settings page, then delete the note. At most 5 notes are kept; when full, new ones are not recorded.",
-        "retireTitle": "You disagree with a rule",
-        "retire": "Click \"Switch off\" and write one sentence why. Later reflections see it and will not propose the same idea again. Done by mistake? Restore it under \"Switched off\".",
-        "pinTitle": "You strongly agree with one",
-        "pin": "Click \"Pin\". A pinned lesson is never demoted or switched off automatically; its tally is still kept."
-      },
-      "moreTitle": "More details",
-      "more": {
-        "tallyTitle": "When a tally counts as \"in its favour\"",
-        "tally": "For \"says go\" and \"discipline\" lessons: the trades that followed it add up to a profit. For \"says don't open\" lessons: the trades opened against it add up to a loss, which shows it was right to hold back. When it cites a lesson on a trade that does not fit the situation, only the count is kept, not the money.",
-        "promoteTitle": "Which ones can be promoted",
-        "promote": "Only \"when to enter\" and \"risk control\" lessons can be promoted; the other kinds stay for you to read. After each promotion or demotion the tally starts over, and the list shows the part since then separately.",
-        "idleTitle": "Lessons with no new trades for a long time",
-        "idle": "After 10 daily reflections in a row with no new trade added to it, it is switched off automatically. A promoted \"says don't open\" rule is the exception: nobody breaking it means it is working.",
-        "groupTitle": "Groups",
-        "group": "Lessons about the same kind of problem are put into one group by the daily reflection, which also renames, splits and merges groups. Once in a group, promotion, demotion and switching off go by the group's combined tally, and a trade counts only once. If the grouping looks wrong, click \"Take apart\" on the group: its lessons stand on their own again, tallies unchanged.",
-        "manageTitle": "Handling a position along the way",
-        "manage": "Lessons about admitting a mistake or taking profit stay out of the ledger. A handling plan it wrote down and then did not follow is recorded as \"missed\".",
-        "deleteTitle": "Deleting",
-        "delete": "Deleting removes the lesson together with its tally, and a later reflection may propose it again. Switching off is usually enough.",
-        "switchTitle": "Related switches",
-        "switch": "\"Alerts & review\" on the settings page can turn reviews off: no new lessons are recorded, existing rules still apply. The same section has a switch for whether a \"says don't open\" rule alone can be its reason to stay out. When you start a new round you choose whether to carry this ledger over."
-      }
+    "untaken": {
+      "title": "Trades not taken",
+      "note": "These come from shadow orders: trades it wanted to take but did not. The outcomes are computed by the simulator, not real fills, so they carry less weight than the two kinds above."
     }
   },
   "book": {
     "back": "Back to settings",
     "meta": "Round {{n}}",
     "workbench": "Open the workbench",
-    "tabsAria": "What this page shows"
+    "tabsAria": "What this page shows",
+    "retry": "Retry"
   },
   "shadow": {
     "title": "Shadow orders",
-    "desc": "Trades it seriously considered but did not take, run by the simulator under the rules of real orders to show how they would have gone. Only you see each result; it sees just the totals in its ledger, updated once a day",
+    "desc": "Trades it seriously considered but did not take, run by the simulator under the rules of real orders to show how they would have gone. Only you see each result here; the memory update reads the results and turns them into its \"trades not taken\" reminders.",
     "emptySub": "Once it records the first one, each order and how it would have gone is listed here",
     "stat": {
       "settled": "With a result, had all been taken",
@@ -511,19 +374,6 @@
     },
     "rHelp": "What R means: 1R is the money this trade would lose if it exited at its stop. +2R made twice that; -1R lost the full stop. R lets large and small trades be compared.",
     "howTitle": "How results are computed",
-    "rule": {
-      "title": "By the rule it cited",
-      "hint": "A shadow order counts under the ledger entry whose number it filled in; only orders with a result are counted. For a \"do not open\" rule, a negative total means holding back paid off, a positive one means the rule is making it miss trades.",
-      "ref": "Rule",
-      "n": "Orders",
-      "win": "Won",
-      "loss": "Lost",
-      "r": "Total R",
-      "toEntry": "See this entry in the ledger",
-      "toCards": "Show only these orders",
-      "gone": "This entry is no longer in this round's ledger",
-      "unfiled": "No number filled in"
-    },
     "list": { "title": "Each order" },
     "filter": {
       "side": "Side",
@@ -535,13 +385,11 @@
       "state_VOID": "Unfilled or not computable",
       "symbol": "Coin",
       "symbolAll": "All coins",
-      "refs": "Only {{refs}}",
-      "refsClear": "Any number",
       "none": "No shadow orders match"
     },
     "toRound": "Open the round that recorded it in the workbench",
-    "reviewed": "in a daily reflection",
-    "notReviewed": "not in a daily reflection yet",
+    "reviewed": "seen in a memory update",
+    "notReviewed": "not seen in a memory update yet",
     "whyMore": "Show all",
     "whyLess": "Show less",
     "loadFailed": "Could not load the shadow orders",
@@ -554,17 +402,18 @@
     "result": "Result",
     "qty": "qty {{qty}}",
     "pnl": "net {{pnl}} had it been taken",
+    "expires": "expires {{at}}",
     "outcome": {
       "TARGET": "target reached",
       "STOP": "stop reached",
-      "EXPIRED": "closed at the market after 24h"
+      "EXPIRED": "closed at the market at expiry"
     },
     "status": {
       "OPEN": "no result yet",
       "UNFILLED": "limit never filled",
       "NO_DATA": "candles could not be fetched, no result"
     },
-    "hint": "Each one runs in the simulator like a real order, without touching the account. Without an entry price it fills at the order book when recorded; with one it is a resting limit that fills at the limit only once price trades through it. A stop or target touched closes it at the order book of that moment, the stop first when both are touched together. If neither is touched 24 hours after recording, it closes at the market from the order book. Fees are charged as for a real order, and funding at each settlement while it is held. 1R is the distance from the entry fill to the stop. Limits that never filled are left out of the totals."
+    "hint": "Each one runs in the simulator like a real order, without touching the account. Without an entry price it fills at the order book when recorded; with one it is a resting limit that fills at the limit only once price trades through it. A stop or target touched closes it at the order book of that moment, the stop first when both are touched together. If neither is touched by the expiry set when it was recorded (24 hours when not given, 1 to 168 hours allowed), it closes at the market from the order book. Fees are charged as for a real order, and funding at each settlement while it is held. 1R is the distance from the entry fill to the stop. Limits that never filled are left out of the totals."
   },
   "ruler": {
     "title": "Accuracy",
@@ -671,8 +520,8 @@
       "pause": "Pause",
       "note": "Leave a note",
       "workbench": "Watch it work",
-      "book": "Ledger",
-      "bookTip": "Ledger, shadow orders and accuracy"
+      "book": "Reminders",
+      "bookTip": "Experience reminders, shadow orders and accuracy"
     },
     "note": {
       "current": "This note will be read {{n}} more times",
@@ -694,7 +543,7 @@
       "coins": "Coins",
       "beat": "Heartbeat & hours",
       "spec": "Position spec",
-      "alert": "Alerts & review",
+      "alert": "Alerts & memory",
       "model": "Model",
       "prompt": "Instructions",
       "tools": "Toolbox",
@@ -715,7 +564,7 @@
       "now": "now {{time}}",
       "fromAria": "Start {{time}}",
       "toAria": "End {{time}}",
-      "review": "08:00 daily reflection (ignores the hours)",
+      "review": "08:00 memory update (ignores the hours)",
       "readAll": "{{n}} times a day",
       "readSame": "Start and end can't be the same; turn the hours off for all day.",
       "readNone": "Not a single {{iv}} beat falls in these hours, so saving will be refused: widen them or change the heartbeat.",
@@ -763,8 +612,7 @@
     },
     "danger": {
       "desc": "Neither can be undone",
-      "resetDesc": "Opens R{{round}}: a new account funded with 10,000U, starting paused; history is kept, up to the last 10 rounds, older rounds are wiped.",
-      "carry": "Carry the ledger over (lessons in use are copied to the new round)",
+      "resetDesc": "Opens R{{round}}: a new account funded with 10,000U, starting paused; the new round starts with no experience reminders. History is kept, up to the last 10 rounds, older rounds are wiped.",
       "hold": "Hold to reset",
       "holding": "Keep holding…",
       "delPh": "Type \"{{name}}\" to confirm",
@@ -824,17 +672,8 @@
       "all": "All",
       "acted": "Touched positions",
       "woken": "Woken up",
-      "debrief": "Debriefs",
-      "review": "Daily reflections",
+      "review": "Memory",
       "none": "None of this kind among what's loaded; load earlier ones to look further"
-    },
-    "batch": {
-      "done": "Daily reflection {{time}}",
-      "due": "Expected in the daily reflection {{time}}",
-      "none": "Not queued for a daily reflection",
-      "count_one": "{{count}} debrief",
-      "count_other": "{{count}} debriefs",
-      "open": "Open it"
     },
     "move": { "up": "up {{pct}}%", "down": "down {{pct}}%" },
     "hold": {
@@ -904,12 +743,12 @@
       "set_take_profit": "Replaces the whole set of take-profit orders: up to 3 rungs, each a price plus the percent of the position it closes; they may move nearer, farther, or be removed. <0>Every rung must stay on the profit side of the current price</0>; to leave right now it has to close.",
       "write_plan": "Only for a position with no plan on record, market read included; plans are immutable — a new thesis means adding or re-opening.",
       "cancel_order": "Cancel one or more pending limit orders.",
-      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, with a quantity, an entry, a stop, a target and why it is not taking it for real. The simulator runs it under the rules of real orders: fills at the order book, closes when the stop or target is touched, closes at the market exactly 24 hours after it was recorded, fees and funding charged. <0>Only one may be open per coin per direction</0>. It cannot see the results itself; they are in the Shadow orders section above.",
+      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, with a quantity, an entry, a stop, a target and why it is not taking it for real. The simulator runs it under the rules of real orders: fills at the order book, closes when the stop or target is touched, closes at the market at the expiry it set when recording (24 hours when not given, 1 to 168 hours allowed), fees and funding charged. <0>Only one may be open per coin per direction</0>. It does not see each result; the memory update reads them and writes its \"trades not taken\" reminders, which carry less weight than trades it actually made.",
       "set_watch": "Watch conditions on one coin: price touches a level, a candle of some period closes above or below it, or a set time arrives. It is woken the moment one is met; at most one upward, one downward and one timed per coin, each fires once. Any coin the platform tracks can be watched, not only the tradable ones. A condition may also carry a standing order: when it fires the platform itself moves a stop, closes part or all of a position, or cancels a pending order — <0>risk-reducing only, never an entry</0>. A condition can also be flagged as the falsification line of its view on that coin; when it fires, the round it wakes first asks it to review the view.",
       "get_account": "Balance / positions / pending orders. Already injected every round; normally only called to re-check after its own orders.",
       "klines": "192 raw OHLCV bars, each with its taker buy volume, last one still forming; it can also ask for just the most recent few. For bar-by-bar pattern checks or its own swing rules.",
       "kline_structure": "Swings, segments, volume-by-price, moving-average position and key levels of the same bars; facts only, no calls. It can pass the segment count, MA and ATR periods, bin count and the like itself; the leg-by-leg detail between swings also comes only when it asks for it.",
-      "indicators": "MA/EMA · RSI · MACD · BOLL · ATR · KDJ · ADX · OBV · volume ratio, as of the last closed bar, numbers only; it can also return each value over up to the last 48 closed bars.",
+      "indicators": "MA/EMA · RSI · MACD · BOLL · ATR · KDJ · ADX · OBV · volume ratio, as of the last closed bar, numbers only; it can pass each indicator's periods itself, defaults otherwise (RSI 14, for example); it can also return each value over up to the last 48 closed bars.",
       "market_snapshot": "The latest raw reading from each data source: price change, funding rate, open interest, account and top-trader long/short ratios, taker volume, liquidations over the last 5 / 30 minutes, top-5 book depth, recent trades (it can pass the window and the large-trade threshold), fear & greed. No scoring; what isn't available is left out.",
       "funding_history": "Last 30 settlements plus next funding time and mark price.",
       "orderbook_depth": "The order book merged by a price step, 10 rows per side — where the walls sit; by default the step keeps 3 significant digits of the price (100 for a price in the tens of thousands), or it can name one. Only for the perpetuals listed on this platform.",
@@ -923,8 +762,7 @@
       "fund_flows": "Daily net flows of the US spot BTC ETFs over the last 10 sessions, each fund's flow on the latest day, and the change in USD stablecoin supply vs 7 / 30 days ago; all daily data.",
       "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
       "search_web": "One web search, using agy's built-in search. Only there when web search is switched on in the Model section above; the live view and the trace show what it searched for, not what the search returned.",
-      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit in R while held, how many take-profit rungs it reached and how soon it hit +0.5R; name one to see its fact sheet (with the market view written at entry) and debrief.",
-      "daily_briefs": "The briefs it wrote in its own daily reflections, the latest few: each is one plain paragraph on which positions it opened in that stretch, which made money, which lost and on what, and how the ones it wanted and did not take turned out."
+      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit and the largest move against the position in R while held, and how many take-profit rungs it reached; name one to see its fact sheet (with the market view written at entry and how price moved after the exit)."
     }
   },
   "chat": {
@@ -1095,7 +933,7 @@
     "agoDays_other": "{{count}} days ago",
     "lastWake": "Last wake-up",
     "nextWake": "Next scheduled",
-    "lastReview": "Last daily reflection",
+    "lastReview": "Last memory update",
     "material": "New material",
     "loading": "Loading…",
     "loadFailed": "Load failed",
@@ -1111,13 +949,13 @@
     "lastFailed": " · last one failed",
     "yes": "Yes",
     "no": "No",
-    "reviewAction": "Start review",
+    "reviewAction": "Start updating",
     "chooseNote": "Which trader gets the note",
     "chooseWake": "Which trader to wake",
-    "chooseReview": "Which trader to review",
+    "chooseReview": "Which trader updates its memory",
     "chooseClear": "Withdraw the note from which trader",
     "lastWakeAgo": "Last woke {{when}}",
-    "lastReviewAgo": "Last reviewed {{when}}",
+    "lastReviewAgo": "Memory last updated {{when}}",
     "noMaterialShort": "no new material, it will be skipped",
     "noteOverwrite": "Unread note pending ({{rounds}} rounds left) — submitting overwrites it",
     "noNote": "No unread note",

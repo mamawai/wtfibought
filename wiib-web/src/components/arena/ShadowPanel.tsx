@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Loader2, RefreshCw, X } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { Select } from '../ui/select';
 import { cn, fmtDateTime, fmtSigned, fmtSignedUsd } from '../../lib/utils';
-import type { TraderExperience, TraderShadow } from '../../types';
+import type { TraderShadow } from '../../types';
 import { px, sideText } from './traderTools';
 
 type SideFilter = 'all' | TraderShadow['side'];
@@ -14,49 +14,29 @@ type StateFilter = 'all' | 'SETTLED' | 'OPEN' | 'VOID';
 /** 「为什么不做」超过这么多字才收成两行、给一个展开 */
 const WHY_FOLD = 64;
 
-/** 几张、赚的几张、亏的几张、合计几 R、合计净多少；只数出了结果的 */
-interface Sum { n: number; win: number; loss: number; r: number; pnl: number }
+/** 几张、合计几 R、合计净多少；只数出了结果的 */
+interface Sum { n: number; r: number; pnl: number }
 
 function sum(rows: TraderShadow[]): Sum {
-  return rows.reduce((acc, s) => {
-    const r = s.r ?? 0;
-    return {
-      n: acc.n + 1, win: acc.win + (r > 0 ? 1 : 0), loss: acc.loss + (r < 0 ? 1 : 0), r: acc.r + r,
-      pnl: acc.pnl + (s.pnl ?? 0),
-    };
-  }, { n: 0, win: 0, loss: 0, r: 0, pnl: 0 });
+  return rows.reduce((acc, s) => ({ n: acc.n + 1, r: acc.r + (s.r ?? 0), pnl: acc.pnl + (s.pnl ?? 0) }), { n: 0, r: 0, pnl: 0 });
 }
 
 function stateOf(s: TraderShadow): Exclude<StateFilter, 'all'> {
   return s.status === 'SETTLED' ? 'SETTLED' : s.status === 'OPEN' ? 'OPEN' : 'VOID';
 }
 
-/** 它填的账本编号：这一条还在本局账本里就能点过去，不在了只是个号 */
-function RefLink({ id, known, onEntry }: { id: number; known: boolean; onEntry: (id: number) => void }) {
-  const { t } = useTranslation('ai');
-  if (!known) return <span className="ref nf">#{id}</span>;
-  return <button type="button" className="linkb ref nf" title={t('shadow.rule.toEntry')} onClick={() => onEntry(id)}>#{id}</button>;
-}
-
 /**
  * 账本页的「影子单」页签（样式见 TraderBook.css .st / .sh）：它认真考虑过但没真做的单子，和模拟盘按真单规则跑出来的结果。
- * 只给主人看，trader 自己看不到逐张的结果。几格合计 → 按它填的规矩编号合起来的小表 → 筛选 → 逐张列（窄屏一张一张叠着排）。
- * 每张标着是哪一轮记的（点时间去工作台那一轮）、进没进过每日反思
+ * 逐张的结果只在这里给主人看。几格合计 → 筛选 → 逐张列（窄屏一张一张叠着排）。
+ * 每张标着是哪一轮记的（点时间去工作台那一轮）、整理记忆时看过没有
  *
- * @param rows    本局的影子单，新的在前；null=还没取到
- * @param entries 本局账本的条目，按编号查正文用
- * @param refs    只看填了这几条编号的；null=不限
- * @param onEntry 去经验账本页签找这一条
+ * @param rows 本局的影子单，新的在前；null=还没取到
  */
-export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, onRefs, onEntry }: {
+export function ShadowPanel({ traderId, rows, failed, onRetry }: {
   traderId: number;
   rows: TraderShadow[] | null;
   failed: boolean;
   onRetry: () => void;
-  entries: Map<number, TraderExperience>;
-  refs: number[] | null;
-  onRefs: (refs: number[] | null) => void;
-  onEntry: (id: number) => void;
 }) {
   const { t } = useTranslation('ai');
   const [side, setSide] = useState<SideFilter>('all');
@@ -69,7 +49,7 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
     return (
       <div className="empty">
         <b>{t('shadow.loadFailed')}</b>
-        <button type="button" className="btn" onClick={onRetry}><RefreshCw className="ic" />{t('ledger.retry')}</button>
+        <button type="button" className="btn" onClick={onRetry}><RefreshCw className="ic" />{t('book.retry')}</button>
       </div>
     );
   }
@@ -83,17 +63,8 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
   const open = rows.filter(s => s.status === 'OPEN').length;
   const voided = rows.length - settled.length - open;
 
-  // 按它填的编号合起来：填过的每个编号一行，张数多的在前；没填编号的垫底
-  const byRule = new Map<number, TraderShadow[]>();
-  for (const s of settled) {
-    if (s.ledgerRef != null) byRule.set(s.ledgerRef, [...(byRule.get(s.ledgerRef) ?? []), s]);
-  }
-  const rules = [...byRule.entries()].map(([ref, list]) => ({ ref, ...sum(list) })).sort((a, b) => b.n - a.n || a.ref - b.ref);
-  const unfiled = sum(settled.filter(s => s.ledgerRef == null));
-
   const symbols = [...new Set(rows.map(s => s.symbol))].sort();
-  const shown = rows.filter(s => (refs == null || (s.ledgerRef != null && refs.includes(s.ledgerRef)))
-    && (side === 'all' || s.side === side)
+  const shown = rows.filter(s => (side === 'all' || s.side === side)
     && (state === 'all' || stateOf(s) === state)
     && (symbol === 'all' || s.symbol === symbol));
   const toggleFold = (id: number) => setUnfolded(prev => {
@@ -136,51 +107,6 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
       </div>
       <p className="hint">{t('shadow.rHelp')}</p>
 
-      {settled.length > 0 && (
-        <>
-          <h3 className="sh3">{t('shadow.rule.title')}</h3>
-          <p className="hint">{t('shadow.rule.hint')}</p>
-          <table className="tbl rule">
-            <thead>
-              <tr>
-                <th>{t('shadow.rule.ref')}</th>
-                <th className="r">{t('shadow.rule.n')}</th>
-                <th className="r">{t('shadow.rule.win')}</th>
-                <th className="r">{t('shadow.rule.loss')}</th>
-                <th className="r">{t('shadow.rule.r')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map(x => (
-                <tr key={x.ref}>
-                  <td>
-                    <div className="tx">
-                      <RefLink id={x.ref} known={entries.has(x.ref)} onEntry={onEntry} />
-                      <span>{entries.get(x.ref)?.text ?? t('shadow.rule.gone')}</span>
-                    </div>
-                  </td>
-                  <td className="r nf">
-                    <button type="button" className="linkb" title={t('shadow.rule.toCards')} onClick={() => onRefs([x.ref])}>{x.n}</button>
-                  </td>
-                  <td className="r nf">{x.win}</td>
-                  <td className="r nf">{x.loss}</td>
-                  <td className={cn('r nf', tone(x.r))}>{fmtSigned(x.r)}</td>
-                </tr>
-              ))}
-              {unfiled.n > 0 && (
-                <tr>
-                  <td><div className="tx"><span>{t('shadow.rule.unfiled')}</span></div></td>
-                  <td className="r nf">{unfiled.n}</td>
-                  <td className="r nf">{unfiled.win}</td>
-                  <td className="r nf">{unfiled.loss}</td>
-                  <td className={cn('r nf', tone(unfiled.r))}>{fmtSigned(unfiled.r)}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </>
-      )}
-
       <h3 className="sh3">{t('shadow.list.title')}</h3>
       <div className="bkf">
         <Select className="sm" label={t('shadow.filter.side')} value={side} onChange={setSide}
@@ -190,11 +116,6 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
         {symbols.length > 1 && (
           <Select className="sm" label={t('shadow.filter.symbol')} value={symbol} onChange={setSymbol}
                   options={[{ value: 'all', label: t('shadow.filter.symbolAll') }, ...symbols.map(s => ({ value: s, label: s }))]} />
-        )}
-        {refs != null && (
-          <button type="button" className="tag ink" onClick={() => onRefs(null)}>
-            {t('shadow.filter.refs', { refs: refs.map(r => `#${r}`).join(' ') })}<X className="ic" aria-label={t('shadow.filter.refsClear')} />
-          </button>
         )}
       </div>
 
@@ -225,7 +146,6 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
                 <div className="c-ord">
                   <b>{s.symbol} {sideText(s.side)}</b>
                   <span className="qty nf">{t('shadow.qty', { qty: px(s.quantity) })}</span>
-                  {s.ledgerRef != null && <RefLink id={s.ledgerRef} known={entries.has(s.ledgerRef)} onEntry={onEntry} />}
                   {/* 为什么不真做：它写的原话 */}
                   <p className={cn('why', folded && 'clamp')}>{s.whyNot}</p>
                   {wordy && (
@@ -250,6 +170,8 @@ export function ShadowPanel({ traderId, rows, failed, onRetry, entries, refs, on
                       {t(s.reviewId != null ? 'shadow.reviewed' : 'shadow.notReviewed')}
                     </span>
                   )}
+                  {/* 还开着的：它记下时定的到期时刻 */}
+                  {s.status === 'OPEN' && <span className="sub nf">{t('shadow.expires', { at: fmtDateTime(s.expiresAt) })}</span>}
                 </div>
                 <div className={cn('c-r r nf', s.r != null && tone(s.r))}>{s.r == null ? '—' : fmtSigned(s.r)}</div>
               </div>

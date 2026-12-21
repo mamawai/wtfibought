@@ -889,7 +889,7 @@ function runDetail(day: string) {
       ...coins.slice(0, 10).map((c, i) => ({
         symbol: c.symbol, action: i === 2 ? 'close' : 'open', side: c.combo >= 0 ? 'LONG' : 'SHORT', quantity: i === 2 ? null : Math.abs(r3(c.combo * 0.2)),
         requestId: `rb-${day}-${i}`, ok: !(b.status === 'partial' && i === 3), orderId: 880_000 + i, filled: Math.abs(r3(c.combo * 0.2)),
-        price: c.price, commission: r3(c.price * 0.0004), ...(b.status === 'partial' && i === 3 ? { error: '价格偏离标记价超过 1%，拒单' } : {}),
+        price: c.price, commission: r3(c.price * 0.0005), ...(b.status === 'partial' && i === 3 ? { error: '价格偏离标记价超过 1%，拒单' } : {}),
       })),
     ],
     attrib: attrib && { ...attrib, coins: coins.slice(0, 8).map((c, i) => ({

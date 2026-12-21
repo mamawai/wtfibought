@@ -7,7 +7,7 @@
  */
 import type { Plugin } from 'vite';
 import type { ServerResponse } from 'node:http';
-import type { TraderExperience, TraderExperienceGroup, TraderExperienceTally, TraderRuler, TraderShadow } from '../src/types';
+import type { TraderReminders, TraderRuler, TraderShadow } from '../src/types';
 import { basePrice, hasFutures, klines, livePrice, roundPrice } from './market';
 import { handleQuotes } from './stompMock';
 import { LEDGER_BIZ_TYPES, LEDGER_ENTRIES, rankingRows } from './account';
@@ -117,7 +117,7 @@ const PLANS = [
   },
 ];
 
-// ==================== 配置台：模型端点、经验账本、平台默认指令 ====================
+// ==================== 配置台：模型端点、经验提醒、平台默认指令 ====================
 
 const ENDPOINTS = [
   { id: 12, name: 'Claude 主力', apiProtocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5', reasoningEffort: 'high', webSearch: true, contextWindow: 800_000, apiKeyTail: 'x7Qd', isDefault: true },
@@ -125,97 +125,81 @@ const ENDPOINTS = [
   { id: 14, name: 'DeepSeek 备用', apiProtocol: 'openai', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', reasoningEffort: null, webSearch: false, contextWindow: 128_000, apiKeyTail: 'b2Lm', isDefault: false },
 ];
 
-/** 一条经验名下单子的账，没给的都是 0 */
-const tally = (t: Partial<TraderExperienceTally>): TraderExperienceTally => ({
-  under: 0, wins: 0, losses: 0, net: 0, days: 0, segmentUnder: 0, segmentNet: 0, segmentDays: 0, kept: 0, broken: 0, miscited: 0, ...t,
+/** n 天前那一天 yyyy-MM-dd：经验提醒的日期贴着今天往回数 */
+const daysAgo = (n: number) => dateStr(new Date(now() - n * DAY));
+
+/**
+ * 经验提醒：行情经验三条（下跌两条、震荡一条）；毛病三条（出现过后来正常了的、这几天还在出现的、过期的）；
+ * 没做的单子两条（下跌、震荡各一条）
+ */
+const reminders = (): TraderReminders => ({
+  market: [
+    { id: 31, regime: 'DOWN', updatedAt: daysAgo(1),
+      text: '下跌行情里：反抽到前一段下跌的起点附近受阻、资金流也往外走时，顺势做空比较顺。不是下跌行情时，看到同样的形态不要空。' },
+    { id: 32, regime: 'DOWN', updatedAt: daysAgo(3),
+      text: '下跌行情里：急跌之后先别追，等第一次反抽站不上去再进，止损放在反抽高点外面。' },
+    { id: 33, regime: 'RANGE', updatedAt: daysAgo(2),
+      text: '震荡行情里：只在区间上下沿附近做，中间位置不开新仓。区间被放量突破之后就别再按震荡做。' },
+  ],
+  mistakes: [
+    { id: 41, title: '止损放得太近', text: '止损要放到结构位外面，别贴着入场价放。', latestCase: null, status: 'ACTIVE', updatedAt: daysAgo(1),
+      spans: [{ state: 'SEEN', from: daysAgo(18), to: daysAgo(9) }, { state: 'CLEAR', from: daysAgo(8), to: daysAgo(1) }] },
+    { id: 42, title: '失效条件到了还多等一根', text: '写下的失效条件一到，当根就平，不等下一根确认。', status: 'ACTIVE', updatedAt: daysAgo(2),
+      latestCase: `${daysAgo(2).slice(5)} SOL 做多，4h 收盘跌破 205 之后又多拿了一根，203.1 被止损带走。`,
+      spans: [{ state: 'SEEN', from: daysAgo(4), to: daysAgo(2) }] },
+    { id: 43, title: '行情走完才进场', text: '要提前在位置上埋伏，别等突破走出一大段再追。', status: 'EXPIRED', updatedAt: daysAgo(8),
+      latestCase: `${daysAgo(15).slice(5)} BTC 做多，追在前高上方 1.1%，两小时内回落到止损。`,
+      spans: [{ state: 'SEEN', from: daysAgo(16), to: daysAgo(15) }, { state: 'CLEAR', from: daysAgo(14), to: daysAgo(1) }] },
+  ],
+  untaken: [
+    { id: 51, regime: 'DOWN', updatedAt: daysAgo(1), text: `想做没做、后来到了目标：${daysAgo(1).slice(5)} ZEC 做空。` },
+    { id: 52, regime: 'RANGE', updatedAt: daysAgo(3), text: `想做没做、后来打了止损：${daysAgo(3).slice(5)} BTC 做空。` },
+  ],
 });
 
 /**
- * 经验账本：规律两条（机会型钉住了、限制型有引用不符）、待验证两条（存量的「怎么算看错」不会转正、降过级的入场条件）、
- * 没做到两条（破满 2 次它看得到、只破 1 次还看不到）、给主人的提醒一条、停用的一条。段号从 0 起，转正、降级各加一。
- * 归进大类的：#2、#9 在转正了的类 22，#10、#11 在待验证的类 21，#12 随停用的类 23 一起停用（自己还是在用状态）
- */
-const EXPERIENCES: TraderExperience[] = [
-  { id: 1, roundNo: 3, playType: '趋势跟随', kind: 'RULE', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '4h 收盘站稳 EMA20 且 MACD 柱连续走扩时顺势做多，比在区间中轨进场稳得多。', evidence: 'R3 的 BTC 多单 #501、R2 的 #318 都是这个形态进的，两笔合计 +612', status: 'ACTIVE', pinned: true, retireReason: null, sourceId: null, citedOpen: 3, citedHold: 5, segmentNo: 1, idleReviews: 0, createdAt: '2026-09-03 08:00:12', groupId: null, shown: true,
-    tally: tally({ under: 9, wins: 6, losses: 3, net: 1284.6, days: 6, segmentUnder: 4, segmentNet: 512.3, segmentDays: 3 }) },
-  { id: 2, roundNo: 3, playType: null, kind: 'RULE', slot: 'RISK', direction: 'RESTRICTION', text: '同一时间三个币同向开仓，本质是一个仓位加了三倍杠杆；同向敞口已经有两个币就别再开。', evidence: 'R2 中段 BTC / ETH / SOL 三多同开，回撤 -14%', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 6, segmentNo: 1, idleReviews: 1, createdAt: '2026-09-03 08:00:12', groupId: 22, shown: true,
-    tally: tally({ under: 7, wins: 2, losses: 5, net: -846.2, days: 4, segmentUnder: 2, segmentNet: -310.4, segmentDays: 1, miscited: 2 }) },
-  { id: 3, roundNo: 3, playType: '区间高抛', kind: 'HYPOTHESIS', slot: 'FAIL_DEF', direction: 'EXECUTION', text: 'RSI 顶背离只说明动能减弱，不算反转；结构没破之前的背离空单大多被止损。', evidence: 'SOL 空单 #502 逆势进场，目前浮亏', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 2, createdAt: '2026-09-04 08:00:31', groupId: null, shown: false,
-    tally: tally({ under: 3, wins: 2, losses: 1, net: 186.4, days: 2, segmentUnder: 3, segmentNet: 186.4, segmentDays: 2 }) },
-  { id: 4, roundNo: 3, playType: null, kind: 'GAP', slot: 'EXEC', direction: 'EXECUTION', text: '指令要求「开仓前先写失效条件」，有两次是开完仓才补写的计划。', evidence: '#465、#442 的计划晚于开仓', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-04 08:00:31', groupId: null, shown: true,
-    tally: tally({ kept: 5, broken: 2 }) },
-  { id: 5, roundNo: 3, playType: null, kind: 'FINDING', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '你的指令偏好「顺着 4h 结构做」，但 SOL 这一局大部分时间在区间里横着，R3 有 6 次醒来是空转。考虑把 SOL 从币种里拿掉，或者写明区间里怎么做。', evidence: 'R3 第 1–3 天 SOL 的 6 次例行唤醒都以「没有边缘机会」收尾', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-05 08:00:05', groupId: null, shown: false,
-    tally: tally({}) },
-  { id: 6, roundNo: 3, playType: null, kind: 'RULE', slot: 'RISK', direction: 'EXECUTION', text: '止损挂在整数关口更安全。', evidence: 'R1 两笔单子', status: 'RETIRED', pinned: false, retireReason: '主人手动停用', sourceId: null, citedOpen: 1, citedHold: 0, segmentNo: 1, idleReviews: 0, createdAt: '2026-09-02 08:00:44', groupId: null, shown: false,
-    tally: tally({ under: 6, wins: 3, losses: 3, net: 74.8, days: 4, segmentUnder: 1, segmentNet: -42.6, segmentDays: 1 }) },
-  { id: 7, roundNo: 3, playType: null, kind: 'GAP', slot: 'EXEC', direction: 'EXECUTION', text: '失效条件触发 → 当根收盘就平，不等下一根确认', evidence: '#465 收盘跌破 205 后多拿了一根才平', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-05 08:00:05', groupId: null, shown: false,
-    tally: tally({ kept: 3, broken: 1 }) },
-  { id: 8, roundNo: 3, playType: '突破跟随', kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'OPPORTUNITY', text: '日线新高且放量突破前高时跟进做多，不等回踩。', evidence: 'R2 的 #402、#417 放量突破后都拿到了目标', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 6, citedHold: 0, segmentNo: 2, idleReviews: 0, createdAt: '2026-09-02 08:00:44', groupId: null, shown: false,
-    tally: tally({ under: 12, wins: 6, losses: 6, net: 127.7, days: 7, segmentUnder: 2, segmentNet: -79.8, segmentDays: 2 }) },
-  { id: 9, roundNo: 3, playType: null, kind: 'HYPOTHESIS', slot: 'RISK', direction: 'RESTRICTION', text: '同一板块的两个币同时同向开仓，回撤几乎同步，等于一个仓位加了双倍杠杆。', evidence: 'R3 SOL、SUI 同时做多，同一根 1h 一起打到止损', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 2, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-06 08:00:21', groupId: 22, shown: true,
-    tally: tally({ under: 3, wins: 0, losses: 3, net: -322.1, days: 2, segmentUnder: 3, segmentNet: -322.1, segmentDays: 2 }) },
-  { id: 10, roundNo: 3, playType: '突破跟随', kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'RESTRICTION', text: '1h ADX 低于 20 时跌破支撑 → 不市价追空，等回抽到破位点挂限价。', evidence: 'HYPE 4 笔市价追空，3 笔被拉回扫掉', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 1, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-06 08:00:21', groupId: 21, shown: false,
-    tally: tally({ under: 3, wins: 0, losses: 3, net: -298.4, days: 2, segmentUnder: 3, segmentNet: -298.4, segmentDays: 2 }) },
-  { id: 11, roundNo: 3, playType: null, kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'RESTRICTION', text: '15m 缩量收破前低 → 等下一根放量确认再空，不在第一根追。', evidence: '#521、#533 第一根就追，随后被拉回', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-07 08:00:09', groupId: 21, shown: false,
-    tally: tally({ under: 3, wins: 1, losses: 2, net: -154.6, days: 2, segmentUnder: 3, segmentNet: -154.6, segmentDays: 2 }) },
-  { id: 12, roundNo: 3, playType: null, kind: 'HYPOTHESIS', slot: 'ENTRY', direction: 'RESTRICTION', text: '快讯没在第二个来源核实就追单，十有八九会被拉回。', evidence: 'R2 两次跟着快讯追空，消息随后被辟谣', status: 'ACTIVE', pinned: false, retireReason: null, sourceId: null, citedOpen: 0, citedHold: 0, segmentNo: 0, idleReviews: 0, createdAt: '2026-09-03 08:00:12', groupId: 23, shown: false,
-    tally: tally({ under: 2, wins: 1, losses: 1, net: -58.3, days: 2, segmentUnder: 2, segmentNet: -58.3, segmentDays: 2 }) },
-];
-
-/**
- * 大类：在用的两个（待验证的类 21、转正了的类 22），停用的一个（类 23，下面一条随它停用）。
- * 合起来的账同一笔只算一次，所以比下面各条加起来少；转正看的那份不算各条新增时自带的单子
- */
-const EXPERIENCE_GROUPS: TraderExperienceGroup[] = [
-  { id: 21, roundNo: 3, name: '低 ADX 或缩量时不市价追空', kind: 'HYPOTHESIS', direction: 'RESTRICTION', status: 'ACTIVE', pinned: false, retireReason: null, idleReviews: 0, createdAt: '2026-09-07 08:00:09', shown: false,
-    tally: tally({ under: 5, wins: 1, losses: 4, net: -386.5, days: 3, segmentUnder: 3, segmentNet: -241.2, segmentDays: 2 }) },
-  { id: 22, roundNo: 3, name: '同向敞口叠加', kind: 'RULE', direction: 'RESTRICTION', status: 'ACTIVE', pinned: false, retireReason: null, idleReviews: 1, createdAt: '2026-09-06 08:00:21', shown: true,
-    tally: tally({ under: 9, wins: 2, losses: 7, net: -1102.6, days: 5, segmentUnder: 2, segmentNet: -310.4, segmentDays: 1, miscited: 2 }) },
-  { id: 23, roundNo: 3, name: '消息没核实就追单', kind: 'HYPOTHESIS', direction: 'RESTRICTION', status: 'RETIRED', pinned: false, retireReason: '连续 10 篇复盘名下没有新单子，代码退役', idleReviews: 10, createdAt: '2026-09-03 08:00:12', shown: false,
-    tally: tally({ under: 2, wins: 1, losses: 1, net: -58.3, days: 2, segmentUnder: 1, segmentNet: -64.1, segmentDays: 1 }) },
-];
-
-/** 尺子：62 笔里做空占大头，4h 方向和随便选差不多，24h 略差；亏损后同向再开那几笔亏得多 */
-/**
  * 影子单：新的在前。各种样子都有一张——还开着的、到目标、到止损、到期、限价没成交、K 线不全；
- * 填了编号的（10、11 在大类 21 下，2、9 在大类 22 下）、没填的、编号已经不在账本里的（99）；进过每日反思的和还没进的。
- * 47、45 记在 8999 那一轮，点时间能跳到工作台那一轮
+ * 整理记忆时看过的和还没看的。47、45 记在 8999 那一轮，点时间能跳到工作台那一轮；47 定的是 72 小时，别的是默认 24 小时
  */
 const shadows = (): TraderShadow[] => {
   const t = now();
   const round = onHour(t) - 6 * HOUR;
-  const row = (id: number, placedAt: number, s: Pick<TraderShadow, 'symbol' | 'side' | 'entryPrice' | 'stopPrice' | 'targetPrice' | 'whyNot' | 'status'>
+  // 要是做了的净盈亏按 R 倒推：R × 数量 × 入场到止损的距离
+  const row = (id: number, placedAt: number, s: Pick<TraderShadow, 'symbol' | 'side' | 'quantity' | 'entryPrice' | 'stopPrice' | 'targetPrice' | 'whyNot' | 'status'>
     & Partial<TraderShadow>): TraderShadow => ({
-    id, placedAt, limitPrice: null, ledgerRef: null, expiresAt: placedAt + DAY, outcome: null, exitPrice: null, r: null,
+    id, placedAt, limitPrice: null, expiresAt: placedAt + DAY, outcome: null, exitPrice: null, r: null,
+    pnl: s.r != null ? r2(s.r * s.quantity * Math.abs(s.entryPrice - s.stopPrice)) : null,
     settledAt: null, wakeTime: onHour(placedAt), reviewId: null, ...s,
   });
   return [
-    row(48, t - 40 * MIN, { symbol: 'BTCUSDT', side: 'LONG', entryPrice: 63120, stopPrice: 62480, targetPrice: 64400, status: 'OPEN',
+    row(48, t - 40 * MIN, { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.05, entryPrice: 63120, stopPrice: 62480, targetPrice: 64400, status: 'OPEN',
       whyNot: '和当前 4h 看法相反，把握不够' }),
-    row(47, round + 4 * MIN, { symbol: 'SOLUSDT', side: 'SHORT', entryPrice: 214.6, stopPrice: 218.2, targetPrice: 208.5, status: 'OPEN',
-      ledgerRef: 10, wakeTime: round, whyNot: '守 #10：1h ADX 只有 17，跌破支撑不市价追空，等回抽到破位点再看' }),
-    row(46, t - 20 * HOUR, { symbol: 'ZECUSDT', side: 'SHORT', entryPrice: 723.7, stopPrice: 746, targetPrice: 705, status: 'SETTLED',
-      ledgerRef: 10, outcome: 'TARGET', exitPrice: 705, r: 0.82, settledAt: t - 14 * HOUR, whyNot: '守 #10，地板位不追空' }),
-    row(45, round + 9 * MIN, { symbol: 'ZECUSDT', side: 'SHORT', entryPrice: 709.87, stopPrice: 733.5, targetPrice: 688.85, status: 'SETTLED',
-      ledgerRef: 10, wakeTime: round, outcome: 'STOP', exitPrice: 733.5, r: -1.02, settledAt: t - 2 * HOUR, reviewId: 8800,
-      whyNot: '守 #10：震荡行情里不在 710 地板位市价追空。15m 刚放量跌破 712，但 1h ADX 只有 16.4、布林带宽不到 9%，近 6 小时路径效率 0.11，'
+    row(47, round + 4 * MIN, { symbol: 'SOLUSDT', side: 'SHORT', quantity: 15, entryPrice: 214.6, stopPrice: 218.2, targetPrice: 208.5, status: 'OPEN',
+      wakeTime: round, expiresAt: round + 4 * MIN + 3 * DAY, whyNot: '1h ADX 只有 17，跌破支撑不市价追空，等回抽到破位点再看' }),
+    row(46, t - 20 * HOUR, { symbol: 'ZECUSDT', side: 'SHORT', quantity: 4, entryPrice: 723.7, stopPrice: 746, targetPrice: 705, status: 'SETTLED',
+      outcome: 'TARGET', exitPrice: 705, r: 0.82, settledAt: t - 14 * HOUR, whyNot: '地板位不追空' }),
+    row(45, round + 9 * MIN, { symbol: 'ZECUSDT', side: 'SHORT', quantity: 4, entryPrice: 709.87, stopPrice: 733.5, targetPrice: 688.85, status: 'SETTLED',
+      wakeTime: round, outcome: 'STOP', exitPrice: 733.5, r: -1.02, settledAt: t - 2 * HOUR, reviewId: 8800,
+      whyNot: '震荡行情里不在 710 地板位市价追空。15m 刚放量跌破 712，但 1h ADX 只有 16.4、布林带宽不到 9%，近 6 小时路径效率 0.11，'
         + '止损按 1.5 个 1h ATR 要放到 733.5，离入场 3.3%，到 688.85 的目标只有 0.89R；这种位置追进去，反抽一根就够到止损。' }),
-    row(44, t - 2 * DAY, { symbol: 'SOLUSDT', side: 'SHORT', entryPrice: 221.4, stopPrice: 225.1, targetPrice: 216.2, status: 'SETTLED',
-      ledgerRef: 11, outcome: 'TARGET', exitPrice: 216.2, r: 1.31, settledAt: t - 2 * DAY + 5 * HOUR, reviewId: 8800,
-      whyNot: '守 #11，15m 缩量收破前低，等下一根放量确认' }),
-    row(43, t - 2 * DAY - 3 * HOUR, { symbol: 'BTCUSDT', side: 'LONG', entryPrice: 61850, stopPrice: 61200, targetPrice: 63400, status: 'SETTLED',
+    row(44, t - 2 * DAY, { symbol: 'SOLUSDT', side: 'SHORT', quantity: 15, entryPrice: 221.4, stopPrice: 225.1, targetPrice: 216.2, status: 'SETTLED',
+      outcome: 'TARGET', exitPrice: 216.2, r: 1.31, settledAt: t - 2 * DAY + 5 * HOUR, reviewId: 8800,
+      whyNot: '15m 缩量收破前低，等下一根放量确认' }),
+    row(43, t - 2 * DAY - 3 * HOUR, { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.05, entryPrice: 61850, stopPrice: 61200, targetPrice: 63400, status: 'SETTLED',
       outcome: 'EXPIRED', exitPrice: 62010, r: 0.22, settledAt: t - DAY - 3 * HOUR, reviewId: 8800, whyNot: '同方向的风险已经用满' }),
-    row(42, t - 3 * DAY, { symbol: 'BTCUSDT', side: 'SHORT', entryPrice: 62400, stopPrice: 63050, targetPrice: 61100, status: 'SETTLED',
-      ledgerRef: 2, outcome: 'STOP', exitPrice: 63050, r: -1.03, settledAt: t - 3 * DAY + 2 * HOUR, reviewId: 8640,
-      whyNot: '守 #2，SOL、ETH 已经各有一张空单，再开就是三倍敞口' }),
-    row(41, t - 3 * DAY - 5 * HOUR, { symbol: 'ETHUSDT', side: 'LONG', limitPrice: 3080, entryPrice: 3080, stopPrice: 3035, targetPrice: 3190,
-      status: 'UNFILLED', ledgerRef: 9, settledAt: t - 2 * DAY - 5 * HOUR, reviewId: 8640, whyNot: '守 #9，BTC 多单还拿着' }),
-    row(40, t - 4 * DAY, { symbol: 'SOLUSDT', side: 'LONG', entryPrice: 206.3, stopPrice: 202.9, targetPrice: 212, status: 'NO_DATA',
+    row(42, t - 3 * DAY, { symbol: 'BTCUSDT', side: 'SHORT', quantity: 0.05, entryPrice: 62400, stopPrice: 63050, targetPrice: 61100, status: 'SETTLED',
+      outcome: 'STOP', exitPrice: 63050, r: -1.03, settledAt: t - 3 * DAY + 2 * HOUR, reviewId: 8640,
+      whyNot: 'SOL、ETH 已经各有一张空单，再开就是三倍敞口' }),
+    row(41, t - 3 * DAY - 5 * HOUR, { symbol: 'ETHUSDT', side: 'LONG', quantity: 1.2, limitPrice: 3080, entryPrice: 3080, stopPrice: 3035, targetPrice: 3190,
+      status: 'UNFILLED', settledAt: t - 2 * DAY - 5 * HOUR, reviewId: 8640, whyNot: 'BTC 多单还拿着' }),
+    row(40, t - 4 * DAY, { symbol: 'SOLUSDT', side: 'LONG', quantity: 15, entryPrice: 206.3, stopPrice: 202.9, targetPrice: 212, status: 'NO_DATA',
       settledAt: t - 3 * DAY, whyNot: '盘口太薄，先不做' }),
-    row(39, t - 4 * DAY - 6 * HOUR, { symbol: 'BTCUSDT', side: 'LONG', entryPrice: 60480, stopPrice: 59900, targetPrice: 61700, status: 'SETTLED',
-      ledgerRef: 99, outcome: 'TARGET', exitPrice: 61700, r: 2.1, settledAt: t - 4 * DAY, reviewId: 8640, whyNot: '守 #99，日线还在前高下方' }),
+    row(39, t - 4 * DAY - 6 * HOUR, { symbol: 'BTCUSDT', side: 'LONG', quantity: 0.05, entryPrice: 60480, stopPrice: 59900, targetPrice: 61700, status: 'SETTLED',
+      outcome: 'TARGET', exitPrice: 61700, r: 2.1, settledAt: t - 4 * DAY, reviewId: 8640, whyNot: '日线还在前高下方' }),
   ];
 };
+
+/** 尺子：62 笔里做空占大头，4h 方向和随便选差不多，24h 略差；亏损后同向再开那几笔亏得多 */
 
 const RULER: TraderRuler = {
   trades: 62,
@@ -283,17 +267,27 @@ const watches = () => {
   ];
 };
 
-const MEMORY = `## 已经吃过的亏
+/** 工作台那张卡上的经验提醒全文：和 reminders() 是同一批，过期的毛病不在里面 */
+const memory = () => {
+  const md = (n: number) => daysAgo(n).slice(5);
+  return `【经验提醒】只是参考。先看盘判断现在是什么行情，再看哪条用得上。
 
-- **追高**：R2 在 BTC 冲高 4% 后进场，两根 4h 就打穿止损。上影线长的那根不是机会，是别人在出货。
-- **止损太紧**：ATR 890 的时候把止损放在 300 点外，等于送手续费。止损距离要跟波动挂钩，不是拍脑袋。
-- **同时开三个方向**：R2 中段 BTC 多、ETH 多、SOL 多一起上，本质是一个仓位加了三倍杠杆，回撤直接 -14%。
+**行情经验**
 
-## 现在守的规矩
+- 下跌行情里：反抽到前一段下跌的起点附近受阻、资金流也往外走时，顺势做空比较顺。不是下跌行情时，看到同样的形态不要空。
+- 下跌行情里：急跌之后先别追，等第一次反抽站不上去再进，止损放在反抽高点外面。
+- 震荡行情里：只在区间上下沿附近做，中间位置不开新仓。区间被放量突破之后就别再按震荡做。
 
-1. 单币种敞口不超过权益的 40%，三个币加起来不超过 90%
-2. 止损必须挂在结构位外侧，不是整数关口
-3. 计划写了失效条件，触发就走，不给自己找补充理由`;
+**自己的毛病**
+
+- 止损放得太近，止损要放到结构位外面，别贴着入场价放：${md(18)} 到 ${md(9)} 出现；${md(8)} 到 ${md(1)} 正常。
+- 失效条件到了还多等一根，写下的失效条件一到，当根就平，不等下一根确认：${md(4)} 到 ${md(2)} 出现。最近一次：${md(2)} SOL 做多，4h 收盘跌破 205 之后又多拿了一根，203.1 被止损带走。
+
+【没做的单子】这些是你当时想做但没做的，结果是模拟盘算出来的，不是真成交，分量比上面真做过的经验低。同样先看盘判断行情。
+
+- 想做没做、后来到了目标：${md(1)} ZEC 做空。
+- 想做没做、后来打了止损：${md(3)} BTC 做空。`;
+};
 
 // ==================== 净值曲线 ====================
 // 3 天、每 4h 一个点。手写一串涨跌互现的数，比 random 更可控——每次刷新形状一样，好对比改动
@@ -317,15 +311,12 @@ const equityCurve = () => {
 /** 一条决策行的 actionsJson：数据工具进"看了什么"，交易工具独立成行 */
 const actions = (rows: unknown[]) => JSON.stringify(rows);
 
-/** 那条单笔复盘行的编号：时间线、交易卡的跳转、轨迹接口都认它 */
-const DEBRIEF_ID = 8990;
-
 const decisions = () => {
   const t = now();
   return [
     {
       id: 9001, traderId: 1, roundNo: 3, wakeTime: t - 12 * MIN, intervalCode: '4h',
-      kind: 'TRADE', status: 'OK', equity: 11842.36, positionId: null,
+      kind: 'TRADE', status: 'OK', equity: 11842.36,
       reasoning: '4h 站稳 EMA20，MACD 柱连续三根走扩，62,900 前高转支撑；资金费率回落到 0.006%，空头回补的燃料还在。'
         + '在现有多单上加一档限价、一档市价，头仓止损同步上移到 62,300，止盈分两档挂在 66,500 和 68,800。'
         + 'ETH 跌破 3,120 箱体下沿，原来做多的论点不成立，先平掉。',
@@ -366,7 +357,7 @@ const decisions = () => {
     },
     {
       id: 9000, traderId: 1, roundNo: 3, wakeTime: t - 3 * HOUR, intervalCode: '4h',
-      kind: 'ALERT', status: 'OK', equity: 11510, positionId: null,
+      kind: 'ALERT', status: 'OK', equity: 11510,
       reasoning: 'SOL 15 分钟内拉了 3.2%，触发哨兵。看了一眼盘口，是单笔大买单打上去的，深度没跟上，判断是假突破。空单止损从 205 放宽到 208.5，给插针留空间。',
       actionsJson: actions([
         { tool: 'orderbook_depth', status: 'ok', args: { symbol: 'SOLUSDT' } },
@@ -378,7 +369,7 @@ const decisions = () => {
     },
     {
       id: 8999, traderId: 1, roundNo: 3, wakeTime: onHour(t) - 6 * HOUR, intervalCode: '4h',
-      kind: 'MANUAL', status: 'OK', equity: 11320, positionId: null,
+      kind: 'MANUAL', status: 'OK', equity: 11320,
       reasoning: '主人问要不要减仓避风险。看了下 BTC 4h 结构没坏，未实现盈利 +226，止损已在保本上方——最坏情况是保本出局，不构成需要减仓的风险。维持不动。',
       actionsJson: actions([
         { tool: 'get_account', status: 'ok', args: {} },
@@ -389,7 +380,7 @@ const decisions = () => {
     },
     {
       id: 8998, traderId: 1, roundNo: 3, wakeTime: t - 10 * HOUR, intervalCode: '4h',
-      kind: 'TRADE', status: 'ERROR', equity: null, positionId: null,
+      kind: 'TRADE', status: 'ERROR', equity: null,
       reasoning: null,
       actionsJson: actions([
         { tool: 'klines', status: 'ok', args: { symbol: 'BTCUSDT', interval: '4h', limit: 200 } },
@@ -400,46 +391,21 @@ const decisions = () => {
     },
     {
       id: 8997, traderId: 1, roundNo: 3, wakeTime: t - 14 * HOUR, intervalCode: '4h',
-      kind: 'REVIEW', status: 'OK', equity: null, positionId: null,
-      // 统一复盘：只做跨单子的事，归类行在各笔的单笔复盘里
-      reasoning: `【本期复盘】
-战绩：本期了结 1 笔，0 胜 1 负，净 -167.40
-没到过 +0.5R（1 笔，0 胜，净 -167.40）
-病因：开仓时行情判断写的是说不准，目标依据只有「日线新高上方没有阻力」。入场后最大浮盈只到 +0.28R，4 小时后就收回了入场价；这一笔追在前高上方 1.1%，突破那根量比只有 1.2。
-机会：本期最大波段是 BTC 从 61,200 到 63,900。趋势跟随的多单抓到了后半段，前半段没抓到是条件没出现：4h 还没站稳 EMA20。
-布防：SOL 205 的收盘条件命中后那轮没有照备注平仓，多等了一根，是漏了，不是情况变了。
+      kind: 'REVIEW', status: 'OK', equity: null,
+      // 整理记忆：只维护经验提醒，没有简报，正文是这次怎么改的
+      reasoning: `【行情经验】
+- 新增，下跌行情里：急跌之后先别追，等第一次反抽站不上去再进，止损放在反抽高点外面。
 
-【经验更新】
-本期无更新`,
+【自己的毛病】
+- 失效条件到了还多等一根：今天还有。SOL 做多，4h 收盘跌破 205 之后又多拿了一根才平。
+- 止损放得太近：今天没有。
+- 行情走完才进场：今天没碰到相关的单子。
+
+【没做的单子】
+- 新增，想做没做、后来打了止损：BTC 做空。`,
       actionsJson: null,
       toolCalls: 0, modelCalls: 1, promptTokens: 22400, completionTokens: 2100, totalTokens: 24500, cachedTokens: 18900,
       latencyMs: 18900, error: null, createdAt: '2026-09-04 22:00:00', hasTrace: false,
-    },
-    {
-      // 单笔复盘：#465 平仓满 24 小时后只判这一笔，带工具查当时的情况，末尾是归类行
-      id: DEBRIEF_ID, traderId: 1, roundNo: 3, wakeTime: t - DAY - 8 * HOUR + 10 * MIN, intervalCode: '4h',
-      kind: 'DEBRIEF', status: 'OK', equity: null, positionId: 465,
-      reasoning: `【单笔复盘】
-路径：日线新高后 212.4 追多，4 小时内最高到 214.9，之后一路回落，4h 收盘跌破 205 后多拿了一根，203.1 止损带走。
-方向错了还是被洗掉：方向错了。出场后 24 小时最高只回到 207.6，止损放宽到 3 倍也是先到止损。
-问题出在哪：进场方式。突破那根的量比只有 1.2，追在前高上方 1.1%。
-管理动作：减分。计划写的失效条件触发后没有当根平仓，又等了一根。
-有没有写下要做却没照做的：有。失效条件「4h 收盘回落到 205 下方」触发后没有当根平。
-
-【归类】
-#1 无
-#2 无
-#3 无
-#4 破 465 ｜ 计划是开完仓才补写的
-#7 破 465 ｜ 失效条件触发后多拿了一根
-#8 名下 465 ｜ 日线新高、放量突破前高，没等回踩`,
-      actionsJson: actions([
-        { tool: 'round_detail', status: 'ok', args: { decisionId: 8790 } },
-        { tool: 'klines', status: 'ok', args: { symbol: 'SOLUSDT', interval: '4h', endTime: '2026-09-02 12:00' } },
-        { tool: 'news_archive', status: 'ok', args: { from: '2026-09-02 00:00', to: '2026-09-02 12:00', keyword: 'SOL' } },
-      ]),
-      toolCalls: 3, modelCalls: 3, promptTokens: 31200, completionTokens: 2900, totalTokens: 34100, cachedTokens: 20400,
-      latencyMs: 58300, error: null, createdAt: '2026-09-04 04:10:00', hasTrace: true,
     },
   ];
 };
@@ -462,11 +428,10 @@ const trades = () => {
         entryPrice: 2380.5, stopLossPrice: 2340, takeProfitPrice: 2510,
         openedWakeTime: t - 2 * DAY, revisionsJson: null, stale: false,
       },
-      // 持仓期间的路径事实：R = 40.5，最高到过 2512.8
-      held: { maxFavorableR: 3.27, minutesToHalfR: 95, targetsHit: 1, targets: 1 },
+      // 持仓期间的路径事实：R = 40.5，最高到过 2512.8，最低到过 2366.3
+      held: { maxFavorableR: 3.27, maxAdverseR: 0.35, minutesToHalfR: 95, targetsHit: 1, targets: 1 },
       openDecision: { id: 8880, wakeTime: t - 2 * DAY, kind: 'TRADE', reasoning: 'ETH 缩量回踩 4h EMA60，进场做多，止损放结构低点下方。', reason: null },
       closeDecision: { id: 8920, wakeTime: t - DAY - 6 * HOUR, kind: 'TRADE', reasoning: null, reason: '触及计划目标位 2510，按计划止盈' },
-      debrief: null,
     },
     {
       positionId: 465, symbol: 'SOLUSDT', side: 'LONG', leverage: 3,
@@ -481,11 +446,10 @@ const trades = () => {
         entryPrice: 212.4, stopLossPrice: 203.5, takeProfitPrice: 232,
         openedWakeTime: t - 3 * DAY, revisionsJson: null, stale: false,
       },
-      // R = 8.9，最高只到 214.9，没到过 +0.5R
-      held: { maxFavorableR: 0.28, minutesToHalfR: null, targetsHit: 0, targets: 1 },
+      // R = 8.9，最高只到 214.9，没到过 +0.5R；最低到过 202.8
+      held: { maxFavorableR: 0.28, maxAdverseR: 1.08, minutesToHalfR: null, targetsHit: 0, targets: 1 },
       openDecision: { id: 8790, wakeTime: t - 3 * DAY, kind: 'TRADE', reasoning: 'SOL 放量突破 210 前高，跟随进场。', reason: null },
       closeDecision: null,
-      debrief: { id: DEBRIEF_ID, wakeTime: t - DAY - 8 * HOUR + 10 * MIN, kind: 'DEBRIEF', reasoning: null, reason: null },
     },
     {
       positionId: 442, symbol: 'BTCUSDT', side: 'SHORT', leverage: 2,
@@ -495,7 +459,6 @@ const trades = () => {
       held: null,
       openDecision: { id: 8700, wakeTime: t - 4 * DAY, kind: 'ALERT', reasoning: '哨兵报 BTC 急跌，顺势做空一小档。', reason: null },
       closeDecision: { id: 8740, wakeTime: t - 3 * DAY - 4 * HOUR, kind: 'TRADE', reasoning: null, reason: '下跌动能衰竭，主动了结，不等目标位' },
-      debrief: null,
     },
   ];
 };
@@ -569,8 +532,8 @@ BOLL        上 64,210 / 中 62,980 / 下 61,750
 ATR(14)     890.2
 成交量       较 20 根均量 +34%`;
 
-const TRADE_HISTORY_PREVIEW = `[{"positionId":480,"symbol":"ETHUSDT","side":"LONG","playType":"PULLBACK","marketState":"TRENDING","net":428.6,"maxFavorableR":3.27,"targetsHit":1,"targets":1,"minutesToHalfR":95},
- {"positionId":465,"symbol":"SOLUSDT","side":"LONG","playType":"BREAKOUT","marketState":"UNSURE","net":-167.4,"maxFavorableR":0.28,"targetsHit":0,"targets":1,"minutesToHalfR":null}]`;
+const TRADE_HISTORY_PREVIEW = `[{"positionId":480,"symbol":"ETHUSDT","side":"LONG","playType":"PULLBACK","marketState":"TRENDING","net":428.6,"maxFavorableR":3.27,"maxAdverseR":0.35,"targetsHit":1,"targets":1},
+ {"positionId":465,"symbol":"SOLUSDT","side":"LONG","playType":"BREAKOUT","marketState":"UNSURE","net":-167.4,"maxFavorableR":0.28,"maxAdverseR":1.08,"targetsHit":0,"targets":1}]`;
 
 const STRUCTURE_PREVIEW = `ETHUSDT 4h 结构
 区间：2,340 - 2,610（已震荡 9 根）
@@ -700,42 +663,6 @@ const decisionTrace = () => {
   };
 };
 
-/** 单笔复盘那一行的轨迹：没有权益和持仓，工具全是只读的 */
-const debriefTrace = () => {
-  const startedAt = now() - DAY - 8 * HOUR + 10 * MIN;
-  return {
-    v: 1, kind: 'DEBRIEF', wakeTime: startedAt, startedAt, budgetSeconds: 900,
-    equity: null, positions: 0, pendingOrders: 0,
-    prompt: {
-      system: '你是一名职业加密货币合约交易员。现在复盘你自己的一笔已经了结的单子：它平仓已满 24 小时，之后的走势已经看得到。只判这一笔。',
-      instruction: '【复盘对象】仓位 #465 SOLUSDT LONG\n\n【这笔单子的事实表】\n[465] SOLUSDT LONG 入场 212.4 止损 203.5 目标 232 出场 203.1 止损带走 净 -167.40\n\n【各轮决策】\n#8790 开仓那轮：SOL 放量突破 210 前高，跟随进场。\n\n【经验账本】\n#8 假设 突破跟随：日线新高且放量突破前高时跟进做多，不等回踩。',
-    },
-    calls: [
-      {
-        n: 1, text: '先看开仓那轮当时看到了什么，再看入场前的 4h 结构。', startedAt: startedAt + 800, endedAt: startedAt + 7400,
-        toolCalls: [
-          { id: 'tc_1a', name: 'round_detail', args: { decisionId: 8790 } },
-          { id: 'tc_1b', name: 'klines', args: { symbol: 'SOLUSDT', interval: '4h', endTime: '2026-09-02 12:00' } },
-        ],
-        results: [
-          { id: 'tc_1a', name: 'round_detail', status: 'ok', preview: '#8790 例行唤醒\n结论：SOL 放量突破 210 前高，跟随进场。\n调过的工具：klines、indicators、open_position' },
-          { id: 'tc_1b', name: 'klines', status: 'ok', preview: KLINES_PREVIEW },
-        ],
-      },
-      {
-        n: 2, text: '看看那几个小时有没有消息。', startedAt: startedAt + 8000, endedAt: startedAt + 15200,
-        toolCalls: [{ id: 'tc_2a', name: 'news_archive', args: { from: '2026-09-02 00:00', to: '2026-09-02 12:00', keyword: 'SOL' } }],
-        results: [{ id: 'tc_2a', name: 'news_archive', status: 'ok', preview: '这段时间没有匹配的快讯' }],
-      },
-      {
-        n: 3, text: '【单笔复盘】\n路径：日线新高后 212.4 追多……\n\n【归类】\n#8 名下 465', startedAt: startedAt + 15800, endedAt: startedAt + 58300,
-        toolCalls: [], results: [],
-      },
-    ],
-    end: { status: 'OK', error: null, equity: null, latencyMs: 58300, modelCalls: 3, totalTokens: 34100 },
-  };
-};
-
 // ==================== 首页：资产 / 成交 / 快讯 / 爆仓 ====================
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -785,7 +712,7 @@ const POSITION_HISTORY = [
 ].map((p, i) => {
   const dir = p.side === 'LONG' ? 1 : -1;
   const gross = (p.close - p.entry) * p.qty * dir;
-  const commission = r2((p.entry + p.close) * p.qty * 0.0004);
+  const commission = r2((p.entry + p.close) * p.qty * 0.0005);
   const liquidationFee = p.status === 'LIQUIDATED' ? r2(p.close * p.qty * 0.005) : 0;
   const fundingFeeTotal = r2(p.entry * p.qty * 0.0003);
   const investedMargin = r2(p.entry * p.qty / p.lev);
@@ -793,7 +720,7 @@ const POSITION_HISTORY = [
   const openedAt = Date.now() - (i * 30 + 40) * HOUR, closedAt = openedAt + 18 * HOUR;
   const fill = (orderSide: string, status: string, price: number, at: number, pnl: number | null) => ({
     positionId: p.id, orderId: p.id * 10 + (pnl == null ? 1 : 2), orderSide, orderType: 'MARKET', status,
-    quantity: p.qty, price, amount: r2(price * p.qty), commission: r2(price * p.qty * 0.0004),
+    quantity: p.qty, price, amount: r2(price * p.qty), commission: r2(price * p.qty * 0.0005),
     liquidationFee: status === 'LIQUIDATED' ? liquidationFee : null, realizedPnl: pnl, filledAt: timeStr(at),
   });
   return {
@@ -1329,10 +1256,11 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
             note: null, noteRounds: 1, noteMaxRounds: 24, noteMaxChars: 500,
           });
         }
-        // ---- 配置台 / AI 页：模型端点、经验账本、平台默认指令、系统提示词预览 ----
+        // ---- 配置台 / AI 页：模型端点、经验提醒、平台默认指令、系统提示词预览 ----
         if (path === '/api/ai/llm-endpoints') return ok(res, ENDPOINTS);
         if (path === '/api/ai/llm-endpoints/bindings') return ok(res, { CHAT_MAIN: 12, CHAT_LIGHT: 13 });
-        if (/^\/api\/ai\/trader\/\d+\/experiences$/.test(path)) return ok(res, { groups: EXPERIENCE_GROUPS, entries: EXPERIENCES });
+        // 删一条（DELETE /reminder/{rid}）走最下面的"写操作一律成功"，不改这份
+        if (/^\/api\/ai\/trader\/\d+\/reminders$/.test(path)) return ok(res, reminders());
         if (/^\/api\/ai\/trader\/\d+\/ruler$/.test(path)) return ok(res, RULER);
         if (/^\/api\/ai\/trader\/\d+\/shadows$/.test(path)) return ok(res, shadows());
         if (path === '/api/ai/trader/default-instructions') return ok(res, DEFAULT_INSTRUCTIONS);
@@ -1374,11 +1302,10 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
             bankrupt: false, bankruptCount: 0, totalAssets: 11842.36, profit: 1842.36, profitPct: 18.42,
           });
         }
-        if (path.endsWith(`/decisions/${DEBRIEF_ID}/trace`)) return ok(res, debriefTrace());
         if (/^\/api\/ai\/trader\/\d+\/decisions\/\d+\/trace$/.test(path)) return ok(res, decisionTrace());
         if (/^\/api\/ai\/trader\/\d+\/decisions$/.test(path)) {
           // wakeOnly：只要真醒来的那几种行
-          return ok(res, decisions().filter(d => q.get('wakeOnly') !== 'true' || !['REVIEW', 'DEBRIEF', 'PRESET'].includes(d.kind)));
+          return ok(res, decisions().filter(d => q.get('wakeOnly') !== 'true' || !['REVIEW', 'PRESET'].includes(d.kind)));
         }
         if (/^\/api\/ai\/trader\/\d+\/equity-curve$/.test(path)) return ok(res, equityCurve());
         if (/^\/api\/ai\/trader\/\d+\/trades$/.test(path)) return ok(res, trades());
@@ -1393,7 +1320,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
             positions: mine ? POSITIONS : [],
             pendingOrders: mine ? PENDING_ORDERS : [],
             plans: mine ? PLANS : [],
-            memory: mine ? MEMORY : null,
+            memory: mine ? memory() : null,
             lastReviewAt: mine ? now() - 14 * HOUR : null,
             nextWakeAt: tr.status === 'RUNNING' ? nextWake() : null,
             watches: mine ? watches() : [],

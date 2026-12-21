@@ -33,12 +33,10 @@ const PAGE = 50;
 const RANGES = [3, 7, 14, 30, 0] as const;
 type Range = typeof RANGES[number];
 type Tab = 'timeline' | 'trades' | 'ledger' | 'history';
-/** 时间线筛选：全部 / 动过仓位的 / 被叫醒的（例行心跳之外） / 单笔复盘 / 统一复盘 */
-const FILTERS = ['all', 'acted', 'woken', 'debrief', 'review'] as const;
+/** 时间线筛选：全部 / 动过仓位的 / 被叫醒的（例行心跳之外） / 记忆 */
+const FILTERS = ['all', 'acted', 'woken', 'review'] as const;
 type Filter = typeof FILTERS[number];
 const WOKEN_KINDS = new Set(['WATCH', 'EVENT', 'ALERT', 'DRAWDOWN', 'MANUAL']);
-/** 进同一篇统一复盘的几笔单笔复盘：at 是那一篇的时刻（还没进的是预计的），review 是已经进了的那一篇 */
-interface DebriefGroup { key: string; at: number | null; review: TradeDecisionRef | null; rows: AiTraderDecisionView[] }
 
 const coinName = (symbol: string) => COIN_MAP[symbol]?.name ?? symbol.replace('USDT', '');
 
@@ -65,7 +63,7 @@ function mergeNewer(prev: AiTraderDecisionView[], page: AiTraderDecisionView[]):
   return fresh.length ? [...fresh, ...prev].sort((a, b) => b.wakeTime - a.wakeTime) : prev;
 }
 
-/** 笔记（经验账本）：一块浅灰，正文先露一截；比露出来的长才底下渐隐、出「展开全文」，点了铺开 */
+/** 经验提醒全文（谁都看得到）：一块浅灰，正文先露一截；比露出来的长才底下渐隐、出「展开全文」，点了铺开 */
 function NotesCard({ time, content }: { time: number | null | undefined; content: string | null | undefined }) {
   const { t } = useTranslation(['ai', 'common']);
   const [open, setOpen] = useState(false);
@@ -104,7 +102,7 @@ function NotesCard({ time, content }: { time: number | null | undefined; content
 
 /**
  * trader 工作台（样式见 ArenaDetail.css）：页头（名字 / 收益率大数）→ 心跳条 → 记分条 →
- * 左主栏（净值 + 实时思考 + 时间线）‖ 右栏（仓位 + 盯盘 + 笔记）。
+ * 左主栏（净值 + 实时思考 + 时间线）‖ 右栏（仓位 + 盯盘 + 经验提醒）。
  * 时间线是这页的正餐，整页滚不封顶；窄屏两栏堆成一列，块序另排（见 css）。
  */
 export function ArenaDetail() {
@@ -175,29 +173,14 @@ export function ArenaDetail() {
     setTrades(prev => prev.map(x => x.positionId === positionId ? edit(x) : x));
   }, []);
 
-  // 忽略开关（仅主人可见）：成功后本地改写该行，不整页重拉；失败要出声——静默吞掉用户会以为已忽略。
-  // 标了忽略就不能立即复盘；取消忽略后能不能点由后端判，重拉一次
+  // 忽略开关（仅主人可见）：成功后本地改写该行，不整页重拉；失败要出声——静默吞掉用户会以为已忽略
   const toggleStale = useCallback((r: TradeRecordView) => {
     if (!r.plan) return;
     const next = r.plan.stale !== true;
     void traderApi.setPlanStale(traderId, r.plan.id, next).then(() => {
-      editTrade(r.positionId, x => x.plan
-        ? { ...x, plan: { ...x.plan, stale: next }, debriefable: next ? false : x.debriefable } : x);
-      if (!next) load();
+      editTrade(r.positionId, x => x.plan ? { ...x, plan: { ...x.plan, stale: next } } : x);
     }).catch((e: Error) => toast(e.message || t('toast.actionFailed'), 'error'));
-  }, [traderId, toast, t, editTrade, load]);
-
-  // 立即复盘一笔（仅主人可见）：点下去先标成复盘中，按钮跟着不能点；没开跑就重拉，按后端的状态显示
-  const debriefNow = useCallback((r: TradeRecordView) => {
-    editTrade(r.positionId, x => ({ ...x, debriefing: true, debriefable: false }));
-    void traderApi.debrief(traderId, r.positionId).then(res => {
-      toast(res.message, res.ok ? 'success' : 'error');
-      if (!res.ok) load();
-    }).catch((e: Error) => {
-      toast(e.message || t('toast.actionFailed'), 'error');
-      load();
-    });
-  }, [traderId, toast, t, editTrade, load]);
+  }, [traderId, toast, t, editTrade]);
 
   // 定时刷新之外，一轮唤醒刚结束（endedAt 变）也立刻重拉：新决策行、净值点、持仓都在那一刻落库
   useEffect(() => {
@@ -302,7 +285,7 @@ export function ArenaDetail() {
   // 没选日期时从今天起步
   const shiftDay = (delta: number) => changeDay(fmtDate(dayBounds(day ?? today).from + delta * DAY_MS));
 
-  // 做完的交易 → 它的开/平仓那一轮，或它的单笔复盘：切回时间线、筛到那一天、当前局（做完的交易只有当前局的）。
+  // 做完的交易 → 它的开/平仓那一轮：切回时间线、筛到那一天、当前局（做完的交易只有当前局的）。
   // 总是整页重拉（同一天也拉）：目标可能在还没翻到的页里，重拉时一路翻到它
   const jumpToDecision = (d: TradeDecisionRef) => {
     jumpTargetRef.current = d.id;
@@ -315,10 +298,10 @@ export function ArenaDetail() {
     setRefreshNonce(n => n + 1);
     listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  // 按唤醒时刻找那一轮：几个单币轮可以同一毫秒醒，先按币认，认不出取整盘轮；复盘、预案这些没醒来的行不算
+  // 按唤醒时刻找那一轮：几个单币轮可以同一毫秒醒，先按币认，认不出取整盘轮；整理记忆、预案这些没醒来的行不算
   const wakeHit = useMemo(() => {
     if (focusWake == null) return null;
-    const same = decisions.filter(d => d.wakeTime === focusWake && d.kind !== 'REVIEW' && d.kind !== 'DEBRIEF' && d.kind !== 'PRESET');
+    const same = decisions.filter(d => d.wakeTime === focusWake && d.kind !== 'REVIEW' && d.kind !== 'PRESET');
     return (same.find(d => d.symbol === atSymbol) ?? same.find(d => d.symbol == null) ?? same[0])?.id ?? null;
   }, [focusWake, decisions, atSymbol]);
   const focus = focusId ?? wakeHit;
@@ -375,33 +358,13 @@ export function ArenaDetail() {
   // 时间线筛选：每条只解析一次动作
   const actedIds = useMemo(() => new Set(decisions.filter(d => doneTrades(d).length > 0).map(d => d.id)), [decisions]);
   const passes = (d: AiTraderDecisionView, f: Filter) =>
-    f === 'all' || (f === 'review' ? d.kind === 'REVIEW' : f === 'debrief' ? d.kind === 'DEBRIEF'
-      : f === 'woken' ? WOKEN_KINDS.has(d.kind) : actedIds.has(d.id));
-  // 单笔复盘卡上写明是哪一笔：按仓位编号找做完的交易
-  const tradeByPosition = useMemo(() => new Map(trades.map(r => [r.positionId, r])), [trades]);
+    f === 'all' || (f === 'review' ? d.kind === 'REVIEW' : f === 'woken' ? WOKEN_KINDS.has(d.kind) : actedIds.has(d.id));
   const shown = decisions.filter(d => passes(d, filter));
-  // 单笔复盘按进哪一篇统一复盘归组：进了的按那一篇，还没进的按预计的那一篇，对不上交易的归到最后一组
-  const debriefGroups = useMemo(() => {
-    const groups = new Map<string, DebriefGroup>();
-    for (const d of decisions) {
-      if (d.kind !== 'DEBRIEF') continue;
-      const trade = d.positionId != null ? tradeByPosition.get(d.positionId) : undefined;
-      const review = trade?.review ?? null;
-      const at = review?.wakeTime ?? trade?.reviewDueAt ?? null;
-      const key = review ? `r${review.id}` : at != null ? `d${at}` : 'none';
-      const g = groups.get(key);
-      if (g) g.rows.push(d);
-      else groups.set(key, { key, at, review, rows: [d] });
-    }
-    // 新的在前；对不上的那组没有时刻，排最后
-    return [...groups.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-  }, [decisions, tradeByPosition]);
 
   // tr=这只 trader（不叫 t，那是词表查询函数）
   const tr = detail?.trader;
   const decisionCard = (d: AiTraderDecisionView) => (
-    <DecisionCard key={d.id} d={d} mine={tr?.mine} highlight={d.id === focus}
-                  trade={d.positionId != null ? tradeByPosition.get(d.positionId) : undefined} />
+    <DecisionCard key={d.id} d={d} mine={tr?.mine} highlight={d.id === focus} />
   );
   const st = tr ? (STATUS_META[tr.status] ?? STATUS_META.PAUSED) : null;
   // round=null 表示跟随当前局，落到显示时统一成具体数字
@@ -581,21 +544,6 @@ export function ArenaDetail() {
                   <div className="empty">
                     <b>{decisions.length > 0 ? t('wb.filter.none') : day ? t('detail.noDecisionsDay') : t('detail.noDecisions')}</b>
                   </div>
-                ) : filter === 'debrief' && !viewingHistory ? (
-                  // 历史局对不上做完的交易（那是当前局的），不分组
-                  debriefGroups.map(({ key, at, review, rows }) => (
-                    <div key={key}>
-                      <div className="bat">
-                        {review ? t('wb.batch.done', { time: fmtDateTime(review.wakeTime) })
-                          : at != null ? t('wb.batch.due', { time: fmtDateTime(at) }) : t('wb.batch.none')}
-                        <small className="nf">{t('wb.batch.count', { count: rows.length })}</small>
-                        {review && (
-                          <button type="button" className="linkb" onClick={() => jumpToDecision(review)}>{t('wb.batch.open')}</button>
-                        )}
-                      </div>
-                      {rows.map(decisionCard)}
-                    </div>
-                  ))
                 ) : (
                   <div>{shown.map(decisionCard)}</div>
                 )}
@@ -609,8 +557,7 @@ export function ArenaDetail() {
               trades.length === 0
                 ? <div className="empty"><b>{t('detail.noTrades')}</b></div>
                 : trades.map(r => <TradeCard key={r.positionId} r={r} onJump={jumpToDecision}
-                                             onToggleStale={tr?.mine ? toggleStale : undefined}
-                                             onDebrief={tr?.mine ? debriefNow : undefined} />)
+                                             onToggleStale={tr?.mine ? toggleStale : undefined} />)
             ) : tr && (
               // 资金账单、合约持仓历史只有当前局的；开了新局、点刷新就换 key 从头拉
               tab === 'ledger'
@@ -627,7 +574,7 @@ export function ArenaDetail() {
               <section className="w-watch"><WatchList watches={detail.watches} /></section>
             </>
           )}
-          {/* 经验账本跨局累积，不随局次切换 */}
+          {/* 经验提醒只有当前这一份，不随局次切换 */}
           <section className="w-notes">
             <div className="sec-h"><h2>{t('detail.notesTitle')}</h2></div>
             <NotesCard time={detail?.lastReviewAt} content={detail?.memory} />

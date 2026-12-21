@@ -4,8 +4,8 @@ import type { TnOverview, TnTrade, TnDailyCell, TnEquityPoint, TnFillStats, TnMa
 import type { BacktestTaskStatus, BacktestEventsPage, BacktestKlinesPage, BacktestResultPayload, ReplayCoverage, HistoryKlinesPayload, ReplayCoachRequest, ReplayCoachEvent } from '../types';
 import type { LedgerEntry, LedgerBizTypeOption, PublicTrade, UserProfile, PositionHistoryItem, RankingSort } from '../types';
 import type { LlmEndpointView, LlmEndpointSaveRequest, LlmBindings, LlmPurpose } from '../types';
-import type { AgyModel, PromptGenEvent, PromptGenView, TraderRuler, TraderShadow } from '../types';
-import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, WalletTransferPreview, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, PredictionRound, PredictionBet, PredictionBuyRequest, PredictionPnl, AssetSnapshot, CategoryAverages, ForceOrder, ForceOrderTotals, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderLedger, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
+import type { AgyModel, PromptGenEvent, PromptGenView, TraderReminders, TraderRuler, TraderShadow } from '../types';
+import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, WalletTransferPreview, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, PredictionRound, PredictionBet, PredictionBuyRequest, PredictionPnl, AssetSnapshot, CategoryAverages, ForceOrder, ForceOrderTotals, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -665,8 +665,8 @@ export const traderApi = {
   updateConfig: (id: number, req: TraderUpsertRequest) => api.put<unknown, void>(`/ai/trader/${id}/config`, req),
   start: (id: number) => api.post<unknown, void>(`/ai/trader/${id}/start`),
   pause: (id: number) => api.post<unknown, void>(`/ai/trader/${id}/pause`),
-  /** carryNotes=false 不带入经验账本（只清生效版本，历届存档保留） */
-  reset: (id: number, carryNotes: boolean) => api.post<unknown, void>(`/ai/trader/${id}/reset`, { carryNotes }),
+  /** 开新局：新账户重新注资，没有经验提醒，从头记 */
+  reset: (id: number) => api.post<unknown, void>(`/ai/trader/${id}/reset`),
   /** 删 trader：决策/计划/每局 sim 子账户全物理删除，不可逆；confirmName 要与 trader 名字一字不差 */
   remove: (id: number, confirmName: string) =>
     api.delete<unknown, void>(`/ai/trader/${id}`, { params: { confirmName } }),
@@ -678,7 +678,7 @@ export const traderApi = {
    */
   decisions: (id: number, limit = 50, before?: number, round?: number, from?: number, to?: number) =>
     api.get<unknown, AiTraderDecisionView[]>(`/ai/trader/${id}/decisions`, { params: { limit, before, round, from, to } }),
-  /** 最近几次真醒来的轮（新的在前）：复盘、预案执行这些行不在里面，跳过的轮在 */
+  /** 最近几次真醒来的轮（新的在前）：整理记忆、预案执行这些行不在里面，跳过的轮在 */
   recentWakes: (id: number, limit: number) =>
     api.get<unknown, AiTraderDecisionView[]>(`/ai/trader/${id}/decisions`, { params: { limit, wakeOnly: true } }),
   /** 决策 token 合计；三参数与 decisions 同义（round 空=当前局），整段都没 usage 时返回 null */
@@ -694,24 +694,13 @@ export const traderApi = {
   /** 合约持仓历史（当前局子账户已平的仓位，谁都能看）：一行一笔完整仓位，带每一次成交 */
   positionHistory: (id: number, pageNum: number, pageSize: number) =>
     api.get<unknown, PageResult<PositionHistoryItem>>(`/ai/trader/${id}/position-history`, { params: { pageNum, pageSize } }),
-  /** 标记/取消忽略一笔已了结交易（仅本人、仅CLOSED）：AI 统计与复盘不再参考，公开记录不变 */
+  /** 标记/取消忽略一笔已了结交易（仅本人、仅CLOSED）：AI 统计与整理记忆不再参考，公开记录不变 */
   setPlanStale: (id: number, planId: number, stale: boolean) =>
     api.post<unknown, void>(`/ai/trader/${id}/plan/${planId}/stale`, { stale }),
-  // 经验账本（仅主人）：本局全部条目；钉住/退役/恢复/删除。eid 是经验条目的 id
-  experiences: (id: number) => api.get<unknown, TraderLedger>(`/ai/trader/${id}/experiences`),
-  pinExperience: (id: number, eid: number, pinned: boolean) =>
-    api.post<unknown, void>(`/ai/trader/${id}/experience/${eid}/pin`, { pinned }),
-  retireExperience: (id: number, eid: number, reason: string) =>
-    api.post<unknown, void>(`/ai/trader/${id}/experience/${eid}/retire`, { reason }),
-  reviveExperience: (id: number, eid: number) => api.post<unknown, void>(`/ai/trader/${id}/experience/${eid}/revive`),
-  deleteExperience: (id: number, eid: number) => api.delete<unknown, void>(`/ai/trader/${id}/experience/${eid}`),
-  pinExperienceGroup: (id: number, gid: number, pinned: boolean) =>
-    api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/pin`, { pinned }),
-  retireExperienceGroup: (id: number, gid: number, reason: string) =>
-    api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/retire`, { reason }),
-  reviveExperienceGroup: (id: number, gid: number) => api.post<unknown, void>(`/ai/trader/${id}/experience-group/${gid}/revive`),
-  /** 只拆类：在用大类下面的条目退回没归类，停用大类下面随它停用的条目改成各自停用；条目和账都不删 */
-  deleteExperienceGroup: (id: number, gid: number) => api.delete<unknown, void>(`/ai/trader/${id}/experience-group/${gid}`),
+  /** 经验提醒（仅主人）：行情经验、自己的毛病（含过期的）、没做的单子 */
+  reminders: (id: number) => api.get<unknown, TraderReminders>(`/ai/trader/${id}/reminders`),
+  /** 删一条经验提醒（仅主人），三类都走这个；rid 是那一条的 id */
+  deleteReminder: (id: number, rid: number) => api.delete<unknown, void>(`/ai/trader/${id}/reminder/${rid}`),
   /** 尺子（仅主人）：代码按本局已平的单子量的方向、行情分档、止损、盯盘、亏损后再开 */
   ruler: (id: number) => api.get<unknown, TraderRuler>(`/ai/trader/${id}/ruler`),
   /** 影子单（仅主人）：本局全部，新的在前 */
@@ -737,11 +726,8 @@ export const traderApi = {
   clearNote: (id: number) => api.delete<unknown, TraderActionResult>(`/ai/trader/${id}/note`),
   /** 手动唤醒：真实执行一次决策，可能开/平仓 */
   wake: (id: number) => api.post<unknown, TraderActionResult>(`/ai/trader/${id}/wake`),
-  /** 点播复盘：异步跑；无新素材时后端跳过且不消耗模型调用（仍返回 ok） */
+  /** 立即整理记忆：现在就整理一次记忆，异步；无新素材时后端跳过且不消耗模型调用（仍返回 ok） */
   review: (id: number) => api.post<unknown, TraderActionResult>(`/ai/trader/${id}/review`),
-  /** 立即复盘一笔已平仓的单子：异步跑；复盘成功过的、没绑计划的、忽略了的后端不做 */
-  debrief: (id: number, positionId: number) =>
-    api.post<unknown, TraderActionResult>(`/ai/trader/${id}/debrief/${positionId}`),
 };
 
 // ========== 策略账户监控 ==========

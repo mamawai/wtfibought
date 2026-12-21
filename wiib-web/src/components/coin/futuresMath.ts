@@ -2,7 +2,7 @@ import type { FuturesBracket } from '../../types';
 
 // ===== 交易常量 =====
 export const COMMISSION_RATE = 0.001;           // 现货手续费率
-export const FUTURES_COMMISSION_RATE = 0.0004;  // 合约手续费率
+export const FUTURES_COMMISSION_RATE = 0.0005;  // 合约 taker 手续费率
 export const POSITION_PCTS = [0.25, 0.5, 0.75, 1];
 export const FUTURES_LEVERAGE_OPTIONS = [1, 10, 25, 50, 75, 100, 150];
 export const SPOT_LEVERAGE_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1);

@@ -16,7 +16,7 @@ export const INTERVALS = Object.keys(INTERVAL_MIN);
 export const MAX_MODEL_CALLS = 16;
 /** 每局注资 */
 export const BASE_EQUITY = 10_000;
-/** 统一复盘在新加坡时间 08:00 */
+/** 整理记忆在新加坡时间 08:00 */
 export const REVIEW_MIN = 8 * 60;
 
 const DAY_MIN = 1440;

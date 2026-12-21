@@ -132,8 +132,8 @@ export function WakeTraceView({ trace, running = false }: { trace: WakeTrace; ru
   const [promptOpen, setPromptOpen] = useState(false);
   const last = trace.calls.length;
   const stages = trace.stages ?? [];
-  // 两种复盘不是唤醒，没有权益和持仓这两格
-  const wake = trace.kind !== 'DEBRIEF' && trace.kind !== 'REVIEW';
+  // 整理记忆不是唤醒，没有权益和持仓这两格
+  const wake = trace.kind !== 'REVIEW';
   return (
     <>
       <div className="tr-h">

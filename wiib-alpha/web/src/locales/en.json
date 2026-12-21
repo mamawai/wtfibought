@@ -563,7 +563,7 @@
   "trader": {
     "title": "Trader account",
     "hint": "Paper account quant-factor: rebalances the whole basket by the factors every day at 00:15 UTC, cross market orders, no stops.",
-    "hintMore": "The signal comes from the 15m bar closing at 00:00 UTC. Capital is split between two legs by the share you set: the combo of the selected factors, and premium carry (skipping coins listed under a year). Both sides are sized by inverse volatility with no coin above twice the side's average; leverage and margin ratio are set under \"Position size\".\nThe paper venue is optimistic: 0.04% fees and no slippage; the backtest fills one bar later at 5 / 8 / 12 bps per side.",
+    "hintMore": "The signal comes from the 15m bar closing at 00:00 UTC. Capital is split between two legs by the share you set: the combo of the selected factors, and premium carry (skipping coins listed under a year). Both sides are sized by inverse volatility with no coin above twice the side's average; leverage and margin ratio are set under \"Position size\".\nThe paper venue is optimistic: 0.05% fees and no slippage; the backtest fills one bar later at 5 / 8 / 12 bps per side.",
     "noAccount": "No rebalance yet: the account is created on the first one.",
     "equity": "Equity",
     "balance": "Balance",

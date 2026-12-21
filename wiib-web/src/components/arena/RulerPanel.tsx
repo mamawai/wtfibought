@@ -45,7 +45,7 @@ export function RulerPanel({ traderId }: { traderId: number }) {
     return (
       <div className="empty">
         <b>{t('ruler.loadFailed')}</b>
-        <button type="button" className="btn" onClick={retry}><RefreshCw className="ic" />{t('ledger.retry')}</button>
+        <button type="button" className="btn" onClick={retry}><RefreshCw className="ic" />{t('book.retry')}</button>
       </div>
     );
   }

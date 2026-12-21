@@ -205,8 +205,6 @@
   .p-mt .drow:last-child{border-bottom:0}
   .p-mt .drow b{font-size:15px;font-weight:600}
   .p-mt .drow p{max-width:70ch;margin-top:4px;font-size:13px;line-height:1.65;color:var(--color-muted-foreground)}
-  .p-mt .drow .ck{display:inline-flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;cursor:pointer}
-  .p-mt .drow .ck input{width:16px;height:16px;accent-color:var(--color-foreground)}
   .p-mt .drow .inp{max-width:320px;margin-top:12px}
   .p-mt .drow .inp input{font-weight:400}
   /* 按住才生效：底下一层红从左往右填满，中途松手退回 */
