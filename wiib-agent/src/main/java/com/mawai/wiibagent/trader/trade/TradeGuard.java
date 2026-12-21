@@ -75,9 +75,13 @@ public final class TradeGuard {
             return entries.stream().map(EntryRung::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
         }
 
-        /** 各档名义额合计：限价档按限价、市价档按现价 */
+        public boolean isLong() {
+            return "LONG".equals(side);
+        }
+
+        /** 各档名义额合计：挂着等的限价档按限价、当场成交的档按现价 */
         public BigDecimal notional(BigDecimal mark) {
-            return entries.stream().map(e -> e.quantity().multiply(e.price(mark))).reduce(BigDecimal.ZERO, BigDecimal::add);
+            return entries.stream().map(e -> e.quantity().multiply(e.price(mark, isLong()))).reduce(BigDecimal.ZERO, BigDecimal::add);
         }
 
         /** 各档按数量加权的入场参照价 */
@@ -112,10 +116,7 @@ public final class TradeGuard {
                 Map.of("leverage", leverage, "notional", plain(notional), "cap", plain(cap)));
     }
 
-    /**
-     * 多单取最高价/空单取最低价：几档止损里最紧的那一档。sim 是整组替换，"只许收紧"按最紧档做基线，
-     * 替换后才不会比原来任何一档更松。
-     */
+    /** 多单取最高价/空单取最低价：几档止损里最紧的那一档 */
     public static BigDecimal extremePrice(List<BigDecimal> prices, boolean isLong) {
         return prices.stream().filter(java.util.Objects::nonNull)
                 .reduce((a, b) -> isLong ? a.max(b) : a.min(b)).orElse(null);
@@ -135,7 +136,7 @@ public final class TradeGuard {
         }
         // 交易所的数量步长 / 最小名义额：sim 拒了只回一句通用文案，这里先拒并把数字说清
         TradeFilterDefaults.Filter filter = TradeFilterDefaults.futures(req.symbol());
-        boolean isLong = "LONG".equals(req.side());
+        boolean isLong = req.isLong();
         if (!isLong && !"SHORT".equals(req.side())) {
             return prompts.get(lang, "trader.guard.sideInvalid");
         }
@@ -171,15 +172,6 @@ public final class TradeGuard {
                             "pct", deviation.multiply(new BigDecimal("100")).setScale(1, RoundingMode.HALF_UP),
                             "mark", markPrice.stripTrailingZeros().toPlainString()));
                 }
-                // 买入限价不低于现价、卖出限价不高于现价：挂出去当场按现价成交，不是挂单
-                boolean marketable = isLong ? entry.limitPrice().compareTo(markPrice) >= 0
-                        : entry.limitPrice().compareTo(markPrice) <= 0;
-                if (marketable) {
-                    return prompts.get(lang, "trader.guard.limitMarketable", Map.of(
-                            "rule", prompts.get(lang, isLong ? "trader.guard.limitMarketableLong" : "trader.guard.limitMarketableShort"),
-                            "limit", entry.limitPrice().stripTrailingZeros().toPlainString(),
-                            "mark", markPrice.stripTrailingZeros().toPlainString()));
-                }
             }
         }
         // 只有已成交持仓才算加仓：sim 不会与挂单并仓，把挂单算进来等于送出一条绕过保证金区间的路
@@ -207,7 +199,7 @@ public final class TradeGuard {
             return prompts.get(lang, "trader.guard.hedgeNotAllowed", Map.of("symbol", req.symbol()));
         }
 
-        // 入场参考价：限价单按限价、市价单按现价
+        // 入场参考价：挂着等的限价档按限价、当场成交的档按现价
         BigDecimal entryRef = req.entryPrice(markPrice);
         // 保证金占比只有上限，且只管开新仓：加仓多大由模型自己斟酌（主人的原话）
         if (!isAddOn) {
@@ -233,7 +225,7 @@ public final class TradeGuard {
             }
         }
         for (EntryRung entry : req.entries()) {
-            BigDecimal price = entry.price(markPrice);
+            BigDecimal price = entry.price(markPrice, isLong);
             if (filter != null) {
                 if (entry.quantity().compareTo(filter.minQty()) < 0
                         || entry.quantity().remainder(filter.stepSize()).signum() != 0) {
@@ -261,18 +253,14 @@ public final class TradeGuard {
             return prompts.get(lang, "trader.guard.stopLossPositive", Map.of(
                     "given", req.stopLossPrice().stripTrailingZeros().toPlainString(),
                     "entry", entryRef.stripTrailingZeros().toPlainString(),
-                    "hint", isLong
-                            ? prompts.get(lang, "trader.guard.stopLossHintLong",
-                                    Map.of("example", pctOf(entryRef, "0.98")))
-                            : prompts.get(lang, "trader.guard.stopLossHintShort",
-                                    Map.of("example", pctOf(entryRef, "1.02")))));
+                    "hint", prompts.get(lang, isLong ? "trader.guard.stopLossHintLong" : "trader.guard.stopLossHintShort")));
         }
         String targets = validateTargets(req.takeProfits(), prompts, lang);
         if (targets != null) {
             return targets;
         }
         for (EntryRung entry : req.entries()) {
-            BigDecimal price = entry.price(markPrice);
+            BigDecimal price = entry.price(markPrice, isLong);
             if (isLong ? req.stopLossPrice().compareTo(price) >= 0
                     : req.stopLossPrice().compareTo(price) <= 0) {
                 return prompts.get(lang, "trader.guard.stopLossDirection", Map.of(
@@ -435,12 +423,6 @@ public final class TradeGuard {
         } catch (DateTimeParseException e) {
             return null;
         }
-    }
-
-    /** 拒因里给个可直接照抄的止损建议价（入场价的某个比例）。 */
-    private static String pctOf(BigDecimal entryRef, String factor) {
-        return entryRef.multiply(new BigDecimal(factor))
-                .setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     /**

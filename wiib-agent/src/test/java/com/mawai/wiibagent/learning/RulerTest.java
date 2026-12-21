@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.learning;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler.Settled;
@@ -11,7 +10,6 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
-import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -28,18 +26,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 尺子：方向扣掉随便选的期望、行情三等分、止损和亏损离场之后只数算得出的、盯盘按方向数做成了什么的轮、亏损后再开分同向和反手
+ * 尺子（主人页）：方向扣掉随便选的期望、行情三等分、止损和亏损离场之后只数算得出的、盯盘按方向数做成了什么的轮、亏损后再开分同向和反手
  */
 class RulerTest {
 
     private static final long T0 = 1791540000000L;
     private static final long MIN = 60_000L;
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final PlayStatsAssembler playStats = mock(PlayStatsAssembler.class);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
     private final WatchRounds watchRounds = mock(WatchRounds.class);
-    private final Ruler ruler = new Ruler(playStats, watchStore, mock(TraderPlanStore.class), watchRounds, prompts,
+    private final Ruler ruler = new Ruler(playStats, watchStore, mock(TraderPlanStore.class), watchRounds,
             mock(TraderViews.class));
 
     /**
@@ -105,8 +102,10 @@ class RulerTest {
         Settled reversal = trade("BTCUSDT", "LONG", "-30", T0 + 110 * MIN, T0 + 130 * MIN);
         Settled otherCoin = trade("ETHUSDT", "SHORT", "20", T0 + 80 * MIN, T0 + 85 * MIN);
         Settled tooLate = trade("BTCUSDT", "SHORT", "40", T0 + 240 * MIN, T0 + 250 * MIN);
+        AiTrader t = trader();
+        when(playStats.settled(eq(t), anyInt())).thenReturn(List.of(loss, sameSide, reversal, otherCoin, tooLate));
 
-        Ruler.Reentry r = Ruler.reentry(List.of(loss.pos(), sameSide.pos(), reversal.pos(), otherCoin.pos(), tooLate.pos()));
+        Ruler.Reentry r = ruler.measure(t).reentry();
 
         assertThat(r.same()).isEqualTo(new Ruler.Bucket(1, 1, new BigDecimal("100.00")));
         assertThat(r.reverse()).isEqualTo(new Ruler.Bucket(1, 0, new BigDecimal("-30.00")));
@@ -139,22 +138,6 @@ class RulerTest {
                 new Ruler.WatchRow("UP", 2, 2, 1, 0),
                 new Ruler.WatchRow("DOWN", 1, 1, 0, 1),
                 new Ruler.WatchRow("TIME", 1, 0, 0, 0));
-    }
-
-    /** 复盘素材里的尺子块：本局一笔都没有给空串；有单子按块头、方向、行情、止损、亏损离场之后、盯盘、亏损后再开成文 */
-    @Test
-    void blockIsEmptyWithoutTradesAndRendersEveryLineOtherwise() {
-        AiTrader t = trader();
-        when(playStats.settled(eq(t), anyInt())).thenReturn(List.of());
-        assertThat(ruler.block(t, AgentLang.ZH)).isEmpty();
-
-        when(playStats.settled(eq(t), anyInt())).thenReturn(List.of(settled("SHORT", "10", move(-1))));
-        String block = ruler.block(t, AgentLang.ZH);
-
-        assertThat(block).startsWith("【尺子】").contains(
-                "  做空 1 笔，方向对 1 笔（100.0%）",
-                "  做多：还没有满这个时长的单子",
-                "行情分档", "止损：", "亏损离场之后", "盯盘", "亏损了结后 60 分钟内同一个币再开：同方向 0 笔");
     }
 
     // ==================== 造数 ====================

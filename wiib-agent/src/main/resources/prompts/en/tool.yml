@@ -145,22 +145,36 @@ tool:
     on the requested interval (5m/15m/1h/4h/1d) over the closed candles of the same 192-bar
     window `klines` returns. The still-forming candle is left out, so "last bar" below always
     means the bar that just closed. With endTime the window is the bars that had closed by that past
-    moment instead (the same window `klines` gives for the same endTime). Every field is a number:
+    moment instead (the same window `klines` gives for the same endTime). Every field is a number; these are
+    the field names with the default periods:
     time (the last bar's open time, UTC+8);
     ma7/ma25/ma99 + ema12/ema20/ema26 (moving averages);
     rsi14;
-    macd_dif/dea/hist (absent when there are too few bars to work them out);
-    boll_upper/mid/lower + boll_pb (%B on a 0-100 scale: >100 closed above the upper band, <0 below
-    the lower band, 50 at the middle) + boll_bandwidth ((upper-lower)/mid*100);
+    macd_dif/dea/hist (12/26/9);
+    boll_upper/mid/lower (20 bars, 2 standard deviations) + boll_pb (%B on a 0-100 scale: >100 closed above
+    the upper band, <0 below the lower band, 50 at the middle) + boll_bandwidth ((upper-lower)/mid*100);
     atr14 (Wilder RMA volatility);
-    kdj_k/d/j; adx + plus_di/minus_di;
+    kdj_k/d/j (9/3/3); adx + plus_di/minus_di (14);
     obv/obv_ma20 + volume_ma20/volume_ratio (volume_ratio = last bar volume / 20-bar average).
+    Every indicator's periods can be passed, the defaults above otherwise: maPeriods moving-average periods
+    (1 to 4, each 2-180, default [7, 25, 99]), emaPeriods (1 to 4, each 2-180, default [12, 20, 26]),
+    rsiPeriod (2-100, default 14), macdPeriods [fast, slow, signal] (each 2-90, fast below slow, default [12, 26, 9]),
+    bollPeriod (2-180, default 20), bollStdDev how many standard deviations the bands sit from the middle
+    (0.5-5, default 2), atrPeriod (2-100, default 14), kdjPeriods [RSV bars, K smoothing, D smoothing] (RSV bars
+    2-100, each smoothing 1-20, default [9, 3, 3]), adxPeriod (2-50, default 14), volumePeriod the period of
+    volume_ma, volume_ratio and obv_ma (2-180, default 20). A value outside its range returns an error stating the range.
+    Field names contain the period actually used: maPeriods=[20, 50] gives ma20/ma50, rsiPeriod=21 gives rsi21,
+    and likewise for ema, atr, volume_ma and obv_ma; the other names stay the same. A field whose period needs
+    more closed bars than the window holds (a recently listed coin, say) is left out; with fewer than 30 closed
+    bars the whole reply is a single error line.
+    EMA, RSI, MACD, ATR, KDJ and ADX are recursive from the window's first bar: the longer the period, the more
+    they differ from values computed over a longer history.
     With series (1-48) the reply also carries a series block: the close and the indicator values on each of
     that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
     (that candle's close) plus one column per indicator, oldest first. With fields it carries only the
     columns named there; an unknown name returns an error listing the available ones. Each candle is computed on the part of the window up to
-    and including it, so earlier points use fewer candles (144 at the least), and long-memory indicators such
-    as ATR and ADX differ slightly from a single query ending at that candle via endTime.
+    and including it, so earlier points use fewer candles (144 at the least): where that is fewer than a period
+    needs, the cell is null, and the recursive ones differ from a single query ending at that candle via endTime.
 
   kline_structure: |-
     Structural summary of the closed candles in the same 192-bar window that `klines`
@@ -179,11 +193,11 @@ tool:
     - atr14 is Wilder RMA — the exact same value the `indicators` tool reports; with another atrPeriod the field
       names follow it (atr20, avg_tr_20). avg_tr_* is a
       plain arithmetic mean of True Range: shorter memory, tracks current volatility, and is
-      NOT ATR. Never mix the two.
+      not ATR; never mix the two.
     - swings are local extremes over ±swingWindow bars. The last swingWindow bars can never
       qualify (their right side isn't confirmed yet), so a turn that just happened is missing.
     - segments_swing (price and volume leg by leg between swing points) is a little under half of the whole
-      output and is returned only with includeSwingSegments=true. It cuts at swing points and adjacent segments SHARE their
+      output and is returned only with includeSwingSegments=true. It cuts at swing points and adjacent segments share their
       boundary bar, so their volumes add up to more than volume.total. Do not sum them.
     - every idx refers to the same row order as `klines` on this symbol+interval (when `klines` was
       called without last); the forming row is simply absent here. The times here (each *_time, a
@@ -201,7 +215,7 @@ tool:
     total. One row per point, oldest first, time in UTC+8:
     - oi: open interest in coins; oiUsd: the same in USD
     - accountLsr: among all accounts holding a position, net-long accounts / net-short accounts
-      (a head count, so retail-weighted)
+      (counted by accounts, not weighted by position size)
     - topTraderPositionLsr: the top 20% of accounts by margin balance, long position notional /
       short position notional
     - takerBuySellRatio: taker buy volume / taker sell volume within the period; takerBuyVol /
@@ -272,13 +286,13 @@ tool:
       (IBIT, FBTC, GBTC, ...; "BTC" there is the Grayscale Bitcoin Mini Trust, not bitcoin itself).
       Bitcoin ETFs only; ETH ETF flows are not included.
     - stablecoins: USD-pegged stablecoin circulating supply (DefiLlama). total = all USD stablecoins,
-      usdt / usdc each: mcapMusd = current supply, change7dMusd / change30dMusd = change vs 7 / 30
-      days ago. Net issuance = fiat entering crypto, net redemption = leaving. fetchedAt = when this was
+      usdt / usdc each: mcapMusd = current supply, change7dMusd / change30dMusd = change in supply vs 7 / 30
+      days ago (positive = up, negative = down). fetchedAt = when this was
       fetched (UTC+8; when a fresh one can't be fetched, data up to a day old is given and this is then its time).
     A part that could not be fetched is listed in `unavailable`. attribution is the ETF data's
     source line.
 
-  # ---- Price reach (trader wake-ups): counts on locally stored closed 5m candles, same algorithm as the "reach" row of [Recent price action] ----
+  # ---- Price reach (trader wake-ups): counts on locally stored closed 5m candles ----
   price_reach: |-
     Uses the closed 5m candles stored locally by the platform. Over the last lookbackDays days (default 7, 1-30), starting
     from any 5m close, counts the share of starts where price went up, and went down, by a given distance within the
@@ -295,14 +309,14 @@ tool:
   # ---- The trader read-only profile tools (held by the chat main agent; userId baked in at leaf build) ----
   trader_list: |-
     List all of the current user's AI traders in brief: name, status (RUNNING/PAUSED/LIQUIDATED),
-    return of the current round (pnlPct, %), heartbeat interval, traded symbols and the model it runs on.
+    return of the current game (pnlPct, %), heartbeat interval, traded symbols and the model it runs on.
     Returns hasTrader=false when the user has not created a trader yet.
 
   trader_overview: |-
     Get the current user's AI trader profile: status (RUNNING/PAUSED/LIQUIDATED and why),
-    equity vs initial balance, round number, traded symbols, wake interval, risk spec,
+    equity vs initial balance, game number, traded symbols, wake interval, risk spec,
     last / next wake-up time and why it cannot be woken right now (null when it can),
-    and the FULL review memory notes (what it has learned so far).
+    and the FULL experience reminders (written in its memory updates: what it has learned so far).
     Returns hasTrader=false when the user has not created a trader yet.
     The optional trader is a trader name (see trader_list, case-insensitive); trader in the result names the trader this data belongs to.
 
@@ -314,7 +328,7 @@ tool:
 
   trader_decisions: |-
     Get the recent decision timeline of the user's AI trader, newest first. Each entry has
-    kind (TRADE=scheduled wake / ALERT=volatility wake / MANUAL=owner's manual wake / EVENT=position-event wake / WATCH=watch-condition hit / DRAWDOWN=equity-drawdown wake / REVIEW=unified review),
+    kind (TRADE=scheduled wake / ALERT=volatility wake / MANUAL=owner's manual wake / EVENT=position-event wake / WATCH=watch-condition hit / DRAWDOWN=equity-drawdown wake / REVIEW=memory update),
     status, equity, the tools it called, and its FULL reasoning text. A trade action that did not go through
     carries its outcome in brackets after the tool name, e.g. open_position(rejected), close_position(not_attempted).
     Can be narrowed to one kind.
@@ -348,10 +362,10 @@ tool:
     Takes an optional trader (a name): the card highlights that trader, and the user still picks which trader it acts on.
 
   review_trader_now: |-
-    Open the "run retrospective now" form for the user. IMPORTANT: this does NOT run the retrospective.
-    It only shows a card with the last retrospective time, whether there is new material, and a button
-    the user presses themselves. Running it costs one deep-model call.
-    Never say the retrospective has run or claim to know what it says; say the form is open.
+    Open the "Update memory now" form for the user (a memory update, run on demand). IMPORTANT: this does NOT
+    update the memory. It only shows a card with the last memory update time, whether there is new material, and a button
+    the user presses themselves. Running it makes up to 8 model calls.
+    Never say the memory has been updated or claim to know what this update wrote; say the form is open.
     Takes an optional trader (a name): the card highlights that trader, and the user still picks which trader it acts on.
 
   leave_note_to_trader: |-
@@ -374,25 +388,29 @@ tool:
     price is watched, which symbol it was set for, the condition, the note, for one with a standing
     order the action the platform takes when it hits, and falsifies on one flagged as a falsification line). This same state is
     already injected into your opening message every round (the [Account] block and the commitments
-    block). Use it to confirm changes after your trades, fills that occurred while you were checking
-    data, or changes another round made to the account.
+    block).
 
   open_position: |-
-    Open a futures position on your sim account (cross margin) using entries: 1–5 rungs
-    {quantity, limitPrice}. Omit limitPrice for a market rung; at most one market rung per call.
-    Limits go first, market last. Limits must rest within 5% of mark (LONG below, SHORT above).
+    Open a futures position (cross margin) using entries: 1–5 rungs
+    {quantity, limitPrice}. Omit limitPrice for a market rung; at most one market rung per call (platform rule).
+    Resting limits go first; rungs that fill at once (the market rung, limits that fill when placed) go last.
+    Limits must be within 5% of mark (platform rule); a LONG limit above mark or a SHORT
+    limit below mark fills the moment it is placed, against the order book, paying the taker fee, when the
+    book within the limit can fill the whole quantity; otherwise the whole order rests at the limit and later
+    fills at the limit price, paying the maker fee. The simulator reads the top 20 book levels only: when all 20
+    are within the limit and still do not cover the quantity, the rest fills at once at the 20th level's price.
     Each rung must meet quantity steps and minimum notional. Leverage must be inside your owner's
     range and match existing positions/orders. Without a filled same-side position, this batch plus
-    same-side pending margin must fit the equity cap; filled adds are exempt. Leverage tiers are
-    prechecked on existing position + same-side pending + this batch's notional.
-    stopLossPrice is REQUIRED, beyond every entry. Optional takeProfits: up to 3 {price, percent}
-    rungs on the favorable side of every entry, percents sum to at most 100; quantities must meet
+    same-side pending margin must fit the equity cap your owner set; filled adds are exempt. Leverage tiers are
+    prechecked on existing position + same-side pending + this batch's notional, and rechecked by the simulator at fill time.
+    stopLossPrice is required (platform rule), beyond every entry. Optional takeProfits: up to 3 {price, percent}
+    rungs (platform rule) on the favorable side of every entry, percents sum to at most 100; quantities must meet
     the step for each entry. Omit takeProfits to place no targets.
     playType: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER.
-    signalsUsed cites concrete data; invalidationCondition is the market condition that disproves
-    the thesis, not a PnL number. marketState is your judgement of the market right now: TRENDING (moving
+    signalsUsed cites concrete data; invalidationCondition is the condition under which this thesis is
+    wrong. marketState is your judgement of the market right now: TRENDING (moving
     one way), RANGING (going back and forth) or UNSURE (cannot tell); marketView is your view of the market
-    right now; with takeProfits set, targetBasis says why the targets can be reached. Entries, stop, targets,
+    right now; with takeProfits set, targetBasis says what the targets are based on. Entries, stop, targets,
     thesis and these judgements are recorded in one plan.
     The receipt lists each rung. If only part of the batch went through, the reply starts with
     PARTIAL: and the rungs that filled stay. If a rung's outcome is unknown it starts with UNKNOWN: —
@@ -403,9 +421,9 @@ tool:
     current stops for this symbol and direction. These are scenarios, excluding exit slippage.
 
   reverse_position: |-
-    Fully close positionId at MARKET, then open the opposite side of the same symbol at MARKET.
-    quantity and leverage describe the NEW position; quantity need not match the old position.
-    stopLossPrice is REQUIRED for the new side. Optional takeProfits, required playType, signalsUsed,
+    Fully close positionId at market, then open the opposite side of the same symbol at market.
+    quantity and leverage describe the new position; quantity need not match the old position.
+    stopLossPrice is required for the new side (platform rule). Optional takeProfits, required playType, signalsUsed,
     invalidationCondition, marketState and marketView, and targetBasis (required with takeProfits) have the same
     meaning as open_position; signalsUsed also explains why you are reversing now. The symbol and opposite side are inferred from the current position.
     The new order is checked against the same opening rules before closing, then checked again
@@ -424,40 +442,39 @@ tool:
 
   set_stop_loss: |-
     Replace the stop-loss of an open position (positionId from the [Account] block in your opening message, or get_account). The new stop
-    always covers the WHOLE position — you do not pass a quantity. Guard: tighten only —
-    LONG stops may only move UP, SHORT stops only DOWN (relative to the current stop); it cannot
-    sit on the far side of the current price (it would fire at once). To exit, use close_position.
-    reason is REQUIRED and becomes part of the position's public plan revision history.
-    First update eligible PENDING entries in the same plan group, then the position. An entry keeps its own stop if the new stop is inside its entry price or is not tighter than its own stop; the receipt lists updated, retained and failed entries. With no filled position yet, cancel the entries with reasons and place them again.
+    always covers the whole position — you do not pass a quantity. The stop may move nearer or
+    farther; it must stay on the stop side of the current price (LONG below, SHORT above),
+    otherwise it would fire at once.
+    reason is required (platform rule) and becomes part of the position's public plan revision history.
+    First update eligible PENDING entries in the same plan group, then the position. An entry keeps its own stop if the new stop is inside its entry price; the receipt lists updated, retained and failed entries. With no filled position yet, cancel the entries with reasons and place them again.
 
   set_take_profit: |-
-    Replace ALL take-profit orders of an open position (positionId from the [Account] block in your opening
-    message, or get_account) with a new set of rungs: up to 3, each a price plus the percent of the current
+    Replace all take-profit orders of an open position (positionId from the [Account] block in your opening
+    message, or get_account) with a new set of rungs: up to 3 (platform rule), each a price plus the percent of the current
     position it closes (percents sum to at most 100; whatever is left has no take-profit order). An empty
     array removes every take-profit order. Rungs may move nearer or farther; each must still be on the
-    profit side of the current price (LONG above, SHORT below), otherwise it would fire at once — to leave
-    now, use close_position.
-    reason is REQUIRED (public plan revision history).
+    profit side of the current price (LONG above, SHORT below), otherwise it would fire at once.
+    reason is required (public plan revision history; platform rule).
     Update PENDING entries in the same plan group first, then reread the position size and replace its targets. Each entry uses its own quantity; any target below one quantity step rejects the request before changes. An empty array clears targets on both pending entries and the position. With no filled position yet, cancel the entries with reasons and place them again.
 
   write_plan: |-
-    Backfill a trading plan for an open position that has NO plan record (positionId from the
+    Backfill a trading plan for an open position that has no plan record (positionId from the
     [Account] block in your opening message, or get_account). The stop and the take-profit rungs are
     copied from the position's current orders. playType, signalsUsed, invalidationCondition, marketState and
     marketView have the same meaning as open_position; when the position has take-profit orders, targetBasis
-    says why those targets can be reached.
-    Rejected if the position already has a plan — plans are immutable; the only
-    legal ways to change a thesis are adding to the position or closing and reopening.
+    says what those targets are based on.
+    Rejected if the position already has a plan: a plan cannot be changed once written (platform rule); adding to the position
+    overwrites it with the thesis written for the add, and closing and reopening files a new plan.
 
   cancel_order: |-
-    Cancel one or more pending limit orders by orderIds (from the [Account] block's pendingOrders in your opening message, or get_account). reason is REQUIRED and records why these entries were cancelled in the plan and its revision history. Partial success starts with PARTIAL:.
+    Cancel one or more pending limit orders by orderIds (from the [Account] block's pendingOrders in your opening message, or get_account). reason is required (platform rule) and records why these entries were cancelled in the plan and its revision history. Partial success starts with PARTIAL:.
 
   set_watch: |-
-    Replace ALL your watch conditions on one symbol. symbol is the coin whose price is watched: any coin
+    Replace all your watch conditions on one symbol. symbol is the coin whose price is watched: any coin
     the platform tracks, not only your tradable ones. The platform
     watches them between wake-ups and wakes you the moment one is met: a non-routine wake-up whose opening
     names the condition and your note.
-    Every set belongs to a tradable symbol, and a hit wakes the round that handles only that symbol: leave
+    Every set belongs to a tradable symbol (platform rule), and a hit wakes the round that handles only that symbol: leave
     forSymbol out when the watched coin is the tradable symbol itself, and set forSymbol to the tradable
     symbol the conditions are for when you watch another coin's price (watch BTCUSDT with forSymbol ETHUSDT,
     for example). In a round that handles a single symbol the conditions always belong to that symbol.
@@ -467,17 +484,17 @@ tool:
     Singapore time yyyy-MM-dd HH:mm).
     The current Singapore time is nowSingapore in the [Account] block. note: one sentence to your next self about
     what it means when this fires, at most 400 characters. At most one upward (TOUCH_ABOVE / CLOSE_ABOVE), one downward
-    (TOUCH_BELOW / CLOSE_BELOW) and one AT_TIME per set: whichever comes first wakes you; in any
+    (TOUCH_BELOW / CLOSE_BELOW) and one AT_TIME per set (platform rule): whichever comes first wakes you; in any
     round you may re-arm, change or clear watch conditions. The previous set "for the same symbol, watching the same coin's price" is replaced in full, an
-    empty array clears it. A condition fires once and is removed. One that has not fired stays armed (valid for this
-    round) with no need to re-set it at every wake-up, and everything currently armed is listed in [Your commitments].
+    empty array clears it. A condition fires once and is removed. One that has not fired stays armed for the rest of this
+    game, with no need to re-set it at every wake-up, and everything currently armed is listed in [Your commitments].
     A condition may carry an action — a standing order the platform carries out by itself the moment the
-    condition fires, without waiting for you. There are three actions, all of which only reduce risk, on any of your
+    condition fires, without waiting for you. There are three actions, all of which only reduce risk (platform rule), on any of your
     positions or pending orders (not necessarily on this symbol):
     MOVE_STOP (positionId, stopLossPrice: tighten that position's stop to this price), CLOSE (positionId,
     closePercent: close that percent of the position at market, 100 = all), CANCEL_ORDER (orderId: cancel
     that pending order). There is no action that opens a position. After MOVE_STOP or CANCEL_ORDER you are
-    NOT woken: the next opening message reports what was done, and until then that direction on this
+    not woken: the next opening message reports what was done, and until then that direction on this
     symbol has no condition armed. After CLOSE you are woken. If the action cannot be carried out (the
     position or order is gone, the stop would loosen or sit on the wrong side of the price) you are woken
     with the reason.
@@ -505,7 +522,7 @@ tool:
 
   # Instruction generator: the thesis record is paired and computed by code; tags with few trades show counts only
   trader_play_stats: |-
-    Get the owner's trader closed-trade record in the current round grouped by thesis tag (playType):
+    Get the owner's trader closed-trade record in the current game grouped by thesis tag (playType):
     trade count, wins/losses and PnL per tag, paired and computed by code.
 
   # Instruction generator: showing a card ends the turn; the answer comes back as the next user message
@@ -519,9 +536,9 @@ tool:
     Have the writer produce the next version of the instruction from the Q&A so far. The body is streamed
     to the user; when done you get the body and notes back.
 
-  # ===== Tools the debrief uses to look into the past =====
+  # ===== Tools for looking into the past: round_detail for the memory update, trade_history for trader wake-ups =====
   round_detail: |-
-    Look up the tools one of this trader's rounds used and the opening message it saw; decisionId is that round's decision id (the number after # in the material). The overview does not carry what the round wrote; give call to see it.
+    Look up the tools one of this trader's rounds used and the opening message it saw; decisionId is that round's decision id (the number after "decision #" in the material). The overview does not carry what the round wrote; give call to see it.
     Every reply carries the round's wake-up time, kind and status; a round that handled only one symbol carries onlySymbol; a round with a recorded duration carries when it actually ran, ranFrom and ranTo.
     With nothing else: for each model call of the round, how many characters it wrote (textChars), the tools it called, their arguments and results (results carry the first 300 characters only). The whole conclusion block is in the last call that wrote text.
     With call (the call number from the overview): what that call wrote (other symbols' conclusion segments included) and its tool results in full (as stored, at most 2000 characters each).
@@ -532,49 +549,37 @@ tool:
   open_shadow: |-
     Record a shadow order: a trade you seriously considered but decided not to take for real. It uses no
     margin and does not touch the account. The simulator runs it under the same rules as a real order:
-    without entryPrice it fills now at the order book; with one it is a resting limit that fills at the limit
-    only once price trades through it (a limit that would fill at once is rejected, as for a real order).
+    without entryPrice it fills now at the order book; with one it is a limit: when the book within the limit can
+    fill the whole quantity it fills now at the order book, otherwise it rests and fills at the limit only once
+    price trades through it (the simulator reads the top 20 book levels only: when all 20 are within the limit and
+    still do not cover the quantity, the rest fills at once at the 20th level's price).
     A stop or target touched closes it at the order book of that moment, the stop first when both are
-    touched together; if neither is touched exactly 24 hours after recording, it closes at the market then.
+    touched together; if neither is touched by expiry, it closes at the market then.
+    lifeHours is how many hours after recording it expires: 24 when omitted, a whole number from 1 to 168 allowed (platform rule).
     Fees are charged as for a real order and funding is charged at each settlement while it is held.
     A limit that never filled does not count. The result is not reported to you on the spot and does not wake you.
     quantity is required: the size you would have used for real (step size and minimum notional as for a real order).
     stopLossPrice and targetPrice are required, each on its proper side of the entry (for a long the stop
     below and the target above, the reverse for a short); the stop must be at least twice the round-trip fees
-    away from the entry (entry side at the maker rate with entryPrice and the taker rate without, exit side at
-    the taker rate at the stop price), and a closer one is rejected; without entryPrice this is checked again
-    against the actual fill, and the order is not recorded if the fill leaves the stop too close; whyNot is one
-    sentence on why you are not taking it for real; ledgerRef is optional: if this order relates to an entry in
-    your experience ledger, give its number (digits only).
+    away from the entry (platform rule; entry side at the maker rate with entryPrice and the taker rate without, exit side at
+    the taker rate at the stop price), and a closer one is rejected; one that fills at once (no entryPrice, or a
+    limit that fills at once) is checked again against the actual fill with the entry side at the taker rate,
+    and the order is not recorded if the fill leaves the stop too close; whyNot is one
+    sentence on why you are not taking it for real.
     Only one shadow order may be open per symbol per direction at a time; no new one can be recorded until it
-    has a result or expires, and a recorded one cannot be withdrawn.
+    has a result or expires, and a recorded one cannot be withdrawn (platform rule).
     In a round that handles one symbol only, you can record one for that symbol only.
 
   trade_history: |-
-    The closed trades of this round. Without positionId: the list, newest first, at most 50, each with position id, symbol,
+    The closed trades of this game. Without positionId: the list, newest first, at most 50, each with position id, symbol,
     side, setup type, the market state (marketState) written at entry, open and close times
     (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated), net P&L, and the path while it was
-    held: maxFavorableR = the largest open profit in R (R = distance from the final average entry to the plan's stop),
+    held: maxFavorableR = the largest open profit in R, maxAdverseR = the largest move against the position in R
+    (R = distance from the final average entry to the plan's stop),
     targets = how many take-profit rungs the initial entry set (rungs changed by a later add do not count),
-    targetsHit = how many of them the best price reached, minutesToHalfR = minutes from entry to the first touch of +0.5R.
+    targetsHit = how many of them the best price reached.
     An item that does not apply is absent: all of these for a trade with no plan paired, and otherwise each one for an
     older trade that wrote no market state, a trade never on the favourable side of entry, an initial entry with no
-    take-profit, a trade that never reached +0.5R.
-    With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, replay, 1h closes, plan and
-    entry context, one row each; the full market view written at entry is in the plan row) and its debrief text
-    (debrief; absent if the trade has not been debriefed yet).
-
-  daily_briefs: |-
-    The briefs you wrote in your own daily reviews, newest first: each is one plain paragraph on which positions you opened in
-    that stretch, which made money, which lost and on what, and how the ones you wanted and did not take turned out.
-    Each carries reviewedAt (when it was written) and coversUpTo (the moment it looks up to, 24h before it was written), both
-    Singapore time. days is how many of the latest to return: 3 when omitted, at most 14. A brief is your own look back at
-    the time, not a rule; for the details of one trade use trade_history.
-
-  news_archive: |-
-    News flashes published in a time range, from the local archive (title + body + publication time). from and to are
-    Singapore time yyyy-MM-dd HH:mm, from inclusive and to exclusive; keyword optionally keeps only those whose title or body contains it
-    (Chinese and English both searched). Newest first, at most 30.
-    In the reply, matched is how many flashes in the range fit, returned is how many this call gives and flashes holds them;
-    matched larger than returned means the earlier ones were left out, so move to earlier and query again.
-    Each flash's publication time is the moment it became visible.
+    take-profit.
+    With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, after the exit (after the stop, for a trade taken by its stop), 1h closes, plan and
+    entry context, one row each; the full market view written at entry is in the plan row).

@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
+import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -27,14 +28,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 影子单：写得全不全怎么查；结果从 sim 的纸面单同步回来、算 R 和钱；建单结果不明的怎么收尾；进过每日反思的怎么取、怎么记
+ * 影子单：写得全不全怎么查；结果从 sim 的纸面单同步回来、算 R 和钱；建单结果不明的怎么收尾；在整理记忆时看过的怎么取、怎么记
  */
 class TraderShadowStoreTest {
 
     private static final PromptCatalog PROMPTS = new PromptCatalog();
     /** 记下的时刻：很久以前，早就到期了 */
     private static final long PLACED = 1785171630000L;
-    private static final long EXPIRES = PLACED + TraderShadowStore.LIFE_MS;
+    private static final long EXPIRES = PLACED + PaperOrderRequest.lifeMs(null);
     /** 纸面单平掉的时刻 */
     private static final long CLOSED = PLACED + 2 * 3_600_000L;
 
@@ -74,7 +75,7 @@ class TraderShadowStoreTest {
     }
 
     /**
-     * 写得全不全：方向、止损、目标、为什么不做；数量同真单（正数、步长、最小名义额）；限价不能当场成交；
+     * 写得全不全：方向、止损、目标、为什么不做；数量同真单（正数、步长、最小名义额）；
      * 止损和目标各在该在的一侧；止损离入场价不小于来回手续费的 2 倍
      */
     @Test
@@ -86,33 +87,42 @@ class TraderShadowStoreTest {
         assertThat(TraderShadowStore.validate(spec("SHORT", "0.001", null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("0.7 USDT");
         assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", "守规矩不追空"), mark, PROMPTS, AgentLang.ZH)).isNull();
         assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "690", "等反抽"), mark, PROMPTS, AgentLang.ZH)).isNull();
-        // 现价 100010 进的多单止损 100000：来回手续费 100010×0.0004 + 100000×0.0004 = 80.004，2 倍 160.008，给的只有 10
+        // 现价 100010 进的多单止损 100000：来回手续费 100010×0.0005 + 100000×0.0005 = 100.005，2 倍 200.01，给的只有 10
         assertThat(TraderShadowStore.validate(spec("LONG", null, "100000", "102000", "x"), new BigDecimal("100010"), PROMPTS, AgentLang.ZH))
-                .isEqualTo("止损离入场参照价 100010 只有 10：影子单的止损离入场价不能小于来回手续费的 2 倍，这一张至少要 160.1");
-        // 限价入场按 maker：100000×0.0002 + 99880×0.0004 = 59.952，2 倍 119.904，给的 120 够了
-        assertThat(TraderShadowStore.validate(spec("LONG", "100000", "99880", "102000", "x"), new BigDecimal("100500"), PROMPTS, AgentLang.ZH)).isNull();
+                .isEqualTo("止损离入场参照价 100010 只有 10：影子单的止损离入场价不能小于来回手续费的 2 倍（平台规则），这一张至少要 200.1");
+        // 限价入场按 maker：100000×0.0002 + 99860×0.0005 = 69.93，2 倍 139.86，给的 140 够了
+        assertThat(TraderShadowStore.validate(spec("LONG", "100000", "99860", "102000", "x"), new BigDecimal("100500"), PROMPTS, AgentLang.ZH)).isNull();
         assertThat(TraderShadowStore.validate(spec("BUY", null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("LONG");
         assertThat(TraderShadowStore.validate(spec("SHORT", null, null, "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("止损");
         // 空单目标填 0 也在入场价下方，照样要拒
         assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "0", "x"), mark, PROMPTS, AgentLang.ZH)).contains("targetPrice");
         assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", " "), mark, PROMPTS, AgentLang.ZH)).contains("whyNot");
-        // 空单限价不高于现价：记下去当场就成交
-        assertThat(TraderShadowStore.validate(spec("SHORT", "699", "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("699");
+        // 空单限价不高于现价也记得下：这里按限价查，当场成交的价由 sim 再查
+        assertThat(TraderShadowStore.validate(spec("SHORT", "699", "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).isNull();
         // 止损、目标按入场参照价看：限价 710 的空单，止损 705 在错的一侧，目标 715 也在错的一侧
         assertThat(TraderShadowStore.validate(spec("SHORT", "710", "705", "690", "x"), mark, PROMPTS, AgentLang.ZH)).contains("710");
         assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "715", "x"), mark, PROMPTS, AgentLang.ZH)).contains("SHORT");
     }
 
-    /** sim 回的纸面单：多 2 个，100.05 进、103.9 到目标平 */
+    /** 到期时长给了就得在 1 到 168 小时之间 */
+    @Test
+    void validateRejectsLifeOutOfRange() {
+        TraderShadowStore.Spec tooLong = new TraderShadowStore.Spec("ZECUSDT", "SHORT", BigDecimal.ONE, null,
+                new BigDecimal("720"), new BigDecimal("680"), "x", 169);
+        assertThat(TraderShadowStore.validate(tooLong, new BigDecimal("700"), PROMPTS, AgentLang.ZH))
+                .isEqualTo("lifeHours 要在 1 到 168 小时之间，你给了 169（平台规则）");
+    }
+
+    /** sim 回的纸面单：多 2 个，100.05 进、103.9 到目标平，两头都是吃单费 */
     private static PaperOrderView paper(boolean settled) {
         return new PaperOrderView(55L, "shadow-12", "ZECUSDT", "LONG", new BigDecimal("2"), null, new BigDecimal("98"),
-                new BigDecimal("104"), "CLOSED", "TARGET", PLACED, EXPIRES, new BigDecimal("100.05"), new BigDecimal("0.08004"),
-                PLACED, new BigDecimal("103.9"), new BigDecimal("0.08312"), CLOSED, new BigDecimal("0.04"), settled);
+                new BigDecimal("104"), "CLOSED", "TARGET", PLACED, EXPIRES, new BigDecimal("100.05"), new BigDecimal("0.10005"),
+                PLACED, new BigDecimal("103.9"), new BigDecimal("0.1039"), CLOSED, new BigDecimal("0.04"), settled);
     }
 
     /**
      * 同步：结束了但资金费还在等的，只换上实际入场价；结束而且收完了，抄结果、算 R 和钱。
-     * 手续费 0.08004 + 0.08312、资金费 0.04：净 7.49684，1R = 2.05 × 2 = 4.1 → 1.83R
+     * 价差 3.85 × 2 = 7.7，手续费 0.10005 + 0.1039、资金费 0.04：净 7.45605，1R = 2.05 × 2 = 4.1 → 1.82R
      */
     @Test
     void syncCopiesTheResultOnlyOnceSettled() {
@@ -131,8 +141,8 @@ class TraderShadowStoreTest {
         assertThat(s.getOutcome()).isEqualTo(AiTraderShadow.OUTCOME_TARGET);
         assertThat(s.getExitPrice()).isEqualByComparingTo("103.9");
         assertThat(s.getFunding()).isEqualByComparingTo("0.04");
-        assertThat(s.getPnl()).isEqualByComparingTo("7.49684");
-        assertThat(s.getR()).isEqualByComparingTo("1.83");
+        assertThat(s.getPnl()).isEqualByComparingTo("7.45605");
+        assertThat(s.getR()).isEqualByComparingTo("1.82");
         assertThat(s.getSettledAt()).isEqualTo(CLOSED);
     }
 
@@ -146,16 +156,10 @@ class TraderShadowStoreTest {
         verify(mapper).deleteById(12L);
     }
 
-    /** 进过每日反思的：只取这一局出了结果、记了篇号的；记篇号按编号写，一张都没有时不发更新 */
+    /** 记上进了哪一次整理记忆：按编号写，一张都没有时不发更新 */
     @Test
     @SuppressWarnings("unchecked")
-    void reviewedOrdersAreTheSettledOnesStampedWithTheirReview() {
-        store.reviewed(7L, 2);
-        ArgumentCaptor<LambdaQueryWrapper<AiTraderShadow>> q = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(mapper).selectList(q.capture());
-        assertThat(q.getValue().getSqlSegment()).contains("review_id IS NOT NULL");
-        assertThat(q.getValue().getParamNameValuePairs().values()).contains(7L, 2, AiTraderShadow.STATUS_SETTLED);
-
+    void markReviewedStampsTheReview() {
         store.markReviewed(List.of(), 900L);
         verify(mapper, never()).update(any(), any());
 

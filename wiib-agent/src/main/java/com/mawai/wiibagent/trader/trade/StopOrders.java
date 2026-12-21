@@ -17,15 +17,15 @@ import java.util.function.Function;
 
 /**
  * 改止损的那条路，set_stop_loss 和预案的移止损共用：新止损得站在现价的止损一侧（多单在下、空单在上，
- * 不然下一个 tick 就成了市价平仓），不许比现有最紧那档松；过了才调 sim，整仓一档。
+ * 不然下一个 tick 就成了市价平仓）；过了才调 sim，整仓一档。
  */
 public final class StopOrders {
 
     private StopOrders() {
     }
 
-    /** 移止损的结果：成功、仓位修改失败、被护栏挡下 */
-    public sealed interface Outcome permits Moved, PositionFailed, WrongSide, Looser {
+    /** 移止损的结果：成功、仓位修改失败、站到了现价另一侧 */
+    public sealed interface Outcome permits Moved, PositionFailed, WrongSide {
     }
 
     /** 挪成了；from 是原来最紧那档，原来没挂止损为 null */
@@ -38,10 +38,6 @@ public final class StopOrders {
 
     /** 新止损在现价的另一侧 */
     public record WrongSide() implements Outcome {
-    }
-
-    /** 新止损比现有最紧那档松 */
-    public record Looser(BigDecimal current) implements Outcome {
     }
 
     /**
@@ -99,25 +95,27 @@ public final class StopOrders {
                 : pos.getStopLosses().stream().map(FuturesStopLoss::getPrice).toList(), "LONG".equals(pos.getSide()));
     }
 
+    /**
+     * 把仓位止损换成 newStop，同组还挂着的入场档一起改
+     *
+     * @param tightenOnly 同组挂单只改新止损比它自己带的止损紧的档（预案移止损）；false 时往哪边挪都改
+     */
     public static Outcome move(SimTradeClient sim, long simUserId, FuturesPositionDTO pos, BigDecimal newStop, BigDecimal mark,
-                               String group, Function<Exception, String> describe) {
+                               String group, boolean tightenOnly, Function<Exception, String> describe) {
         boolean isLong = "LONG".equals(pos.getSide());
         if (isLong ? newStop.compareTo(mark) >= 0 : newStop.compareTo(mark) <= 0) {
             return new WrongSide();
         }
         BigDecimal tightest = tightest(pos);
-        if (tightest != null && (isLong ? newStop.compareTo(tightest) < 0 : newStop.compareTo(tightest) > 0)) {
-            return new Looser(tightest);
-        }
         // 先改同组还挂着的档，最后改仓位
         List<PendingProtection.Change> changes = new ArrayList<>();
         for (FuturesOrderResponse order : PendingProtection.orders(sim, simUserId, pos.getSymbol(), pos.getSide(), group)) {
             BigDecimal ownStop = TradeGuard.extremePrice(order.getStopLosses() == null ? List.of()
                     : order.getStopLosses().stream().map(FuturesStopLoss::getPrice).toList(), isLong);
-            // 新止损得在这档入场价的外侧，还得比它自己带的止损紧，不然这档保留原样
+            // 新止损得在这档入场价的外侧，不然这档保留原样；tightenOnly 时还得比它自己带的止损紧
             boolean outside = isLong ? newStop.compareTo(order.getLimitPrice()) < 0 : newStop.compareTo(order.getLimitPrice()) > 0;
             boolean tighter = ownStop == null || (isLong ? newStop.compareTo(ownStop) > 0 : newStop.compareTo(ownStop) < 0);
-            if (!outside || !tighter) {
+            if (!outside || tightenOnly && !tighter) {
                 changes.add(new PendingProtection.Change(order.getOrderId(), PendingProtection.RETAINED, order.getStopLosses(), null));
                 continue;
             }

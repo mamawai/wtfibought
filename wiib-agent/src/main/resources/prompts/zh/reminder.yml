@@ -1,0 +1,51 @@
+# reminder 域词表（中文）：经验提醒（TraderReminders）渲染出来的字。
+# trader 每轮看到的两块（forWake）、写进 ai_trader.memory 给公开页和对话看的全文（renderAll）、整理记忆 REVIEW 行公开正文里的本期改动（apply）。
+reminder:
+
+  # trader 每轮看到的（forWake）：先给真做过的单子来的，再给影子单来的
+  wake:
+    takenHeader: 【经验提醒】这些是从你真做过的单子里整理出来的记忆，只是参考。先看盘，自己判断现在是什么行情，再看哪条用得上。
+    untakenHeader: 【没做的单子】这些是你当时想做、但没真做的单子（影子单）整理的。它们从来没有真成交过，结果是模拟盘算出来的，只是你自己的猜测，分量比上面真做过的经验低。同样先看盘判断是什么行情，再看哪条用得上。
+    # 行情经验按行情分组：symbols 是代码按它这一轮看法块里的 4h 方向和行情类型归成这种行情的币
+    regimeIntro: 按你在本轮看法块里写的 4h 方向和行情类型，{{symbols}} 归为{{regime}}，下面这些只在{{regime}}里用；看法变了就不适用。
+
+  # 写进 ai_trader.memory 的全文（renderAll）：不分行情全列，给公开页和对话看
+  all:
+    takenHeader: 【经验提醒】从真做过的单子里整理出来的记忆。trader 每轮先判断各币是什么行情，只看对应那种行情的行情经验；自己的毛病每轮都看。
+    untakenHeader: 【没做的单子】从影子单整理的：没有真成交过，结果是模拟盘算的，分量比真做过的低；trader 同样只看对应行情的那部分。
+    regimeTitle: "{{regime}}："
+
+  marketTitle: 行情经验
+  mistakeTitle: 自己的毛病
+  regime:
+    down: 下跌行情
+    up: 上涨行情
+    range: 震荡行情
+  entry: "- {{text}}"
+  # 毛病三行：名字和提醒；哪几天出现、哪几天正常（代码记的）；最近一次的经过。后两行写成下一级的条目，公开页按 Markdown 画时才各占一行
+  mistake: "- {{title}}：{{text}}"
+  spans: "  - {{spans}}。"
+  latestCase: "  - 最近一次：{{case}}"
+  span:
+    seen: "{{from}} 到 {{to}} 出现"
+    seenDay: "{{day}} 出现"
+    clear: "{{from}} 到 {{to}} 正常"
+    clearDay: "{{day}} 正常"
+  spanSep: "；"
+  symbolSep: "、"
+
+  # 整理记忆 REVIEW 行公开正文的前半：这一篇改了什么，一条一行；后半是整理完的全文
+  change:
+    header: 【本期改动】
+    none: 本期没有改动。
+    addMarket: "- 新增行情经验（{{regime}}）：{{text}}"
+    addUntaken: "- 新增没做的单子（{{regime}}）：{{text}}"
+    addMistake: "- 新增毛病：{{title}}：{{text}}"
+    rewrite: "- 改写 #{{id}}（{{regime}}）：{{text}}"
+    delete: "- 删除 #{{id}}：{{text}}"
+    seen: "- #{{id}} {{title}}：这一期还有"
+    clear: "- #{{id}} {{title}}：这一期没有"
+    revived: "- #{{id}} {{title}}：过期之后这一期又出现，重新提醒"
+    expired: "- #{{id}} {{title}}：最后一次出现在 {{day}}，之后超过 {{days}} 天没再出现，不再提醒"
+  # 一条都没有时，REVIEW 行正文的后半
+  none: 现在没有任何经验提醒。

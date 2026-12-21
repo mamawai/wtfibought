@@ -63,7 +63,7 @@ x-agent: &agent
   # 等手上的活最多 60s + 提前收尾后再等 35s + Web 容器优雅关停最多 30s + 销毁余量
   stop_grace_period: 150s
   # JVM 约 5g（堆 4g + 堆外）。装了 agy 的在 .env 里把 AGENT_MEM_LIMIT 调大，给 agy 进程留量：
-  # 一个峰值约 240m，整盘轮、单币轮、复盘会同时各起一个
+  # 一个峰值约 240m，整盘轮、单币轮、整理记忆会同时各起一个
   mem_limit: ${AGENT_MEM_LIMIT:-6144m}
   mem_reservation: 2g
   cpus: "3"

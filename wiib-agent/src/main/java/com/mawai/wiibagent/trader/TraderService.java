@@ -17,8 +17,8 @@ import com.mawai.wiibagent.agy.AgyCli;
 import com.mawai.wiibagent.agy.AgyOwner;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.learning.ReviewScheduler;
+import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -95,7 +95,7 @@ public class TraderService {
     private final TraderShadowStore shadows;
     /** 删除时拦在途唤醒、清进程内那两份按 traderId 的记账 */
     private final TraderScheduler scheduler;
-    /** 重置和删除还要拿到复盘位：复盘跑到一半局号变了，会把旧局的账本渲染盖到新局的 memory 上 */
+    /** 重置和删除还要拿到整理记忆位：整理记忆跑到一半局号变了，会把旧局的经验提醒盖到新局的 memory 上 */
     private final ReviewScheduler reviewScheduler;
     private final TraderLiveHub hub;
     /** 暂停原因落库即公开展示，跟 trader 主人的语言写入——与 TraderWakeupRunner 那几种同一口径 */
@@ -103,22 +103,23 @@ public class TraderService {
     private final UserLangResolver langResolver;
     /** 校验回执是当场给用户看的话，跟当次请求的界面语言，与上面那份落库文案不是一个来源 */
     private final MessageCatalog messages;
-    /** 经验账本：开新局带入、清旧局、删 trader 时一并清 */
-    private final ExperienceLedger ledger;
+    /** 经验提醒：清旧局、删 trader 时一并清 */
+    private final TraderReminders reminders;
     /** 创建时插行、开 sim 子账户、回写 sim_user_id 放一个事务 */
     private final TransactionTemplate transactionTemplate;
 
     /**
      * llmEndpointId：端点库里的一条；空=跟随用户默认端点。agyModel：用 agy 跑时的模型名，空=走端点；只有主人设得上，设了就不看 llmEndpointId。
      * wakeWindow：唤醒时段"HH:mm-HH:mm"（新加坡时间），null=全天。
-     * webSearchEnabled：联网搜索开关，所用端点没开联网搜索的存 false。equityDropPct：权益回落警报的比例%，null=不启用
+     * webSearchEnabled：联网搜索开关，所用端点没开联网搜索的存 false。equityDropPct：权益回落警报的比例%，null=不启用。
+     * reviewEnabled：记忆开关，关了不整理记忆，唤醒时也不给经验提醒
      */
     public record UpsertReq(String name, String symbols, String intervalCode, String customPrompt,
                             Long llmEndpointId, String agyModel,
                             Integer leverageMin, Integer leverageMax, BigDecimal marginPctMax,
                             Boolean allowMultiPosition, Boolean allowHedge,
                             Boolean alertEnabled, BigDecimal alertThresholdMult, BigDecimal equityDropPct,
-                            Boolean reviewEnabled, Boolean learnedRestrictionHold,
+                            Boolean reviewEnabled,
                             Boolean webSearchEnabled, String wakeWindow) {
     }
 
@@ -225,7 +226,6 @@ public class TraderService {
                 .set(AiTrader::getAlertThresholdMult, probe.getAlertThresholdMult())
                 .set(AiTrader::getEquityDropPct, probe.getEquityDropPct())
                 .set(AiTrader::getReviewEnabled, probe.getReviewEnabled())
-                .set(AiTrader::getLearnedRestrictionHold, probe.getLearnedRestrictionHold())
                 .set(AiTrader::getWebSearchEnabled, probe.getWebSearchEnabled())
                 .set(AiTrader::getWakeWindow, probe.getWakeWindow())
                 .set(AiTrader::getAgyModel, probe.getAgyModel())
@@ -345,7 +345,7 @@ public class TraderService {
 
     /**
      * 标记/取消忽略一笔已归档计划：只有主人能标；LIVE 是在场纪律不许藏，只有 CLOSED 可标。
-     * stale 只作用于教材层（论点战绩统计、复盘素材、经验账本的账），权益/排行榜照常。
+     * stale 只作用于教材层（论点战绩统计、整理记忆的素材），权益/排行榜照常。
      */
     public String setPlanStale(long userId, long traderId, long planId, boolean stale) {
         AiTrader t = owned(userId, traderId);
@@ -360,34 +360,31 @@ public class TraderService {
             return messages.get("trader.plan.notClosed");
         }
         planStore.setStale(planId, stale);
-        // 账本的账跟着变了：重渲染 memory，trader 下一轮读到的是改后的
-        ledger.writeMemory(t, langResolver.of(userId));
         return null;
     }
 
     /**
      * 重置开新局：旧账户挂单全撤、仓位全平，round+1、新 sim 子账户注资、PAUSED 待手动启动；旧账户与决策历史留档。
-     * 有唤醒或复盘在跑时拒；旧账户清不干净也不重置。
-     * carryNotes=false 时 memory 生效版本一并清空——历届存档在 REVIEW 行 memory_after 里，
-     * 永远查得到，清的只是"下局还注不注入"。
+     * 有唤醒或整理记忆在跑时拒；旧账户清不干净也不重置。
+     * 新局不带经验提醒，memory 清空；旧局的留在旧局，历届全文在 REVIEW 行 memory_after 里
      */
-    public String reset(long userId, long traderId, boolean carryNotes) {
+    public String reset(long userId, long traderId) {
         AiTrader t = owned(userId, traderId);
         if (t == null) {
             return messages.get("trader.notFound");
         }
-        // 唤醒位和复盘位都要占住：有唤醒或复盘在跑就拒，重置期间新的也进不来
+        // 唤醒位和整理记忆位都要占住：有唤醒或整理记忆在跑就拒，重置期间新的也进不来
         if (!occupyBoth(t.getId())) {
             return messages.get("trader.reset.busy");
         }
         try {
-            return openNewRound(t, userId, carryNotes);
+            return openNewRound(t);
         } finally {
             releaseBoth(t.getId());
         }
     }
 
-    /** 同时拿唤醒位和复盘位；任一个在用就都不占 */
+    /** 同时拿唤醒位和整理记忆位；任一个在用就都不占 */
     private boolean occupyBoth(long traderId) {
         if (!scheduler.tryOccupy(traderId)) {
             return false;
@@ -404,7 +401,7 @@ public class TraderService {
         scheduler.release(traderId);
     }
 
-    private String openNewRound(AiTrader t, long userId, boolean carryNotes) {
+    private String openNewRound(AiTrader t) {
         try {
             closeOut(t.getSimUserId());
         } catch (Exception e) {
@@ -414,7 +411,7 @@ public class TraderService {
         }
         int newRound = t.getRoundNo() + 1;
         Long simUserId = simTradeClient.ensureAccount(accountName(t.getId(), newRound), INITIAL_BALANCE);
-        // 本局存活计划随重置归档（不删）：论点/失效条件/修订史是公开凭证，也是reviewer的复盘原料
+        // 本局存活计划随重置归档（不删）：论点/失效条件/修订史是公开凭证，也是reviewer整理记忆的原料
         planStore.archiveRound(t.getId(), t.getRoundNo(), System.currentTimeMillis());
         watchStore.archiveRound(t.getId(), t.getRoundNo());
         LambdaUpdateWrapper<AiTrader> upd = new LambdaUpdateWrapper<AiTrader>()
@@ -430,14 +427,9 @@ public class TraderService {
                 // 权益回落警报的参照点按局记，新局从头记
                 .set(AiTrader::getEquityPeak, null)
                 .set(AiTrader::getEquityPeakAt, null)
+                // 经验提醒按局存，新局一条都没有
+                .set(AiTrader::getMemory, null)
                 .set(AiTrader::getUpdatedAt, LocalDateTime.now());
-        if (!carryNotes) {
-            upd.set(AiTrader::getMemory, null);
-        } else if (ledger.carryOver(t.getId(), t.getRoundNo(), newRound) > 0 || ledger.isRendered(t.getMemory())) {
-            // 账本行按局号存，带入=复制到新局；memory 文本按新局编号重渲染。一条都没带入、memory 又是账本渲染的
-            // （只剩上一局影子单那一行），新局渲染出来是空的；老格式的自由文本原样留着
-            upd.set(AiTrader::getMemory, ledger.render(t.getId(), newRound, langResolver.of(userId)));
-        }
         traderMapper.update(null, upd);
         purgeExpiredRounds(t.getId(), newRound);
         log.info("[Trader] 重置开新局 traderId={} round={}", t.getId(), newRound);
@@ -474,7 +466,7 @@ public class TraderService {
         if (!t.getName().equals(confirmName)) {
             return messages.get("trader.delete.nameMismatch");
         }
-        // 唤醒位和复盘位都要占住：有唤醒或复盘在跑就拒，删除期间新的也进不来
+        // 唤醒位和整理记忆位都要占住：有唤醒或整理记忆在跑就拒，删除期间新的也进不来
         if (!occupyBoth(t.getId())) {
             return messages.get("trader.delete.busy");
         }
@@ -486,7 +478,7 @@ public class TraderService {
             watchStore.purgeAll(t.getId());
             views.purgeAll(t.getId());
             shadows.purgeAll(t.getId());
-            ledger.purgeAll(t.getId());
+            reminders.purgeAll(t.getId());
             traderMapper.deleteById(t.getId());
             modelFactory.evict(t.getId());
             scheduler.forget(t.getId());
@@ -525,7 +517,7 @@ public class TraderService {
         watchStore.purgeRounds(traderId, expired);
         views.purgeRounds(traderId, expired);
         shadows.purgeRounds(traderId, expired);
-        ledger.purgeRounds(traderId, expired);
+        reminders.purgeRounds(traderId, expired);
         try {
             simTradeClient.deleteAccount(accountName(traderId, expired));
         } catch (Exception e) {
@@ -579,7 +571,7 @@ public class TraderService {
     /**
      * 决策时间线。必须按局过滤：局与局之间是两个互不相干的 sim 子账户（各自注资 10000），
      * 混排会出现"曲线上没有的决策"，权益数字也在两条基线之间跳。round 传空=当前局。
-     * from/to 是 wakeTime 区间 [from, to)，竞技场按天翻看用；与 before 分页可叠加。kinds 传空=全部类型。
+     * from/to 是 wakeTime 区间 [from, to)，竞技场按天翻看用；与 before 分页可叠加。kinds 传空=现在会写的全部类型（{@link AiTraderDecision#ALL_KINDS}）。
      */
     public List<AiTraderDecision> decisions(long traderId, int limit, Long before, Integer round,
                                             Long from, Long to, Collection<String> kinds) {
@@ -590,11 +582,9 @@ public class TraderService {
         LambdaQueryWrapper<AiTraderDecision> q = new LambdaQueryWrapper<AiTraderDecision>()
                 .eq(AiTraderDecision::getTraderId, traderId)
                 .eq(AiTraderDecision::getRoundNo, round != null ? round : t.getRoundNo())
+                .in(AiTraderDecision::getKind, kinds != null ? kinds : AiTraderDecision.ALL_KINDS)
                 .orderByDesc(AiTraderDecision::getWakeTime)
                 .last("LIMIT " + Math.clamp(limit, 1, 100));
-        if (kinds != null) {
-            q.in(AiTraderDecision::getKind, kinds);
-        }
         if (before != null) {
             q.lt(AiTraderDecision::getWakeTime, before);
         }
@@ -654,14 +644,14 @@ public class TraderService {
     }
 
     /**
-     * 最近一条写了 memory 的 REVIEW 行的 wakeTime，没有=null。
-     * 以 memoryAfter 非空为准（复盘行落了、后面写记忆那步没成的，memory 没动）。
-     * 不按局过滤：memory 能带入新局，"最近一次复盘"也就跨局看。
+     * 本局最近一条写了 memory 的 REVIEW 行的 wakeTime，没有=null。
+     * 以 memoryAfter 非空为准（整理记忆行落了、后面写记忆那步没成的，memory 没动）。记忆按局算，只看当前局
      */
-    public Long latestReviewTime(long traderId) {
+    public Long latestReviewTime(AiTrader t) {
         AiTraderDecision d = decisionMapper.selectOne(new LambdaQueryWrapper<AiTraderDecision>()
                 .select(AiTraderDecision::getWakeTime)
-                .eq(AiTraderDecision::getTraderId, traderId)
+                .eq(AiTraderDecision::getTraderId, t.getId())
+                .eq(AiTraderDecision::getRoundNo, t.getRoundNo())
                 .eq(AiTraderDecision::getKind, AiTraderDecision.KIND_REVIEW)
                 .eq(AiTraderDecision::getStatus, AiTraderDecision.STATUS_OK)
                 .isNotNull(AiTraderDecision::getMemoryAfter)
@@ -797,7 +787,6 @@ public class TraderService {
         t.setAlertThresholdMult(req.alertThresholdMult() == null ? BigDecimal.ONE : req.alertThresholdMult());
         t.setEquityDropPct(req.equityDropPct());
         t.setReviewEnabled(!Boolean.FALSE.equals(req.reviewEnabled()));
-        t.setLearnedRestrictionHold(Boolean.TRUE.equals(req.learnedRestrictionHold()));
         // 端点没开联网搜索的，这个开关开不了；用 agy 跑的搜索是 agy 自带的，只看主人开没开
         t.setWebSearchEnabled(Boolean.TRUE.equals(req.webSearchEnabled())
                 && (model.agyModel() != null || LlmEndpointService.searches(model.endpoint())));

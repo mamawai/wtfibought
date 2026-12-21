@@ -42,7 +42,6 @@ import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.DebriefToolkit;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.agy.AgyLaunch;
 import com.mawai.wiibagent.agy.FakeAgy;
 import com.mawai.wiibagent.llm.BoundedRuns;
@@ -58,8 +57,8 @@ import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderViews;
+import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
-import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.AccountGates;
 import com.mawai.wiibagent.trader.trade.EntryContext;
@@ -179,23 +178,21 @@ class TraderWakeupLoopTest {
             new org.springframework.transaction.support.TransactionTemplate(mock(org.springframework.transaction.PlatformTransactionManager.class)),
             simTradeClient));
     private final DecisionText decisionText = new DecisionText(prompts);
-    /** 默认（未打桩）返回 null = 本局无统计不注入 */
-    private final PlayStatsAssembler playStats = mock(PlayStatsAssembler.class);
     private final TraderLiveHub hub = new TraderLiveHub();
-    private final ExperienceLedger ledger = mock(ExperienceLedger.class);
 
     private final AiTraderWatchMapper watchMapper = mock(AiTraderWatchMapper.class);
     private final TraderWatchStore watchStore = new TraderWatchStore(watchMapper,
             mock(org.springframework.context.ApplicationEventPublisher.class));
 
-    /** 与 runner 共用同一份 decisionMapper 和 playStats：selectList 打桩、insert 断言都还落在原处 */
+    /** 与 runner 共用同一份 decisionMapper：selectList 打桩、insert 断言都还落在原处 */
     private final WakeObservation wakeObservation =
-            new WakeObservation(decisionMapper, decisionText, playStats, prompts, mock(PositionPath.class),
+            new WakeObservation(decisionMapper, decisionText, prompts, mock(PositionPath.class),
                     mock(CrossAssetService.class), binanceRestClient);
+    /** 经验提醒怎么挑另有 WakeFlowsTest：这里默认一条都没有 */
     private final WakeFlows flows = new WakeFlows(prompts, wakeObservation, new TriggerText(prompts),
             new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts,
-                    mock(VolatilitySentinel.class)));
-    private final TraderPromptAssembler promptAssembler = new TraderPromptAssembler(traderMapper, prompts, ledger);
+                    mock(VolatilitySentinel.class)), decisionText, mock(TraderReminders.class));
+    private final TraderPromptAssembler promptAssembler = new TraderPromptAssembler(traderMapper, prompts);
     private final UnreportedEvents unreported = new UnreportedEvents(traderMapper);
     private final AccountGates gates = new AccountGates();
     /** 看法落库和对账另有 TraderViewsTest：这里只看唤醒回路有没有把决策行交给它 */
@@ -221,7 +218,7 @@ class TraderWakeupLoopTest {
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
             traderMapper, decisionMapper, planStore, watchStore, langResolver,
             prompts, new MessageCatalog(), briefing, flows, session, new TriggerText(prompts), gates, unreported, hub,
-            mock(EntryContext.class), decisionText, ledger, mock(BinanceProperties.class), mock(PresetExecutor.class), views,
+            mock(EntryContext.class), mock(BinanceProperties.class), mock(PresetExecutor.class), views,
             mock(TraderShadowStore.class));
 
     /** 例行轮：整盘 */
@@ -240,7 +237,7 @@ class TraderWakeupLoopTest {
 
     /** 在跑的一轮：symbol 为 null 是整盘轮；没有别的轮同时在跑 */
     private static WakeRound round(AiTrader t, String symbol) {
-        return new WakeRound(WakeScope.of(t, symbol), Set::of, 0L);
+        return new WakeRound(WakeScope.of(t, symbol), Set::of);
     }
 
     /** 库里的那一行 trader，只有未报事件那一列跟着写入变 */
@@ -278,6 +275,7 @@ class TraderWakeupLoopTest {
         t.setRoundNo(1);
         t.setSimUserId(99L);
         t.setConsecutiveFailures(0);
+        t.setReviewEnabled(true);
         return t;
     }
 
@@ -285,7 +283,10 @@ class TraderWakeupLoopTest {
         return Flux.just(new ChatResponse(List.of(new Generation(message))));
     }
 
-    /** 模型第一轮调 open_position、第二轮给总结文本。 */
+    /** 第一段末尾写的看法块 */
+    private static final String VIEWS = "看完行情。\n[本轮看法]\n[BTCUSDT]\n看法：4h 看涨，24h 看涨，行情 单边";
+
+    /** 模型第一段写看法，交易决策段调 open_position、再给总结文本。 */
     private ChatModel modelOpeningThenSummary(String openArgsJson) {
         ChatModel model = mock(ChatModel.class);
         when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
@@ -293,6 +294,7 @@ class TraderWakeupLoopTest {
                 .toolCalls(List.of(new AssistantMessage.ToolCall("c1", "function", "open_position", openArgsJson)))
                 .build();
         when(model.stream(any(Prompt.class))).thenReturn(
+                frameOf(new AssistantMessage(VIEWS)),
                 frameOf(openCall),
                 frameOf(new AssistantMessage("突破前高放量，做多并挂好止损，本轮结束。")));
         return model;
@@ -409,28 +411,45 @@ class TraderWakeupLoopTest {
         assertThat(MAPPER.readTree(saved.getValue().getActionsJson())).isEmpty();
     }
 
-    /** 联网的单币轮一段做完：要不要查外部信息、怎么收尾都在开场白里，答完就结束，不再追问 */
+    /**
+     * 联网的单币轮两段：第一段写看法，交易决策段才问要不要查外部信息、怎么收尾，答完就结束；
+     * 交易决策段照常开仓；决策正文两段都留
+     */
     @Test
-    void onlineSingleSymbolWakeFinishesInOneStage() {
+    void onlineSingleSymbolWakeHasTwoParts() {
         stubHealthyAccount();
-        ChatModel model = onlineModel(n -> new AssistantMessage("[本轮结论]\nBTCUSDT 无变化"));
+        String openArgs = """
+                {"symbol":"BTCUSDT","side":"SHORT","entries":[{"quantity":0.01}],"leverage":10,
+                 "stopLossPrice":105000,"playType":"BREAKOUT","signalsUsed":"跌破支撑",
+                 "invalidationCondition":"1h收盘站回102000","marketState":"TRENDING","marketView":"1h 放量跌破"}""";
+        ChatModel model = onlineModel(n -> switch (n) {
+            case 1 -> new AssistantMessage(VIEWS);
+            case 2 -> AssistantMessage.builder().content("").toolCalls(List.of(
+                    new AssistantMessage.ToolCall("open", "function", "open_position", openArgs))).build();
+            default -> new AssistantMessage("[本轮结论]\n[BTCUSDT]\n看法：4h 看跌，24h 看跌，行情 单边\n判断：跌破\n动作：开空\n等待：无");
+        });
+        when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
         long at = 1785171600000L;
 
         wakeTriggered(trader(), List.of(
                 new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"), AlertTrigger.DOWN, at)));
 
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
-        verify(model, times(1)).stream(sent.capture());
-        assertThat(sent.getValue().getUserMessage().getText())
-                .contains(prompts.get(AgentLang.ZH, "trader.wake.single.search", Map.of("symbol", "BTCUSDT")))
+        verify(model, times(3)).stream(sent.capture());
+        String search = prompts.get(AgentLang.ZH, "trader.wake.single.search", Map.of("symbol", "BTCUSDT"));
+        assertThat(userText(sent.getAllValues().getFirst())).doesNotContain(search);
+        assertThat(sent.getAllValues().getLast().getUserMessage().getText())
+                .startsWith("交易决策段。")
+                .contains(search)
                 .endsWith(prompts.get(AgentLang.ZH, "trader.wake.single.closing", Map.of("symbol", "BTCUSDT",
                         "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"), "unchanged", prompts.get(AgentLang.ZH, "trader.mark.unchanged"))));
+        verify(simTradeClient, times(1)).openPosition(eq(99L), any());
         ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(saved.capture());
         assertThat(saved.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
-        assertThat(saved.getValue().getReasoning()).isEqualTo("[本轮结论]\nBTCUSDT 无变化");
-        JsonNode stages = MAPPER.readTree(saved.getValue().getTraceJson()).get("stages");
-        assertThat(stages == null || stages.isEmpty()).isTrue();
+        assertThat(saved.getValue().getReasoning()).isEqualTo(VIEWS
+                + "\n\n[本轮结论]\n[BTCUSDT]\n看法：4h 看跌，24h 看跌，行情 单边\n判断：跌破\n动作：开空\n等待：无");
+        assertThat(MAPPER.readTree(saved.getValue().getTraceJson()).get("stages")).hasSize(1);
     }
 
     @Test
@@ -674,30 +693,31 @@ class TraderWakeupLoopTest {
         assertThat(d.getEquity()).isEqualByComparingTo("10000");
         assertThat(d.getToolCalls()).isGreaterThanOrEqualTo(1);
 
-        // 过程轨迹落库：提示词、第 1 次调用想调的工具与回执、第 2 次调用的正文、收尾
+        // 过程轨迹落库：提示词、第 1 次调用写的看法块、交易决策段第 2 次调用想调的工具与回执、第 3 次调用的正文、收尾
         JsonNode trace = MAPPER.readTree(d.getTraceJson());
         assertThat(trace.path("v").asInt(0)).isEqualTo(1);
         assertThat(trace.path("kind").asString(null)).isEqualTo(AiTraderDecision.KIND_TRADE);
         assertThat(trace.get("prompt").path("system").asString(null)).isNotBlank();
         assertThat(trace.get("prompt").path("instruction").asString(null)).contains("【当前账户】");
         JsonNode calls = trace.get("calls");
-        assertThat(calls).hasSize(2);
-        assertThat(calls.get(0).get("toolCalls").get(0).path("name").asString(null)).isEqualTo("open_position");
-        assertThat(calls.get(0).get("toolCalls").get(0).get("args").path("playType").asString(null)).isEqualTo("BREAKOUT");
-        assertThat(calls.get(0).get("results").get(0).path("status").asString(null)).isEqualTo("ok");
-        assertThat(calls.get(1).path("text").asString(null)).isEqualTo("突破前高放量，做多并挂好止损，本轮结束。");
+        assertThat(calls).hasSize(3);
+        assertThat(calls.get(0).path("text").asString(null)).isEqualTo(VIEWS);
+        assertThat(calls.get(1).get("toolCalls").get(0).path("name").asString(null)).isEqualTo("open_position");
+        assertThat(calls.get(1).get("toolCalls").get(0).get("args").path("playType").asString(null)).isEqualTo("BREAKOUT");
+        assertThat(calls.get(1).get("results").get(0).path("status").asString(null)).isEqualTo("ok");
+        assertThat(calls.get(2).path("text").asString(null)).isEqualTo("突破前高放量，做多并挂好止损，本轮结束。");
         assertThat(trace.get("end").path("status").asString(null)).isEqualTo(AiTraderDecision.STATUS_OK);
 
-        // 现场帧序
-        assertThat(owner.events).containsExactly("run_start", "prompt", "model_start", "model_end", "tool_result",
-                "model_start", "token", "model_end", "run_end");
+        // 现场帧序：看法块答完插一道分界帧，交易决策段才开仓
+        assertThat(owner.events).containsExactly("run_start", "prompt", "model_start", "token", "model_end", "stage",
+                "model_start", "model_end", "tool_result", "model_start", "token", "model_end", "run_end");
         assertThat(owner.last("run_end").path("decisionId").asLong()).isEqualTo(1234L);
         assertThat(owner.last("tool_result").path("name").asString(null)).isEqualTo("open_position");
         assertThat(owner.last("token").path("text").asString(null)).contains("本轮结束");
     }
 
     @Test
-    void fullLoopReverseThenAccountKeepsActionOrderAndOpeningCitation() {
+    void fullLoopReverseThenAccountKeepsActionOrder() {
         stubHealthyAccount();
         FuturesPositionDTO old = crossPosition("100", "0");
         old.setLeverage(10);
@@ -730,8 +750,8 @@ class TraderWakeupLoopTest {
                          "playType":"REVERSAL","signalsUsed":"反弹结束跌破支撑","invalidationCondition":"收复支撑",
                          "marketState":"TRENDING","marketView":"反弹结束"}
                         """), new AssistantMessage.ToolCall("c2", "function", "get_account", "{}"))).build();
-        when(model.stream(any(Prompt.class))).thenReturn(frameOf(calls),
-                frameOf(new AssistantMessage("[本轮结论]\n[BTCUSDT]\n参考账本 #3，反手做空。")));
+        when(model.stream(any(Prompt.class))).thenReturn(frameOf(new AssistantMessage(VIEWS)), frameOf(calls),
+                frameOf(new AssistantMessage("[本轮结论]\n[BTCUSDT]\n反手做空。")));
         modelIs(model);
 
         wake(trader(), 1785171600000L);
@@ -745,73 +765,6 @@ class TraderWakeupLoopTest {
         assertThat(actions.get(0).path("result").path("close").path("result").path("positionId").asLong()).isEqualTo(349L);
         assertThat(actions.get(0).path("result").path("open").path("result").path("entries").get(0).path("positionId").asLong()).isEqualTo(350L);
         assertThat(actions.get(1).path("tool").asString()).isEqualTo("get_account");
-        verify(ledger).recordCitations(eq(7L), eq(1), eq(java.util.Set.of(3L)), eq(true));
-    }
-
-    /** 结论块里引用的账本 #编号各计一次引用：本轮开了仓算开仓引用 */
-    @Test
-    void ledgerCitationsCountedAsOpenWhenPositionOpened() {
-        stubHealthyAccount();
-        ChatModel model = mock(ChatModel.class);
-        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
-        AssistantMessage openCall = AssistantMessage.builder().content("")
-                .toolCalls(List.of(new AssistantMessage.ToolCall("c1", "function", "open_position", """
-                        {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
-                         "stopLossPrice":95000,"takeProfits":[{"price":110000,"percent":100}],
-                         "playType":"BREAKOUT","signalsUsed":"突破前高+量比1.8",
-                         "invalidationCondition":"1h收盘跌回前高98000下方","marketState":"TRENDING",
-                         "marketView":"1h 放量突破","targetBasis":"110000 是上周高点"}""")))
-                .build();
-        when(model.stream(any(Prompt.class))).thenReturn(
-                frameOf(openCall),
-                frameOf(new AssistantMessage("放量突破。[本轮结论]\n判断：账本 #3 的入场条件成立，#7 的限制没触发，#3 再提一次\n动作：开多\n等待：无")));
-        modelIs(model);
-        when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
-
-        wake(trader(), 1785171600000L);
-
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<java.util.Collection<Long>> ids = ArgumentCaptor.forClass((Class) java.util.Collection.class);
-        verify(ledger).recordCitations(eq(7L), eq(1), ids.capture(), eq(true));
-        assertThat(ids.getValue()).containsExactly(3L, 7L);
-    }
-
-    /** 编号超过 18 位不算引用 */
-    @Test
-    void overlongLedgerIdsAreIgnored() {
-        stubHealthyAccount();
-        ChatModel model = mock(ChatModel.class);
-        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
-        AssistantMessage check = AssistantMessage.builder().content("")
-                .toolCalls(List.of(new AssistantMessage.ToolCall("c1", "function", "get_account", "{}")))
-                .build();
-        when(model.stream(any(Prompt.class))).thenReturn(
-                frameOf(check),
-                frameOf(new AssistantMessage("[本轮结论]\n判断：账本 #12345678901234567890 说的\n动作：HOLD\n等待：无")));
-        modelIs(model);
-
-        wake(trader(), 1785171600000L);
-
-        verify(ledger, never()).recordCitations(anyLong(), org.mockito.ArgumentMatchers.anyInt(), any(), org.mockito.ArgumentMatchers.anyBoolean());
-    }
-
-    /** 没开仓的轮算观望引用；正文里（结论块之外）的 #编号不算 */
-    @Test
-    void ledgerCitationsCountedAsHoldWithoutOpen() {
-        stubHealthyAccount();
-        ChatModel model = mock(ChatModel.class);
-        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
-        AssistantMessage check = AssistantMessage.builder().content("")
-                .toolCalls(List.of(new AssistantMessage.ToolCall("c1", "function", "get_account", "{}")))
-                .build();
-        when(model.stream(any(Prompt.class))).thenReturn(
-                frameOf(check),
-                frameOf(new AssistantMessage("先看 #9 不相关。[本轮结论]\n判断：账本 #2 说回踩没确认不追\n动作：HOLD\n等待：回踩 99000")));
-        modelIs(model);
-
-        wake(trader(), 1785171600000L);
-
-        verify(ledger).recordCitations(eq(7L), eq(1), eq(java.util.Set.of(2L)), eq(false));
     }
 
     /** 唤醒"最近决策"回注同样过 stale：被忽略交易的分段不注入；行本身保留——行头时刻是唤醒事实 */
@@ -1006,7 +959,7 @@ class TraderWakeupLoopTest {
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getReasoning()).contains("爆仓终局");
         verify(traderMapper).update(any(), any()); // LIQUIDATED 列级更新
-        // 爆仓后不会再有下一轮来对账：这一轮就把计划对一遍，了结的单子才归得了档、进得了复盘
+        // 爆仓后不会再有下一轮来对账：这一轮就把计划对一遍，了结的单子才归得了档、进得了整理记忆
         verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
     }
 
@@ -1048,11 +1001,13 @@ class TraderWakeupLoopTest {
     @Test
     void equityRefreshFailureKeepsRoundOk() {
         stubHealthyAccount();
-        // 这一轮只查账户不交易，余额明细只在取权益时被调：第二次调用 = 动作后的权益刷新，精准打在那一步上
-        when(simTradeClient.getBalanceDetail(99L))
-                .thenReturn(Map.of("balance", "10000", "frozenBalance", "0", "equity", "10000"))
-                .thenThrow(new RuntimeException("sim 502"));
-        ChatModel model = modelCheckingThenSummary();
+        // 这一轮不调工具，余额明细只在开头取权益、交易决策段重拉账户、落库前刷新权益时被调：第三次调用精准打在刷新那一步上
+        Map<String, Object> balance = Map.of("balance", "10000", "frozenBalance", "0", "equity", "10000");
+        when(simTradeClient.getBalanceDetail(99L)).thenReturn(balance, balance).thenThrow(new RuntimeException("sim 502"));
+        ChatModel model = mock(ChatModel.class);
+        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
+        when(model.stream(any(Prompt.class))).thenReturn(frameOf(new AssistantMessage(VIEWS)),
+                frameOf(new AssistantMessage("持仓符合计划，本轮 HOLD。")));
         modelIs(model);
 
         wake(trader(), 1785171600000L);
@@ -1219,7 +1174,7 @@ class TraderWakeupLoopTest {
                 .contains("[XRPUSDT] 还没有结论段")
                 .doesNotContain("旧等待条件XYZ")
                 // 等待行也按每币最近一段取：SOL 的来自更早那轮
-                .contains("- SOLUSDT 你上一轮等的「SOL等待C」")
+                .contains("- SOLUSDT 你最近一次为它写的等待「SOL等待C」")
                 .contains("工具：klines×2");
     }
 
@@ -1441,7 +1396,9 @@ class TraderWakeupLoopTest {
         String user = prompt.getAllValues().get(0).getInstructions().stream()
                 .filter(m -> m instanceof org.springframework.ai.chat.messages.UserMessage)
                 .map(org.springframework.ai.chat.messages.Message::getText).reduce("", String::concat);
-        assertThat(user).contains("【自上次唤醒以来】").contains("止损带走").contains("66.43")
+        // 旧仓那一笔只在近 24 小时的开平仓里，不算这张计划的结局
+        String events = user.substring(user.indexOf("【自上次唤醒以来】"), user.indexOf("【当前账户】"));
+        assertThat(events).contains("止损带走").contains("66.43")
                 .contains("15m收盘站回76860").doesNotContain("挂单已不在").doesNotContain("-30.10");
     }
 
@@ -1482,33 +1439,65 @@ class TraderWakeupLoopTest {
         assertThat(user.indexOf("止损带走")).isLessThan(user.indexOf("限价单已成交"));
     }
 
-    /** 战绩块归观察包：排在轨迹之后、行情快照之前 */
+    /**
+     * 近 24 小时自己的开平仓归观察包，从 sim 的已平仓位和现在的持仓配上计划来：排在权益轨迹之后、上一轮结论之前；
+     * 主人标了不算数的那笔不列
+     */
     @Test
-    void playStatsInjectedAfterTrajectoryBeforeSnapshot() {
+    void ownTradesOfTheLast24HoursGoUnderTheAccount() {
         stubHealthyAccount();
-        when(playStats.assemble(any(), any())).thenReturn("STATS_BLOCK\n");
-        AiTraderDecision prev = new AiTraderDecision();
-        prev.setWakeTime(1785171600000L - 3600_000L);
-        prev.setKind(AiTraderDecision.KIND_TRADE);
-        prev.setStatus(AiTraderDecision.STATUS_OK);
-        prev.setEquity(new BigDecimal("10000"));
-        prev.setReasoning("[本轮结论]\n[BTCUSDT]\n动作：HOLD\n等待：无");
-        when(decisionMapper.selectList(any())).thenReturn(List.of(prev));
+        long now = 1785171600000L;
+        FuturesPositionDTO closed = new FuturesPositionDTO();
+        closed.setId(42L);
+        closed.setSymbol("BTCUSDT");
+        closed.setSide("LONG");
+        closed.setStatus("CLOSED");
+        closed.setEntryPrice(new BigDecimal("100000"));
+        closed.setClosedPrice(new BigDecimal("98000"));
+        closed.setClosedPnl(new BigDecimal("-20.5"));
+        closed.setClosedBy("STOP_LOSS");
+        closed.setCreatedAt(TradePairing.localOf(now - 5 * 3600_000L));
+        closed.setUpdatedAt(TradePairing.localOf(now - 2 * 3600_000L));
+        FuturesPositionDTO ignored = new FuturesPositionDTO();
+        ignored.setId(43L);
+        ignored.setSymbol("BTCUSDT");
+        ignored.setSide("SHORT");
+        ignored.setClosedPnl(new BigDecimal("-99"));
+        ignored.setCreatedAt(TradePairing.localOf(now - 4 * 3600_000L));
+        ignored.setUpdatedAt(TradePairing.localOf(now - 3 * 3600_000L));
+        when(simTradeClient.getClosedPositions(99L, 200)).thenReturn(List.of(closed, ignored));
+        AiTraderPlan plan = new AiTraderPlan();
+        plan.setId(21L);
+        plan.setSymbol("BTCUSDT");
+        plan.setSide("LONG");
+        plan.setStatus(AiTraderPlan.STATUS_CLOSED);
+        plan.setPositionId(42L);
+        plan.setPlayType("PULLBACK");
+        plan.setStopLossPrice(new BigDecimal("98000"));
+        plan.setInvalidationCondition("跌破98000");
+        AiTraderPlan stale = new AiTraderPlan();
+        stale.setId(22L);
+        stale.setSymbol("BTCUSDT");
+        stale.setSide("SHORT");
+        stale.setStatus(AiTraderPlan.STATUS_CLOSED);
+        stale.setPositionId(43L);
+        stale.setStale(true);
+        when(planMapper.selectList(any())).thenReturn(List.of(plan, stale));
         ChatModel model = modelCheckingThenSummary();
         modelIs(model);
 
-        wake(trader(), 1785171600000L);
+        wake(trader(), now);
 
         ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
         verify(model, atLeastOnce()).stream(prompt.capture());
-        String user = prompt.getAllValues().get(0).getInstructions().stream()
-                .filter(m -> m instanceof org.springframework.ai.chat.messages.UserMessage)
-                .map(org.springframework.ai.chat.messages.Message::getText).reduce("", String::concat);
-        assertThat(user.indexOf("【最近唤醒轨迹】")).isLessThan(user.indexOf("STATS_BLOCK"));
-        assertThat(user.indexOf("STATS_BLOCK")).isLessThan(user.indexOf("行情快照"));
+        String user = userText(prompt.getAllValues().getFirst());
+        assertThat(user).contains(" 开 LONG @100000").contains(" LONG 止损带走 @98000")
+                .doesNotContain("开 SHORT").doesNotContain("-99.00");
+        assertThat(user.indexOf("【近 24 小时你自己的开平仓】")).isGreaterThan(user.indexOf("权益轨迹"))
+                .isLessThan(user.indexOf("【上一轮结论】"));
     }
 
-    /** 仓位已了结（止损/止盈/平仓殊途同归）→ 计划完成使命，唤醒时懒归档（不删：复盘原料）。 */
+    /** 仓位已了结（止损/止盈/平仓殊途同归）→ 计划完成使命，唤醒时懒归档（不删：整理记忆的原料）。 */
     @Test
     void stalePlanArchivedWhenPositionGone() {
         stubHealthyAccount();
@@ -1588,9 +1577,15 @@ class TraderWakeupLoopTest {
         long pressed = boundary + 37 * 60_000L;
         flows.nowMs = () -> pressed;
 
-        String opening = flows.routineInstruction(trader(), List.of(), pressed, null, "", "", "", "", "", null, AgentLang.ZH);
+        String opening = flows.choose(brief(trader(), null, List.of(), pressed), false).opening();
 
         assertThat(opening).contains("已收盘（" + SGT.shortFormat(boundary) + "）");
+    }
+
+    /** 开场白要的素材：观察包、日历、留言、报价、账户概况都给空 */
+    private static WakeFlows.Brief brief(AiTrader t, String symbol, List<WakeTrigger> triggers, long wakeTime) {
+        return new WakeFlows.Brief(t, WakeScope.of(t, symbol), AgentLang.ZH, wakeTime, triggers, List.of(),
+                new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "");
     }
 
     /** 持仓事件开场白：首行报事件本身（币/方向/量/价），提醒未收盘，但不说"止损单仍在保护你"——仓位可能已经没了 */
@@ -1599,12 +1594,13 @@ class TraderWakeupLoopTest {
         TradeEvent e = new TradeEvent(TradeEvent.STOP_LOSS, 42L, 9L, null, "ETHUSDT", "SHORT",
                 new BigDecimal("0.50"), new BigDecimal("2377.0"), new BigDecimal("-13.1"), 1785171600000L + 600_000L);
 
-        String opening = flows.singleInstruction(trader(), "ETHUSDT", List.of(new EventTrigger(e)), e.at(), null, "", "", "", "", "", "",
-                AgentLang.ZH, false);
+        AiTrader t = trader();
+        t.setSymbols("BTCUSDT,ETHUSDT");
+        String opening = flows.choose(brief(t, "ETHUSDT", List.of(new EventTrigger(e)), e.at()), false).opening();
 
         assertThat(opening).contains("持仓事件（")
                 .contains("ETHUSDT SHORT 止损单已触发，平掉 0.5 @2377")
-                .contains("尚未收盘")
+                .contains("还没收盘")
                 .contains("这一轮只处理 ETHUSDT")
                 .contains("这个币的仓位已经没了")
                 .doesNotContain("止损单仍在")
@@ -1620,8 +1616,7 @@ class TraderWakeupLoopTest {
         EventTrigger event = new EventTrigger(new TradeEvent(TradeEvent.LIMIT_FILLED, 99L, 9L, 100L, "BTCUSDT", "LONG",
                 new BigDecimal("0.5"), new BigDecimal("63000"), null, base + 660_000L));
 
-        String opening = flows.singleInstruction(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L, null, "", "", "", "", "", "",
-                AgentLang.ZH, false);
+        String opening = flows.choose(brief(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L), false).opening();
 
         assertThat(opening).contains("接连发生了 2 件事");
         assertThat(opening.indexOf("- 行情波动警报")).isLessThan(opening.indexOf("- 持仓事件（"));
@@ -1678,7 +1673,7 @@ class TraderWakeupLoopTest {
                 .map(org.springframework.ai.chat.messages.Message::getText)
                 .reduce("", String::concat);
         assertThat(firstCall).contains("行情波动警报").contains("1.2%").contains("下跌")
-                .contains("尚未收盘").contains("被叫醒本身不是动作的理由");
+                .contains("还没收盘").contains("被叫醒本身不是动作的理由");
     }
 
     /** 权益回落警报唤醒：kind=DRAWDOWN，是一轮整盘的；开场白开头是权益回落的事实，多问那一句，不带主人留言 */
@@ -1707,8 +1702,8 @@ class TraderWakeupLoopTest {
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
         verify(model, atLeastOnce()).stream(sent.capture());
         assertThat(userText(sent.getAllValues().getFirst()))
-                .startsWith("权益回落警报（").contains("最高到过 10000 USDT").contains("回落 15%").contains("尚未收盘")
-                .contains("你现在持有和挂着的方向，行情是不是已经变了")
+                .startsWith("权益回落警报（").contains("上次回落警报以来最高到过 10000 USDT").contains("回落 15%").contains("还没收盘")
+                .contains("你现在持有和挂着的方向，和现在的行情是对得上，还是已经对不上了")
                 // 账户块下面那行权益轨迹，权益回落警报的开场白也带着
                 .contains("权益轨迹：现在 10000 USDT")
                 .contains("再处置你自己留下的事")
@@ -1736,7 +1731,7 @@ class TraderWakeupLoopTest {
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
         verify(ok, atLeastOnce()).stream(sent.capture());
         assertThat(userText(sent.getAllValues().getFirst())).contains("【自上次唤醒以来】")
-                .contains("权益回落警报在").contains("最高到过 10000 USDT").contains("回落 15%");
+                .contains("权益回落警报在").contains("上次回落警报以来最高到过 10000 USDT").contains("回落 15%");
         assertThat(stored.getUnreportedEvents()).isNull();
     }
 
@@ -1768,7 +1763,7 @@ class TraderWakeupLoopTest {
                 .map(org.springframework.ai.chat.messages.Message::getText)
                 .reduce("", String::concat);
         assertThat(firstCall).contains("持仓事件（").contains("BTCUSDT LONG 止损单已触发，平掉 0.01 @62800")
-                .contains("尚未收盘").doesNotContain("止损单仍在").contains("被叫醒本身不是动作的理由");
+                .contains("还没收盘").doesNotContain("止损单仍在").contains("被叫醒本身不是动作的理由");
     }
 
     /** 盯盘条件命中唤醒：kind=WATCH，开场白首行念回条件、命中价和它自己的备注 */
@@ -1826,17 +1821,10 @@ class TraderWakeupLoopTest {
         verify(watchMapper).update(any(), any());
     }
 
-    /**
-     * 整盘的联网轮进行中，一个币来了触发：作为一条新消息插进对话（那件事本身、这个币现在的样子），
-     * 并且当场放开这个币的开仓，不必等到交易段
-     */
+    /** 整盘轮进行中，一个币来了触发：作为一条新消息插进对话（那件事本身、这个币现在的样子），这一轮就读掉了 */
     @Test
-    void triggerArrivingMidRoundIsInterjectedAndUnlocksOpeningForThatSymbol() {
+    void triggerArrivingMidRoundIsInterjected() {
         stubHealthyAccount();
-        String openArgs = """
-                {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
-                 "stopLossPrice":95000,"playType":"BREAKOUT","signalsUsed":"突破前高",
-                 "invalidationCondition":"1h收盘跌破95000","marketState":"TRENDING","marketView":"1h 沿均线上行"}""";
         WakeRound round = round(trader(), null);
         AlertTrigger alert = new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"),
                 AlertTrigger.UP, 1785171600000L + 60_000L);
@@ -1847,26 +1835,20 @@ class TraderWakeupLoopTest {
                 yield AssistantMessage.builder().content("").toolCalls(List.of(
                         new AssistantMessage.ToolCall("acct", "function", "get_account", "{}"))).build();
             }
-            case 2 -> AssistantMessage.builder().content("").toolCalls(List.of(
-                    new AssistantMessage.ToolCall("open", "function", "open_position", openArgs))).build();
-            case 3 -> new AssistantMessage("事实核查完成，已按警报开多。");
-            case 4 -> new AssistantMessage("不需要联网。");
-            default -> new AssistantMessage("[本轮结论]\n[BTCUSDT]\n判断：突破\n动作：开多\n等待：无");
+            case 2 -> new AssistantMessage(VIEWS);
+            case 3 -> new AssistantMessage("不需要联网。");
+            default -> new AssistantMessage("[本轮结论]\n[BTCUSDT]\n判断：突破\n动作：HOLD\n等待：无");
         });
-        when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
 
         runner.wake(trader(), 1785171600000L, round);
 
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
-        verify(model, times(5)).stream(sent.capture());
+        verify(model, times(4)).stream(sent.capture());
         // 第二次调模型之前插进去了
         List<Message> second = sent.getAllValues().get(1).getInstructions();
         assertThat(second.getLast()).isInstanceOf(UserMessage.class);
         assertThat(second.getLast().getText()).contains("你这一轮进行中，又发生了一件事")
-                .contains("行情波动警报").contains("BTCUSDT 现在的持仓、挂单和为它布的盯盘条件")
-                .contains("BTCUSDT 的开仓、加仓、反手现在就可以做");
-        // 还在第一段，这个币的开仓没被"尚未进入交易决策阶段"拒
-        verify(simTradeClient).openPosition(eq(99L), any());
+                .contains("行情波动警报").contains("BTCUSDT 现在的持仓、挂单和为它布的盯盘条件");
         // 都读到了，没有剩下要另起一轮的
         assertThat(round.take().isEmpty()).isTrue();
     }
@@ -2282,11 +2264,11 @@ class TraderWakeupLoopTest {
     }
 
     /**
-     * 有承诺要处置就分两段：第一段只有承诺和问题，答完才追加第二段（整盘事实 + 布防 + 收尾），第一段的往返都在第二段的输入里；
-     * 结论取第二段写的；现场多一道 stage 帧，轨迹记下它从第几次调用起
+     * 整盘轮都分两段：第一段是承诺、整盘事实和问题（末尾写看法块），答完才追加交易决策段（刷新的账户和行情、交易和布防、收尾），
+     * 第一段的往返都在交易决策段的输入里；结论取交易决策段写的；现场多一道 stage 帧，轨迹记下它从第几次调用起
      */
     @Test
-    void twoStageAppendsSecondOpeningAfterFirstAnswer() {
+    void bookRoundAppendsTheDecisionPartAfterTheViews() {
         stubHeldPosition();
         ChatModel model = mock(ChatModel.class);
         when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
@@ -2295,8 +2277,8 @@ class TraderWakeupLoopTest {
                 .build();
         when(model.stream(any(Prompt.class))).thenReturn(
                 frameOf(check),
-                frameOf(new AssistantMessage("第一段：失效条件没触发，持仓维持。")),
-                frameOf(new AssistantMessage("第二段看完。[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：1h 收盘站上 102000")));
+                frameOf(new AssistantMessage("失效条件没触发，持仓维持。" + VIEWS)),
+                frameOf(new AssistantMessage("[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：1h 收盘站上 102000")));
         modelIs(model);
         when(decisionMapper.insert(any(AiTraderDecision.class))).thenAnswer(inv -> {
             inv.<AiTraderDecision>getArgument(0).setId(1234L);
@@ -2309,21 +2291,21 @@ class TraderWakeupLoopTest {
 
         ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
         verify(model, times(3)).stream(prompts.capture());
-        // 第一段：承诺块在、问题是先定看法再"处置"，整盘事实（快照）不在
+        // 第一段：承诺块、整盘事实都在，问题是先定看法再处置，末尾要看法块
         String first = userText(prompts.getAllValues().get(0));
-        assertThat(first).contains("【你的承诺】").contains("1h收盘跌破98000").contains("给每个可交易币定下看法")
-                .contains("再处置你自己留下的事").doesNotContain("行情快照");
-        // 第三次调用的输入：末尾是第二段开场白，前面第一段的答复还在
+        assertThat(first).contains("【你的承诺】").contains("1h收盘跌破98000").contains("行情快照")
+                .contains("给每个可交易币定下看法").contains("再处置你自己留下的事").endsWith("行情 单边/震荡/说不准（每项三选一）");
+        // 第三次调用的输入：末尾是交易决策段，前面第一段的答复还在
         List<Message> third = prompts.getAllValues().get(2).getInstructions();
         assertThat(third.getLast()).isInstanceOf(UserMessage.class);
-        assertThat(third.getLast().getText()).startsWith("第二段。").contains("行情快照").contains("set_watch");
-        assertThat(third).anyMatch(m -> "第一段：失效条件没触发，持仓维持。".equals(m.getText()));
+        assertThat(third.getLast().getText()).startsWith("交易决策段。").contains("\"positionId\":349").contains("set_watch");
+        assertThat(third).anyMatch(m -> ("失效条件没触发，持仓维持。" + VIEWS).equals(m.getText()));
 
-        // 决策正文两段都要：第一段为什么处置、第二段的结论
+        // 决策正文两段都要：第一段的看法、交易决策段的结论
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
-        assertThat(dec.getValue().getReasoning())
-                .isEqualTo("第一段：失效条件没触发，持仓维持。\n\n第二段看完。[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：1h 收盘站上 102000");
+        assertThat(dec.getValue().getReasoning()).isEqualTo("失效条件没触发，持仓维持。" + VIEWS
+                + "\n\n[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：1h 收盘站上 102000");
         // 落库之后，这一行交给看法那边解析
         verify(views).record(any(AiTrader.class), eq(dec.getValue()), anyLong());
         JsonNode trace = MAPPER.readTree(dec.getValue().getTraceJson());
@@ -2334,26 +2316,7 @@ class TraderWakeupLoopTest {
         // 现场：分界帧在第二次调用结束之后、第三次开始之前
         assertThat(owner.events).containsSubsequence("model_end", "stage", "model_start");
         assertThat(owner.last("stage").path("call").asInt()).isEqualTo(3);
-        assertThat(owner.last("stage").path("instruction").asString(null)).startsWith("第二段。");
-    }
-
-    /** 没有承诺、没留言、不是非例行：只有一段，整盘事实和布防问题都在第一条开场白里，现场没有分界帧 */
-    @Test
-    void quietWakeStaysSingleStage() {
-        stubHealthyAccount();
-        ChatModel model = modelCheckingThenSummary();
-        modelIs(model);
-        Frames owner = new Frames();
-        hub.subscribeTrader(7L, owner);
-
-        wake(trader(), 1785171600000L);
-
-        ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
-        verify(model, times(2)).stream(prompts.capture());
-        String first = userText(prompts.getAllValues().get(0));
-        assertThat(first).contains("行情快照").contains("用 set_watch 布下去")
-                .doesNotContain("【你的承诺】").doesNotContain("第二段");
-        assertThat(owner.events).doesNotContain("stage");
+        assertThat(owner.last("stage").path("instruction").asString(null)).startsWith("交易决策段。");
     }
 
     /** 承诺块：在盯的条件带离现价多远，上一轮的等待行念回来；那个币布了条件就不注"没布" */
@@ -2394,11 +2357,11 @@ class TraderWakeupLoopTest {
         String first = userText(prompts.getAllValues().get(0));
         assertThat(first).contains("【你的承诺】")
                 .contains("- BTCUSDT 触及 95000 以下（备注：回到前低看止跌）：未命中；现价 100000，在 95000 上方 5.26%")
-                .contains("- BTCUSDT 你上一轮等的「回踩 99000 做多」")
+                .contains("- BTCUSDT 你最近一次为它写的等待「回踩 99000 做多」")
                 .doesNotContain("没有布盯盘条件");
     }
 
-    /** 等待行写了条件、那个币一条盯盘条件都没布：承诺块注明；写"无"的不算承诺，不分段 */
+    /** 等待行写了条件、那个币一条盯盘条件都没布：承诺块注明；写"无"的不算承诺，不念 */
     @Test
     void waitingLineWithoutWatchIsFlagged() {
         stubHealthyAccount();
@@ -2417,13 +2380,15 @@ class TraderWakeupLoopTest {
         ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
         verify(model, times(3)).stream(prompts.capture());
         assertThat(userText(prompts.getAllValues().get(0)))
-                .contains("- BTCUSDT 你上一轮等的「回踩 99000 做多」（这个币没有布盯盘条件）");
+                .contains("- BTCUSDT 你最近一次为它写的等待「回踩 99000 做多」（这个币没有布盯盘条件）");
 
         prev.setReasoning("[本轮结论]\n[BTCUSDT]\n动作：HOLD\n等待：无。");
         ChatModel quiet = modelCheckingThenSummary();
         modelIs(quiet);
         wake(trader(), 1785171600000L);
-        verify(quiet, times(2)).stream(any(Prompt.class));
+        ArgumentCaptor<Prompt> quietPrompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(quiet, atLeastOnce()).stream(quietPrompts.capture());
+        assertThat(userText(quietPrompts.getAllValues().getFirst())).doesNotContain("你最近一次为它写的等待");
     }
 
     /** 预算在第一段用尽：第二段照样追加、换成只许收尾那版，模型据此直接写结论；撞上限照样留痕 */
@@ -2475,7 +2440,8 @@ class TraderWakeupLoopTest {
     @Test
     void agy跑的一轮_工具经MCP给它_现场和决策行照常() {
         stubHealthyAccount();
-        agy.turn(t -> t.model("").tool("get_account", "{}").reply("持仓符合计划，本轮 HOLD。"));
+        agy.turn(t -> t.model("").tool("get_account", "{}").reply(VIEWS))
+                .turn(t -> t.reply("持仓符合计划，本轮 HOLD。"));
         Frames owner = new Frames();
         hub.subscribeTrader(7L, owner);
 
@@ -2490,14 +2456,16 @@ class TraderWakeupLoopTest {
         assertThat(launch.run().toolDefinitions()).extracting(d -> d.name())
                 .contains("get_account", "open_position", "klines").doesNotContain("web_search");
         assertThat(launch.systemPrompt()).contains(prompts.get(AgentLang.ZH, "agy.toolNote"));
-        assertThat(agy.stdin()).singleElement().asString().contains("行情快照");
+        assertThat(agy.stdin()).hasSize(2);
+        assertThat(agy.stdin().getFirst()).contains("行情快照");
+        assertThat(agy.stdin().getLast()).startsWith("交易决策段。");
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
-        assertThat(saved.getReasoning()).isEqualTo("持仓符合计划，本轮 HOLD。");
-        assertThat(saved.getModelCalls()).isEqualTo(2);
-        assertThat(saved.getPromptTokens()).isEqualTo(2 * (FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS));
-        assertThat(saved.getCachedTokens()).isEqualTo(2 * FakeAgy.CACHE_READ_TOKENS);
-        assertThat(saved.getTotalTokens()).isEqualTo(saved.getPromptTokens() + 2 * FakeAgy.OUTPUT_TOKENS);
+        assertThat(saved.getReasoning()).isEqualTo(VIEWS + "\n\n持仓符合计划，本轮 HOLD。");
+        assertThat(saved.getModelCalls()).isEqualTo(3);
+        assertThat(saved.getPromptTokens()).isEqualTo(3 * (FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS));
+        assertThat(saved.getCachedTokens()).isEqualTo(3 * FakeAgy.CACHE_READ_TOKENS);
+        assertThat(saved.getTotalTokens()).isEqualTo(saved.getPromptTokens() + 3 * FakeAgy.OUTPUT_TOKENS);
         JsonNode actions = MAPPER.readTree(saved.getActionsJson());
         assertThat(actions).hasSize(1);
         assertThat(actions.get(0).path("tool").asString()).isEqualTo("get_account");
@@ -2505,21 +2473,13 @@ class TraderWakeupLoopTest {
                 "model_start", "token", "model_end", "run_end");
     }
 
-    /** 四种走法在 agy 上都是一段答完递下一段，递的就是走法给的那几句；正文只留最后一段还是各段都留，也跟走法走 */
+    /** 三种走法在 agy 上都是一段答完递下一段，递的就是走法给的那几句；正文只留最后一段还是各段都留，也跟走法走 */
     @ParameterizedTest
-    @ValueSource(strings = {"SINGLE", "TWO_STAGE", "SEARCH", "COIN"})
+    @ValueSource(strings = {"BOOK", "SEARCH", "COIN"})
     void agy跑的各种走法_一段答完递下一段(String flow) {
-        if (flow.equals("TWO_STAGE")) {
-            stubHeldPosition();
-        } else {
-            stubHealthyAccount();
-        }
+        stubHealthyAccount();
         AiTrader t = agyTrader(flow.equals("SEARCH"));
-        int stages = switch (flow) {
-            case "SINGLE", "COIN" -> 1;
-            case "SEARCH" -> 3;
-            default -> 2;
-        };
+        int stages = flow.equals("SEARCH") ? 3 : 2;
         for (int i = 1; i <= stages; i++) {
             String reply = "第" + i + "段答完";
             agy.turn(turn -> turn.reply(reply));
@@ -2533,8 +2493,8 @@ class TraderWakeupLoopTest {
         }
 
         assertThat(agy.stdin()).hasSize(stages);
+        assertThat(agy.stdin().getLast()).startsWith("交易决策段。");
         switch (flow) {
-            case "TWO_STAGE" -> assertThat(agy.stdin().get(1)).startsWith("第二段。").contains("行情快照");
             case "SEARCH" -> {
                 assertThat(agy.launch().builtinTools()).containsExactly("search_web");
                 assertThat(agy.stdin().get(1)).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchQuestion"));
@@ -2546,16 +2506,12 @@ class TraderWakeupLoopTest {
         }
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
-        assertThat(saved.getReasoning()).isEqualTo(switch (flow) {
-            case "SINGLE", "COIN" -> "第1段答完";
-            case "SEARCH" -> "第3段答完";
-            default -> "第1段答完\n\n第2段答完";
-        });
+        assertThat(saved.getReasoning()).isEqualTo(flow.equals("SEARCH") ? "第3段答完" : "第1段答完\n\n第2段答完");
         JsonNode stageFrames = MAPPER.readTree(saved.getTraceJson()).get("stages");
         assertThat(stageFrames == null ? 0 : stageFrames.size()).isEqualTo(stages - 1);
     }
 
-    /** 只剩最后一次调用时回执末尾贴提示；到了上限再要工具，回未执行、现场标成没执行；决策行留痕 */
+    /** 只剩最后一次调用时回执末尾贴提示；到了上限再要工具，回未执行、现场标成没执行；收尾那一段照样递；决策行留痕 */
     @Test
     void agy跑到调用上限_回执贴提示_再要的工具不执行() {
         stubHealthyAccount();
@@ -2564,18 +2520,19 @@ class TraderWakeupLoopTest {
             for (int i = 1; i <= limit; i++) {
                 t.model("").tool("get_account", "{}");
             }
-            t.reply("不查了。[本轮结论]\n[BTCUSDT]\n判断：观望\n动作：无\n等待：无");
-        });
+            t.reply("不查了。");
+        }).turn(t -> t.reply("[本轮结论]\n[BTCUSDT]\n判断：观望\n动作：无\n等待：无"));
 
         wake(agyTrader(false), 1785171600000L);
 
         assertThat(agy.toolResults().get(limit - 3)).doesNotContain(prompts.get(AgentLang.ZH, "llm.callLimit.lastCall"));
         assertThat(agy.toolResults().get(limit - 2)).endsWith(prompts.get(AgentLang.ZH, "llm.callLimit.lastCall"));
         assertThat(agy.toolResults().get(limit - 1)).isEqualTo(prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"));
+        assertThat(agy.stdin().getLast()).contains("预算已用完");
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
         assertThat(saved.getError()).contains("上限");
-        assertThat(saved.getModelCalls()).isEqualTo(limit + 1);
+        assertThat(saved.getModelCalls()).isEqualTo(limit + 2);
         JsonNode calls = MAPPER.readTree(saved.getTraceJson()).get("calls");
         assertThat(calls.get(limit - 1).path("results").get(0).path("status").asString()).isEqualTo("not_attempted");
     }
@@ -2598,32 +2555,24 @@ class TraderWakeupLoopTest {
         assertThat(savedDecision().getReasoning()).contains("[本轮结论]");
     }
 
-    /** 一轮进行中这个币来了触发：下一次调模型前经钩子插进对话，并且当场放开这个币的开仓 */
+    /** 一轮进行中这个币来了触发：下一次调模型前经钩子插进对话，这一轮就读掉了 */
     @Test
-    void agy跑的一轮中途来了触发_插进对话并放开这个币的开仓() {
+    void agy跑的一轮中途来了触发_插进对话() {
         stubHealthyAccount();
-        String openArgs = """
-                {"symbol":"BTCUSDT","side":"LONG","entries":[{"quantity":0.01}],"leverage":10,
-                 "stopLossPrice":95000,"playType":"BREAKOUT","signalsUsed":"突破前高",
-                 "invalidationCondition":"1h收盘跌破95000","marketState":"TRENDING","marketView":"1h 沿均线上行"}""";
         AiTrader t = agyTrader(true);
         WakeRound round = round(t, null);
         AlertTrigger alert = new AlertTrigger("BTCUSDT", new BigDecimal("1.2"), new BigDecimal("100000"),
                 AlertTrigger.UP, 1785171600000L + 60_000L);
-        // 第一次调模型期间警报到了；还在第一段就开仓
-        agy.turn(turn -> turn.model("").then(() -> round.offer(alert)).tool("get_account", "{}")
-                        .model("").tool("open_position", openArgs).reply("事实核查完成，已按警报开多。"))
+        // 第一次调模型期间警报到了
+        agy.turn(turn -> turn.model("").then(() -> round.offer(alert)).tool("get_account", "{}").reply(VIEWS))
                 .turn(turn -> turn.reply("不需要联网。"))
-                .turn(turn -> turn.reply("[本轮结论]\n[BTCUSDT]\n判断：突破\n动作：开多\n等待：无"));
-        when(simTradeClient.openPosition(eq(99L), any())).thenReturn(filledReceipt());
+                .turn(turn -> turn.reply("[本轮结论]\n[BTCUSDT]\n判断：突破\n动作：HOLD\n等待：无"));
 
         runner.wake(t, 1785171600000L, round);
 
         assertThat(agy.injected()).singleElement().asString().contains("你这一轮进行中，又发生了一件事")
-                .contains("行情波动警报").contains("BTCUSDT 的开仓、加仓、反手现在就可以做");
-        verify(simTradeClient).openPosition(eq(99L), any());
+                .contains("行情波动警报");
         assertThat(round.take().isEmpty()).isTrue();
-        assertThat(MAPPER.readTree(savedDecision().getTraceJson()).get("stages")).hasSize(3);
     }
 
     /** 到点那一刻平仓还在等 sim：进程杀掉，等这次平仓做完再收动作轨迹，它的结果收得进来 */

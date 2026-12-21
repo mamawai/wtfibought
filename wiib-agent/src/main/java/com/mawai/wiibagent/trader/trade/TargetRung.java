@@ -21,7 +21,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  */
 public record TargetRung(
         @JsonPropertyDescription("Take-profit price of this rung") BigDecimal price,
-        @JsonPropertyDescription("Percent of the position this rung closes, e.g. 50") BigDecimal percent) {
+        @JsonPropertyDescription("Percent of the position this rung closes") BigDecimal percent) {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final TypeReference<List<TargetRung>> LIST = new TypeReference<>() {

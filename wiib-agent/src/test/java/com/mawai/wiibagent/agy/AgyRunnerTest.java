@@ -118,23 +118,6 @@ class AgyRunnerTest {
         assertThat(tally.usage().totalTokens()).isEqualTo(2 * (FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS + FakeAgy.OUTPUT_TOKENS));
     }
 
-    /** 统一复盘那种：一段话进、一段正文出，不发令牌、不接 MCP、不挂钩子，用量照记 */
-    @Test
-    void 不带工具问一次_不接MCP不挂钩子_用量照记() throws Exception {
-        agy.turn(t -> t.reply("整篇复盘"));
-        AgyRunner.Meter usage = new AgyRunner.Meter();
-
-        String answer = runner.ask(1L, "t7/review", "gemini-4-neon-high", "SYSTEM", "素材", usage, "t", in(WAIT));
-
-        assertThat(answer).isEqualTo("整篇复盘");
-        assertThat(agy.stdin()).containsExactly("素材");
-        assertThat(agy.launch().run()).isNull();
-        assertThat(agy.launch().builtinTools()).isEmpty();
-        assertThat(agy.launch().systemPrompt()).isEqualTo("SYSTEM");
-        assertThat(usage.calls()).isEqualTo(1);
-        assertThat(usage.promptTokens()).isEqualTo(FakeAgy.INPUT_TOKENS + FakeAgy.CACHE_READ_TOKENS);
-    }
-
     /** 一块块装进一条条消息：按字节算，这一条装不下下一块就另起一条，哪一块都不拆开 */
     @Test
     void 整块装进消息_装不下另起一条_不拆任何一块() {

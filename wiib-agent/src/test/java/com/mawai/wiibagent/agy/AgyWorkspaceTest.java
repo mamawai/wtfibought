@@ -38,7 +38,7 @@ class AgyWorkspaceTest {
     private final AgyRun run = new AgyRuns().open(List.of(ToolCallbacks.from(new TwoTools())),
             new ModelCallLimiter(16, "NOT-EXECUTED", "LAST-CALL"), null);
 
-    private AgyLaunch launch(List<String> builtinTools, AgyRun run) {
+    private AgyLaunch launch(List<String> builtinTools) {
         return new AgyLaunch(1L, workspace, "gemini-4-neon-high", "第一行\n第二行", builtinTools, run);
     }
 
@@ -48,7 +48,7 @@ class AgyWorkspaceTest {
 
     @Test
     void agent文件正文是系统提示词_tools是许用的自带工具() throws Exception {
-        AgyWorkspace.write(launch(List.of("search_web"), run), BASE_URL);
+        AgyWorkspace.write(launch(List.of("search_web")), BASE_URL);
 
         assertThat(Files.readString(workspace.resolve(".agents/agents/wiib-trader.md"))).isEqualTo("""
                 ---
@@ -64,7 +64,7 @@ class AgyWorkspaceTest {
 
     @Test
     void 不许用自带工具时tools是空表() throws Exception {
-        AgyWorkspace.write(launch(List.of(), run), BASE_URL);
+        AgyWorkspace.write(launch(List.of()), BASE_URL);
 
         assertThat(Files.readString(workspace.resolve(".agents/agents/wiib-trader.md"))).startsWith("""
                 ---
@@ -77,7 +77,7 @@ class AgyWorkspaceTest {
 
     @Test
     void mcp配置指向本机入口_带本轮令牌_工具都是eager() throws Exception {
-        AgyWorkspace.write(launch(List.of(), run), BASE_URL);
+        AgyWorkspace.write(launch(List.of()), BASE_URL);
 
         JsonNode server = json("mcp_config.json").path("mcpServers").path("wiib");
         assertThat(server.path("serverUrl").asString()).isEqualTo("http://127.0.0.1:8082/agy/mcp");
@@ -89,7 +89,7 @@ class AgyWorkspaceTest {
 
     @Test
     void 钩子是每次调模型前用curl打本机入口_带本轮令牌() throws Exception {
-        AgyWorkspace.write(launch(List.of(), run), BASE_URL);
+        AgyWorkspace.write(launch(List.of()), BASE_URL);
 
         JsonNode handlers = json("hooks.json").path("wiib").path("PreInvocation");
         assertThat(handlers).hasSize(1);
@@ -98,16 +98,5 @@ class AgyWorkspaceTest {
                 + " -H 'Content-Type: application/json' -H 'Authorization: Bearer " + run.token() + "'"
                 + " --data-binary @- http://127.0.0.1:8082/agy/hook");
         assertThat(handlers.get(0).path("timeout").asInt()).isEqualTo(125);
-    }
-
-    /** 统一复盘和单笔复盘共用一个目录：不带工具的这一轮要把上一轮留下的 MCP 和钩子配置盖成空的 */
-    @Test
-    void 不接工具的一轮把上一轮留下的配置盖成空的() throws Exception {
-        AgyWorkspace.write(launch(List.of(), run), BASE_URL);
-
-        AgyWorkspace.write(launch(List.of(), null), BASE_URL);
-
-        assertThat(json("mcp_config.json").path("mcpServers").isEmpty()).isTrue();
-        assertThat(json("hooks.json").isEmpty()).isTrue();
     }
 }

@@ -13,6 +13,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -139,6 +140,12 @@ class IndicatorToolkitTest {
                 .findFirst().orElseThrow();
     }
 
+    /** indicators 只传序列那两个参数，周期都用默认 */
+    private static String indicators(IndicatorToolkit toolkit, String interval, Integer series, List<String> fields) {
+        return toolkit.indicators("BTCUSDT", interval, null, series, fields, null, null, null, null, null, null, null,
+                null, null, null);
+    }
+
     /** kline_structure 只传前几个参数，算法参数都用默认 */
     private static String structure(IndicatorToolkit toolkit, String interval, Integer swingWindow, Integer lastN,
                                     Boolean includeBars, Boolean includeSwingSegments) {
@@ -204,7 +211,7 @@ class IndicatorToolkitTest {
 
         BigDecimal fromStructure = MAPPER.readTree(structure(toolkit, "1h", null, null, false, null))
                 .get("volatility").path("atr14").asDecimal(null);
-        BigDecimal fromIndicators = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, null, null))
+        BigDecimal fromIndicators = MAPPER.readTree(indicators(toolkit, "1h", null, null))
                 .path("atr14").asDecimal(null);
 
         assertThat(fromStructure).isEqualByComparingTo(fromIndicators);
@@ -231,7 +238,7 @@ class IndicatorToolkitTest {
         IndicatorToolkit toolkit = toolkitWith(192);
         toolkit.nowMs = () -> LAST_OPEN + 1_000L;
 
-        assertThat(toolkit.indicators("BTCUSDT", "5m", null, null, null)).isEqualTo(expectedIndicators(191));
+        assertThat(indicators(toolkit, "5m", null, null)).isEqualTo(expectedIndicators(191));
     }
 
     @Test
@@ -240,7 +247,7 @@ class IndicatorToolkitTest {
         IndicatorToolkit toolkit = toolkitWith(192);
         toolkit.nowMs = () -> LAST_CLOSE + 1L;
 
-        assertThat(toolkit.indicators("BTCUSDT", "5m", null, null, null)).isEqualTo(expectedIndicators(192));
+        assertThat(indicators(toolkit, "5m", null, null)).isEqualTo(expectedIndicators(192));
     }
 
     // ==================== indicators 的序列 ====================
@@ -252,8 +259,8 @@ class IndicatorToolkitTest {
     @Test
     void indicatorsSeriesEndsWithTheSinglePointValues() {
         IndicatorToolkit toolkit = toolkitWith(192);
-        JsonNode point = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, null, null));
-        ObjectNode out = (ObjectNode) MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 999, null));
+        JsonNode point = MAPPER.readTree(indicators(toolkit, "1h", null, null));
+        ObjectNode out = (ObjectNode) MAPPER.readTree(indicators(toolkit, "1h", 999, null));
         JsonNode series = out.remove("series");
 
         assertThat(out).isEqualTo(point);
@@ -266,13 +273,13 @@ class IndicatorToolkitTest {
         // 合成的 192 根都已收盘：序列末一格的 close 就是 klines 末行的收盘价
         assertThat(series.get("close").get(IndicatorToolkit.MAX_SERIES - 1).decimalValue())
                 .isEqualByComparingTo(MAPPER.readTree(toolkit.klines("BTCUSDT", "1h", null, null)).get(191).get(4).decimalValue());
-        assertThat(MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 0, null)).get("series").get("time")).hasSize(1);
+        assertThat(MAPPER.readTree(indicators(toolkit, "1h", 0, null)).get("series").get("time")).hasSize(1);
     }
 
     /** fields 只留点名的几列，close 也能点；截到那一根不够 99 根的没有 ma99，那一格是 null，各列照样对齐 */
     @Test
     void indicatorsSeriesKeepsNamedFieldsAndAlignsMissingValues() {
-        JsonNode series = MAPPER.readTree(toolkitWith(121).indicators("BTCUSDT", "1h", null, 48, List.of("ma99", "rsi14", "close")))
+        JsonNode series = MAPPER.readTree(indicators(toolkitWith(121), "1h", 48, List.of("ma99", "rsi14", "close")))
                 .get("series");
 
         assertThat(series.propertyNames()).containsExactly("time", "close", "ma99", "rsi14");
@@ -285,7 +292,7 @@ class IndicatorToolkitTest {
     /** fields 里有序列里没有的名字：报错，列出认不出的和可用的 */
     @Test
     void indicatorsSeriesRejectsUnknownFields() {
-        JsonNode out = MAPPER.readTree(toolkitWith(192).indicators("BTCUSDT", "1h", null, 12, List.of("adx", "bandwidth")));
+        JsonNode out = MAPPER.readTree(indicators(toolkitWith(192), "1h", 12, List.of("adx", "bandwidth")));
 
         assertThat(out.path("available").asBoolean(true)).isFalse();
         assertThat(out.path("reason").asString("")).contains("[bandwidth]").contains("close").contains("boll_bandwidth");
@@ -294,10 +301,67 @@ class IndicatorToolkitTest {
     /** fields 里点了 time：不报错，它本来就总在 */
     @Test
     void indicatorsSeriesAcceptsTimeInFields() {
-        JsonNode out = MAPPER.readTree(toolkitWith(192)
-                .indicators("BTCUSDT", "1h", null, 12, List.of("time", "close", "rsi14")));
+        JsonNode out = MAPPER.readTree(indicators(toolkitWith(192), "1h", 12, List.of("time", "close", "rsi14")));
 
         assertThat(out.get("series").propertyNames()).containsExactly("time", "close", "rsi14");
+    }
+
+    // ==================== indicators 的周期 ====================
+
+    /** 不传周期：字段和名字里的周期还是默认那组 */
+    @Test
+    void indicatorsDefaultPeriodsKeepTheFieldNames() {
+        JsonNode o = MAPPER.readTree(indicators(toolkitWith(192), "1h", null, null));
+
+        assertThat(o.propertyNames()).containsExactly("time", "ma7", "ma25", "ma99", "ema12", "ema20", "ema26", "rsi14",
+                "macd_dif", "macd_dea", "macd_hist", "boll_upper", "boll_mid", "boll_lower", "boll_pb", "boll_bandwidth",
+                "atr14", "kdj_k", "kdj_d", "kdj_j", "adx", "plus_di", "minus_di", "obv", "obv_ma20", "volume_ma20",
+                "volume_ratio");
+    }
+
+    /**
+     * 传了周期就按它算，名字里带周期的字段跟着变；
+     * 序列最早一点截到第 145 根，截到那一根不够 180 根的点没有 ma180，那一格是 null
+     */
+    @Test
+    void indicatorsUseThePassedPeriods() {
+        IndicatorToolkit toolkit = toolkitWith(192);
+        ObjectNode o = (ObjectNode) MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, 48, null, List.of(30, 180),
+                List.of(50), 21, List.of(5, 35, 5), 30, 2.5, 20, List.of(14, 3, 3), 20, 30));
+        JsonNode series = o.remove("series");
+
+        assertThat(o.propertyNames()).contains("ma30", "ma180", "ema50", "rsi21", "macd_hist", "boll_upper", "atr20",
+                        "kdj_k", "adx", "obv_ma30", "volume_ma30", "volume_ratio")
+                .doesNotContain("ma7", "ma25", "ma99", "ema12", "rsi14", "atr14", "obv_ma20", "volume_ma20");
+        // 布林中轨就是同周期的 MA；ATR 和 kline_structure 同周期同值
+        assertThat(o.get("boll_mid").decimalValue()).isEqualByComparingTo(o.get("ma30").decimalValue());
+        assertThat(o.get("atr20").decimalValue()).isEqualByComparingTo(MAPPER.readTree(toolkit.klineStructure("BTCUSDT",
+                "1h", null, null, false, null, null, null, null, null, null, 20, null, null, null))
+                .get("volatility").get("atr20").decimalValue());
+        // 2.5 倍标准差的上轨离中轨是 2 倍时的 1.25 倍
+        JsonNode twoSigma = MAPPER.readTree(toolkit.indicators("BTCUSDT", "1h", null, null, null, null, null, null, null,
+                30, null, null, null, null, null));
+        BigDecimal band = o.get("boll_upper").decimalValue().subtract(o.get("boll_mid").decimalValue());
+        BigDecimal band2 = twoSigma.get("boll_upper").decimalValue().subtract(twoSigma.get("boll_mid").decimalValue());
+        assertThat(band.divide(band2, 6, RoundingMode.HALF_UP)).isEqualByComparingTo("1.25");
+        // MACD、KDJ、ADX 的字段名不带周期：换了周期，值和默认周期算的不一样
+        for (String field : List.of("macd_hist", "kdj_k", "adx")) {
+            assertThat(o.get(field).decimalValue()).as(field).isNotEqualByComparingTo(twoSigma.get(field).decimalValue());
+        }
+
+        assertThat(series.propertyNames()).contains("ma180", "rsi21", "atr20").doesNotContain("rsi14");
+        assertThat(series.get("ma180").get(34).isNull()).isTrue();
+        assertThat(series.get("ma180").get(35).isNull()).isFalse();
+    }
+
+    /** 周期越界不替它改：报错，原因里写着范围 */
+    @Test
+    void indicatorsRejectOutOfRangePeriods() {
+        JsonNode out = MAPPER.readTree(toolkitWith(192).indicators("BTCUSDT", "1h", null, null, null, List.of(7, 200),
+                null, null, null, null, null, null, null, null, null));
+
+        assertThat(out.path("available").asBoolean(true)).isFalse();
+        assertThat(out.path("reason").asString("")).isEqualTo("maPeriods must be 1-4 periods, each 2-180, got [7, 200]");
     }
 
     @Test

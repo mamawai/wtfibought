@@ -38,7 +38,6 @@ import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.DebriefToolkit;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.trade.AccountGate;
@@ -121,7 +120,7 @@ class TraderToolI18nTest {
                     new TransactionTemplate(mock(PlatformTransactionManager.class)), mock(SimTradeClient.class)),
             new TraderWatchStore(mock(AiTraderWatchMapper.class), mock(ApplicationEventPublisher.class)),
             new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE, null, AgentLang.ZH, null), prompts, new MessageCatalog(),
-            mock(EntryContext.class), _ -> true, new AccountGate(), mock(TraderShadowStore.class), Set::of);
+            mock(EntryContext.class), () -> true, new AccountGate(), mock(TraderShadowStore.class));
 
     private Map<String, String> descriptions(AgentLang lang) {
         return runner.wakeTools(trader, lang, tradeTools, null).stream().collect(Collectors.toMap(
@@ -141,7 +140,7 @@ class TraderToolI18nTest {
                         new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
                         new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class))
                                 .boundTo(AgentLang.EN),
-                        debriefToolkit.tradeHistoryFor(trader, AgentLang.EN), debriefToolkit.dailyBriefsFor(trader)))
+                        debriefToolkit.tradeHistoryFor(trader, AgentLang.EN)))
                 .map(cb -> cb.getToolDefinition().name())
                 .collect(Collectors.toSet());
     }
@@ -162,10 +161,10 @@ class TraderToolI18nTest {
         assertThat(descriptions(AgentLang.ZH).keySet()).isEqualTo(annotatedNames());
     }
 
-    /** 查自己过去的单子挂 trade_history，读每日反思的简报挂 daily_briefs；复盘用的 round_detail 不挂 */
+    /** 查自己过去的单子挂 trade_history；整理记忆用的 round_detail 不挂 */
     @Test
-    void 唤醒挂历史单子和简报不挂轮次详情() {
-        assertThat(descriptions(AgentLang.ZH).keySet()).contains("trade_history", "daily_briefs").doesNotContain("round_detail");
+    void 唤醒挂历史单子不挂轮次详情() {
+        assertThat(descriptions(AgentLang.ZH).keySet()).contains("trade_history").doesNotContain("round_detail");
     }
 
     /** 换描述不能把自动推导的 inputSchema 弄丢：参数没了模型就调不动工具 */
@@ -208,8 +207,8 @@ class TraderToolI18nTest {
                 _ -> new BigDecimal("100000"), mock(TraderPlanStore.class), mock(TraderWatchStore.class),
                 new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.EN, null),
-                prompts, new MessageCatalog(), mock(EntryContext.class), _ -> true, new AccountGate(),
-                mock(TraderShadowStore.class), Set::of);
+                prompts, new MessageCatalog(), mock(EntryContext.class), () -> true, new AccountGate(),
+                mock(TraderShadowStore.class));
         ToolCallback cb = runner.wakeTools(trader, AgentLang.EN, bound, null).stream()
                 .filter(t -> "open_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         String result = cb.call("{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"entries\":" + entries
@@ -232,7 +231,7 @@ class TraderToolI18nTest {
         t.setSymbols("BTCUSDT");
         t.setIntervalCode("1h");
         t.setAgyModel("gemini-4-hydrogen-low");
-        String system = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class))
+        String system = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts)
                 .assemble(t, AgentLang.ZH);
         List<ToolCallback> tools = runner.wakeTools(t, AgentLang.ZH, tradeTools, null);
         try (RealAgy agy = new RealAgy(workspaces)) {

@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 
 /**
  * trader 记下的一张影子单：它认真考虑过但没真做的单子。不占资金。
- * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、满 24 小时按盘口市价平），结束了抄回来
+ * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、到期按盘口市价平），结束了抄回来
  */
 @Data
 @TableName("ai_trader_shadow")
@@ -60,13 +60,10 @@ public class AiTraderShadow {
     /** 它写的为什么不真做 */
     private String whyNot;
 
-    /** 它填的和经验账本哪一条有关（ai_trader_experience.id），没填为空 */
-    private Long ledgerRef;
-
     /** 记下的时刻 ms */
     private Long placedAt;
 
-    /** 到期时刻 ms */
+    /** 到期时刻 ms：记下时刻加上记的时候定的时长 */
     private Long expiresAt;
 
     /** OPEN / SETTLED / UNFILLED / NO_DATA */
@@ -96,7 +93,7 @@ public class AiTraderShadow {
     /** sim 里对应的纸面单；null=建单结果还没确认 */
     private Long paperOrderId;
 
-    /** 进了哪一篇每日反思（REVIEW 行 id）；null=还没进 */
+    /** 进了哪一次整理记忆（REVIEW 行 id）；null=还没进 */
     private Long reviewId;
 
     @TableField(fill = FieldFill.INSERT)

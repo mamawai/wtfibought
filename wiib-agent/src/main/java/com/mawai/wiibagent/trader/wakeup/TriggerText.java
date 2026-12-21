@@ -100,21 +100,16 @@ class TriggerText {
     }
 
     /**
-     * 一轮进行中到来的触发，插进对话的那段：发生了什么、接着要它回答什么、这个币现在的样子；
-     * 原本要等到交易段才能对这个币开仓的，说明现在就可以。
+     * 一轮进行中到来的触发，插进对话的那段：发生了什么、接着要它回答什么、这个币现在的样子
      *
      * @param coinState 这个币现在的持仓、挂单和盯盘条件；不归某一个币的触发没有，传 null
-     * @param unlocked  这条触发放开了这个币的开仓、加仓、反手
      */
-    String interjection(WakeTrigger t, String coinState, boolean unlocked, AgentLang lang) {
+    String interjection(WakeTrigger t, String coinState, AgentLang lang) {
         boolean wholeAccount = t instanceof EventTrigger e && TradeEvent.CROSS_LIQUIDATION.equals(e.event().type());
         StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.interject.head")).append(line(t, lang)).append('\n')
                 .append(prompts.get(lang, "trader.wake.interject." + (wholeAccount ? "crossLiquidation" : questionKind(t))));
         if (coinState != null) {
             sb.append('\n').append(prompts.get(lang, "trader.wake.interject.state", Map.of("symbol", t.symbol(), "state", coinState)));
-        }
-        if (unlocked) {
-            sb.append('\n').append(prompts.get(lang, "trader.wake.interject.unlock", Map.of("symbol", t.symbol())));
         }
         return sb.toString();
     }
@@ -123,11 +118,6 @@ class TriggerText {
     String routineDue(AiTrader trader, long boundary, AgentLang lang) {
         return prompts.get(lang, "trader.wake.interject.routine", Map.of(
                 "interval", trader.getIntervalCode(), "time", SGT.shortFormat(boundary)));
-    }
-
-    /** 止损或强平把它叫醒的：这个币的仓位已经没了 */
-    static boolean stopped(WakeTrigger t) {
-        return "stopped".equals(questionKind(t));
     }
 
     /** 这条触发问哪一种问题：盯盘命中（标了证伪线的问复核看法那一版）、波动警报、限价单成交、仓位没了（止损和强平）、权益回落 */
@@ -172,13 +162,14 @@ class TriggerText {
             }
         }
         long toNextMin = Math.max(1, (next - triggeredAt) / 60_000);
-        if (symbol != null && lastWakeTime == null) {
-            return prompts.get(lang, "trader.wake.alertFirstSeen", Map.of("symbol", symbol, "minutes", toNextMin));
+        if (lastWakeTime == null) {
+            return symbol == null
+                    ? prompts.get(lang, "trader.wake.alertNoWake", Map.of("minutes", toNextMin))
+                    : prompts.get(lang, "trader.wake.alertFirstSeen", Map.of("symbol", symbol, "minutes", toNextMin));
         }
-        String lastWake = lastWakeTime == null ? prompts.get(lang, "trader.wake.alertNoWake")
-                : prompts.get(lang, "trader.wake.alertWakeAt", Map.of(
-                        "time", SGT.shortFormat(lastWakeTime),
-                        "minutes", Math.max(1, (triggeredAt - lastWakeTime) / 60_000)));
+        String lastWake = prompts.get(lang, "trader.wake.alertWakeAt", Map.of(
+                "time", SGT.shortFormat(lastWakeTime),
+                "minutes", Math.max(1, (triggeredAt - lastWakeTime) / 60_000)));
         return symbol == null
                 ? prompts.get(lang, "trader.wake.alertLastWake", Map.of("lastWake", lastWake, "minutes", toNextMin))
                 : prompts.get(lang, "trader.wake.alertLastSeen", Map.of("symbol", symbol, "lastWake", lastWake, "minutes", toNextMin));

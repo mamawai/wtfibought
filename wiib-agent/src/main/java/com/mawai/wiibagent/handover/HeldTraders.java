@@ -6,7 +6,7 @@ import com.mawai.wiibcommon.handover.InFlight;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** 旧实例收尾时还持有的：唤醒还持有的 trader，加上没放掉的复盘位。清零了 /status 的 drained 才会是真 */
+/** 旧实例收尾时还持有的：唤醒还持有的 trader，加上没放掉的整理记忆位。清零了 /status 的 drained 才会是真 */
 @Component
 @RequiredArgsConstructor
 public class HeldTraders implements InFlight {

@@ -326,7 +326,7 @@ class TraderHandoverTest {
         verify(neu.runner, after(300).times(1)).wake(any(), anyLong(), any());
     }
 
-    /** 被旧实例持有的：新实例上手动唤醒、重置删除都回忙，立即复盘当作有轮在跑 */
+    /** 被旧实例持有的：新实例上手动唤醒、重置删除都回忙 */
     @Test
     void heldTraderIsBusyOnNew() {
         CountDownLatch hold = bookRoundOnOld(ArgumentCaptor.forClass(WakeRound.class));
@@ -334,7 +334,6 @@ class TraderHandoverTest {
 
         assertThat(neu.scheduler.manualWakeBlockedReason(trader1h(), AgentLang.ZH)).isNotNull();
         assertThat(neu.scheduler.tryOccupy(7L)).isFalse();
-        assertThat(neu.scheduler.runningAt(7L, "BTCUSDT", BEFORE)).isTrue();
         hold.countDown();
     }
 

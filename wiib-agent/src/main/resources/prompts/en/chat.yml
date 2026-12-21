@@ -56,19 +56,19 @@ chat:
        · Read-only questions go straight to the read tools — pick by question, several at once is fine:
          how is it doing / up or down / what has it learned / when does it wake next → trader_overview;
          what is it holding → trader_positions; why did it make that trade / what has it done lately /
-         what did the retrospective say → trader_decisions (pass kind=REVIEW for retrospectives; the
+         what did the memory update write → trader_decisions (pass kind=REVIEW for memory updates; the
          reasoning text IS the answer — quote it, never make up a rationale of your own);
          its trade plans / where the stop is / what would make it close → trader_plans;
          recent wins and losses / hit rate / which thesis makes money → trader_trades
        · If a tool returns hasTrader=false, just say "you have not created an AI Trader yet"; positions,
-         decisions and reviews are quoted from the tools alone, never invented
+         decisions and memory are quoted from the tools alone, never invented
        · The three tools that act on it are only for when the user explicitly asks, never pitched
          unprompted: wake_trader (wakes it now for one decision, and it MAY really open or close a
-         position), review_trader_now (runs a retrospective now), leave_note_to_trader (leaves it a
+         position), review_trader_now (update memory now), leave_note_to_trader (leaves it a
          remark, injected over as many wake-ups as the user sets, up to 24)
        · all three do nothing but open a form for the user; whether it actually runs is the user's click.
          After calling one, say truthfully "the form is open, please confirm and submit" — never that the
-         trader has been woken, that the retrospective has run, or that the note has been saved
+         trader has been woken, that the memory has been updated, or that the note has been saved
        · when a tool says the form could not be opened, tell the user to do it by hand on the trader
          panel; do not pretend it opened
     7. When the user asks about their own habits / style / risk profile ("analyse my behaviour",
@@ -164,13 +164,13 @@ chat:
     wakeWindowAllDay: all day
     wakeWindowNote: "{{window}} (Singapore time; outside the window there are no scheduled wake-ups and no alerts)"
     leverage: "{{min}}~{{max}}x"
-    memoryNote: "Full review notes: written by the daily unified review; the trader sees them on every wake-up"
-    kindNote: "TRADE=candle-close wake-up ALERT=volatility-alert wake-up MANUAL=owner's manual wake-up EVENT=position-event wake-up (stop / liquidation / limit fill) WATCH=one of its own watch conditions hit DRAWDOWN=equity-drawdown-alert wake-up (equity fell from its high by the percentage the owner set) REVIEW=unified review (one a day; reasoning is the full review text) PRESET=an action the platform carried out for it when one of its standing orders fired (stop moved / position closed / order cancelled; no model run, reasoning is the condition and the outcome)"
-    planNote: "invalidationCondition is the invalidation clause set when the position was opened - only when it triggers may the position be closed proactively; marketState is its judgement of the market at entry (TRENDING moving one way / RANGING going back and forth / UNSURE cannot tell), marketView the view of the market it wrote, targetBasis why it wrote the targets could be reached - older plans have none of the three; targets are the take-profit rungs set at entry (price, and percent of the position that rung closes), an empty array means no take-profit was set; revisions is the audit trail of stop-loss/take-profit moves and standing orders carried out"
+    memoryNote: "Full experience reminders, written in the daily memory update; each round the trader first judges what kind of market each symbol is in and only sees the market experience for that kind, while its own mistakes it sees every round"
+    kindNote: "TRADE=candle-close wake-up ALERT=volatility-alert wake-up MANUAL=owner's manual wake-up EVENT=position-event wake-up (stop / liquidation / limit fill) WATCH=one of its own watch conditions hit DRAWDOWN=equity-drawdown-alert wake-up (equity fell from its high since the last drawdown alert by the percentage the owner set) REVIEW=memory update (one a day; reasoning is which experience reminders it changed and the full text after it) PRESET=an action the platform carried out for it when one of its standing orders fired (stop moved / position closed / order cancelled; no model run, reasoning is the condition and the outcome)"
+    planNote: "invalidationCondition is the invalidation clause set when the position was opened; marketState is its judgement of the market at entry (TRENDING moving one way / RANGING going back and forth / UNSURE cannot tell), marketView the view of the market it wrote, targetBasis what it wrote the targets are based on - older plans have none of the three; targets are the take-profit rungs set at entry (price, and percent of the position that rung closes), an empty array means no take-profit was set; revisions is the audit trail of stop-loss/take-profit moves and standing orders carried out"
     tradeNote: "closeManner is how the position ended: stopLoss=stopped out takeProfit=hit the target manual=it closed it itself (with a tool, or by one of its standing orders; see closedByPreset) liquidated=force-liquidated UNKNOWN=could not tell; marketState / marketView / targetBasis are the market judgement, market view and target basis it wrote at entry, absent on older trades; count/wins/totalClosedPnl cover only the trades returned here"
     unknownKind: "kind must be one of TRADE / ALERT / MANUAL / EVENT / WATCH / DRAWDOWN / REVIEW, got {{kind}}; omit kind for all of them"
     noTrader: "This user has not created an AI Trader yet; one can be created on the \"My Trader\" page"
-    listNote: "pnlPct is the return of the current round (%, against the round's starting balance); intervalCode is the heartbeat - how often it wakes"
+    listNote: "pnlPct is the return of the current game (%, against the game's starting balance); intervalCode is the heartbeat - how often it wakes"
     unknownName: "The user has no trader named \"{{name}}\" (names match case-insensitively); their traders are listed in traders"
     notPicked: "The user did not pick a trader on the picker card; this turn has ended"
     onlyThis: "Only the trader \"{{name}}\" can be looked up here"
@@ -255,7 +255,7 @@ chat:
   # ---- The three tools that act on the trader: they only open a form, the trigger stays on the user's finger ----
   form:
     wake: wake-up
-    review: retrospective
+    review: update-memory-now
     note: note
     opened: "The {{label}} form is now open in the conversation; nothing runs until the user fills it in and presses the button"
     failed: "The {{label}} form could not be opened (there is no channel to push it on this turn). Ask the user to open it themselves via the trader icon at the top of the chat panel"

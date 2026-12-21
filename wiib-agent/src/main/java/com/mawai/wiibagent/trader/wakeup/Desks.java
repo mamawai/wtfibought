@@ -99,7 +99,7 @@ public class Desks {
     }
 
     /** 例行到点：旧实例持有 → 转；占着 → 不发；有整盘轮在跑 → 插进去；没有就登记一轮整盘的（口关着不登记） */
-    Placement routine(long traderId, WakeScope book, long boundary, long now) {
+    Placement routine(long traderId, WakeScope book, long boundary) {
         Desk d = desk(traderId);
         synchronized (d) {
             if (d.heldByOld) {
@@ -113,7 +113,7 @@ public class Desks {
                 running.offerRoutine(boundary);
                 return Placement.of(Place.TAKEN);
             }
-            return register(d, book, now);
+            return register(d, book);
         }
     }
 
@@ -121,7 +121,7 @@ public class Desks {
      * 一条触发：旧实例持有 → 转；占着 → 停着；有能接的轮（这个币的单币轮，没有就整盘轮）→ 插进去；
      * told 说别的轮已经告诉过模型 → 跳过；都不是就登记一轮（口关着不登记）
      */
-    Placement trigger(long traderId, WakeScope scope, WakeTrigger trigger, Predicate<WakeTrigger> told, long now) {
+    Placement trigger(long traderId, WakeScope scope, WakeTrigger trigger, Predicate<WakeTrigger> told) {
         Desk d = desk(traderId);
         synchronized (d) {
             if (d.heldByOld) {
@@ -139,18 +139,18 @@ public class Desks {
             if (told.test(trigger)) {
                 return Placement.of(Place.SKIPPED);
             }
-            return register(d, scope, now);
+            return register(d, scope);
         }
     }
 
     /** 手动唤醒：被持有、被占着、已有整盘轮在跑、口关着都挡；不挡就登记一轮整盘的 */
-    Placement manual(long traderId, WakeScope book, long now) {
+    Placement manual(long traderId, WakeScope book) {
         Desk d = desk(traderId);
         synchronized (d) {
             if (manualBlocked(d)) {
                 return Placement.of(Place.BUSY);
             }
-            return register(d, book, now);
+            return register(d, book);
         }
     }
 
@@ -167,12 +167,12 @@ public class Desks {
     }
 
     /** 登记一轮。调用方已经锁着 desk */
-    private Placement register(Desk d, WakeScope scope, long now) {
+    private Placement register(Desk d, WakeScope scope) {
         if (!open) {
             return Placement.of(Place.CLOSED);
         }
         String key = scope.single() ? scope.symbol() : BOOK;
-        WakeRound round = new WakeRound(scope, () -> singleSymbols(d), now);
+        WakeRound round = new WakeRound(scope, () -> singleSymbols(d));
         d.rounds.put(key, round);
         return new Placement(Place.STARTED, round, key);
     }
@@ -210,15 +210,6 @@ public class Desks {
             }
         }
         return n;
-    }
-
-    /** atMs 那一刻就在跑、到现在还没跑完、看得到这个币的轮（整盘轮或这个币的单币轮）；旧实例持有的当作有 */
-    boolean runningAt(long traderId, String symbol, long atMs) {
-        Desk d = desk(traderId);
-        synchronized (d) {
-            return d.heldByOld || d.rounds.entrySet().stream()
-                    .anyMatch(e -> (BOOK.equals(e.getKey()) || e.getKey().equals(symbol)) && e.getValue().startedAt() <= atMs);
-        }
     }
 
     /** 占住（重置、删除）：有轮在跑或被旧实例持有就占不上 */

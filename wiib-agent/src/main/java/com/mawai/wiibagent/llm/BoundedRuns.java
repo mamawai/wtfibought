@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * 限时跑一段活：唤醒、复盘、单笔复盘共用。起虚拟线程跑，等到截止时刻；
+ * 限时跑一段活：唤醒、整理记忆共用。起虚拟线程跑，等到截止时刻；
  * 到点或被叫停，先发停止信号、再打断线程，最多再等 stopWait 让它停下来。
  * 它本身是一份手上的活：提前收尾（{@link #cut}）就是让在跑的每一段现在就停
  */

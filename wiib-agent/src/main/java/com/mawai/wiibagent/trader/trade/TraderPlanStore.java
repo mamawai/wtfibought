@@ -45,7 +45,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 就是它的仓位。一行计划对应一个仓位生命期：仓位了结这行就归档，同键还有新仓或挂单的续立一行接着跟，
  * 一个间隙里连开连平了几笔就各补一行归档。
  * <p>
- * 归档不删：论点配结局是复盘/竞技场/战绩的原料（{@link TradePairing#pairAll} 按 positionId 精确配）。
+ * 归档不删：论点配结局是整理记忆/竞技场/战绩的原料（{@link TradePairing#pairAll} 按 positionId 精确配）。
  * 计划写入与预案线程共用行锁。
  */
 @Slf4j
@@ -99,7 +99,7 @@ public class TraderPlanStore {
 
     // ==================== 写路径：唤醒中模型下单 ====================
 
-    /** 该键的存活计划，无则 null。回注/详情/工具校验都只看 LIVE，归档行只喂复盘 */
+    /** 该键的存活计划，无则 null。回注/详情/工具校验都只看 LIVE，归档行只喂整理记忆 */
     public AiTraderPlan liveFor(long traderId, int roundNo, String symbol, String side) {
         return mapper.selectOne(new LambdaQueryWrapper<AiTraderPlan>()
                 .eq(AiTraderPlan::getTraderId, traderId)
@@ -592,7 +592,7 @@ public class TraderPlanStore {
         row.setTakeProfitsJson(from.getTakeProfitsJson());
         row.setRevisionsJson(from.getRevisionsJson());
         row.setEntryCtxJson(from.getEntryCtxJson());
-        // 逐档记录不跟着抄：续立行只带还挂着的档（carryOver 里放），补归档行留空走单档重放
+        // 逐档记录不跟着抄：续立行只带还挂着的档（carryOver 里放），补归档行留空
         row.setOrderGroup(from.getOrderGroup());
         row.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(wakeTime), ZoneId.systemDefault()));
         appendRevision(row, wakeTime, prompts.get(lang, "trader.revise.carry"),
@@ -642,7 +642,7 @@ public class TraderPlanStore {
     }
 
     /**
-     * 把计划各档盖上 sim 订单的最新状态，给页面和手动单笔复盘看。只改传进来的这几份，不写库：新成交和撤单留给唤醒开头的对账去报。
+     * 把计划各档盖上 sim 订单的最新状态，给页面看。只改传进来的这几份，不写库：新成交和撤单留给唤醒开头的对账去报。
      * 标着挂着的档，订单号不在 pendingIds 里了才去查它的订单组；撤掉的档没写原因的，按 lang 照对账的写法补上
      */
     public void overlayEntries(List<AiTraderPlan> plans, Set<Long> pendingIds, long simUserId, AgentLang lang) {
@@ -692,22 +692,9 @@ public class TraderPlanStore {
         return mapper.selectById(planId);
     }
 
-    /** 主人标了不算数的单子对应的仓位（不分局）：经验账本算账时排除 */
-    public Set<Long> stalePositionIds(long traderId) {
-        Set<Long> ids = new HashSet<>();
-        for (AiTraderPlan p : mapper.selectList(new LambdaQueryWrapper<AiTraderPlan>()
-                .select(AiTraderPlan::getPositionId)
-                .eq(AiTraderPlan::getTraderId, traderId)
-                .eq(AiTraderPlan::getStale, true)
-                .isNotNull(AiTraderPlan::getPositionId))) {
-            ids.add(p.getPositionId());
-        }
-        return ids;
-    }
-
     // ==================== 治理 ====================
 
-    /** 这几笔单子进了这篇统一复盘：只写 review_id 一列 */
+    /** 这几笔单子进了这次整理记忆：只写 review_id 一列 */
     public void markReviewed(Collection<Long> planIds, long reviewId) {
         if (planIds.isEmpty()) {
             return;

@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * 让 agy 带着我们给的工具跑完一轮（唤醒、单笔复盘共用）：登记这一轮、起进程、分段递话、限时、收尾。
+ * 让 agy 带着我们给的工具跑完一轮（唤醒、整理记忆共用）：登记这一轮、起进程、分段递话、限时、收尾。
  * 对应 ReactLoop 那条路上会话做的事，只是循环在 agy 里：这里把它那头报过来的过程记到现场，
  * 把预算和插话的规矩接到它每次调模型前的钩子上。
  * <p>
@@ -158,26 +158,6 @@ public class AgyRunner {
      */
     public Round open(Job job, Trace trace, Supplier<List<String>> inbox) {
         return new Round(job, trace, inbox);
-    }
-
-    /**
-     * 不带工具问一次（统一复盘）：系统提示词加一段话进去，一段正文出来。不接 MCP、不挂钩子，自带的工具一个都不给。
-     * 到点抛 TimeoutException，服务关停抛 {@link BoundedRuns.CutException}，agy 没跑成抛包着 {@link AgyFailure} 的异常；叫停之后不等线程停下。
-     *
-     * @param usage 用量记到它上面，成败都记：调用方自己建、自己读
-     * @param label 这一次是谁（如 review traderId=7），当线程名
-     */
-    public String ask(long userId, String workspace, String model, String systemPrompt, String question, Meter usage,
-                      String label, long deadline) throws Exception {
-        AgyLaunch launch = new AgyLaunch(userId, root.resolve(workspace), model, systemPrompt, List.of(), null);
-        AgySession.Listener listener = new AgySession.Listener() {
-            @Override
-            public void modelCallDone(AgySession.Usage done) {
-                usage.add(done);
-            }
-        };
-        return bounded.run(label, stop -> session.run(launch, question, reply -> Optional.empty(), listener, stop),
-                deadline, Duration.ZERO).getLast();
     }
 
     /**

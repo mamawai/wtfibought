@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.wakeup.TraderWakeupRunner;
@@ -16,7 +15,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
- * trader 系统提示词组装：平台模板 + 经验账本 + 用户自定义段 + 固定收尾格式 + 输出语言。
+ * trader 系统提示词组装：平台模板 + 用户自定义段 + 固定收尾格式 + 输出语言。
  * 每次唤醒现读现拼——用户改完 customPrompt，下一根 K 线自然生效，热更新零机制。
  * <p>
  * 文本全在 {@link PromptCatalog} 的 {@code trader.*}，按用户的 {@link AgentLang} 取；骨架
@@ -26,9 +25,9 @@ import java.util.Map;
  * 分层：
  * ① 平台模板只讲事实——环境、开场白里有什么、工具、规格、护栏会拒什么、计划系统、成本、收尾格式；
  *   打法一个字不放；主人的交易指令写目标、边界、偏好，没写到的模型自己定；
- * ② 状态在开场白（user 消息）——账户、上一轮结论、事件、战绩都在那边，system 只放环境、规则与格式；
+ * ② 状态在开场白（user 消息）——账户、上一轮结论、事件、近 24 小时的开平仓、经验提醒都在那边，system 只放环境、规则与格式；
  * ③ 固定收尾格式——结论块既是公开展示单元，也是下一轮回注的材料；
- * ④ 主人的交易指令排在模板和经验账本之后，后面只剩收尾格式和输出语言；明示优先级：目标、边界、偏好听主人的，规格/护栏/收尾格式不可覆盖；
+ * ④ 主人的交易指令排在模板之后，后面只剩收尾格式和输出语言；明示优先级：目标、边界、偏好听主人的，规格/护栏/收尾格式不可覆盖；
  * ⑤ 主人留言不进系统提示词，进唤醒开场白末尾（{@link #ownerNoteBlock}）：进了 user 消息它才是"本轮要回答的问题之一"。
  *   举证责任倒置——执行不需要理由，否决只认两种：撞系统硬规则、引用具体数字的独立判断。按剩余轮次逐轮注入、减到 0 清空。
  * <p>
@@ -42,29 +41,17 @@ public class TraderPromptAssembler {
     /** 只为留言而来：注入的同一处就得把轮次减掉，见 {@link #consumeOwnerNote} */
     private final AiTraderMapper traderMapper;
     private final PromptCatalog prompts;
-    /** 只为认 memory 是不是账本渲染文本：是才加用法说明 */
-    private final ExperienceLedger ledger;
 
     public String assemble(AiTrader trader, AgentLang lang) {
         StringBuilder sb = new StringBuilder();
         WakeWindow window = WakeWindow.of(trader);
-        // 平台模板只讲事实，永远注入；经验账本是数据不是指令，也永远注入
+        // 平台模板只讲事实，永远注入
         sb.append(platformTemplate(lang, trader.getIntervalCode(), trader.getSymbols(),
                 TraderRiskConfig.of(trader), window == null ? null : window.text()));
         // 由 agy 跑的：工具在它那里的名字带前缀，联网搜索是它自带的那个，紧跟模板交代一句
         if (trader.getAgyModel() != null) {
             sb.append("\n\n").append(prompts.get(lang, "agy.toolNote")).append('\n')
                     .append(prompts.get(lang, "agy.searchNote")).append('\n');
-        }
-
-        if (trader.getMemory() != null && !trader.getMemory().isBlank()) {
-            sb.append('\n').append(prompts.get(lang, "trader.label.memory")).append('\n');
-            // 账本的用法说明按主人的观望理由开关二选一；memory 不是账本渲染文本就不加
-            if (ledger.isRendered(trader.getMemory())) {
-                sb.append(prompts.get(lang, Boolean.TRUE.equals(trader.getLearnedRestrictionHold())
-                        ? "trader.label.ledgerHoldAllowed" : "trader.label.ledgerHoldDenied")).append('\n');
-            }
-            sb.append(trader.getMemory()).append('\n');
         }
 
         // 主人的交易指令段无条件出：模板正文和开场白都指向它。有字就原样注入不过词表，
@@ -91,7 +78,7 @@ public class TraderPromptAssembler {
     }
 
     /**
-     * 固定收尾格式块：系统强制，主人指令改不掉。复盘素材、stale 剔段、观望门控全靠 [SYMBOL] 段切分，
+     * 固定收尾格式块：系统强制，主人指令改不掉。整理记忆的素材、stale 剔段、观望门控全靠 [SYMBOL] 段切分，
      * 格式丢了下游全退化。按币增量：只写本轮有变化的币。
      * 骨架按 trader 真实币种生成：首币写全三行，其余只列段头——模型照着填，不用自己猜币码。
      * 预览接口也用它，MyTrader 页看到的与真喂的一致
@@ -190,6 +177,8 @@ public class TraderPromptAssembler {
                 Map.entry("symbols", symbols),
                 // 纪律 4 只留一行指针指向文末收尾块，标记同源
                 Map.entry("mark", prompts.get(lang, "trader.mark.conclusion")),
+                // 第一段末尾看法块的标记，和代码读它用的同一条
+                Map.entry("viewsMark", prompts.get(lang, "trader.mark.views")),
                 // 单轮模型调用上限：模型知道预算才会主动并行取数
                 Map.entry("maxCalls", TraderWakeupRunner.MAX_MODEL_CALLS),
                 Map.entry("leverageMin", risk.leverageMin()),

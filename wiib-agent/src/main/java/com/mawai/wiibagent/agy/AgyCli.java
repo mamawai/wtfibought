@@ -51,14 +51,10 @@ public class AgyCli {
     /** 起一个 agy 进程。只有这个包里调得到：外面要跑 agy 都得走 {@link AgySession} */
     AgyProcess start(AgyLaunch launch) throws IOException {
         AgyWorkspace.write(launch, baseUrl);
-        List<String> arguments = new ArrayList<>(List.of("--agent", AgyWorkspace.AGENT, "--model", launch.model(),
+        List<String> arguments = List.of("--agent", AgyWorkspace.AGENT, "--model", launch.model(),
                 "--input-format", "stream-json", "--output-format", "stream-json",
                 // 提示词里的文字不会被当成斜杠命令
-                "--disable-slash-commands"));
-        if (launch.run() != null) {
-            arguments.add("--settings");
-            arguments.add(ALLOW_MCP);
-        }
+                "--disable-slash-commands", "--settings", ALLOW_MCP);
         Path stderr = launch.workspace().resolve(STDERR_FILE);
         Process process = agy(arguments)
                 .directory(launch.workspace().toFile())

@@ -30,7 +30,7 @@ import java.util.Optional;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 带只读工具的复盘会话，单笔复盘和每日反思共用：给系统提示词、分好块的开场素材、工具和模型调用次数上限，限时跑到它交出正文。
+ * 整理记忆的会话，带只读工具：给系统提示词、分好块的开场素材、工具和模型调用次数上限，限时跑到它交出正文。
  * 主人的 trader 配了 agy 的交给 agy 跑（工具经 MCP 给它），别的走自家的 ReAct 循环。
  * 工具调用和用量落在 finally：超时作废的那次，调过的工具和烧掉的 token 也是真的。过程记进轨迹，不上现场流
  */
@@ -124,8 +124,8 @@ class ReviewSession {
                     + prompts.get(lang, "agy.moreToCome", Map.of("no", i + 1, "total", messages.size())));
         }
         Iterator<String> rest = messages.subList(1, messages.size()).iterator();
-        // 两种复盘共用一个工作目录：它们共用一个复盘位，不会同时跑。
-        // 前面每条它各答一次，这几次不占复盘本身的调用次数
+        // 每个交易员一个工作目录：同一个交易员一次只跑一篇（整理记忆位）。
+        // 前面每条它各答一次，这几次不占整理记忆本身的调用次数
         AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), "t" + trader.getId() + "/review",
                 trader.getAgyModel(), systemPrompt, false, tools,
                 new ModelCallLimiter(maxCalls + messages.size() - 1, prompts.get(lang, "llm.callLimit.notExecuted"),

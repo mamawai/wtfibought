@@ -12,29 +12,33 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 阶段 2（决策总分结构）的真跑验收：新收尾格式（总评 + 按币分段）交给真模型一轮，
- * 看它服从不服从——格式失守率是进阶段 3 的关口。两门语言各跑一次。
+ * 两段格式的真跑验收：第一段末尾的看法块、交易决策段末尾的结论块（总评 + 按币分段）交给真模型，
+ * 看它服从不服从。两门语言各跑一次。
  * <p>
- * 不跑完整唤醒回路（那需要 sim 子账户与真 trader 行）：用真实的系统提示词组装 + 真实开场白 +
- * 手造账户状态，单次调用无工具。验收对象只有一个：模型收到新模板后，结论块是否按
- * [SYMBOL] 分段。开场白里没有上一轮结论（首轮），所以每个可交易币都该有一段；
+ * 不跑完整唤醒回路（那需要 sim 子账户与真 trader 行）：用真实的系统提示词组装 + 真实的两段开场白 +
+ * 手造账户状态，每段一次调用无工具。验收对象两个：第一段的看法块每个可交易币读得出一行看法；
+ * 结论块按 [SYMBOL] 分段。开场白里没有上一轮结论（首轮），所以每个可交易币都该有一段；
  * 之后的轮次只写有变化的币，那要看线上的时间线。
  * <p>
- * 会烧真 token（2 次调用），默认跳过。跑法（项目根）：
+ * 会烧真 token（4 次调用），默认跳过。跑法（项目根）：
  * <pre>
  * WIIB_REAL_RUN=1 mvn test -pl wiib-agent -am -DskipTests=false \
  *   -Dtest=TraderConclusionFormatRealRunTest -Dsurefire.failIfNoSpecifiedTests=false
@@ -64,29 +68,39 @@ class TraderConclusionFormatRealRunTest {
     private PromptCatalog prompts;
 
     @Test
-    void 新收尾格式两门语言真模型各服从一轮() {
+    void 两段格式两门语言真模型各服从一轮() {
         AiTrader trader = trader();
         long boundary = System.currentTimeMillis() / 3_600_000L * 3_600_000L;
+        DecisionText decisionText = new DecisionText(prompts);
         for (AgentLang lang : AgentLang.values()) {
             String system = promptAssembler.assemble(trader, lang);
             // 账户走开场白的观察包（system 里没有账户 JSON），这里手拼账户段一样的形状
-            String observation = "\n" + prompts.get(lang, "trader.wake.accountHeader") + "\n"
-                    + accountState(lang, boundary) + "\n";
-            String snapshot = prompts.get(lang, "trader.wake.snapshotRow", Map.of(
-                    "symbol", "BTCUSDT", "tag", "", "price", "100000", "changes", "+0.20% / -0.50% / +1.10%", "funding", "0.0001")) + "\n"
-                    + prompts.get(lang, "trader.wake.snapshotRow", Map.of(
-                    "symbol", "ETHUSDT", "tag", "", "price", "3000", "changes", "+0.10% / -0.80% / +0.60%", "funding", "0.0001")) + "\n";
-            // 无工具的单次调用：真实提示词会让模型先调工具求证，这里明说工具不可用、直接收束——
-            // 验收对象只是收尾格式的服从，不是 ReAct 回路本身
-            String instruction = flows.routineInstruction(trader, List.of(), boundary, null, observation, "", "", snapshot, "", null, lang)
-                    + (lang == AgentLang.ZH
-                    ? "\n（本轮行情工具不可用：直接基于上文注入的账户状态与行情快照收束决策，照常按固定格式收尾。）"
-                    : "\n(Market tools are unavailable this round - converge on your decision from the injected account state and snapshot above, and close with the fixed format as usual.)");
-
-            String output = modelFactory.modelFor(trader)
-                    .call(new Prompt(List.of(new SystemMessage(system), new UserMessage(instruction))))
+            String account = accountState(lang, boundary);
+            String observation = "\n" + prompts.get(lang, "trader.wake.accountHeader") + "\n" + account + "\n";
+            Map<String, JsonNode> quotes = Map.of(
+                    "BTCUSDT", MAPPER.readTree("{\"markPrice\":\"100000\",\"lastFundingRate\":\"0.0001\"}"),
+                    "ETHUSDT", MAPPER.readTree("{\"markPrice\":\"3000\",\"lastFundingRate\":\"0.0001\"}"));
+            WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(trader, WakeScope.book(trader), lang, boundary, List.of(),
+                    List.of(), new WakeObservation.Pack(observation, Map.of()), null, "", quotes, "", ""), false);
+            // 无工具的调用：真实提示词会让模型先调工具求证，这里明说工具不可用、直接收束——
+            // 验收对象只是格式的服从，不是 ReAct 回路本身
+            String noTools = lang == AgentLang.ZH
+                    ? "\n（本轮工具不可用：直接基于上文给的事实收束，照常按要求的格式写。）"
+                    : "\n(Tools are unavailable this round - converge from the facts given above and write in the required format as usual.)";
+            String partOne = flow.opening() + noTools;
+            ChatModel model = modelFactory.modelFor(trader);
+            String views = model.call(new Prompt(List.of(new SystemMessage(system), new UserMessage(partOne))))
                     .getResult().getOutput().getText();
-            log.info("[FormatRealRun] {} 输出：\n{}", lang.code(), output);
+            log.info("[FormatRealRun] {} 第一段：\n{}", lang.code(), views);
+            assertThat(decisionText.roundViews(views, lang)).as("%s 看法块每个可交易币一行看法", lang.code())
+                    .containsOnlyKeys(SYMBOLS);
+
+            flow.replied(new AssistantMessage(views));
+            String partTwo = flow.next(false, () -> account).orElseThrow().getText() + noTools;
+            String output = model.call(new Prompt(List.of(new SystemMessage(system), new UserMessage(partOne),
+                            new AssistantMessage(views), new UserMessage(partTwo))))
+                    .getResult().getOutput().getText();
+            log.info("[FormatRealRun] {} 交易决策段：\n{}", lang.code(), output);
 
             String mark = prompts.get(lang, "trader.mark.conclusion");
             assertThat(output).as("%s 结论块标记", lang.code()).contains(mark);
@@ -103,8 +117,10 @@ class TraderConclusionFormatRealRunTest {
         AiTrader t = new AiTrader();
         t.setId(999_999L);
         t.setUserId(ADMIN_USER_ID);
+        t.setRoundNo(1);
         t.setSymbols(String.join(",", SYMBOLS));
         t.setIntervalCode("1h");
+        t.setReviewEnabled(true);
         return t;
     }
 

@@ -1,0 +1,53 @@
+# reminder domain catalog (English): the text the experience reminders (TraderReminders) render.
+# The two blocks the trader sees each round (forWake), the full text written to ai_trader.memory for the public page and the chat
+# (renderAll), and the changes listed in the memory update's public REVIEW text (apply).
+reminder:
+
+  # What the trader sees each round (forWake): first what came from trades actually taken, then what came from shadow orders
+  wake:
+    takenHeader: "[EXPERIENCE REMINDERS] These are memories gathered from trades you actually took. They are only a reference: read the market first and judge for yourself what kind of market it is, then see which of these apply."
+    untakenHeader: "[TRADES NOT TAKEN] Gathered from trades you wanted to take but did not (shadow orders). They were never actually traded: the results were worked out by the simulator and are only your own guesses, so they carry less weight than the experience above from trades you actually took. Here too, read the market and judge what kind it is first, then see which apply."
+    # Market experience grouped by market type: symbols are the ones code put in that kind of market from the 4h direction and market type in this round's views block
+    regimeIntro: "From the 4h direction and market type you wrote in this round's views block, code files {{symbols}} under a {{regime}}; the entries below only apply in a {{regime}}. If the view changes, they no longer apply."
+
+  # The full text written to ai_trader.memory (renderAll): every market type listed, for the public page and the chat
+  all:
+    takenHeader: "[EXPERIENCE REMINDERS] Memories gathered from trades actually taken. Each round the trader first judges what kind of market each symbol is in and only sees the market experience for that kind; its own mistakes it sees every round."
+    untakenHeader: "[TRADES NOT TAKEN] Gathered from shadow orders: never actually traded, results worked out by the simulator, so they carry less weight than trades actually taken; the trader likewise only sees the part for the market it judged."
+    regimeTitle: "In a {{regime}}:"
+
+  marketTitle: Market experience
+  mistakeTitle: Own mistakes
+  regime:
+    down: falling market
+    up: rising market
+    range: ranging market
+  entry: "- {{text}}"
+  # A mistake takes three lines: name and reminder; which days it showed up and which days were fine (kept by code); the latest case.
+  # The last two are written as sub-items so each keeps its own line when the public page draws the text as Markdown
+  mistake: "- {{title}}: {{text}}"
+  spans: "  - {{spans}}."
+  latestCase: "  - Latest: {{case}}"
+  span:
+    seen: "showed up {{from}} to {{to}}"
+    seenDay: "showed up {{day}}"
+    clear: "fine {{from}} to {{to}}"
+    clearDay: "fine {{day}}"
+  spanSep: "; "
+  symbolSep: ", "
+
+  # The first half of the memory update's public REVIEW text: what this update changed, one per line; the second half is the full text after it
+  change:
+    header: "[CHANGES THIS PERIOD]"
+    none: Nothing changed this period.
+    addMarket: "- Added market experience ({{regime}}): {{text}}"
+    addUntaken: "- Added a trade not taken ({{regime}}): {{text}}"
+    addMistake: "- Added a mistake: {{title}}: {{text}}"
+    rewrite: "- Rewrote #{{id}} ({{regime}}): {{text}}"
+    delete: "- Deleted #{{id}}: {{text}}"
+    seen: "- #{{id}} {{title}}: still there this period"
+    clear: "- #{{id}} {{title}}: not there this period"
+    revived: "- #{{id}} {{title}}: showed up again after it had expired, reminding again"
+    expired: "- #{{id}} {{title}}: last showed up {{day}}, not seen for more than {{days}} days since, no longer reminded"
+  # The second half of the REVIEW text when there is nothing at all
+  none: There are no experience reminders right now.

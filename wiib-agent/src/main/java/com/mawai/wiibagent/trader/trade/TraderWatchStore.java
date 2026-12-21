@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 /**
  * 盯盘条件存取。为同一个币布的、盯同一个币价格的是一组，set_watch 整组替换：旧的 ARMED 标 REPLACED，新的插成 ARMED；哨兵命中标 FIRED；
  * 带预案动作的，执行结果记在 action_ok / action_result；
- * 哪轮唤醒把这次命中告诉了模型，记在 woke_at。归档不删：时间线和复盘要看它当时布了什么。
+ * 哪轮唤醒把这次命中告诉了模型，记在 woke_at。归档不删：时间线和整理记忆要看它当时布了什么。
  * 在盯的名单一变就广播 {@link WatchesChanged}，哨兵重载。同一个账户上的写动作在交易工具那头排着队做，select-then-write 无并发问题。
  */
 @Component
@@ -79,7 +79,7 @@ public class TraderWatchStore {
                 .orderByAsc(AiTraderWatch::getFiredAt));
     }
 
-    /** 复盘窗口 (fromMs, toMs] 里布下的或命中的条件，按 id 先后 */
+    /** 这次整理的窗口 (fromMs, toMs] 里布下的或命中的条件，按 id 先后 */
     public List<AiTraderWatch> inWindow(long traderId, int roundNo, long fromMs, long toMs) {
         return mapper.selectList(new LambdaQueryWrapper<AiTraderWatch>()
                 .eq(AiTraderWatch::getTraderId, traderId)

@@ -18,7 +18,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.agy.AgyCli;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
-import com.mawai.wiibagent.learning.ExperienceLedger;
+import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.learning.ReviewScheduler;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -84,17 +84,17 @@ class TraderServiceTest {
     private final TraderScheduler scheduler = mock(TraderScheduler.class);
     private final ReviewScheduler reviewScheduler = mock(ReviewScheduler.class);
     private final TraderLiveHub hub = mock(TraderLiveHub.class);
-    private final ExperienceLedger ledger = mock(ExperienceLedger.class);
+    private final TraderReminders reminders = mock(TraderReminders.class);
     /** 创建用的事务：看它收到 commit 还是 rollback */
     private final PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
 
     private final TraderService service = new TraderService(
             traderMapper, decisionMapper, modelFactory, endpointService, agyCli,
             simTradeClient, binanceProperties, planStore, watchStore, views, shadows, scheduler, reviewScheduler, hub,
-            new PromptCatalog(), langResolver, new MessageCatalog(), ledger, new TransactionTemplate(txManager));
+            new PromptCatalog(), langResolver, new MessageCatalog(), reminders, new TransactionTemplate(txManager));
 
     {
-        // 重置、删除要占 trader 的唤醒位和复盘位，默认都占得到
+        // 重置、删除要占 trader 的唤醒位和整理记忆位，默认都占得到
         when(scheduler.tryOccupy(anyLong())).thenReturn(true);
         when(reviewScheduler.tryOccupy(anyLong())).thenReturn(true);
         // 插行时库发 id
@@ -132,7 +132,7 @@ class TraderServiceTest {
                                                Boolean multi, Boolean hedge,
                                                Boolean alertEnabled, java.math.BigDecimal alertMult) {
         return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", customPrompt, null, null,
-                levMin, levMax, null, multi, hedge, alertEnabled, alertMult, null, null, null, null, null);
+                levMin, levMax, null, multi, hedge, alertEnabled, alertMult, null, null, null, null);
     }
 
     /** 币种上限 3：单轮工具预算按币摊，4 个被拦；3 个过这道校验（后面才卡在端点上） */
@@ -142,9 +142,9 @@ class TraderServiceTest {
         when(endpointService.defaultOf(1L)).thenReturn(null);
 
         String four = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT", "1h",
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
         String three = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT,ETHUSDT,SOLUSDT", "1h",
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null)).error();
 
         assertThat(four).isEqualTo(new MessageCatalog().get("trader.config.tooManySymbols", Map.of("max", 3)));
         assertThat(three).doesNotContain("最多").contains("模型端点");
@@ -163,7 +163,7 @@ class TraderServiceTest {
     /** 只填权益回落警报比例的请求 */
     private static TraderService.UpsertReq dropReq(String pct) {
         return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, null, null, null, null, null, null,
-                null, null, pct == null ? null : new java.math.BigDecimal(pct), null, null, null, null);
+                null, null, pct == null ? null : new java.math.BigDecimal(pct), null, null, null);
     }
 
     /** 权益回落警报的比例只收 1~90%，不设（null）是不启用 */
@@ -256,7 +256,7 @@ class TraderServiceTest {
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
         TraderService.CreateResult r = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
-                null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(r.error()).isNull();
         assertThat(r.id()).isEqualTo(7L);
@@ -309,7 +309,7 @@ class TraderServiceTest {
         when(traderMapper.selectList(any())).thenReturn(List.of(named(8L, "Alpha")));
 
         String err = service.create(1L, new TraderService.UpsertReq(" alpha ", "BTCUSDT", "1h", null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null)).error();
+                null, null, null, null, null, null, null, null, null, null, null)).error();
 
         assertThat(err).isEqualTo(new MessageCatalog().get("trader.config.nameTaken"));
         verify(traderMapper, never()).insert(any(AiTrader.class));
@@ -321,7 +321,7 @@ class TraderServiceTest {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
 
         String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, "21:03-08:30")).error();
+                null, null, null, null, null, null, null, null, null, null, "21:03-08:30")).error();
 
         assertThat(err).contains("0/5");
         verify(traderMapper, never()).insert(any(AiTrader.class));
@@ -333,7 +333,7 @@ class TraderServiceTest {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
 
         String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "4h", null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, "21:00-23:00")).error();
+                null, null, null, null, null, null, null, null, null, null, "21:00-23:00")).error();
 
         assertThat(err).contains("永远不会醒");
         verify(traderMapper, never()).insert(any(AiTrader.class));
@@ -349,7 +349,7 @@ class TraderServiceTest {
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
         String err = service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
-                null, null, null, null, null, null, null, null, null, null, null, " 21:00-08:30 ")).error();
+                null, null, null, null, null, null, null, null, null, null, " 21:00-08:30 ")).error();
 
         assertThat(err).isNull();
         ArgumentCaptor<AiTrader> captor = ArgumentCaptor.forClass(AiTrader.class);
@@ -369,9 +369,9 @@ class TraderServiceTest {
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
         service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
-                null, null, null, null, null, null, null, null, null, null, true, null));
+                null, null, null, null, null, null, null, null, null, true, null));
         service.create(1L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 6L, null,
-                null, null, null, null, null, null, null, null, null, null, true, null));
+                null, null, null, null, null, null, null, null, null, true, null));
 
         ArgumentCaptor<AiTrader> captor = ArgumentCaptor.forClass(AiTrader.class);
         verify(traderMapper, times(2)).insert(captor.capture());
@@ -399,7 +399,7 @@ class TraderServiceTest {
     /** 只填 agy 模型名和联网开关的请求 */
     private static TraderService.UpsertReq agyReq(String agyModel, Boolean webSearch) {
         return new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, null, agyModel,
-                null, null, null, null, null, null, null, null, null, null, webSearch, null);
+                null, null, null, null, null, null, null, null, null, webSearch, null);
     }
 
     /** agy 列出来的模型，显示名这里用不到 */
@@ -431,7 +431,7 @@ class TraderServiceTest {
         String taken = new MessageCatalog().get("trader.agy.taken", Map.of("name", "beta"));
 
         String created = service.create(1L, new TraderService.UpsertReq("新的", "BTCUSDT", "1h", null, null, "gemini-4-neon-high",
-                null, null, null, null, null, null, null, null, null, null, null, null)).error();
+                null, null, null, null, null, null, null, null, null, null, null)).error();
         String switched = service.updateConfig(1L, 7L, agyReq("gemini-4-neon-high", null));
 
         assertThat(created).isEqualTo(taken);
@@ -510,7 +510,7 @@ class TraderServiceTest {
         when(modelFactory.testConnection(endpoint)).thenReturn(null);
 
         String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 5L, null,
-                null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(err).isNull();
         verify(modelFactory).testConnection(endpoint);
@@ -522,7 +522,7 @@ class TraderServiceTest {
     }
 
     /**
-     * 重置开新局：本局存活计划归档（不删——论点/失效条件/修订史是公开凭证与复盘原料）。
+     * 重置开新局：本局存活计划归档（不删——论点/失效条件/修订史是公开凭证与整理记忆的原料）。
      * 顺带把未处理的请求作废：换了新账户，旧 positionId 早已不存在，留着永远处理不掉。
      */
     @Test
@@ -534,7 +534,7 @@ class TraderServiceTest {
         when(traderMapper.selectById(7L)).thenReturn(t);
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        assertThat(service.reset(1L, 7L, true)).isNull();
+        assertThat(service.reset(1L, 7L)).isNull();
 
         verify(planStore).archiveRound(eq(7L), eq(3), org.mockito.ArgumentMatchers.anyLong());
         verify(watchStore).archiveRound(7L, 3);
@@ -544,7 +544,7 @@ class TraderServiceTest {
         verify(simTradeClient, never()).deleteAccount(any());
     }
 
-    /** 有唤醒或复盘在跑：不重置，什么都不动 */
+    /** 有唤醒或整理记忆在跑：不重置，什么都不动 */
     @Test
     void resetRefusedWhileBusy() {
         AiTrader t = new AiTrader();
@@ -554,14 +554,14 @@ class TraderServiceTest {
         when(traderMapper.selectById(7L)).thenReturn(t);
         when(scheduler.tryOccupy(7L)).thenReturn(false);
 
-        assertThat(service.reset(1L, 7L, true)).contains("等这一轮跑完再重置");
+        assertThat(service.reset(1L, 7L)).contains("等这一轮跑完再重置");
 
         verify(simTradeClient, never()).ensureAccount(any(), any());
         verify(planStore, never()).archiveRound(anyLong(), anyInt(), anyLong());
         verify(scheduler, never()).release(anyLong());
     }
 
-    /** 唤醒位拿到了、复盘位被占着（单笔复盘或统一复盘在跑）：照样不重置，拿到的唤醒位放回去 */
+    /** 唤醒位拿到了、整理记忆位被占着（整理记忆在跑）：照样不重置，拿到的唤醒位放回去 */
     @Test
     void resetRefusedWhileReviewingAndGivesTheWakeSlotBack() {
         AiTrader t = new AiTrader();
@@ -571,7 +571,7 @@ class TraderServiceTest {
         when(traderMapper.selectById(7L)).thenReturn(t);
         when(reviewScheduler.tryOccupy(7L)).thenReturn(false);
 
-        assertThat(service.reset(1L, 7L, true)).contains("等这一轮跑完再重置");
+        assertThat(service.reset(1L, 7L)).contains("等这一轮跑完再重置");
 
         verify(simTradeClient, never()).ensureAccount(any(), any());
         verify(scheduler).release(7L);
@@ -595,7 +595,7 @@ class TraderServiceTest {
         when(simTradeClient.getAllPositions(88L)).thenReturn(List.of(position));
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        assertThat(service.reset(1L, 7L, true)).isNull();
+        assertThat(service.reset(1L, 7L)).isNull();
 
         var calls = inOrder(simTradeClient, scheduler);
         calls.verify(simTradeClient).cancelOrder(88L, 600L);
@@ -622,7 +622,7 @@ class TraderServiceTest {
         when(simTradeClient.getAllPositions(88L)).thenReturn(List.of(position));
         when(simTradeClient.closePosition(eq(88L), any())).thenThrow(new IllegalStateException("仓位在强平中"));
 
-        assertThat(service.reset(1L, 7L, true)).contains("这次没有重置").contains("仓位在强平中");
+        assertThat(service.reset(1L, 7L)).contains("这次没有重置").contains("仓位在强平中");
 
         verify(simTradeClient, never()).ensureAccount(any(), any());
         verify(traderMapper, never()).update(any(), any());
@@ -639,12 +639,13 @@ class TraderServiceTest {
         when(traderMapper.selectById(7L)).thenReturn(t);
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        assertThat(service.reset(1L, 7L, true)).isNull();
+        assertThat(service.reset(1L, 7L)).isNull();
 
         verify(decisionMapper).delete(any());
         verify(planStore).purgeRounds(7L, 1);
         verify(watchStore).purgeRounds(7L, 1);
         verify(views).purgeRounds(7L, 1);
+        verify(reminders).purgeRounds(7L, 1);
         verify(simTradeClient).deleteAccount("ai_trader_t7_r1");
     }
 
@@ -660,7 +661,7 @@ class TraderServiceTest {
         org.mockito.Mockito.doThrow(new IllegalStateException("sim down"))
                 .when(simTradeClient).deleteAccount(any());
 
-        assertThat(service.reset(1L, 7L, true)).isNull();
+        assertThat(service.reset(1L, 7L)).isNull();
 
         verify(planStore).purgeRounds(7L, 1);   // quant 三表照删
     }
@@ -689,6 +690,7 @@ class TraderServiceTest {
         verify(decisionMapper).delete(any());
         verify(planStore).purgeAll(7L);
         verify(views).purgeAll(7L);
+        verify(reminders).purgeAll(7L);
         verify(traderMapper).deleteById(7L);
         // 每局一个子账户，按 traderId 命名，R1~R3 一个不落
         verify(simTradeClient).deleteAccount("ai_trader_t7_r1");
@@ -720,7 +722,7 @@ class TraderServiceTest {
         deletable();
         when(scheduler.tryOccupy(7L)).thenReturn(false);
 
-        assertThat(service.delete(1L, 7L, "alpha")).contains("正在唤醒或复盘中");
+        assertThat(service.delete(1L, 7L, "alpha")).contains("正在唤醒或整理记忆");
 
         verify(traderMapper, never()).deleteById(org.mockito.ArgumentMatchers.anyLong());
         verify(decisionMapper, never()).delete(any());
@@ -791,7 +793,7 @@ class TraderServiceTest {
         when(modelFactory.testConnection(next)).thenReturn(null);
 
         String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("小虎", "BTCUSDT", "1h", null, 6L, null,
-                null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(err).isNull();
         verify(modelFactory).testConnection(next);
@@ -810,7 +812,7 @@ class TraderServiceTest {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
 
         String err = service.updateConfig(1L, 7L, new TraderService.UpsertReq("ALPHA", "BTCUSDT", "1h", null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(err).isEqualTo(new MessageCatalog().get("trader.config.nameTaken"));
         verify(traderMapper, never()).update(any(), any());
@@ -835,84 +837,34 @@ class TraderServiceTest {
         assertThat(TraderService.pnlPct(new BigDecimal("9876.5"))).isEqualTo(new BigDecimal("-1.24"));
     }
 
-    /** 不带入笔记的重置：memory 只清生效版本（历届存档在 REVIEW 决策行里，不动） */
+    /** 新局不带经验提醒：memory 清空（历届全文在 REVIEW 决策行里，不动） */
     @Test
-    void resetWithoutCarryClearsNotes() {
+    void resetClearsMemory() {
         AiTrader t = new AiTrader();
         t.setId(7L);
         t.setUserId(1L);
         t.setRoundNo(3);
+        t.setMemory("【经验提醒】旧局的");
         when(traderMapper.selectById(7L)).thenReturn(t);
         when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
 
-        assertThat(service.reset(1L, 7L, false)).isNull();
+        assertThat(service.reset(1L, 7L)).isNull();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> cap = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
         verify(traderMapper).update(isNull(), cap.capture());
         // 权益回落警报的参照点按局记，新局一起清
         assertThat(cap.getValue().getSqlSet()).contains("memory").contains("equity_peak").contains("equity_peak_at");
+        assertThat(cap.getValue().getParamNameValuePairs()).doesNotContainValue("【经验提醒】旧局的");
     }
 
-    /** 带入时本局账本条目连同名下单子复制到新局、memory 按新局条目重渲染（账本空着就不碰 memory，旧自由文本留给首次复盘迁移） */
+    /** stale 标记：本人的 CLOSED 计划可标可取消（教材层忽略，钱账与公开记录不动） */
     @Test
-    void resetWithCarryCopiesLedgerAndRerendersMemory() {
-        AiTrader t = new AiTrader();
-        t.setId(7L);
-        t.setUserId(1L);
-        t.setRoundNo(3);
-        t.setLearnedRestrictionHold(true);
-        when(traderMapper.selectById(7L)).thenReturn(t);
-        when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
-        when(langResolver.of(1L)).thenReturn(AgentLang.ZH);
-        when(ledger.carryOver(7L, 3, 4)).thenReturn(2);
-        when(ledger.render(7L, 4, AgentLang.ZH)).thenReturn("【经验账本】\n#9 规律");
-
-        assertThat(service.reset(1L, 7L, true)).isNull();
-
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> cap = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
-        verify(traderMapper).update(isNull(), cap.capture());
-        assertThat(cap.getValue().getSqlSet()).contains("memory");
-        assertThat(cap.getValue().getParamNameValuePairs()).containsValue("【经验账本】\n#9 规律");
-    }
-
-    /**
-     * 默认带入（carryNotes=true）、账本一条都没带入：老格式的自由文本 memory 不进 set 列表，跨局认知积累照旧；
-     * memory 是账本渲染的（只剩上一局影子单那一行）就按新局重渲染，新局没有就清空
-     */
-    @Test
-    void resetWithCarryKeepsNotes() {
-        AiTrader t = new AiTrader();
-        t.setId(7L);
-        t.setUserId(1L);
-        t.setRoundNo(3);
-        t.setMemory("突破回踩不守住颈线就别追");
-        when(traderMapper.selectById(7L)).thenReturn(t);
-        when(simTradeClient.ensureAccount(any(), any())).thenReturn(99L);
-        when(langResolver.of(1L)).thenReturn(AgentLang.ZH);
-
-        assertThat(service.reset(1L, 7L, true)).isNull();
-        t.setMemory("【经验账本】\n没做的单子（影子单，本局累计）：做多 2 张，要是都做了合计 +1.50R；做空 0 张，合计 +0.00R\n");
-        when(ledger.isRendered(t.getMemory())).thenReturn(true);
-        assertThat(service.reset(1L, 7L, true)).isNull();
-
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> cap = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
-        verify(traderMapper, times(2)).update(isNull(), cap.capture());
-        assertThat(cap.getAllValues().getFirst().getSqlSet()).doesNotContain("memory");
-        assertThat(cap.getAllValues().getLast().getSqlSet()).contains("memory");
-        verify(ledger).render(7L, 4, AgentLang.ZH);
-    }
-
-    /** stale 标记：本人的 CLOSED 计划可标可取消（教材层忽略，钱账与公开记录不动）；经验账本的账跟着变，memory 重渲染 */
-    @Test
-    void setPlanStaleMarksClosedPlanAndRerendersMemory() {
+    void setPlanStaleMarksClosedPlan() {
         AiTrader t = new AiTrader();
         t.setId(7L);
         t.setUserId(1L);
         when(traderMapper.selectById(7L)).thenReturn(t);
-        when(langResolver.of(1L)).thenReturn(AgentLang.ZH);
         com.mawai.wiibcommon.entity.AiTraderPlan p = new com.mawai.wiibcommon.entity.AiTraderPlan();
         p.setId(9L);
         p.setTraderId(7L);
@@ -921,9 +873,7 @@ class TraderServiceTest {
 
         assertThat(service.setPlanStale(1L, 7L, 9L, true)).isNull();
 
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(planStore, ledger);
-        order.verify(planStore).setStale(9L, true);
-        order.verify(ledger).writeMemory(t, AgentLang.ZH);
+        verify(planStore).setStale(9L, true);
     }
 
     /** 别人的计划标不了：stale 是主人对自己教材的治理权 */
@@ -943,7 +893,6 @@ class TraderServiceTest {
 
         verify(planStore, never()).setStale(org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.anyBoolean());
-        verify(ledger, never()).writeMemory(any(), any());
     }
 
     /** LIVE 是在场纪律不许藏，只有 CLOSED 可标 */

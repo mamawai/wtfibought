@@ -67,19 +67,6 @@ public class NewsToolkit {
         return reply(found.matched(), found.flashes(), titles);
     }
 
-    /**
-     * 存档里 [from, to) 这段时间发布的快讯，时刻是新加坡时间 yyyy-MM-dd HH:mm；
-     * 可以再按关键字筛。新的在前，最多 30 条
-     */
-    public String newsArchive(AgentLang lang, String from, String to, String keyword) {
-        boolean hasKeyword = keyword != null && !keyword.isBlank();
-        Found found = archived(hasKeyword ? keyword.strip() : null,
-                SGT.parse(from), SGT.parse(to), ARCHIVE_LIMIT, lang);
-        log.info("[NewsTool] news_archive 被调用（{}，{} → {} keyword={}），共 {} 条，给了 {} 条",
-                lang.code(), from, to, keyword, found.matched(), found.flashes().size());
-        return reply(found.matched(), found.flashes(), false);
-    }
-
     /** 存档里查到的：这段时间一共几条，和这次取出来的那几条（新的在前） */
     private record Found(int matched, List<LocalizedFlash> flashes) {
     }
@@ -124,37 +111,13 @@ public class NewsToolkit {
         // 描述在词表 tool.news_search（见 LocalizedToolCallbacks）
         @Tool(name = "news_search")
         public String newsSearch(
-                @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH, 解锁, hack)")
+                @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH)")
                 String keyword,
                 @ToolParam(required = false, description = "Look back this many hours in the archive (1-168; 24 when only a keyword is given)")
                 Integer hours,
                 @ToolParam(required = false, description = "true = titles and times only, without bodies; an archive search then returns up to 100 flashes instead of 30")
                 Boolean titlesOnly) {
             return toolkit.newsSearch(lang, keyword, hours, titlesOnly);
-        }
-    }
-
-    /** 带起止时刻的存档视图，给单笔复盘查某段历史时间的快讯 */
-    public NewsArchiveTool archiveFor(AgentLang lang) {
-        return new NewsArchiveTool(this, lang);
-    }
-
-    @RequiredArgsConstructor
-    public static class NewsArchiveTool {
-
-        private final NewsToolkit toolkit;
-        private final AgentLang lang;
-
-        // 描述在词表 tool.news_archive（见 LocalizedToolCallbacks）
-        @Tool(name = "news_archive")
-        public String newsArchive(
-                @ToolParam(description = "Range start, \"yyyy-MM-dd HH:mm\" in UTC+8 (Singapore time), inclusive")
-                String from,
-                @ToolParam(description = "Range end, same format, exclusive")
-                String to,
-                @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH, 解锁, hack)")
-                String keyword) {
-            return toolkit.newsArchive(lang, from, to, keyword);
         }
     }
 }

@@ -53,7 +53,7 @@ public class HandoffPeerController {
         scheduler.handedBack(body.path("traderId").asLong(), json.decode(body.get("arrival")), body.path("fresh").asBoolean());
     }
 
-    /** 新实例：旧实例放手了一个 trader 的唤醒，或者一个复盘位 */
+    /** 新实例：旧实例放手了一个 trader 的唤醒，或者一个整理记忆位 */
     @PostMapping("/released")
     public void released(@RequestBody JsonNode body) {
         long traderId = body.path("traderId").asLong();

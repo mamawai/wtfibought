@@ -4,30 +4,25 @@ import java.util.Map;
 import com.mawai.wiibagent.replay.ReplayCoachRequest;
 import com.mawai.wiibagent.replay.ReplayCoachPrompts;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibcommon.entity.AiTraderExperience;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderReminder;
+import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
-import com.mawai.wiibagent.learning.ExperienceLedger;
-import com.mawai.wiibagent.learning.ExperienceOpParser;
 import com.mawai.wiibagent.learning.ReviewMaterialAssembler;
-import com.mawai.wiibagent.learning.Ruler;
+import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.learning.WatchRounds;
 import com.mawai.wiibagent.trader.DecisionText;
-import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.TraderViews;
-import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
-import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
@@ -35,6 +30,7 @@ import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -62,8 +58,7 @@ import static org.mockito.Mockito.when;
  *       用中文回答，产出直接串语言；靠肉眼看是看不全的（段名藏在代码拼接里）。</li>
  *   <li><b>中文侧的关键约束一条都不许在搬家时丢</b>——这批是"外置 + 加英文版"，不是重写中文提示词。
  *       钉住的是行为约束句，不是文案措辞。</li>
- *   <li><b>分隔符按语言认对应那一套</b>——见 {@code PromptMarkParsingTest}（要包内可见的
- *       parse/userPrompt，放在 learning 包里）。</li>
+ *   <li><b>记忆更新的行首固定词按语言认对应那一套</b>——见 {@code ReviewOutputParserTest}（放在 learning 包里）。</li>
  * </ul>
  */
 class PromptI18nTest {
@@ -91,19 +86,14 @@ class PromptI18nTest {
 
     @Test
     void 英文trader提示词全文无中文() {
-        TraderPromptAssembler assembler =
-                new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class));
+        TraderPromptAssembler assembler = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts);
         AiTrader t = enTrader();
-        t.setMemory("突破回踩不守住颈线就别追。");            // 旧笔记是中文：原样注入不算违规
         t.setCustomPrompt("Breakouts only.");
         t.setOwnerNote("Watch CPI tonight.");
         t.setOwnerNoteRounds(3);
         t.setWakeWindow("21:00-08:30");
 
-        String full = assembler.assemble(t, AgentLang.EN);
-        // 用户自己写的字与旧笔记原样注入，扫描前剥掉——它们本来就不该被翻译
-        String platform = full.replace(t.getMemory(), "");
-        assertNoCjk("英文 trader 提示词", platform);
+        assertNoCjk("英文 trader 提示词", assembler.assemble(t, AgentLang.EN));
         // 留言段走开场白不走 system：段头/亲笔提示/footer 同样零中文
         assertNoCjk("英文留言段", assembler.ownerNoteBlock(t, AgentLang.EN));
 
@@ -123,49 +113,35 @@ class PromptI18nTest {
                 prompts.get(AgentLang.EN, "reviewer.label.outputLanguage"));
 
         ReviewMaterialAssembler.ReviewMaterial m = enMaterial();
-        assertNoCjk("英文战绩表", m.statsBlock());
-        assertNoCjk("英文论点战绩", m.playStatsBlock());
-        assertNoCjk("英文本批单子", m.casesBlock());
+        assertNoCjk("英文这一批单子", m.casesBlock());
+        assertNoCjk("英文影子单", m.shadowBlock());
         assertNoCjk("英文行情", m.marketBlock());
-        assertNoCjk("英文账本", m.ledgerBlock());
+        assertNoCjk("英文盯盘布防", m.watchBlock());
+        assertNoCjk("英文现在的记忆", m.remindersBlock());
         assertNoCjk("英文看法对账", m.viewBlock());
         assertThat(m.viewBlock()).startsWith("[VIEW CHECK]").contains("- BTCUSDT ").contains(" bullish 1 times");
-        // 单笔复盘正文和它的归类都进了素材
-        assertThat(m.casesBlock()).contains("  Debrief (written 24h after the close):\n    Path: ran straight to the target\n");
-        assertThat(m.ledgerBlock()).contains("This batch's trades the debriefs sorted here: UNDER [1] BTCUSDT LONG BREAKOUT ");
+        assertThat(m.shadowBlock()).contains("[S5] recorded ").contains("target reached ");
+        assertThat(m.remindersBlock()).contains("#1 DOWN | ").contains("#2 Chased late | ");
+    }
+
+    /** trader 每轮看到的经验提醒、写进 memory 的全文、整理记忆那一行的本期改动：英文用户一个中文字都不许有 */
+    @Test
+    void 英文经验提醒全文无中文() {
+        TraderReminders reminders = new TraderReminders(remindersMapper(), mock(AiTraderMapper.class), prompts);
+        assertNoCjk("英文 trader 看到的经验提醒", reminders.forWake(enTrader(),
+                Map.of("BTCUSDT", TraderReminders.Regime.DOWN), AgentLang.EN));
+        assertNoCjk("英文经验提醒全文", reminders.writeMemory(enTrader(), AgentLang.EN));
+        for (String key : List.of("reminder.change.header", "reminder.change.none", "reminder.none")) {
+            assertNoCjk("英文 " + key, prompts.get(AgentLang.EN, key));
+        }
     }
 
     @Test
-    void 英文debrief提示词与标签全文无中文() {
-        for (String key : List.of("debrief.system", "debrief.mark.body", "debrief.mark.classify",
-                "debrief.label.ownerInstructions", "debrief.label.ownerInstructionsEmpty", "debrief.label.closing",
-                "debrief.label.outputLanguage", "debrief.label.roundsHeader", "debrief.label.roundsNone",
-                "debrief.label.noAction", "debrief.label.ledgerEmpty", "debrief.label.citedNone",
-                "debrief.error.emptyOutput", "debrief.error.noClassify",
-                "tool.round_detail", "tool.trade_history", "tool.news_archive")) {
+    void 英文查历史的工具描述全文无中文() {
+        for (String key : List.of("tool.round_detail", "tool.trade_history")) {
             assertNoCjk("英文 " + key, prompts.get(AgentLang.EN, key));
         }
-        assertNoCjk("英文事实表块头", prompts.get(AgentLang.EN, "debrief.label.factsHeader",
-                Map.of("guide", prompts.get(AgentLang.EN, "reviewer.label.caseGuide"))));
-        // 各轮块的标签，有的带占位符，取原文看
-        for (String key : List.of("roundTitle", "roundScope", "roundOverlap", "roundOpening", "roundPosition", "positionNotYet", "positionGone",
-                "pendingEntries", "account", "roundActions", "actionArgs", "actionReceipt", "actionFailed", "closedMidRound",
-                "roundWatches", "stageText", "wholeText", "beforeConclusion", "roundOverall", "roundSymbol",
-                "symbolAbsent", "notSegmented", "closedMark")) {
-            assertNoCjk("英文 debrief.label." + key, prompts.bundle.find(AgentLang.EN, "debrief.label." + key));
-        }
-    }
-
-    /** 单笔复盘各轮标题行里的唤醒类型：五种唤醒加预案执行，两门语言都得有叫法 */
-    @Test
-    void debrief各轮标题的唤醒类型两门语言都有叫法() {
-        List<String> kinds = new java.util.ArrayList<>(AiTraderDecision.WAKE_KINDS);
-        kinds.add(AiTraderDecision.KIND_PRESET);
-        for (String kind : kinds) {
-            String key = "debrief.label.kind." + kind.toLowerCase(java.util.Locale.ROOT);
-            assertThat(prompts.get(AgentLang.ZH, key)).as("中文 " + key).isNotBlank();
-            assertNoCjk("英文 " + key, prompts.get(AgentLang.EN, key));
-        }
+        assertNoCjk("英文事实表读法", prompts.get(AgentLang.EN, "reviewer.label.caseGuide"));
     }
 
     @Test
@@ -271,7 +247,7 @@ class PromptI18nTest {
     /** trader 模板只讲事实：各钉一句事实锚点，观点句一句不许回来——搬家时丢哪条都在这里红 */
     @Test
     void 中文trader模板只讲事实不带观点() {
-        String p = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class))
+        String p = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts)
                 .platformTemplate(AgentLang.ZH, "1h", "BTCUSDT", TraderRiskConfig.of(new AiTrader()), null);
 
         assertThat(p)
@@ -279,7 +255,7 @@ class PromptI18nTest {
                 .as("① 目标、边界、偏好归主人指令").contains("以文末「主人的交易指令」为准").contains("指令没覆盖到的，你自己定")
                 .as("② 事实块读法与账户刷新").contains("各个事实块的读法").contains("get_account 确认变化")
                 .as("② 按唤醒类型写的流程不在系统提示词里").doesNotContain("都分三段").doesNotContain("非例行轮处理触发涉及的币")
-                .as("② 护栏事实").contains("护栏会拒绝的动作").contains("计划不可改写")
+                .as("② 护栏事实").contains("护栏会拒绝的动作").contains("计划写下后不能改")
                 // ③ 模板里只留一行指针（标记同源），格式本体是系统强制块，在 assemble 里另验
                 .as("③ 固定收尾格式").contains("[本轮结论]").contains("固定收尾格式")
                 // 观点句：单问题框架、默认 HOLD、退出路数、撕毁计划、同向放大、磨损——一句都不许回来
@@ -295,8 +271,7 @@ class PromptI18nTest {
         t.setOwnerNote("今晚有 CPI");
         t.setOwnerNoteRounds(2);
         t.setId(7L);
-        TraderPromptAssembler assembler =
-                new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class));
+        TraderPromptAssembler assembler = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts);
         String full = assembler.assemble(t, AgentLang.ZH);
         assertThat(full.indexOf("————— 主人的交易指令"))
                 .as("④ 主人指令放模板之后并明示优先级").isGreaterThan(full.indexOf("收尾：最后必须"));
@@ -315,7 +290,7 @@ class PromptI18nTest {
     /** 英文模板同样只讲事实：锚事实句、反锚观点句——英文侧把观点句写回去不能全绿 */
     @Test
     void 英文trader模板只讲事实不带观点() {
-        String p = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class))
+        String p = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts)
                 .platformTemplate(AgentLang.EN, "1h", "BTCUSDT", TraderRiskConfig.of(new AiTrader()), null);
 
         assertThat(p)
@@ -323,41 +298,32 @@ class PromptI18nTest {
                 .contains("follow \"Your owner's trading instructions\"")
                 .contains("how to read the fact blocks")
                 .doesNotContain("all have three parts").doesNotContain("Triggered rounds cover")
-                .contains("Actions the guard rejects").contains("plans cannot be rewritten")
+                .contains("Actions the guard rejects").contains("a plan cannot be changed once written")
                 .doesNotContain("only one question").doesNotContain("four ways out")
                 .doesNotContain("tearing up").doesNotContain("HOLD")
                 .doesNotContain("Discipline:").doesNotContain("Analysis flow");
     }
 
-    /** 统一复盘的事实纪律三件套 */
+    /** 整理记忆只维护经验提醒：写法的几条硬约束，搬家时丢哪条都在这里红 */
     @Test
-    void 中文reviewer保住事实纪律三条() {
+    void 中文reviewer保住写法约束() {
         String p = prompts.get(AgentLang.ZH, "reviewer.system");
         assertThat(p)
-                .as("① 数字只许引用事实表").contains("所有数字只许引用事实表里的，禁止自算或美化")
-                .contains("战绩一行只许原样复述")
-                .as("② 不逐笔重做；编号归类行只补单笔复盘之后才新增的条目").contains("不要逐笔重做")
-                .contains("某笔下面列了「做这笔单笔复盘时还没有的条目」的").contains("除此之外不写编号归类行，写了也不算数")
-                .as("③ 不抄指令、不继承旧教训").contains("主人指令里的规定不能当假设写进账本")
-                .contains("上期的教训不许重抄")
-                .contains("【本期复盘】").contains("【经验更新】");
+                .as("① 通俗易懂、不写公式").contains("通俗易懂").contains("不写公式").contains("不出现指标阈值")
+                .as("② 行情经验带行情、写不是这种行情时注意什么").contains("写明在哪种行情下").contains("不是这种行情时要注意什么")
+                .as("③ 毛病的日子由代码记，模型只判三选一").contains("你不用写日期").contains("「还有」").contains("「没有」").contains("「没碰到」")
+                .as("④ 最近一次只写事实").contains("只写事实")
+                .as("⑤ 不挂战绩").contains("不挂战绩").contains("不写几胜几负")
+                .as("⑥ 记忆只是参考，没做的单子是猜测").contains("记忆只是参考").contains("只是你自己的猜测")
+                .as("⑦ 例子只用占位").contains("〈什么行情〉里").contains("不要照抄")
+                .contains("【记忆更新】")
+                .as("旧做法一句不许回来").doesNotContain("账本").doesNotContain("分组").doesNotContain("简报").doesNotContain("转正");
     }
 
-    /** 单笔复盘的纪律：数字只许引用、分清当时和之后、只判这一笔、归类不看赚亏 */
+    /** 不提运气：论点战绩脚注（trader 会看到）只说小样本不能当规律 */
     @Test
-    void 中文debrief保住四条纪律() {
-        assertThat(prompts.get(AgentLang.ZH, "debrief.system"))
-                .as("① 数字只许引用").contains("数字只许引用事实表和工具回执里的，禁止自算或美化")
-                .as("② 当时和之后分开").contains("平仓之后的走势和消息只能用来解释结果，不能用来说当时该怎么做")
-                .as("③ 只判这一笔").contains("不提\"下次改什么\"，不提新规矩")
-                .as("④ 归类不看赚亏").contains("不看这笔最后赚了还是亏了")
-                .contains("【单笔复盘】").contains("【归类】");
-    }
-
-    /** 不提运气：复盘赢单只问对在哪；论点战绩脚注（trader 和复盘都会看到）只说小样本不能当规律 */
-    @Test
-    void 复盘与论点战绩脚注不提运气() {
-        for (String key : List.of("reviewer.system", "debrief.system", "trader.label.playStatsFooter")) {
+    void 整理记忆与论点战绩脚注不提运气() {
+        for (String key : List.of("reviewer.system", "trader.label.playStatsFooter")) {
             assertThat(prompts.get(AgentLang.ZH, key)).as(key).doesNotContain("运气");
             assertThat(prompts.get(AgentLang.EN, key)).as(key).doesNotContainIgnoringCase("luck");
         }
@@ -366,43 +332,52 @@ class PromptI18nTest {
     /** 两处都要显式交代"笔记可能是另一门语言，照读照用，输出用当前语言" */
     @Test
     void 两处提示词都交代了跨语言笔记() {
-        assertThat(new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class))
+        assertThat(new TraderPromptAssembler(mock(AiTraderMapper.class), prompts)
                 .platformTemplate(AgentLang.ZH, "1h", "BTCUSDT", TraderRiskConfig.of(new AiTrader()), null))
                 .contains("可能是另一门语言写的").contains("本轮输出一律用中文");
         assertThat(prompts.get(AgentLang.ZH, "reviewer.system")).contains("可能是另一门语言写的");
         assertThat(prompts.get(AgentLang.EN, "reviewer.system")).contains("another language");
     }
 
-    /** 解析器靠行首固定词和标记词分流：同一门语言里标记词 / 格子词 / 方向词各组内不许撞 */
+    /** 解析器靠行首固定词分流：同一门语言里行首词 / 种类词 / 判定词各组内不许撞；行情词按开头认，互相不能是前缀 */
     @Test
     void 解析固定词各组内互不相同() {
         for (AgentLang lang : AgentLang.values()) {
-            assertDistinct(lang, "标记词", "reviewer.op.under", "reviewer.op.miscited", "reviewer.op.kept",
-                    "reviewer.op.broken", "reviewer.op.none");
-            assertDistinct(lang, "格子词", "reviewer.op.slot.entry", "reviewer.op.slot.failDef", "reviewer.op.slot.failHandle",
-                    "reviewer.op.slot.profitHandle", "reviewer.op.slot.risk", "reviewer.op.slot.exec");
-            assertDistinct(lang, "方向词", "reviewer.op.dir.opportunity", "reviewer.op.dir.restriction", "reviewer.op.dir.execution");
+            assertDistinct(lang, "行首词", "reviewer.op.add", "reviewer.op.rewrite", "reviewer.op.delete", "reviewer.op.noUpdates");
+            assertDistinct(lang, "种类词", "reviewer.op.kind.market", "reviewer.op.kind.untaken", "reviewer.op.kind.mistake");
+            assertDistinct(lang, "判定词", "reviewer.op.verdict.present", "reviewer.op.verdict.absent", "reviewer.op.verdict.noTrade");
+            List<String> regimes = words(lang, "reviewer.op.regime.down", "reviewer.op.regime.up", "reviewer.op.regime.range");
+            for (String a : regimes) {
+                for (String b : regimes) {
+                    assertThat(a.equals(b) || !b.startsWith(a)).as("%s 行情词 %s 是 %s 的前缀", lang.code(), a, b).isTrue();
+                }
+            }
         }
     }
 
     private void assertDistinct(AgentLang lang, String group, String... keys) {
-        List<String> words = java.util.Arrays.stream(keys)
+        assertThat(words(lang, keys)).as("%s %s", lang.code(), group).doesNotHaveDuplicates();
+    }
+
+    private List<String> words(AgentLang lang, String... keys) {
+        return java.util.Arrays.stream(keys)
                 .map(k -> prompts.get(lang, k).strip().toLowerCase(java.util.Locale.ROOT)).toList();
-        assertThat(words).as("%s %s", lang.code(), group).doesNotHaveDuplicates();
     }
 
     /** 英文侧不是漏翻回落：两门语言的同一 key 一字不差就说明英文没写 */
     @Test
     void 三个域的英文词表都真有自己的文案() {
-        for (String key : List.of("trader.template", "trader.label.memory", "trader.mark.conclusion",
-                "reviewer.system", "reviewer.mark.updates", "reviewer.label.statsHeader",
+        for (String key : List.of("trader.template", "trader.mark.conclusion", "trader.mark.views",
+                "reviewer.system", "reviewer.mark.updates", "reviewer.label.remindersHeader",
+                "reminder.wake.takenHeader", "reminder.wake.untakenHeader", "reminder.all.takenHeader",
                 "tool.run_deep_analysis", "tool.news_search", "tool.web_search", "tool.delegate",
                 "chat.main", "chat.newsRule.search", "chat.newsRule.noSearch",
                 "chat.worker.researcher", "chat.worker.analyst", "chat.wake.instruction",
                 "chat.compact.instruction", "chat.compact.preamble", "chat.deepAnalysis.judgePrompt",
                 "chat.hitl.reason", "chat.deferred.prefix",
                 "coach.hint.system", "coach.review.system", "coach.label.barsHeader",
-                "trader.wake.routineQuestion", "trader.wake.sleepNotice", "trader.error.wakeTimeout",
+                "trader.wake.stageQuestion", "trader.wake.tradingQuestion", "trader.wake.exhausted",
+                "trader.wake.ownTrades.header", "trader.wake.sleepNotice", "trader.error.wakeTimeout",
                 // 落库即公开展示的暂停原因：四种来源必须都有英文，漏一种就是面板上一行中文
                 "trader.pause.manual", "trader.error.keyInvalid", "trader.error.liquidatedReason",
                 // 护栏拒因既回给模型也公开在时间线上；修订标签同理
@@ -456,7 +431,7 @@ class PromptI18nTest {
                 .as("⑤ 深研判要明说才调").contains("仅当用户明确说出").contains("run_deep_analysis")
                 .as("⑥-查 trader 只读工具").contains("trader_overview").contains("trader_decisions").contains("trader_trades")
                 .as("⑥-多个 trader：先看名单，用户说了是哪个才点名").contains("trader_list").contains("只有用户在话里说了是哪一个才传")
-                .as("⑥-动 三个动作工具只弹表单").contains("绝不能说已经唤醒了／已经复盘了／留言已记下")
+                .as("⑥-动 三个动作工具只弹表单").contains("绝不能说已经唤醒了／已经整理过记忆了／留言已记下")
                 .as("⑦ 行为分析").contains("analyze_my_behavior")
                 .as("⑧ 派子 agent 是条件式的，派了不等").contains("delegate").contains("简单问题").contains("不要等待、不要轮询");
         // 没搜索能力的那版：只用快讯，且如实说没有检索能力
@@ -523,8 +498,7 @@ class PromptI18nTest {
             t.setOwnerNote(lang == AgentLang.ZH ? "Close ETH today." : "今天把 ETH 平掉。");
             t.setOwnerNoteRounds(2);
 
-            TraderPromptAssembler assembler =
-                    new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class));
+            TraderPromptAssembler assembler = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts);
             String prompt = assembler.assemble(t, lang);
             String block = assembler.ownerNoteBlock(t, lang);
             String tail = prompts.get(lang, "trader.label.outputLanguage");
@@ -606,13 +580,6 @@ class PromptI18nTest {
         return p;
     }
 
-    private static AiTraderDecision equityRow(long wakeTime, String equity) {
-        AiTraderDecision d = new AiTraderDecision();
-        d.setWakeTime(wakeTime);
-        d.setEquity(new BigDecimal(equity));
-        return d;
-    }
-
     private static AiTraderPlan plan(String status) {
         AiTraderPlan p = new AiTraderPlan();
         p.setTraderId(7L);
@@ -627,26 +594,35 @@ class PromptI18nTest {
         return p;
     }
 
-    /** 五块素材全走英文：案例（含路径/计划/上下文）、行情、账本（现役带旗/发现/退役）都覆盖到 */
+    /** 现在的记忆：一条下跌行情的经验，一条还在提醒的毛病 */
+    private static AiTraderReminderMapper remindersMapper() {
+        AiTraderReminder market = new AiTraderReminder();
+        market.setId(1L);
+        market.setKind(AiTraderReminder.KIND_MARKET);
+        market.setRegime("DOWN");
+        market.setText("In a falling market, shorting the bounce into broken support went smoothly.");
+        market.setStatus(AiTraderReminder.STATUS_ACTIVE);
+        AiTraderReminder mistake = new AiTraderReminder();
+        mistake.setId(2L);
+        mistake.setKind(AiTraderReminder.KIND_MISTAKE);
+        mistake.setTitle("Chased late");
+        mistake.setText("get in before the move, not after it");
+        mistake.setLatestCase("12-16 ZECUSDT SHORT, four losses in two hours");
+        mistake.setSpansJson("[{\"state\":\"SEEN\",\"from\":\"2026-12-14\",\"to\":\"2026-12-16\"}]");
+        mistake.setStatus(AiTraderReminder.STATUS_ACTIVE);
+        AiTraderReminderMapper mapper = mock(AiTraderReminderMapper.class);
+        when(mapper.selectList(any())).thenReturn(List.of(market, mistake));
+        return mapper;
+    }
+
+    /** 六块素材全走英文：案例（含路径/计划/上下文）、影子单、行情、盯盘、看法对账、现在的记忆都覆盖到 */
     private ReviewMaterialAssembler.ReviewMaterial enMaterial() {
         AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
         AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
         SimTradeClient sim = mock(SimTradeClient.class);
         KlineHistoryStore store = mock(KlineHistoryStore.class);
-        ExperienceLedger ledger = mock(ExperienceLedger.class);
 
-        when(decisionMapper.selectOne(any())).thenReturn(equityRow(FROM - 3600_000, "10000"));
-        // 这笔的单笔复盘：正文加一行归类，账本块里那条下面要列出它
-        AiTraderDecision debrief = new AiTraderDecision();
-        debrief.setId(50L);
-        debrief.setPositionId(1L);
-        debrief.setWakeTime(FROM + 7200_000 + 24 * 3600_000L + 300_000);
-        debrief.setReasoning("[DEBRIEF]\nPath: ran straight to the target\n[SORTING]\n#1 UNDER 1");
-        when(decisionMapper.selectList(any())).thenAnswer(inv -> {
-            LambdaQueryWrapper<AiTraderDecision> w = inv.getArgument(0);
-            return String.valueOf(w.getSqlSelect()).contains("position_id")
-                    ? List.of(debrief) : List.of(equityRow(FROM + 3600_000, "10500"));
-        });
+        when(decisionMapper.selectList(any())).thenReturn(List.of());
         when(sim.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(
                 closedPos("300", FROM + 3600_000, FROM + 7200_000)));
         AiTraderPlan plan = plan(AiTraderPlan.STATUS_CLOSED);
@@ -662,33 +638,30 @@ class PromptI18nTest {
                 new KlineBar(FROM + 3600_000, FROM + 3900_000, new BigDecimal("100000"), new BigDecimal("101000"),
                         new BigDecimal("99500"), new BigDecimal("100500"), BigDecimal.ONE)));
 
-        AiTraderExperience active = new AiTraderExperience();
-        active.setId(1L);
-        active.setKind(AiTraderExperience.KIND_RULE);
-        active.setSlot(AiTraderExperience.SLOT_RISK);
-        active.setDirection(AiTraderExperience.DIR_EXECUTION);
-        active.setText("stop at least 1 ATR on 1h");
-        active.setEvidence("5 trades");
-        AiTraderExperience finding = new AiTraderExperience();
-        finding.setId(2L);
-        finding.setKind(AiTraderExperience.KIND_FINDING);
-        finding.setSlot(AiTraderExperience.SLOT_RISK);
-        finding.setDirection(AiTraderExperience.DIR_EXECUTION);
-        finding.setText("rule six left money on the table");
-        finding.setEvidence("5 trades");
-        AiTraderExperience retired = new AiTraderExperience();
-        retired.setId(3L);
-        retired.setText("chase only above volume ratio 2");
-        retired.setRetireReason("No new trades under it for 10 reviews in a row; retired by code");
-        when(ledger.live(anyLong(), anyInt())).thenReturn(new ExperienceLedger.Live(List.of(active, finding), List.of()));
-        when(ledger.retired(anyLong(), anyInt())).thenReturn(List.of(retired));
-        when(ledger.tallies(any())).thenReturn(Map.of(1L, new ExperienceLedger.Tally(
-                6, 4, 2, new BigDecimal("40.00"), 4, 5, new BigDecimal("31.00"), 3, 0, 0, 0, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 2)));
+        // 这一期出了结果的一张影子单
+        AiTraderShadow shadow = new AiTraderShadow();
+        shadow.setId(5L);
+        shadow.setWakeTime(FROM + 3600_000);
+        shadow.setSymbol("BTCUSDT");
+        shadow.setSide("SHORT");
+        shadow.setQuantity(new BigDecimal("0.01"));
+        shadow.setEntryPrice(new BigDecimal("100000"));
+        shadow.setStopPrice(new BigDecimal("101000"));
+        shadow.setTargetPrice(new BigDecimal("98000"));
+        shadow.setWhyNot("waiting for a retest");
+        shadow.setPlacedAt(FROM + 3600_000);
+        shadow.setExpiresAt(FROM + 25 * 3600_000L);
+        shadow.setStatus(AiTraderShadow.STATUS_SETTLED);
+        shadow.setOutcome(AiTraderShadow.OUTCOME_TARGET);
+        shadow.setR(new BigDecimal("1.90"));
+        shadow.setPnl(new BigDecimal("19.00"));
+        shadow.setSettledAt(FROM + 7200_000);
+        TraderShadowStore shadowStore = mock(TraderShadowStore.class);
+        when(shadowStore.list(7L, 1)).thenReturn(List.of(shadow));
 
         AiTrader t = enTrader();
         t.setSymbols("BTCUSDT");
         CaseFileBuilder caseFiles = new CaseFileBuilder(store);
-        PlayStatsAssembler playStats = new PlayStatsAssembler(sim, planMapper, prompts, caseFiles);
         TraderWatchStore watchStore = mock(TraderWatchStore.class);
         WatchRounds watchRounds = new WatchRounds(decisionMapper);
         // 窗口里有一个例行轮写过一条看法：看法对账块也走英文
@@ -709,10 +682,8 @@ class PromptI18nTest {
         when(viewRounds.selectList(any())).thenReturn(List.of(routine));
         TraderViews views = new TraderViews(viewMapper, viewRounds, new DecisionText(prompts), store, watchStore, prompts);
         return new ReviewMaterialAssembler(decisionMapper, planMapper, sim, prompts, caseFiles, new CaseFileRenderer(prompts),
-                ledger, playStats, watchStore, new DecisionText(prompts),
-                new ExperienceOpParser(prompts), mock(TradeRecordService.class), watchRounds,
-                new Ruler(playStats, watchStore, mock(TraderPlanStore.class), watchRounds, prompts, views), views,
-                mock(TraderShadowStore.class))
+                watchStore, new DecisionText(prompts), watchRounds, views, shadowStore,
+                new TraderReminders(remindersMapper(), mock(AiTraderMapper.class), prompts))
                 .assemble(t, FROM, TO, AgentLang.EN);
     }
 

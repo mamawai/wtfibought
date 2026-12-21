@@ -102,7 +102,7 @@ class TraderWatchStoreTest {
         verify(mapper, never()).insert(any(AiTraderWatch.class));
     }
 
-    /** 复盘窗口查询：布下时刻或命中时刻落在 (from, to] 任一个就算 */
+    /** 这次整理的窗口查询：布下时刻或命中时刻落在 (from, to] 任一个就算 */
     @Test
     void inWindowMatchesCreatedOrFired() {
         store.inWindow(7L, 1, 1785110400000L, 1785196800000L);

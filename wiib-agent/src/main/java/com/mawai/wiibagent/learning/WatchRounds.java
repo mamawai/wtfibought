@@ -25,7 +25,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 盯盘条件命中之后：告诉它这次命中的是哪一轮，那一轮对这个币做了哪些交易动作。
- * 统一复盘的盯盘布防块和尺子（{@link Ruler}）共用
+ * 整理记忆的盯盘布防块和尺子（{@link Ruler}）共用
  */
 @Component
 @RequiredArgsConstructor

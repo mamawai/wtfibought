@@ -35,13 +35,12 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 查历史的两个工具：轮次详情先给总览（回执只带开头）、按调用序号再给全文，别人的轮和复盘行不给；
- * 历史单子不给编号是清单（带开仓时的行情判断和持仓期间的路径），给编号是那一笔的事实表和单笔复盘。
+ * 查历史的两个工具：轮次详情先给总览（回执只带开头）、按调用序号再给全文，别人的轮和整理记忆行不给；
+ * 历史单子不给编号是清单（带开仓时的行情判断和持仓期间的路径），给编号是那一笔的事实表。
  */
 class DebriefToolkitTest {
 
@@ -137,7 +136,7 @@ class DebriefToolkitTest {
         assertThat(q.getValue().getSqlSelect()).contains("created_at").contains("latency_ms").contains("symbol");
     }
 
-    /** 没存过程的行只有正文和动作；别的交易员的轮、复盘行不给 */
+    /** 没存过程的行只有正文和动作；别的交易员的轮、整理记忆行不给 */
     @Test
     void roundDetailFallsBackToTextAndRefusesForeignOrReviewRows() {
         AiTraderDecision plain = round(AiTraderDecision.KIND_TRADE, null);
@@ -155,44 +154,8 @@ class DebriefToolkitTest {
         assertThat(toolkit.roundDetail(trader(), 901L, null, null)).contains("\"available\":false");
     }
 
-    /**
-     * 简报：只取这一局成功、写了简报的每日反思，新的在前；每篇带写的时刻和它看到哪个时刻为止（早 24 小时）。
-     * 篇数不给是 3，给多了按 14。那批单子里有现在被主人标了不算数的，那篇不给，篇数照样按要的取
-     */
     @Test
-    @SuppressWarnings("unchecked")
-    void dailyBriefsGivesTheLatestBriefsWithWhatEachCovers() {
-        AiTraderDecision review = new AiTraderDecision();
-        review.setWakeTime(T0);
-        review.setBrief("这两天只开了一笔 BTC 多单，市价追进去被止损打掉。");
-        when(decisionMapper.selectList(any())).thenReturn(List.of(review));
-        DebriefToolkit.DailyBriefsTool tool = toolkit.dailyBriefsFor(trader());
-
-        assertThat(tool.dailyBriefs(null)).isEqualTo("[{\"reviewedAt\":\"" + SGT.format(T0) + "\",\"coversUpTo\":\""
-                + SGT.format(T0 - 24 * H) + "\",\"brief\":\"这两天只开了一笔 BTC 多单，市价追进去被止损打掉。\"}]");
-        AiTraderPlan stale = new AiTraderPlan();
-        stale.setReviewId(880L);
-        when(planMapper.selectList(any())).thenReturn(List.of(stale));
-        tool.dailyBriefs(99);
-
-        ArgumentCaptor<LambdaQueryWrapper<AiTraderDecision>> q = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(decisionMapper, times(2)).selectList(q.capture());
-        LambdaQueryWrapper<AiTraderDecision> first = q.getAllValues().getFirst();
-        assertThat(first.getSqlSegment()).contains("brief IS NOT NULL").doesNotContain("NOT IN")
-                .contains("ORDER BY wake_time DESC").endsWith("LIMIT 3");
-        assertThat(first.getParamNameValuePairs().values())
-                .contains(7L, 1, AiTraderDecision.KIND_REVIEW, AiTraderDecision.STATUS_OK);
-        LambdaQueryWrapper<AiTraderDecision> last = q.getAllValues().getLast();
-        assertThat(last.getSqlSegment()).contains("id NOT IN").endsWith("LIMIT 14");
-        assertThat(last.getParamNameValuePairs().values()).contains(880L);
-        ArgumentCaptor<LambdaQueryWrapper<AiTraderPlan>> plans = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(planMapper, times(2)).selectList(plans.capture());
-        assertThat(plans.getValue().getSqlSegment()).contains("stale =").contains("review_id IS NOT NULL");
-        assertThat(plans.getValue().getParamNameValuePairs().values()).contains(7L, 1, true);
-    }
-
-    @Test
-    void tradeHistoryListsClosedTradesThenOneFactSheetWithItsDebrief() {
+    void tradeHistoryListsClosedTradesThenOneFactSheet() {
         FuturesPositionDTO pos = new FuturesPositionDTO();
         pos.setId(42L);
         pos.setSymbol("BTCUSDT");
@@ -222,7 +185,7 @@ class DebriefToolkitTest {
         stale.setPositionId(43L);
         stale.setStale(true);
         when(planMapper.selectList(any())).thenReturn(List.of(plan, stale));
-        // R = 2000：成交那根只认收盘 100600，下一根最高 101200 是 +0.6R（第 5 分钟），没到 103000；平仓那根开 99500
+        // R = 2000：成交那根只认收盘 100600，下一根最高 101200 是 +0.6R，没到 103000；平仓那根开 99500，最低 98900 是逆向 0.55R
         when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 bar(T0, "100000", "100800", "99800", "100600"),
                 bar(T0 + 300_000L, "100600", "101200", "100400", "101000"),
@@ -233,19 +196,15 @@ class DebriefToolkitTest {
         // 主人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径，行情看法的全文清单里不带
         assertThat(list).contains("\"positionId\":42").contains("\"playType\":\"BREAKOUT\"")
                 .contains("\"marketState\":\"RANGING\"").doesNotContain("99000~101500 来回")
-                .contains("\"maxFavorableR\":0.60").contains("\"targetsHit\":0").contains("\"targets\":1")
-                .contains("\"minutesToHalfR\":5")
+                .contains("\"maxFavorableR\":0.60").contains("\"maxAdverseR\":0.55").contains("\"targetsHit\":0").contains("\"targets\":1")
+                .doesNotContain("minutesToHalfR")
                 .contains("\"closeManner\":\"stopLoss\"").doesNotContain("ETHUSDT");
-
-        AiTraderDecision debrief = new AiTraderDecision();
-        debrief.setReasoning("【单笔复盘】\n路径：……");
-        when(decisionMapper.selectOne(any())).thenReturn(debrief);
 
         String one = toolkit.tradeHistory(trader(), AgentLang.ZH, 42L);
 
-        // 点名一笔：事实表里有开仓时写的行情看法全文
+        // 点名一笔：事实表里有开仓时写的行情看法全文，路径行和止损之后那一行留着
         assertThat(one).contains("\"factSheet\":\"- [42] BTCUSDT LONG ").contains("99000~101500 来回")
-                .contains("\"debrief\":\"【单笔复盘】");
+                .contains("价格路径").contains("止损之后");
         assertThat(toolkit.tradeHistory(trader(), AgentLang.ZH, 43L)).contains("\"available\":false");
     }
 

@@ -112,7 +112,7 @@ class PositionOpener {
     }
 
     /**
-     * 逐档下单、立计划、出回执。先挂限价档，最后下市价档。
+     * 逐档下单、立计划、出回执。先下挂着等的限价档，最后下当场成交的档。
      * 回执的 status：ok 每档都成了；partial 有档被拒、已成交的留着；unknown 有档结果未知；rejected 被拒且什么都没留下。
      */
     ObjectNode execute(TradeGuard.OpenReq req, TradeTools.Account acct, BigDecimal equity, BigDecimal mark) {
@@ -129,11 +129,12 @@ class PositionOpener {
         List<PlanEntry> planned = new ArrayList<>();
         String status = OK;
         String error = null;
-        // 市价档响应带仓位 id；限价加仓先认它将并入的那个仓；限价首开为 null，成交后才有
+        // 当场成交的档响应带仓位 id；挂着的限价加仓先认它将并入的那个仓，挂着的限价首开为 null，成交后才有
         Long positionId = sameSide == null ? null : sameSide.getId();
-        List<EntryRung> limitsFirst = req.entries().stream()
-                .sorted(Comparator.comparing(e -> e.limitPrice() == null)).toList();
-        for (EntryRung entry : limitsFirst) {
+        // 挂着等的档在前，当场成交的档（市价档、挂上就成交的限价档）在后：前面有档被拒时，已挂上的能撤回来，什么都不留
+        List<EntryRung> restingFirst = req.entries().stream()
+                .sorted(Comparator.comparing(e -> e.fillsAtOnce(mark, req.isLong()))).toList();
+        for (EntryRung entry : restingFirst) {
             ObjectNode result = MAPPER.createObjectNode()
                     .put("quantity", entry.quantity())
                     .put("limitPrice", entry.limitPrice());
@@ -192,10 +193,8 @@ class PositionOpener {
         if (!REJECTED.equals(status)) {
             persistPlan(req, entryRef, coversPlan, positionId, groupId, planned);
         }
-        long now = System.currentTimeMillis();
-        OpenFacts.addAtr(batch, req, entryRef, ctx.interval(), entryContext.atr14(req.symbol(), ctx.interval(), now));
-        OpenFacts.addReach(batch, req, entryRef,
-                entryContext.reach(req.symbol(), OpenFacts.reachDistances(req, entryRef), now));
+        OpenFacts.addAtr(batch, req, entryRef, ctx.interval(),
+                entryContext.atr14(req.symbol(), ctx.interval(), System.currentTimeMillis()));
         ObjectNode facts = MAPPER.createObjectNode();
         facts.set("batch", batch);
         facts.set("sameSide", sameSideFacts(req, acct, planned, equity, mark));

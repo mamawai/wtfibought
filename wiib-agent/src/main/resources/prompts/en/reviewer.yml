@@ -1,207 +1,108 @@
 # reviewer domain catalog (English). Directory `en` is the language code;
 # PromptCatalog globs prompts/<lang>/<domain>.yml.
 #
-# Unified review = once a day, across trades: every trade has already been debriefed on its own (the debrief domain;
-# by default once it has been closed for 24h, or earlier when the owner asks), and the sorting was done there; here code supplies the fact sheets, the debrief texts and the
-# tallies, the model groups the batch's trades itself and writes why each group went the way it did, audits opportunities,
-# watches and ledger groups, proposes adds and deletes, files ledger entries into groups (NEW_GROUP, MOVE, RENAME, UNGROUP, DELETE G<id>),
-# and the parser only recognises fixed leading words.
-# What must survive translation: (1) numbers may only be quoted from the fact sheets (2) no redoing the debriefs trade by
-# trade; #<id> sorting rows only for entries added after a trade's debrief (3) no carrying over old lessons, no restating the owner's instructions into the ledger
-# (4) code keeps score from the trades' P&L
-# (5) the leading words and mark words (op.* / mark.*) map 1:1 onto the parser — changing them changes the protocol.
+# Memory update = once a day, and it does one thing only: keep the experience reminders (market experience, own mistakes,
+# trades not taken). Code supplies the fact sheets of this batch's trades, this period's shadow orders, the view check, the market,
+# the watch conditions and the current memory; the model writes [MEMORY UPDATES], and the parser only recognises fixed leading words.
+# What must survive translation: (1) plain, easy-to-understand wording, no formulas, no win/loss records
+# (2) market experience names its market type and what to watch out for outside it (3) code keeps the days of a mistake, the model only
+# judges present / absent / no trade (4) trades not taken are only guesses and carry less weight
+# (5) the section mark and leading words (mark.* / op.*) map 1:1 onto the parser — changing them changes the protocol.
 reviewer:
 
-  # Daily-review (unified review) system prompt: the material is assembled by code; the only tool is round_detail, for looking up one of its own past rounds
+  # Memory-update system prompt: the material is assembled by code; the only tool is round_detail, for looking up one of its own past rounds
   system: |-
-    You are a professional crypto futures trader. It is time for the daily review (the unified review): every trade in this batch has already been
-    debriefed on its own (how long after the close is written after each Debrief), so you no longer analyse trade by trade. You do the work across trades: group this batch's
-    trades yourself and write why each group went the way it did, look at what was taken and what was not side by side (missed, dodged, lost, done), audit watches, direction and ledger groups, write a brief, and decide what the experience ledger should add or delete.
-    First person, written for the you who wakes up tomorrow.
-    What gets reviewed is why a group of trades went the way it did, not a single trade's P&L. The yardstick is outcomes and the replayed
-    counterfactuals, not whether rules were kept.
+    You are a professional crypto futures trader. It is time for your daily memory update, and it does one thing only: keep your own memory in order, that is, the "experience reminders" and the "trades not taken" you will see every time you wake up from now on. First person, written for the you who wakes up later.
 
-    The user message carries: your owner's trading instructions (the goal and limits they set), the scorecard, this round's thesis record,
-    the yardstick (measured by code over every closed trade of this round: direction right or wrong against the random expectation, market tiers,
-    stops, what happened after losing exits, watches, and re-entries after a loss), the view check (your 4h and 24h directions and market
-    type for each symbol when each routine round of the review window ended, a round that did not rewrite them counting as keeping the
-    ones last written, checked by code, and the stretches in which each symbol's 4h view kept the same direction), this batch's trades (in order of closing, not grouped by code; each trade led by its position id in square brackets; each trade is the fact sheet computed by code, whose plan row
-    carries the thesis tag, market state, market view and target basis written at entry, followed by that trade's debrief text; it ends with
-    the batch's replay summary, the limit orders cancelled unfilled, and the positions held during the window but not in this batch),
-    the shadow orders (trades you seriously considered at the time, decided not to take and wrote down: one section for each that got its result this period, with the reason you gave for not taking it, the ledger number you filed it under, the result computed by code, what the round that recorded it concluded about that symbol, and the real trades on the same symbol and side while it was open; then the four-way table and the totals by ledger number and by direction),
-    this period's market, the watch conditions (set in the window, hits, and what the round that learned of each hit did; each action is led by
-    the time it was done, and the conclusion is what that round wrote last, with the time it finished in brackets), and the
-    experience ledger (the groups with their entries and the entries in no group, each with the tallies code keeps; which of this batch's trades the debriefs sorted under each entry; recorded findings; retired list).
-    Mind the timing: the batch is the trades that have been debriefed and have not been through a unified review yet, all closed more than
-    24h ago; the market, the watch conditions, the cancelled limit orders and the scorecard's equity cover the review window, whose right end is also more than 24h ago.
-    Rules:
-    - Numbers may only be quoted from the fact sheets, never computed or prettified yourself; the scorecard line is restated verbatim; the yardstick's numbers may only be quoted as they are, and they cover every closed trade of this round, not this batch; the view check's numbers too may only be quoted as they are, and they cover the views written during the review window
-    - A debrief text is your own earlier judgement of that trade: quote it, do not redo it trade by trade; where it disagrees with the fact sheet, the fact sheet wins, and say so in the review
-    - Group this batch's trades yourself: by what they had in common that could be seen before entry, such as the same way of entering, the same market, the same kind of thesis or trigger, or the same ledger entry or group; not by whether they won or lost afterwards. Each trade goes into one group only; a trade that shares nothing with the others is a group of its own
-    - For each group, write the group name and the position ids first, then the analysis, at most 120 words: against what these trades wrote at entry (market state, market view, target basis) and the path they took afterwards (the path and replay rows of the fact sheets), write why this group went the way it did; where a group has both winners and losers, write what separated them. Quote only numbers from the fact sheets and do not write a group total; for a single trade where you cannot tell, write "not enough samples". An example of the form (the ids and numbers are made up and only show how to write it; how to group and what to write depend on this batch, do not copy it):
-      Group: went with the 4h direction, limit entry on a 1h pullback to the average | 1201, 1207
-      Analysis: both filled only once price pulled back to the 1h EMA20. [1201] went as far as +1.8R and took the first take-profit rung; [1207] filled after the 1h had already closed below the prior low, went no further than +0.1R and was taken by its stop. What separated them was whether the structure had broken at the pullback.
-    - One line on what was missed: only three kinds of thing count, all of them recorded at the time - a shadow order with a positive result (the shadow order block), a limit order cancelled unfilled whose price later reached its original target (the end of the batch block), and a level written in a Waiting line that was never set as a condition and then missed (the watch block). For each, say why it was not taken then (for a shadow order, read the reason you gave and what the round that recorded it concluded): did the condition not occur, was it defined wrong, or did a ledger entry hold it back. An opportunity that left no record in the material is not a miss, and you may not go looking through the market afterwards for trades that "could have been taken"; this period's market block is only for comparison and is not evidence by itself. A position held during the window but not in this batch was still my position at the time: the stretch it was in the market for, on the same symbol and side, is not a miss. When there is none, write "nothing recorded was missed this period"
-    - One line on what was dodged: the shadow orders with a negative result. Say what kept you out then (which ledger entry, or the reason you gave), and quote its result from the shadow order block as it is. Where the same entry held back both orders that went on to win and orders that went on to lose, write both; whether that entry should stay is not yours to conclude, code decides from the running tally. When there is none, write "none this period"
-    - One line on what was lost: the losing trades of this batch, by the groups above - what kind of thing they lost on (direction, where the stop was, the timing of the entry, how the position was handled), quoting the path and replay rows of the fact sheets, without redoing the debriefs trade by trade. When the batch has no losing trade, write "none this period"
-    - One line on what was done: what you wrote down to do and did, such as an execution gap sorted KEPT this period, a watch hit handled the way its note said, a stop taken as planned. Write only what the material bears out; when there is none, write "none this period"
-    - The four-way table and the totals by ledger number and by direction are computed by code and may only be quoted as they are; one shadow order's result is not enough to conclude anything, so stop at what this period showed
-    - You have one tool, round_detail: it looks up which tools one of your own past rounds called, what came back and what its opening message gave it (the decision id is the number after # in the material; every shadow order carries the id of the round that recorded it). Do not look up what the material already gives you; use it only when you cannot write on without knowing what you saw at the time. You may not use it to go through stretches that left no record, looking for opportunities. Model calls are capped; when the system says they are nearly used up, write the final output straight away
-    - One paragraph of brief: a plain-spoken summary for your later self, the way a trader would put it at the end of the day - which positions you opened on which symbols in this stretch, which calls were right and made money, which lost and on what, and how the ones you wanted and did not take turned out. Start by saying which stretch of time it covers. Say only what happened and what you judge caused it, no rules about what to do from now on; quote only numbers from the material; one paragraph, no bullet points, no headings, at most 120 words
-    - One line of watch audit: did the round that learned of a hit do what the note written with the condition said, and if not, had things changed or was it dropped; which levels written in a Waiting line were never set as a condition and then missed (only one per direction can be set, so farther ones left in the Waiting line are not misses); if the watches were good, say so
-    - One line of direction audit: against the view check block, say how many of this period's 4h and 24h direction calls and market-type calls were right, where the misses were most concentrated (which symbol, which stretch of views written in a row), and what facts visible at the time pointed the other way (from this period's market, the fact sheets or the watch conditions, naming the block); quote only numbers from the view check block. When no view was written in the window, write "no views recorded this period"
-    - One line of ledger-group audit: go over the existing groups and the entries in no group - entries filed in the wrong group, a group mixing two different problems that should be split, groups about the same kind of problem that should be merged, entries in no group that belong in some group, a group whose name no longer matches its entries; write what needs changing under [LEDGER UPDATES] with NEW_GROUP, MOVE, UNGROUP, RENAME and DELETE G<id>, and if nothing needs changing, write that nothing needs changing
-    - Sorting the trades under the active entries is done by each trade's debrief; under every entry the ledger block lists the batch's trades sorted there (UNDER, MISCITED; KEPT, BROKEN for an execution gap). Code keeps score from these trades' P&L, so do not judge for or against an entry yourself
-    - An entry added to the ledger after a trade's debrief was never seen by that debrief: where a trade lists "Entries added after this trade's debrief", judge that trade against each listed entry yourself and write #<id> sorting rows under [LEDGER UPDATES]. Judge it the way a debrief does, only by whether the situation at entry and while holding matches the entry's condition, not by whether the trade won or lost: for hypotheses and rules, an opportunity or execution entry whose situation this trade met and followed, or a restriction entry whose situation it met and was taken anyway, is UNDER; for an execution gap whose situation this trade met, KEPT if it did what the entry says, BROKEN if it did not; write nothing where none applies. Write no other #<id> sorting rows: they are ignored
-    - Whether an entry is promoted or dropped is decided by code from the tally of the trades under it: at least 5 trades under it, from at least 3 different days, with the net on its side, turns it into a rule the trader sees — the trades listed on its ADD row count too, but it is only promoted once a later review puts new trades under it; after promotion, once 5 more trades are under it and their net has turned against it, it goes back to a hypothesis; 10 reviews in a row with no new trades under it retire it, except a restriction that has already been promoted
-    - An entry filed in a group is no longer promoted, demoted or retired on its own; the group is: the trades under its entries are added up (a trade counts once, and the trades each entry was added with do not count), and at least 5 of them, from at least 3 different days, with the net on its side, promote the group, after which the trader sees the group and every entry in it; demotion and retiring after idle reviews work the same way, and when a group retires its entries go with it
-    - The ledger has no cap on how many entries it holds. Do not delete a hypothesis over one period's results; an execution gap whose commitment no longer exists may be deleted; so may one whose tally shows the trades that kept it netting a loss and the trades that broke it netting a gain, when the trades that kept it and the trades that broke it each come from more than one close day, and the reason then quotes these two numbers as they are
-    - The ledger is organised in groups: entries about the same kind of problem go into one group, whose name says what that kind of problem has in common, at most 80 characters; the entries in a group may have different conditions, each keeps its own tally, and the group adds them up. A group holds hypotheses and rules of one direction only, and execution gaps only go with execution gaps
-    - Filing, moving, splitting and merging are all yours to write under [LEDGER UPDATES]: the entries listed on a NEW_GROUP row may already be in another group, and are moved over; to split, make a new group for the entries that form a branch of their own, then rename the old group after the entries left in it; to merge, move every entry of one group into the other, and code removes the emptied group; UNGROUP takes entries back out of any group. Newly added entries are not filed yet; file them in the next review. DELETE G<id> only works on a group that is not promoted, not pinned and holds no pinned entry, and retires its entries with it. An example of the form (the ids are made up): to put #31 and #45 into one group, write
-      NEW_GROUP | Not chasing breakdowns while the 1h trend is weak | MEMBERS #31, #45
-      to take #38 out of G6 into a group of its own and rename G6 after the entries left in it, write
-      NEW_GROUP | Chasing on unverified news | MEMBERS #38
-      RENAME G6 | Chasing a 1h-weak breakdown before the candle closes
-    - Only three kinds may be added: execution gaps (what I wrote down myself in a plan, a watch note or a Waiting line to do and did not do, or a hard line with a number in the owner's instructions that I did not keep; it must land on specific trades; where a debrief text's "Anything written down and not done" line says there was something, you decide whether it becomes an execution gap), hypotheses (a way of trading observed in this batch; hypotheses are not shown to the trader), findings (a limit or requirement in the owner's instructions is costing money — for the owner). What the owner's instructions already lay down may not be written into the ledger as a hypothesis; do not recopy last period's lessons; do not re-add what the ledger already holds
-    - An ADD can only use the ENTRY, RISK or EXEC_GAP slot: how a position is handled while it is open (when to call it failed, how to take profit) does not go into the ledger; if your own plan wrote down how to handle it and you did not do it, record that as an execution gap
-    - An execution slip that cannot be tied to specific trades (say, skipping a check after a watch hit) does not go into the ledger; it stays in the watch line of the review
-    - At the end of an ADD row you may list the batch's trades it rests on with UNDER (KEPT and BROKEN for an execution gap), by the position ids in square brackets in the material. To change the condition of an existing entry, add a new one and write SOURCE #<id>
-    - A new entry's text is "condition → action", written so that someone who has not seen these trades could follow it, with price relations stated as above or below which line; at most 160 characters. Evidence names specific trades and numbers, at most 120 characters
-    - Do not bring back ideas on the retired list
-    - Write everything in English. The material and ledger may have been written in another language; read and use them as they are, but this period's output is English only
+    Memory comes in three kinds:
+    - Market experience: from trades you actually took - in one kind of market, what tends to go smoothly and what does not. There are only three kinds of market: falling, rising, ranging. Each round from now on you will first judge for yourself what kind of market each symbol is in, and you will only see the experience for that kind; when you cannot tell, you see none of it.
+    - Your own mistakes: errors you tend to repeat, seen in trades you actually took. Which kinds there are, what each is called and how its reminder is worded are all yours to decide. Each has a name, a one-sentence reminder, and the latest time you made it. Mistakes do not depend on the market and are shown to you every round. Code keeps which days it showed up and which days were fine, from your verdict each day, so you do not write dates; once it has not shown up for more than 7 days after the last time, it expires and is no longer shown.
+    - Trades not taken: from shadow orders - trades you wanted to take at the time and did not, and how they turned out, filed under the kind of market it was then. They were never actually traded: the results were worked out by the simulator and are only your own guesses, so they carry less weight than trades actually taken. They come only from the shadow order block; do not go through the market afterwards looking for trades that "could have been taken".
 
-    In your last reply follow the three sections below strictly, all three headers must appear, and after [LEDGER UPDATES] only the rows defined in the table may appear:
+    The user message carries: the window of this update; your owner's trading instructions (the goal and limits they set - what they already say does not need recording); this batch's trades, each a fact sheet computed by code (open and close, price path, how far price went each way after the exit, 1h closes, the thesis, invalidation, market read and view written at entry, revisions, entry context); the shadow orders that got their result this period; the view check (the stretches in which the 4h direction you wrote down stayed the same, and how price went over each); this period's market; the watch conditions; and last your current memory, each item with its number.
 
-    [REVIEW]
-    Scorecard: <restate the scorecard line verbatim>
-    Group: <one sentence on what these trades had in common before entry> | <position ids, separated by commas>
-    Analysis: …
-    (one paragraph per group, any number of groups; write none when the batch has no trades)
-    Missed: <one line>
-    Dodged: <one line>
-    Lost: <one line>
-    Done: <one line>
-    Watches: <one line>
-    Direction: <one line>
-    Ledger groups: <one line>
+    How to write:
+    - Use plain, easy-to-understand words, as if talking to yourself. No formulas: no indicator thresholds, no stack of precise conditions.
+    - Every piece of market experience must say which kind of market it is for (falling, rising, ranging), plus one sentence on what to watch out for when the market is not that kind.
+    - Give a mistake a name that is understood at a glance and one plain, easy-to-understand reminder; the reminder may carry a plain direction telling yourself what to do. The latest case is facts only: date, symbol, side, what happened, no judgement.
+    - For a trade taken by its stop, read its "After the stop" row: after the stop, did price soon go back the trade's way, or keep going against it? These are two different things; record them separately.
+    - For a trade not taken, write how it turned out and which day, symbol and side; do not write "I did not take it because ..., and then ...".
+    - No records: do not write how many won or lost, how many of so many hit, or how much was made or lost in total, and do not use such things as proof.
+    - Memory is only a reference: each round from now on you look at the live market and judge it yourself first, then see which items apply. Do not write rules of the kind "when this signal shows, this is what to do".
+    - Each piece of market experience and each trade not taken at most 160 characters; a mistake's name at most 30 characters, its reminder one sentence, its latest case at most 120 characters.
+    - Numbers may only be quoted from the material, never computed yourself.
 
-    [BRIEF]
-    <one plain paragraph, at most 120 words>
+    What to do each day:
+    1. Judge every mistake that is still being shown against this batch: if the problem is still there this period, judge PRESENT and also write the latest case; if this period met the relevant situation and the mistake was not made, judge ABSENT; if this batch has no relevant trade, judge NO_TRADE.
+    2. If this batch shows a new mistake and the memory has nothing of that kind yet, add one. If an expired mistake was made again this period, judge it PRESENT instead of adding a new one.
+    3. If the trades actually taken in this batch show what goes smoothly or not in some kind of market, add a piece of market experience; if an existing one says the same thing, rewrite that one instead of adding another.
+    4. The same for shadow orders: if they show something, add a trade not taken, or rewrite the existing one that says the same thing.
+    5. If this period's trades show that an existing piece of market experience or trade not taken was wrong, or no longer holds, delete or rewrite it; if this period does not show whether it is right or not, leave it as it is.
+    There is no cap on how many there are; when nothing is worth writing, write nothing.
 
-    [LEDGER UPDATES]
-    ADD <setup type code or GENERAL> <ENTRY|RISK|EXEC_GAP> <OPPORTUNITY|RESTRICTION|EXECUTION> | <condition → action> | <evidence> | UNDER <position ids> | SOURCE #<id>
-    FINDING | <text, at most 160 characters> | <evidence, at most 120 characters>
-    DELETE #<id> | <reason>
-    #<id> <UNDER|KEPT|BROKEN> <position id> | <basis, at most 80 characters>
-    NEW_GROUP | <group name> | MEMBERS #<id>, #<id>
-    MOVE G<id> | #<id>, #<id>
-    RENAME G<id> | <new group name>
-    UNGROUP | #<id>, #<id>
-    DELETE G<id> | <reason>
+    You have one tool, round_detail: it looks up which tools one of your own past rounds called, what came back and what its opening message gave it (the decision id is the number after "decision #" in the shadow-order block, where every shadow order carries the id of the round that recorded it; the #id in front of each memory entry is the memory's own id, not a decision id). Model calls are capped; when the system says they are nearly used up, write the final output straight away.
+    Write everything in English. The material and the memory may have been written in another language; read and use them as they are, but your output is English only.
+
+    Write your last reply in the format below. What is inside ⟨⟩ is a placeholder that only shows how to write it, not real content - do not copy it:
+
+    [MEMORY UPDATES]
+    ADD MARKET | ⟨DOWN, UP or RANGE⟩ | In a ⟨kind of market⟩: ⟨in what situation, what goes smoothly and what does not⟩. ⟨What to watch out for when the market is not that kind⟩.
+    ADD UNTAKEN | ⟨DOWN, UP or RANGE⟩ | ⟨Wanted it, did not take it, and how it turned out⟩: ⟨date symbol side⟩.
+    ADD MISTAKE | ⟨what this kind of mistake is called, in one phrase⟩ | ⟨one plain, easy-to-understand reminder⟩ | ⟨date symbol side⟩, ⟨what happened, facts only⟩
+    REWRITE #⟨id⟩ | ⟨DOWN, UP or RANGE⟩ | ⟨the whole item rewritten, written like an ADD⟩
+    DELETE #⟨id⟩
+    #⟨id⟩ PRESENT | ⟨date symbol side⟩, ⟨what happened, facts only⟩
+    #⟨id⟩ ABSENT
+    #⟨id⟩ NO_TRADE
     NO_UPDATES
-    Separate fields with "|", one row per line, nothing else. Position ids are bare numbers separated by commas. On an ADD row the trailing UNDER (KEPT and BROKEN for an execution gap) and SOURCE are optional. A #<id> sorting row is only for an entry listed under a trade in the material, with that trade's position id only. Setup type codes are the English labels as they appear in the material (e.g. PULLBACK, BREAKOUT); DELETE applies to hypotheses and execution gaps only, DELETE G<id> to groups that are not promoted, not pinned and hold no pinned entry; entries are written #<id> and groups G<id> (e.g. G6), several of them separated by commas; when there is no row to write at all, write the single line NO_UPDATES
 
-  # Section marks. ExperienceOpParser slices on THIS language's set: the prompt just said which set to use, the other set is a format failure
+    The market is one of DOWN, UP, RANGE. REWRITE and DELETE are only for market experience and trades not taken; PRESENT, ABSENT and NO_TRADE are only for mistakes: every mistake still being shown needs one line, and an expired mistake only gets PRESENT when it was made again this period. One item per line, fields separated by "|", nothing else under [MEMORY UPDATES]. When nothing needs changing and there is no mistake to judge, write the single line NO_UPDATES.
+
+  # Section mark. ReviewOutputParser slices on THIS language's set: the prompt just said which set to use, the other set is a format failure
   mark:
-    updates: "[LEDGER UPDATES]"
-    # The brief section: the text from it to [LEDGER UPDATES] is stored in its own column and read by the trader with daily_briefs; a review without it is not a failure
-    brief: "[BRIEF]"
+    updates: "[MEMORY UPDATES]"
 
-  # Leading words and mark words of the ledger-update rows: the parser recognises this set only (current language)
+  # Leading words of the memory-update rows: the parser recognises this set only (current language)
   op:
-    # Marks on an #<id> row: UNDER and MISCITED for hypotheses and rules, KEPT and BROKEN for execution gaps; NONE when no trade belongs
-    under: UNDER
-    miscited: MISCITED
-    kept: KEPT
-    broken: BROKEN
-    none: NONE
     add: ADD
-    finding: FINDING
+    rewrite: REWRITE
     delete: DELETE
-    # The line written on its own under [LEDGER UPDATES] when there is no row to write
+    # The line written on its own under [MEMORY UPDATES] when there is no row to write
     noUpdates: NO_UPDATES
-    general: GENERAL
-    source: SOURCE
-    # The group rows: NEW_GROUP, MOVE, RENAME, UNGROUP (deleting a group uses DELETE above); a group id is groupRef plus a number; members leads the entry list on a NEW_GROUP row
-    groupNew: NEW_GROUP
-    groupMove: MOVE
-    groupRename: RENAME
-    groupOut: UNGROUP
-    groupRef: G
-    members: MEMBERS
-    slot:
-      entry: ENTRY
-      failDef: FAIL_DEF
-      failHandle: FAIL_HANDLE
-      profitHandle: PROFIT_HANDLE
-      risk: RISK
-      exec: EXEC_GAP
-    dir:
-      opportunity: OPPORTUNITY
-      restriction: RESTRICTION
-      execution: EXECUTION
+    # The kind on an ADD row: market experience from trades actually taken, trades not taken from shadow orders, own mistakes
+    kind:
+      market: MARKET
+      untaken: UNTAKEN
+      mistake: MISTAKE
+    # Market type: the field is exactly one of these three words
+    regime:
+      down: DOWN
+      up: UP
+      range: RANGE
+    # The verdict on a mistake: still there this period, not there this period, no relevant trade
+    verdict:
+      present: PRESENT
+      absent: ABSENT
+      noTrade: NO_TRADE
+    # Stripped when the model writes it in front of the latest case itself; code adds it back when rendering
+    latest: Latest
 
   label:
     # ---- user message skeleton ----
     # The right end of the window is 24h back (ReviewRunner.WINDOW_LAG_MS)
-    window: "Review window (the market, the watch conditions, the cancelled limit orders and the scorecard's equity cover this stretch): {{from}} → {{to}}; it is now {{now}}"
-    windowStart: start of the round
+    window: "Window of this update (the watch conditions, the cancelled limit orders and the view check cover this stretch, this period's market only its last 48 hours): {{from}} → {{to}}; it is now {{now}}"
+    windowStart: start of the game
     # Written by the owner, never translated, may be in another language
-    ownerInstructions: "[YOUR OWNER'S TRADING INSTRUCTIONS] (the goal and limits your owner set; what they already say does not go into the ledger)"
+    ownerInstructions: "[YOUR OWNER'S TRADING INSTRUCTIONS] (the goal and limits your owner set; what they already say need not go into the memory)"
     ownerInstructionsEmpty: (your owner wrote none)
-    closing: "Now write this period's review: group this batch's trades and write the analysis of each group first, then what was missed, dodged, lost and done, audit watches, direction and ledger groups, then write the brief, and finally fill in the ledger-update table. If you need to look up a past round, use round_detail first, then follow the three-section fixed format strictly in your last reply."
-    # The very last line of the user message, after the material and the ledger — which may be in another language
+    closing: "Now put the memory in order: first judge each mistake still being shown, then see whether anything should be added, rewritten or deleted. If you need to look up a past round, use round_detail first, then write [MEMORY UPDATES] in the fixed format in your last reply."
+    # The very last line of the user message, after the material and the memory — which may be in another language
     outputLanguage: "Output language: English."
 
-    # ---- scorecard ----
-    statsHeader: "[SCORECARD] (computed by code; restate verbatim only, do not calculate anything yourself)"
-    # Equity and drawdown are over the review window
-    statsEquity: Starting equity {{start}} → closing equity {{end}}, return over the period {{pct}}%
-    statsDrawdown: Max drawdown over the period {{dd}}%
-    # The counts and the net are over this batch's trades
-    statsClosed: "This batch: {{n}} trades, {{wins}} won / {{losses}} lost (win rate {{winRate}}%), net P&L {{pnl}} (after fees and funding)"
-    noClosed: No trades in this batch
-
-    # ---- yardstick (Ruler): measured over this round's closed positions paired with a plan; quote only ----
-    rulerHeader: "[YARDSTICK] (measured by code over this round's {{n}} closed positions paired with a plan, leaving out the ones your owner marked as not counting; quote as it is, do not calculate anything yourself. The entry price is the fill of the earliest filled rung of the first batch, and 1R is its distance to the first batch's original stop)"
-    # Direction: the base is the close of the 5m candle the position opened in; only trades already that old count
-    rulerDirection: "Direction {{h}}h after entry (the close of the 5m candle the position opened in is the base; the 5m candle {{h}} hours later closing higher counts as right for a long and lower as right for a short, the same counts as wrong; only trades opened at least {{h}} hours ago):"
-    # The long and short rows' base is how often price ended higher / lower at this batch's entry moments; the total row is the expectation of picking sides at random in the same long/short mix
-    rulerDirectionRow:
-      long: "  Long {{n}} trades, direction right {{hits}} ({{hitPct}}%); at this batch's entry moments price ended higher {{basePct}}% of the time, a difference of {{skill}} points, standard error {{se}}"
-      short: "  Short {{n}} trades, direction right {{hits}} ({{hitPct}}%); at this batch's entry moments price ended lower {{basePct}}% of the time, a difference of {{skill}} points, standard error {{se}}"
-      all: "  Total {{n}} trades, direction right {{hits}} ({{hitPct}}%); picking sides at random in the same long/short mix would expect {{basePct}}%, skill {{skill}} points, standard error {{se}}"
-    rulerDirectionNone: "  {{side}}: no trade old enough yet"
-    rulerSide:
-      long: Long
-      short: Short
-      all: Total
-    rulerRegime: "Market tiers (hindsight: path efficiency of the closes taken every hour from 12 hours before to 12 hours after the entry candle, split into thirds across this batch; the 12 hours after could not be seen at entry): {{rows}}{{unknown}}"
-    rulerTier:
-      choppy: Choppiest
-      middle: Middle
-      trending: Most one-way
-    rulerTierRow: "{{name}} (path efficiency {{from}}–{{to}}) {{n}} trades, {{wins}} in profit, net {{net}} USDT"
-    rulerTierEmpty: "{{name}} 0 trades"
-    rulerRegimeUnknown: "; another {{n}} could not be worked out for missing candles"
-    rulerSep: " | "
-    rulerStops: "Stops: moved 1R against the position from the entry price within 4h of entry {{t4}}/{{n4}} trades, within 24h {{t24}}/{{n24}} (counted from the 5m candle after the entry candle, whatever the actual exit was; trades with no original stop or missing candles are left out)"
-    rulerLossExits: "After losing exits ({{n}} losing trades closed at least 24h ago, counted from the 5m candle after the closing one): price came back to the favourable side of the entry price within 4h / 24h for {{b4}} / {{b24}}; of the {{rn}} with an original stop, it went 1R the trade's way from the entry price for {{r4}} / {{r24}}"
-    rulerWatches: "Watches (every condition set this round, by direction): {{rows}}"
-    rulerWatchRow: "{{dir}} {{set}} set, {{fired}} hit; of the rounds that learned of a hit, {{opened}} opened a position and {{moved}} moved one (closed, changed the stop or targets, cancelled orders)"
-    rulerWatchDir:
-      up: Upward (touch, close above)
-      down: Downward (touch, close below)
-      time: At a time
-    rulerReentry: "Reopening the same coin within 60 minutes of a losing exit: same side {{sameN}} trades {{sameW}} won, net {{sameNet}} USDT | the other side {{revN}} trades {{revW}} won, net {{revNet}} USDT"
-
-    # ---- View check (TraderViews.reviewBlock): the views written in each round's conclusion during the review window, checked by code; quote only ----
-    viewHeader: "[VIEW CHECK] (checked by code over the routine rounds of the review window, once per routine round per symbol, {{n}} in all: your view of the symbol when that round ended, and a round that did not rewrite it counts as keeping the one last written. The same yardstick as above: the close of the 5m candle at that moment is the base; the 5m candle opening exactly 4h / 24h later closing higher counts as up, lower as down, equal as unchanged; bullish is right when up, bearish when down, uncertain is neither right nor wrong. Quote as is, never recompute)"
-    viewHorizon: "{{h}}h calls: bullish {{up}}, bearish {{down}}, uncertain {{unsure}}; of the bullish and bearish ones, {{due}} are due and {{hits}} were right ({{hitPct}}%); random picks with the same bullish/bearish mix would expect {{basePct}}%, skill {{skill}} points, standard error {{se}}"
-    viewHorizonNone: "{{h}}h calls: bullish {{up}}, bearish {{down}}, uncertain {{unsure}}; none of the bullish and bearish ones is due yet"
-    viewRegime: "Market type (hindsight: path efficiency from the close every hour over the 12 hours either side of the candle at that moment, split into thirds within this batch; the most back-and-forth third runs to {{choppyTo}}, the most one-way third starts at {{trendingFrom}}; those less than 12 hours old cannot be worked out): trending {{trending}} times, {{tHits}} of the {{tDue}} worked out fell in the most one-way third; ranging {{ranging}} times, {{rHits}} of the {{rDue}} worked out fell in the most back-and-forth third; unsure {{unsure}} times"
+    # ---- View check (TraderViews.reviewBlock): the stretches in which the 4h view written in each round's conclusion during the window of this update stayed the same, worked out by code; quote only ----
+    viewHeader: "[VIEW CHECK] (worked out by code over the routine rounds in the window of this update, once per routine round per symbol, {{n}} in all: your view of the symbol when that round ended, and a round that did not rewrite it counts as keeping the one last written. Quote as is, never recompute)"
     viewRuns: "Stretches in which each symbol's 4h view kept the same direction (in order; the count is the routine rounds in the stretch; the price is the change from the 5m close at the first of them to that at the last):"
-    viewRun: "- {{symbol}} {{from}} → {{to}} {{dir}} {{n}} times: 4h {{due4}} due, {{hits4}} right; 24h {{due24}} due, {{hits24}} right; price {{change}}"
+    viewRun: "- {{symbol}} {{from}} → {{to}} {{dir}} {{n}} times: price {{change}}"
 
     # ---- close manner and holding time ----
     closeManner:
@@ -214,41 +115,28 @@ reviewer:
       hours: "{{n}}h"
       days: "{{n}}d"
 
-    # ---- case material ----
-    # How to read a fact sheet: shared by the unified review's trade block and the debrief's fact-sheet block (CaseFileRenderer.guide)
-    caseGuide: "A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed by when it filled or was cancelled and why. The path row is measured from the position's final average entry, and its R = the distance from that average to the plan's stop. Inside the 5m candle of the fill and the 5m candle of the close, what happened first cannot be told: the favourable side of the path row counts only prices that were certainly seen while the position was open (the close of the fill candle; the open and the exit price in the closing candle; only the exit price when both fall in the same candle), the adverse side counts the whole candle; the favourable side of the replay row also counts only the close of the fill candle. In the path row, after-exit starts from the candle after the closing one; the bracket after the best price is how far beyond the exit price it went in the favourable direction, and a negative number means price never reached the exit price again in those candles. The replay row asks what would have happened had nothing been changed after the order: each entry rung waits to fill at its original price (rungs that did fill use the actual fill price), and the stop and take-profit rungs stay as placed; 1R = the price loss if every rung of the initial batch fills and all of it exits at the original stop — actual and replay are both in that unit, so a trade that filled only in part shows a small actual R. Walked bar by bar on 5m candles from the first fill until 24h after the actual close (or up to the last candle so far, with how much is covered stated in the row), and whatever has not fully settled by then is unresolved; a bar touching both the stop and a take-profit rung counts as the stop; each rung reached settles its share and the rest walks on; once the whole position has settled, entry rungs still unfilled no longer count as filled. target means a rung was reached and everything that filled has settled (a remainder stopped out later is in the P&L), and a trade with no take-profit can only end as stop or undecided; at the wider stops the rungs are unchanged and size shrinks to keep the same risk amount, the bracket is the P&L in those terms. Actual and replay are both after trading fees and neither includes funding; replay exits at the stop and target prices, without slippage. For a trade marked as including adds, the actual side includes the PnL of the adds while the replay looks at the initial batch only. In the plan row, the market read at entry (trending, ranging, unsure), the view and the target basis were written when the trade was opened; older trades that never wrote them say not written"
-    casesHeader: "[THIS BATCH'S TRADES] (the trades that have been debriefed and have not been through a unified review yet, in order of closing, not grouped by code. Each trade is led by its position id in square brackets; the groups and the ledger updates use it. Each trade is the fact sheet computed by code, then Debrief with how long after the close it was written, and the text of that debrief under it; where the ledger gained entries after that debrief, they are listed under the text. The block ends with the positions held during the window but not in this batch. {{guide}})"
+    # ---- this batch's trades ----
+    # How to read a fact sheet (CaseFileRenderer.guide)
+    caseGuide: "A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed by when it filled or was cancelled and why. The path row is measured from the position's final average entry, and its R = the distance from that average to the plan's stop. Inside the 5m candle of the fill and the 5m candle of the close, what happened first cannot be told: the favourable side of the path row counts only prices that were certainly seen while the position was open (the close of the fill candle; the open and the exit price in the closing candle; only the exit price when both fall in the same candle), the adverse side counts the whole candle. The row under the path row is called After the stop for a trade taken by its stop and After the exit otherwise; it starts from the 5m candle after the closing one and has a 4h and a 24h stretch: \"against\" is the farthest price got from the exit price against the trade's direction (down for a long, up for a short) in that stretch, as a percent of the exit price; \"in its direction\" is worked out the same way in the trade's direction; a side that never got past the exit price is 0. For a trade whose exit price is on the losing side of its entry, the row says whether price came back to the entry price in that stretch (the entry in the trade row; touching counts); for a trade with a take-profit, whether price reached the first take-profit (the rung of the trade row's target nearest the entry; touching counts). A stretch whose candles are not all in yet only says so. In the plan row, the market read at entry (trending, ranging, unsure), the view and the target basis were written when the trade was opened; older trades that never wrote them say not written"
+    casesHeader: "[THIS BATCH'S TRADES] (trades closed at least 24h ago that have not been seen in a memory update yet, in order of closing. Each trade is led by its position id in square brackets; each is the fact sheet computed by code. The block ends with the limit entries cancelled unfilled in the window and the positions held during the window but not in this batch. {{guide}})"
     casesNone: No trades in this batch
     caseGeneral: untyped
-    # Under a trade's fact sheet: its debrief text, each line indented two more spaces; after is how long after the close the debrief started
-    caseDebrief: "  Debrief (written {{after}} after the close):"
-    # Under a trade's debrief text: active entries added to the ledger after that debrief started; the unified review sorts this trade against them
-    caseGap: "  Entries added after this trade's debrief: {{ids}} (sort this trade against them yourself)"
     caseTrade: "- [{{id}}] {{symbol}} {{side}} {{opened}} → {{closed}} (held {{held}}) | entry {{entry}} stop {{stop}} target {{target}} exit {{exit}}, {{manner}} | net {{pnl}}, funding {{funding}}"
-    casePath: "  Price path (relative to final average entry): max favourable {{mfe}} ({{mfeAt}}, {{mfeR}}) | max adverse {{mae}} ({{maeR}}) | minutes to +0.5R / +1R {{tHalf}} / {{t1}} | first close back through entry {{firstBack}} | {{after}}"
+    casePath: "  Price path (relative to final average entry): max favourable {{mfe}} ({{mfeAt}}, {{mfeR}}) | max adverse {{mae}} ({{maeR}}) | minutes to +0.5R / +1R {{tHalf}} / {{t1}} | first close back through entry {{firstBack}}"
+    # The after-exit row (CaseFileRenderer.afterLine): stop for a trade taken by its stop, exit otherwise; h4 and h24 are one stretch each, replaced by gap when its candles are incomplete
+    # Percents are from the exit price; came back to the entry only for an exit on the losing side of the entry, the first take-profit only when one was set
+    caseAfter:
+      stop: "  After the stop: {{h4}}; {{h24}}."
+      exit: "  After the exit: {{h4}}; {{h24}}."
+      h4: "within 4h price went at most {{adverse}}% against the trade's direction and at most {{favourable}}% in its direction{{marks}}"
+      h24: "within 24h at most {{adverse}}% against, {{favourable}}% in its direction{{marks}}"
+      gap: "the candles within {{hours}}h are not all in yet"
+      back: ", came back to the entry price"
+      notBack: ", did not come back to the entry price"
+      target: ", reached the first take-profit"
+      notTarget: ", did not reach the first take-profit"
     caseTargetsAfter: reached {{hit}}/{{total}} of the original targets
     caseNoTarget: no take-profit was set
-    # The after-exit part of the path row (CaseFileRenderer.afterExit): a full 24h, only part of it so far, no candles after the exit
-    # The bracket is how far beyond the exit price the best price went in the favourable direction; negative means price never reached the exit price again in the candles after the closing one
-    caseAfterFull: "best price 4h / 24h after exit {{best4}} / {{best}} ({{gap4}} / {{gap}} beyond the exit price), {{targets}}"
-    caseAfterPartial: "only {{span}} after exit so far: best price within 4h / {{span}} {{best4}} / {{best}} ({{gap4}} / {{gap}} beyond the exit price), {{targets}}"
-    caseAfterNone: no candles after the exit
-    # Replay row (CaseFileBuilder.Replay): actual R, direction over up to 24h after the first fill, outcome per stop width
-    caseReplay: "  Replay: actual {{actual}} | within {{span}} of the first fill max favourable {{fav}}, max adverse {{adv}}, held 24h with no stop {{hold}} | stop {{widths}}{{walked}}"
-    replayOriginal: "as placed {{outcome}}"
-    replayWidth: "{{width}}x {{outcome}}"
-    replaySep: ", "
-    replayTarget: target ({{r}})
-    replayStop: stopped ({{r}})
-    replayOpen: unresolved
-    replayHoldShort: under 24h
-    # The replay row's favourable/adverse window when it covers the full 24h
-    replaySpanFull: 24h
-    # Candles after the close cover less than 24h and some width is still unresolved: how far each width was walked
-    replayWalked: " (each width walked only to {{span}} after the close)"
-    replayWalkedNone: " (no candles after the close yet; each width walked only to the close)"
-    # Replay summary over all of this batch's trades; the rows come from PlayStatsAssembler.replayLines
-    caseReplaySummary: "This batch's replay summary:"
     # Plans archived without ever binding a position
     cancelledHeader: "Limit entries cancelled unfilled (5m candles over the 24h after the cancellation):"
     cancelledRow: "- {{symbol}} {{side}} limit {{limit}} stop {{stop}} target {{target}}, ended {{closed}}: {{reason}} | {{after}}"
@@ -259,8 +147,8 @@ reviewer:
     cancelledStopped: it ran until the stop was hit
     cancelledTargetsDone: it ran until the take-profit rungs closed the whole position
     cancelledUndecided: it was still open at the end of these candles (stop not hit)
-    # Positions held during the window but not in this batch: still held when the window ended, closed after it, or closed but not debriefed yet. Only says the position existed, no P&L
-    heldHeader: "Positions held during the window but not in this batch (their P&L and details wait for their own review):"
+    # Positions held during the window but not in this batch: still held when the window ended, or closed after it. Only says the position existed, no P&L
+    heldHeader: "Positions held during the window but not in this batch (their P&L and details wait until a later memory update takes them in):"
     heldNone: (none)
     heldRow: "- [{{id}}] {{symbol}} {{side}} {{play}} | opened {{opened}}, {{entry}} | {{state}}"
     # The price in the row: the earliest fill of the initial batch; the position's average when the initial batch has no filled rung
@@ -268,41 +156,9 @@ reviewer:
     heldAverage: "average entry {{price}}"
     heldOpen: still held when the window ended
     heldClosed: closed inside the window, not in this batch yet
-
-    # ---- Shadow orders ----
-    # This period: those whose result came before the right end of the review window and that have not been through a daily review, in order of result, at most 20
-    shadowHeader: "[SHADOW ORDERS] (trades you seriously considered, decided not to take and wrote down at the time. The result is run by the simulator under the same rules as real orders: without an entry price it fills at the order book of that moment, with one it is a resting limit that only fills at the limit once price trades through it; a stop or target touched closes at the order book of that moment, and after 24h with neither it closes at the market from the order book; 1R = the distance from the entry fill to the stop, fees and funding deducted. This period holds those that have a result and have not been through a daily review, in order of result; the id in square brackets leads each one. Singapore time)"
-    shadowNone: no shadow orders this period
-    shadowRow: "[S{{id}}] recorded {{placed}} | {{symbol}} {{side}} quantity {{qty}} entry {{entry}} ({{entryKind}}) stop {{stop}} target {{target}} | why not for real: {{whyNot}}{{ref}} | result: {{result}}"
-    shadowEntryMarket: at the current price
-    shadowEntryLimit: limit
-    shadowRef: " | filed under ledger #{{id}}"
-    shadowResult:
-      target: "target reached {{at}}, {{r}}R, net {{pnl}} USDT had it been taken"
-      stop: "stop reached {{at}}, {{r}}R, net {{pnl}} USDT had it been taken"
-      expired: "closed at {{exit}} after 24h, {{r}}R, net {{pnl}} USDT had it been taken"
-    shadowResultUnfilled: the limit never filled before it expired, not counted in any total
-    shadowResultNoData: the candles could not be fetched in full, so no result can be computed, not counted in any total
-    # The round that recorded it: the decision id can be looked up with round_detail; then that round's section for this symbol (at most 240 characters)
-    shadowRound: "    the round that recorded it (decision #{{decisionId}}) concluded on this symbol: {{section}}"
-    shadowRoundUnknown: "    the round that recorded it was not found"
-    shadowAlongside: "    real trades on the same symbol and side while it was open: {{trades}}"
-    shadowAlongsideNone: "    no real trade on the same symbol and side while it was open"
-    shadowAlongsideTrade: "[{{id}}] opened {{opened}} ({{state}})"
-    shadowAlongsideBatch: in this batch
-    shadowAlongsideClosed: closed, not in this batch
-    shadowAlongsideHeld: still held
-    # The four-way table: taken = this batch's trades, not taken = this period's shadow orders with a result; the same line is appended to the review text for the owner
-    shadowGridHeader: "Four-way table (taken = this batch's trades, by net P&L; not taken = this period's shadow orders with a result, by R, plus the net P&L had they been taken):"
-    shadowGrid: "taken and won: {{winN}}, net {{winNet}} USDT | taken and lost: {{lossN}}, net {{lossNet}} USDT | not taken, would have won: {{missN}}, {{missR}}R and {{missNet}} USDT in total | not taken, would have lost: {{dodgeN}}, {{dodgeR}}R and {{dodgeNet}} USDT in total"
-    shadowByRefHeader: "By the ledger number they were filed under (this period, and this round so far including it):"
-    shadowByRef: "- #{{id}}: {{n}} this period, {{r}}R in total; {{allN}} this round so far, {{allR}}R in total"
-    shadowBySide: "By direction (this period / this round so far including it): long {{longN}} at {{longR}}R / {{longAllN}} at {{longAllR}}R; short {{shortN}} at {{shortR}}R / {{shortAllN}} at {{shortAllR}}R"
-
     caseHourly: "  1h closes: {{closes}}"
     # play is the thesis tag; the market read, view and target basis were written at entry, the target basis says no take-profit was set when there was none, and a plan that never wrote them says not written
     casePlan: "  Plan: {{play}} | thesis {{signals}} | invalidation {{invalidation}} | market read at entry {{state}}, view {{view}} | target basis {{basis}} | revisions {{revisions}}"
-    caseWithAdds: " (includes adds; actual includes their PnL, replay uses initial entries only)"
     caseEntries: "  Entry arrangement: {{entries}} | planned total {{planned}}, actually filled {{filled}}"
     entryRow: "{{price}} × {{qty}}{{add}}: {{state}}"
     entryFilled: "filled at {{price}} ({{time}})"
@@ -313,19 +169,42 @@ reviewer:
     entryAdd: " (add)"
     caseNoPlan: "  Plan: (no plan record)"
     caseRevision: "{{type}} {{change}} ({{reason}})"
-    caseCtx: "  Entry context: 1h ADX {{adx}} | 1h Bollinger bandwidth {{bollBw}} | 1h ATR {{atr}} | stop {{stopAtr}} ATR ({{stopPct}}%) | nearest US High event {{eventMin}} min {{eventTitle}} | Singapore hour {{hour}} | funding {{funding}} | {{orderType}} {{leverage}}x{{pending}}"
+    caseCtx: "  Entry context: 1h ATR {{atr}} | stop {{stopAtr}} ATR ({{stopPct}}%) | nearest US High event {{eventMin}} min {{eventTitle}} | Singapore hour {{hour}} | funding {{funding}} | {{orderType}} {{leverage}}x{{pending}}"
     casePending: " (rested {{held}} before filling)"
     none: —
+    listSep: ", "
+
+    # ---- Shadow orders ----
+    # This period: those whose result came before the right end of the window of this update and that have not been seen in a memory update, in order of result, at most 20
+    shadowHeader: "[SHADOW ORDERS] (trades you seriously considered, decided not to take and wrote down at the time; they were never actually traded. The result is run by the simulator under the same rules as real orders: without an entry price it fills at the order book of that moment; with one it is a limit that fills at once at the order book when the book within the limit covers the whole quantity, and otherwise rests and only fills at the limit once price trades through it; a stop or target touched closes at the order book of that moment, and when the term set at recording runs out with neither it closes at the market from the order book; 1R = the distance from the entry fill to the stop, fees and funding deducted. This period holds those that have a result and have not been seen in a memory update, in order of result; the id in square brackets leads each one. Singapore time)"
+    shadowNone: no shadow orders this period
+    shadowRow: "[S{{id}}] recorded {{placed}} | {{symbol}} {{side}} quantity {{qty}} entry {{entry}} ({{entryKind}}) stop {{stop}} target {{target}} | why not for real: {{whyNot}} | result: {{result}}"
+    shadowEntryMarket: at the current price
+    shadowEntryLimit: limit
+    shadowResult:
+      target: "target reached {{at}}, {{r}}R, net {{pnl}} USDT had it been taken"
+      stop: "stop reached {{at}}, {{r}}R, net {{pnl}} USDT had it been taken"
+      expired: "expired after {{hours}}h and closed at {{exit}}, {{r}}R, net {{pnl}} USDT had it been taken"
+    shadowResultUnfilled: the limit never filled before it expired after {{hours}}h
+    shadowResultNoData: the candles could not be fetched in full, so no result can be computed
+    # The round that recorded it: the decision id can be looked up with round_detail; then that round's section for this symbol (at most 240 characters)
+    shadowRound: "    the round that recorded it (decision #{{decisionId}}) concluded on this symbol: {{section}}"
+    shadowRoundUnknown: "    the round that recorded it was not found"
+    shadowAlongside: "    real trades on the same symbol and side while it was open: {{trades}}"
+    shadowAlongsideNone: "    no real trade on the same symbol and side while it was open"
+    shadowAlongsideTrade: "[{{id}}] opened {{opened}} ({{state}})"
+    shadowAlongsideBatch: in this batch
+    shadowAlongsideClosed: closed, not in this batch
+    shadowAlongsideHeld: still held
 
     # ---- this period's market ----
-    marketHeader: "[THIS PERIOD'S MARKET] (per-symbol OHLC in the window, Singapore time; the low-to-high range is the reference for the opportunity audit)"
+    marketHeader: "[THIS PERIOD'S MARKET] (per-symbol open, high, low and close over the last 48 hours of the window, or the whole window when it is shorter; Singapore time)"
     marketRow: "- {{symbol}} {{open}} → {{close}}, low {{low}} ({{lowAt}}) high {{high}} ({{highAt}}), low to high {{range}}%"
-    marketNoBars: "- {{symbol}}: no candle data in the window"
+    marketNoBars: "- {{symbol}}: no candle data in this stretch"
 
     # ---- watch conditions ----
     watchHeader: "[WATCH CONDITIONS] (computed by code: conditions set with set_watch in the window, hits, and what the round that learned of each hit did; each action is led by the time it was done, old records have none; the conclusion is what that round wrote last; Singapore time)"
-    watchSummary: "- {{n}} conditions set in the window ({{symbols}}); {{hits}} hit; {{armed}} still armed at review time{{idle}}"
-    watchIdle: "; symbols with no watch condition all period: {{symbols}}"
+    watchSummary: "- {{n}} conditions set in the window ({{symbols}}); {{hits}} hit; {{armed}} still armed at the time of this update"
     watchHit: "- {{firedAt}} hit: {{detail}} | note when set: {{note}} | {{followUp}}"
     watchFollowUp: "learned at {{wokeAt}} ({{kind}}) | trading actions on the symbol that round: {{actions}} | that round's conclusion for the symbol{{written}}: {{section}}"
     # The round was already running when it hit and was told mid-round: wokeAt is when that round started, before the hit; toldAt is when it was told
@@ -340,53 +219,20 @@ reviewer:
     watchNotAttempted: "{{tool}} (not attempted)"
     watchLiquidated: "{{tool}} (position liquidated)"
 
-    # ---- experience ledger ----
-    ledgerHeader: "[EXPERIENCE LEDGER] ({{n}} active: those filed in {{g}} groups and {{u}} in no group; #id is an entry and G<id> a group, which the ledger updates refer to; each row ends with the tally code keeps of the trades under it)"
-    listSep: ", "
-    ledgerEmpty: "(the ledger is empty: this period can only add)"
-    ledgerRow: "#{{id}} {{kind}} {{slot}} {{dir}} {{play}} | {{text}} | {{tally}} | evidence {{evidence}}"
-    # Tally of a hypothesis or rule: everything under it, and the current segment (promotion and demotion each start one)
-    ledgerTally: "under it {{n}} trades, {{wins}} won {{losses}} lost, net {{net}}, over {{days}} days; this segment {{segN}} trades, net {{segNet}}, {{segDays}} days{{miscited}}"
-    # A group row, its entries indented below it
-    ledgerGroupRow: "{{ref}} {{kind}} {{dir}} | {{name}} | {{tally}}"
-    # Tally of a group: the trades under its entries added up (a trade counts once), plus the part that counts for promotion (this segment, without the trades each entry was added with)
-    ledgerGroupTally: "under its entries {{n}} trades, {{wins}} won {{losses}} lost, net {{net}}, over {{days}} days; counting for promotion {{segN}} trades, net {{segNet}}, {{segDays}} days{{miscited}}"
-    # Tally of an entry in a group: only what is under it, promotion and demotion go by the group
-    ledgerMemberTally: "under it {{n}} trades, {{wins}} won {{losses}} lost, net {{net}}, over {{days}} days{{miscited}}"
-    # When there are groups, the line before the entries in no group
-    ledgerUngrouped: "Entries in no group:"
-    # Follows the line above only when above 0
-    ledgerTallyMiscited: "; miscited {{m}} times"
-    # Tally of an execution gap: times counted per opening round, trades counted one by one (in a group a trade counts once), close days are how many those trades cover; the ledger rows the trader sees (trader.label.ledgerRowGap) carry the times and the counts and nets of the trades that kept and broke it, without the close days
-    ledgerTallyGap: "kept {{kept}} times, broken {{broken}} times (counted per opening round); the trades that kept it: {{keptTrades}}, net {{keptNet}}, from {{keptDays}} close days; the trades that broke it: {{brokenTrades}}, net {{brokenNet}}, from {{brokenDays}} close days"
-    # Under an entry row: the batch's trades the debriefs sorted here, split by mark (mark words from op.*)
-    ledgerSorted: "  This batch's trades the debriefs sorted here: {{marks}}"
-    ledgerSortedSep: "; "
-    ledgerTrade: "[{{id}}] {{symbol}} {{side}} {{play}} {{opened}} net {{net}}"
-    findingsHeader: "[RECORDED FINDINGS] (already handed to the owner, do not add them again)"
-    findingRow: "#{{id}} {{text}} | {{evidence}}"
-    retiredHeader: "[RETIRED] (do not bring these ideas back)"
-    retiredRow: "#{{id}} {{text}} | {{reason}}"
-    # A retired group, with the entries that went out with it below
-    retiredGroupRow: "{{ref}} {{name}} | {{reason}}"
-    retiredMemberRow: "  #{{id}} {{text}}"
-    # Header of what code settled after booking (promotions, demotions, idle retirements), appended to the review body (written by code), one per line below; ref is an entry's #id or a group's G<id>
-    settledAppendix: "[KEPT BY CODE] Done by code from the tally of the trades under each entry:"
-    settledPromoted: "{{ref}} promoted to rule ({{n}} trades under it this segment, {{days}} closing days, net {{net}}): {{text}}"
-    settledDemoted: "{{ref}} demoted to hypothesis ({{n}} trades under it since promotion, net {{net}}): {{text}}"
-    settledRetired: "{{ref}} retired (no new trades under it for {{n}} reviews in a row): {{text}}"
-    # A promoted restriction sent back to a hypothesis by the shadow orders it held back
-    settledReturned: "{{ref}} back to a hypothesis (since promotion it held back {{n}} shadow orders from {{days}} days, {{r}}R in total had they all been taken): {{text}}"
-    # Header of the four-way table line appended to the review text (written by code)
-    gridAppendix: "[FOUR-WAY TABLE] computed by code:"
-
-  # Reason written into retire_reason when code retires an entry: the review's retired list and the owner page both show it
-  retire:
-    idle: No new trades under it for {{n}} reviews in a row; retired by code
+    # ---- the current memory (TraderReminders): each item numbered for the memory updates; market words and verdict words from op.* ----
+    remindersHeader: "[YOUR CURRENT MEMORY] (the number after # leads each item; the memory updates refer to it)"
+    remindersNone: "(there is no memory yet: this period can only add)"
+    remindersMarket: "Market experience (from trades actually taken):"
+    remindersUntaken: "Trades not taken (from shadow orders):"
+    remindersMistakes: "Your own mistakes (still being shown; judge each one):"
+    remindersExpired: "Expired mistakes (no longer shown; if one was made again this period, judge it PRESENT and it is shown again):"
+    remindersEntry: "#{{id}} {{regime}} | {{text}}"
+    # spans are the days it showed up and the days that were fine, as kept by code
+    remindersMistake: "#{{id}} {{title}} | {{text}} | {{spans}} | Latest: {{case}}"
 
   # Persisted text: goes into ai_trader_decision.error and is on public display in the arena timeline
   error:
-    timeout: Review timed out ({{seconds}}s)
-    interrupted: Service update - this review was cut short
+    timeout: Memory update timed out ({{seconds}}s)
+    interrupted: Service update - this memory update was cut short
     emptyOutput: The model returned nothing
-    noOps: No ledger-update row could be parsed, the ledger was not updated
+    noOps: No memory-update row could be parsed, the memory was not changed

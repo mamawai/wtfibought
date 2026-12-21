@@ -13,17 +13,14 @@ import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.AccountGates;
 import com.mawai.wiibagent.trader.trade.EntryContext;
-import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
@@ -34,7 +31,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -74,7 +70,7 @@ public class TraderWakeupRunner {
      * 值给到 16 是因为并不并行差得远：会并行的模型一轮发 4~9 个 tool_call，2~3 次调用就取完数据；
      * 不并行的一轮一个，3 币多周期求证根本走不完。撞上限不算失败（见下面 setError 那段），
      * 但收束时最后一条是纯 tool_call、正文空，这轮决策就没有收尾的结论块——
-     * 下一轮的【上一轮结论】和复盘素材都跟着缺。
+     * 下一轮的【上一轮结论】和整理记忆的素材都跟着缺。
      */
     public static final int MAX_MODEL_CALLS = 16;
     static final int MAX_CONSECUTIVE_FAILURES = 5;
@@ -112,9 +108,6 @@ public class TraderWakeupRunner {
     private final TraderLiveHub hub;
     /** 开仓那一刻的上下文快照，随计划落库 */
     private final EntryContext entryContext;
-    private final DecisionText decisionText;
-    /** 经验账本：结论里引用的 #编号计一次引用 */
-    private final ExperienceLedger ledger;
     /** 平台在采的全部币：盯盘条件可以布在这些币上 */
     private final BinanceProperties binanceProperties;
     /** 预案执行器：醒来先等这个 trader 手上的预案做完 */
@@ -200,7 +193,7 @@ public class TraderWakeupRunner {
             presets.awaitIdle(trader.getId());
             BigDecimal equity = simTradeClient.getEquity(trader.getSimUserId());
             decision.setEquity(equity);
-            // 爆仓后不会再有下一轮来对账：先把计划对一遍再判出局，了结的单子才归得了档、进得了复盘
+            // 爆仓后不会再有下一轮来对账：先把计划对一遍再判出局，了结的单子才归得了档、进得了整理记忆
             WakeBriefing.Ledger ledger = briefing.reconcile(trader, wakeTime, lang);
             if (equity.compareTo(BUST_OUT_FLOOR) < 0) {
                 markBustOut(trader, decision, lang);
@@ -220,7 +213,6 @@ public class TraderWakeupRunner {
             decisionMapper.insert(decision);
             run.end(decision.getId()); // insert后发run_end，目的是为了能够被查询到
             clearFailures(trader);
-            recordCitations(trader, decision);
             recordViews(trader, decision);
             // 这一轮成功了，开场白里念过的、中途插进来的盯盘命中，和报过的事件行，才算告诉过模型
             watchStore.markWoken(prepared.watchHits());
@@ -286,19 +278,17 @@ public class TraderWakeupRunner {
         // 走端点的：模型和本轮是否联网按同一次查到的端点定。联网决定工具列表和走法
         TraderModelFactory.RoundModel picked = onAgy ? null : modelFactory.roundModel(trader);
         boolean webSearch = onAgy ? TraderModelFactory.webSearchEnabled(trader, null) : picked.webSearch();
-        // system 提示词：平台模板 + 经验账本 + 自定义指令 + 固定收尾格式 + 输出语言
+        // system 提示词：平台模板 + 自定义指令 + 固定收尾格式 + 输出语言
         String prompt = promptAssembler.assemble(trader, lang);
         // 这一轮怎么走在这里定一次，开场白、后面几段、能不能开仓、正文取哪几段都问它
         WakeFlows.Flow flow = flows.choose(brief, webSearch);
         TradeTools tradeTools = tradeToolsFor(trader, brief.scope(), brief.wakeTime(), deadline, lang, flow);
         // 开场白里给过的账户算这一轮看到过，之后动手前拿现状和它比
         tradeTools.seeOpening(ledger.positions(), ledger.pendingOrders(), prepared.armed(), ledger.lastActionNo());
-        // 整盘的联网轮前两段不许开仓，中途这个币来了触发才放开，插话里要说一声
-        boolean unlocks = !brief.scope().single() && webSearch;
         Supplier<List<Message>> inbox = () -> {
             WakeRound.Arrivals arrivals = round.take();
             taken.addAll(arrivals.triggers());
-            return interject(trader, arrivals, flow, tradeTools, prepared.watchHits(), unlocks, lang);
+            return interject(trader, arrivals, tradeTools, prepared.watchHits(), lang);
         };
         WakeSession.Outcome outcome = onAgy
                 ? session.runOnAgy(webSearch, prompt, flow, trader, tradeTools, lang, deadline, decision, run, inbox)
@@ -314,23 +304,20 @@ public class TraderWakeupRunner {
 
     /**
      * 这一轮进行中到来的事成文，插进对话：到点的例行一段，每条触发一段。
-     * 触发归的那个币放开开仓；盯盘命中在开场白里已经报过的不再说一遍，没报过的连同插进去的时刻记进 told，这一轮成功了才算告诉过
+     * 盯盘命中在开场白里已经报过的不再说一遍，没报过的连同插进去的时刻记进 told，这一轮成功了才算告诉过
      */
-    private List<Message> interject(AiTrader trader, WakeRound.Arrivals arrivals, WakeFlows.Flow flow, TradeTools tradeTools,
-                                    Map<Long, Long> told, boolean unlocks, AgentLang lang) {
+    private List<Message> interject(AiTrader trader, WakeRound.Arrivals arrivals, TradeTools tradeTools,
+                                    Map<Long, Long> told, AgentLang lang) {
         List<Message> out = new ArrayList<>();
         if (arrivals.routineBoundary() != null) {
             out.add(new UserMessage(triggerText.routineDue(trader, arrivals.routineBoundary(), lang)));
         }
         for (WakeTrigger t : arrivals.triggers()) {
-            if (t.symbol() != null) {
-                flow.unlock(t.symbol());
-            }
             if (t instanceof WatchTrigger hit && told.putIfAbsent(hit.watch().getId(), nowMs.getAsLong()) != null) {
                 continue;
             }
             out.add(new UserMessage(triggerText.interjection(t, t.symbol() == null ? null : stateOf(trader, tradeTools, t.symbol()),
-                    unlocks && t.symbol() != null, lang)));
+                    lang)));
         }
         return out;
     }
@@ -352,29 +339,6 @@ public class TraderWakeupRunner {
         } catch (Exception e) {
             log.warn("[Trader] 落库前权益刷新失败，沿用唤醒前快照 traderId={} equity={} msg={}",
                     trader.getId(), decision.getEquity(), e.getMessage());
-        }
-    }
-
-    /** 结论块里引用的账本 #编号各计一次：本轮有成交的 open_position 算开仓引用，否则算观望引用；记不上只 warn */
-    private void recordCitations(AiTrader trader, AiTraderDecision decision) {
-        try {
-            String block = decisionText.conclusionBlock(decision.getReasoning());
-            if (block == null) {
-                return;
-            }
-            Set<Long> ids = DecisionText.ledgerRefs(block);
-            if (ids.isEmpty()) {
-                return;
-            }
-            boolean opened = false;
-            for (JsonNode a : MAPPER.readTree(decision.getActionsJson())) {
-                if (TradeActions.opened(a)) {
-                    opened = true;
-                }
-            }
-            ledger.recordCitations(trader.getId(), trader.getRoundNo(), ids, opened);
-        } catch (Exception e) {
-            log.warn("[Trader] 账本引用计数失败 traderId={} msg={}", trader.getId(), e.toString());
         }
     }
 
@@ -405,8 +369,7 @@ public class TraderWakeupRunner {
                 entryContext,
                 flow::openingAllowed,
                 gates.of(trader.getId()),
-                shadows,
-                () -> ledger.shownIds(trader.getId(), trader.getRoundNo())
+                shadows
         );
     }
 

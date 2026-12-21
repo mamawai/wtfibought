@@ -2,7 +2,6 @@ package com.mawai.wiibagent.learning;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.TraderModelFactory;
-import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
@@ -16,15 +15,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 统一复盘输出契约的真跑验收：手造五块素材（单子带单笔复盘正文）交给真模型，看它是否按【本期复盘】/【经验更新】两段填表、自己给单子分组、
- * 经验更新里的行能否被 {@link ExperienceOpParser} 认出、没有要补归类的条目时有没有照规矩不写编号归类行。两门语言各跑一次。
+ * 整理记忆输出契约的真跑验收：手造素材（两笔单子、行情、现在的记忆里一条还在提醒的毛病）交给真模型，
+ * 看它写的【记忆更新】能否被 {@link ReviewOutputParser} 认出、那条毛病有没有判一次。两门语言各跑一次。
+ * 写得好不好不在这里看。
  * <p>
  * 会烧真 token（2 次调用），默认跳过。跑法（项目根）：
  * <pre>
@@ -50,17 +49,15 @@ class ReviewContractRealRunTest {
     @Autowired
     private ReviewRunner runner;
     @Autowired
-    private ExperienceOpParser parser;
+    private ReviewOutputParser parser;
     @Autowired
     private PromptCatalog prompts;
-    /** 重放行、本期重放汇总用真素材的写法 */
+    /** 出场之后那一行用真素材的写法 */
     @Autowired
     private CaseFileRenderer caseRenderer;
-    @Autowired
-    private PlayStatsAssembler playStats;
 
     @Test
-    void 复盘两段契约两门语言真模型各服从一轮() {
+    void 整理记忆契约两门语言真模型各服从一轮() {
         AiTrader trader = new AiTrader();
         trader.setId(999_999L);
         trader.setUserId(ADMIN_USER_ID);
@@ -78,37 +75,19 @@ class ReviewContractRealRunTest {
                     .getResult().getOutput().getText();
             log.info("[ReviewRealRun] {} 输出：\n{}", lang.code(), output);
 
-            assertThat(output).as("%s 正文段标记", lang.code()).contains(lang == AgentLang.ZH ? "【本期复盘】" : "[REVIEW]");
-            assertThat(output).as("%s 自己给单子分组", lang.code()).contains(lang == AgentLang.ZH ? "分组：" : "Group:");
-            ExperienceOpParser.ReviewParsed parsed = parser.parse(output, lang);
-            // 有可认的新增、发现、删除，或者老实写了「本期无更新」
-            assertThat(parsed.noUpdates() || !parsed.ops().isEmpty())
-                    .as("%s 经验更新能解析", lang.code()).isTrue();
-            // 素材里没有哪笔列着要补归类的条目，这里不该写编号归类行
-            assertThat(parsed.ops()).as("%s 没有编号归类行", lang.code())
-                    .noneMatch(ExperienceLedger.Classify.class::isInstance);
+            ReviewOutputParser.Parsed parsed = parser.parse(output, lang);
+            assertThat(parsed).as("%s 有【记忆更新】", lang.code()).isNotNull();
+            assertThat(parsed.noUpdates() || !parsed.ops().isEmpty()).as("%s 记忆更新能解析", lang.code()).isTrue();
+            // 还在提醒的 #1 判且只判一次
+            assertThat(parsed.ops()).as("%s 毛病 #1 判一次", lang.code())
+                    .filteredOn(op -> op instanceof TraderReminders.Judge j && j.id() == 1L).hasSize(1);
         }
     }
 
-    /** 手造素材：两笔 PULLBACK 一赢一亏，按平仓先后排（带重放和单笔复盘正文）+ 行情 + 账本里一条假设，两笔都已归到它名下 */
+    /** 手造素材：两笔 PULLBACK 一赢一亏，按平仓先后排（带出场之后那一行）+ 行情 + 现在的记忆里一条还在提醒的毛病 */
     private ReviewMaterialAssembler.ReviewMaterial material(AgentLang lang) {
         String none = prompts.get(lang, "reviewer.label.none");
-        // 赢的那笔各档止损宽度都到目标；亏的那笔原样被止损，放宽以后都没了结
-        CaseFileBuilder.Replay winner = new CaseFileBuilder.Replay(new BigDecimal("1.40"), new BigDecimal("3.80"),
-                new BigDecimal("-0.35"), new BigDecimal("3.50"), CaseFileBuilder.DIRECTION_MS, List.of(
-                        width("1", CaseFileBuilder.Outcome.TARGET, "1.98"), width("1.5", CaseFileBuilder.Outcome.TARGET, "1.31"),
-                        width("2", CaseFileBuilder.Outcome.TARGET, "0.98"), width("3", CaseFileBuilder.Outcome.TARGET, "0.65")), false);
-        CaseFileBuilder.Replay loser = new CaseFileBuilder.Replay(new BigDecimal("-1.07"), new BigDecimal("0.60"),
-                new BigDecimal("-1.40"), new BigDecimal("-0.10"), CaseFileBuilder.DIRECTION_MS, List.of(
-                        width("1", CaseFileBuilder.Outcome.STOP, "-1.02"), width("1.5", CaseFileBuilder.Outcome.OPEN, null),
-                        width("2", CaseFileBuilder.Outcome.OPEN, null), width("3", CaseFileBuilder.Outcome.OPEN, null)), false);
-        String stats = prompts.get(lang, "reviewer.label.statsHeader") + "\n"
-                + prompts.get(lang, "reviewer.label.statsEquity", Map.of("start", "10000.00", "end", "9880.00", "pct", "-1.20")) + "\n"
-                + prompts.get(lang, "reviewer.label.statsDrawdown", Map.of("dd", "2.10")) + "\n"
-                + prompts.get(lang, "reviewer.label.statsClosed", Map.of("n", 2, "wins", 1, "losses", 1, "winRate", 50, "pnl", "-120.00")) + "\n";
         boolean zh = lang == AgentLang.ZH;
-        String debrief = prompts.get(lang, "reviewer.label.caseDebrief",
-                Map.of("after", prompts.get(lang, "reviewer.label.duration.hours", Map.of("n", 24)))) + "\n";
         String won = prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(Map.entry("id", 2238),
                         Map.entry("symbol", "BTCUSDT"), Map.entry("side", "LONG"), Map.entry("opened", "10-09 09:00"), Map.entry("closed", "10-09 11:30"),
                         Map.entry("held", prompts.get(lang, "reviewer.label.duration.hours", Map.of("n", 2))),
@@ -116,22 +95,19 @@ class ReviewContractRealRunTest {
                         Map.entry("manner", prompts.get(lang, "reviewer.label.closeManner.manual")), Map.entry("pnl", "+280"), Map.entry("funding", "-2"))) + "\n"
                 + prompts.get(lang, "reviewer.label.casePath", Map.ofEntries(
                         Map.entry("mfe", "101900"), Map.entry("mfeAt", "11:05"), Map.entry("mfeR", "+1.90R"), Map.entry("mae", "99650"), Map.entry("maeR", "-0.35R"),
-                        Map.entry("tHalf", "20"), Map.entry("t1", "55"), Map.entry("firstBack", none),
-                        Map.entry("after", prompts.get(lang, "reviewer.label.caseAfterFull", Map.of("best4", "103100", "best", "103800",
-                                "gap4", "+1700", "gap", "+2400", "targets", prompts.get(lang, "reviewer.label.caseTargetsAfter", Map.of("hit", 1, "total", 1))))))) + "\n"
-                + caseRenderer.replayLine(winner, CaseFileBuilder.AFTER_LONG_MS, lang) + "\n"
+                        Map.entry("tHalf", "20"), Map.entry("t1", "55"), Map.entry("firstBack", none))) + "\n"
+                + caseRenderer.afterLine(false,
+                        new CaseFileBuilder.After(new BigDecimal("0.35"), new BigDecimal("1.68"), null, true),
+                        new CaseFileBuilder.After(new BigDecimal("0.35"), new BigDecimal("2.37"), null, true), lang) + "\n"
                 + prompts.get(lang, "reviewer.label.caseHourly", Map.of("closes", "100600 101300 101400")) + "\n"
                 + prompts.get(lang, "reviewer.label.casePlan", Map.of("play", "PULLBACK", "signals", "1h EMA20 回踩企稳 + 量比 1.6",
                         "invalidation", "1h 收盘跌破 99000", "state", caseRenderer.marketState("TRENDING", lang),
                         "view", zh ? "1h 高点低点都在抬高，回踩 EMA20 没破" : "1h highs and lows both rising, the pullback held above EMA20",
                         "basis", zh ? "前高 102000" : "prior high at 102000", "revisions", none)) + "\n"
                 + prompts.get(lang, "reviewer.label.caseCtx", Map.ofEntries(
-                        Map.entry("adx", "31.2"), Map.entry("bollBw", "2.8"), Map.entry("atr", "420"), Map.entry("stopAtr", "2.4"), Map.entry("stopPct", "1.0"),
+                        Map.entry("atr", "420"), Map.entry("stopAtr", "2.4"), Map.entry("stopPct", "1.0"),
                         Map.entry("eventMin", none), Map.entry("eventTitle", ""), Map.entry("hour", "9"), Map.entry("funding", "0.0001"),
-                        Map.entry("orderType", "MARKET"), Map.entry("leverage", "10"), Map.entry("pending", ""))) + "\n"
-                + debrief + (zh
-                ? "    路径：09:00 市价开多，11:05 到过 101900，11:30 主动平在 101400。\n    对在哪：1h EMA20 回踩企稳、量比 1.6，之后一路走高。\n    少赚了多少：出场后 24 小时到过 103800。\n    管理动作：提前平仓，比原计划不动少了 0.58R。\n    有没有写下要做却没照做的：无\n"
-                : "    Path: market long at 09:00, reached 101900 at 11:05, closed by hand at 101400 at 11:30.\n    What was right: the 1h EMA20 pullback held with volume ratio 1.6 and price kept rising.\n    Left on the table: price reached 103800 within 24h of the exit.\n    Managing the position: closed early, 0.58R below leaving it untouched.\n    Anything written down and not done: none\n");
+                        Map.entry("orderType", "MARKET"), Map.entry("leverage", "10"), Map.entry("pending", ""))) + "\n";
         String lost = prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(Map.entry("id", 2241),
                         Map.entry("symbol", "BTCUSDT"), Map.entry("side", "LONG"), Map.entry("opened", "10-09 16:00"), Map.entry("closed", "10-09 17:40"),
                         Map.entry("held", prompts.get(lang, "reviewer.label.duration.minutes", Map.of("n", 100))),
@@ -139,51 +115,32 @@ class ReviewContractRealRunTest {
                         Map.entry("manner", prompts.get(lang, "reviewer.label.closeManner.stopLoss")), Map.entry("pnl", "-400"), Map.entry("funding", "-1"))) + "\n"
                 + prompts.get(lang, "reviewer.label.casePath", Map.ofEntries(
                         Map.entry("mfe", "101600"), Map.entry("mfeAt", "16:20"), Map.entry("mfeR", "+0.60R"), Map.entry("mae", "99950"), Map.entry("maeR", "-1.05R"),
-                        Map.entry("tHalf", "15"), Map.entry("t1", none), Map.entry("firstBack", "16:45"),
-                        Map.entry("after", prompts.get(lang, "reviewer.label.caseAfterFull", Map.of("best4", "100900", "best", "100900",
-                                "gap4", "+950", "gap", "+950", "targets", prompts.get(lang, "reviewer.label.caseTargetsAfter", Map.of("hit", 0, "total", 1))))))) + "\n"
-                + caseRenderer.replayLine(loser, CaseFileBuilder.AFTER_LONG_MS, lang) + "\n"
+                        Map.entry("tHalf", "15"), Map.entry("t1", none), Map.entry("firstBack", "16:45"))) + "\n"
+                + caseRenderer.afterLine(true,
+                        new CaseFileBuilder.After(new BigDecimal("0.45"), new BigDecimal("0.95"), false, false),
+                        new CaseFileBuilder.After(new BigDecimal("1.30"), new BigDecimal("0.95"), false, false), lang) + "\n"
                 + prompts.get(lang, "reviewer.label.caseHourly", Map.of("closes", "100800 99950")) + "\n"
                 + prompts.get(lang, "reviewer.label.casePlan", Map.of("play", "PULLBACK", "signals", "1h EMA20 回踩 + 量比 1.1",
                         "invalidation", "1h 收盘跌破 100000", "state", caseRenderer.marketState("UNSURE", lang),
                         "view", zh ? "1h 冲高回落以后横着走，方向说不清" : "1h going sideways after a spike and pullback, direction unclear",
                         "basis", zh ? "前高 103000" : "prior high at 103000", "revisions", none)) + "\n"
                 + prompts.get(lang, "reviewer.label.caseCtx", Map.ofEntries(
-                        Map.entry("adx", "17.5"), Map.entry("bollBw", "1.2"), Map.entry("atr", "380"), Map.entry("stopAtr", "2.6"), Map.entry("stopPct", "1.0"),
+                        Map.entry("atr", "380"), Map.entry("stopAtr", "2.6"), Map.entry("stopPct", "1.0"),
                         Map.entry("eventMin", "45"), Map.entry("eventTitle", "CPI"), Map.entry("hour", "16"), Map.entry("funding", "0.0003"),
-                        Map.entry("orderType", "MARKET"), Map.entry("leverage", "10"), Map.entry("pending", ""))) + "\n"
-                + debrief + (zh
-                ? "    路径：16:00 市价开多，16:20 到过 101600，16:45 收回入场价，17:40 止损带走。\n    方向错了还是被洗掉：方向错了，出场后 24 小时最高只到 100900。\n    问题出在哪：进场方式，量比只有 1.1，离 CPI 公布 45 分钟。\n    管理动作：没动过。\n    有没有写下要做却没照做的：无\n"
-                : "    Path: market long at 16:00, reached 101600 at 16:20, closed back through entry at 16:45, stopped at 17:40.\n    Wrong direction or shaken out: wrong direction, the best price within 24h of the exit was only 100900.\n    Where the problem lay: entry method, volume ratio was only 1.1, 45 minutes before CPI.\n    Managing the position: nothing was changed.\n    Anything written down and not done: none\n");
-        // 代码不分组，按平仓先后排：赚的那笔先平
-        String cases = prompts.get(lang, "reviewer.label.casesHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n"
-                + won
-                + lost
-                + prompts.get(lang, "reviewer.label.caseReplaySummary") + "\n"
-                + playStats.replayLines(List.of(winner, loser), lang);
+                        Map.entry("orderType", "MARKET"), Map.entry("leverage", "10"), Map.entry("pending", ""))) + "\n";
+        // 按平仓先后排：赚的那笔先平
+        String cases = prompts.get(lang, "reviewer.label.casesHeader", Map.of("guide", caseRenderer.guide(lang))) + "\n" + won + lost;
+        String shadows = prompts.get(lang, "reviewer.label.shadowHeader") + "\n" + prompts.get(lang, "reviewer.label.shadowNone") + "\n";
         String market = prompts.get(lang, "reviewer.label.marketHeader") + "\n"
                 + prompts.get(lang, "reviewer.label.marketRow", Map.of("symbol", "BTCUSDT", "open", "99800", "close", "100300",
                         "low", "99500", "lowAt", "10-09 03:00", "high", "103800", "highAt", "10-09 14:00", "range", "4.32")) + "\n";
-        String ledger = prompts.get(lang, "reviewer.label.ledgerHeader", Map.of("n", 1, "g", 0, "u", 1)) + "\n"
-                + prompts.get(lang, "reviewer.label.ledgerRow", Map.ofEntries(
-                        Map.entry("id", 1), Map.entry("kind", prompts.get(lang, "trader.label.ledgerKind.hypothesis")),
-                        Map.entry("slot", prompts.get(lang, "reviewer.op.slot.entry")), Map.entry("dir", prompts.get(lang, "reviewer.op.dir.opportunity")),
-                        Map.entry("play", "PULLBACK"), Map.entry("text", lang == AgentLang.ZH ? "量比大于 1.5 的回踩才做" : "take the pullback only when volume ratio is above 1.5"),
-                        Map.entry("tally", prompts.get(lang, "reviewer.label.ledgerTally", Map.of("n", 2, "wins", 2, "losses", 0,
-                                "net", "+310.00", "days", 2, "segN", 2, "segNet", "+310.00", "segDays", 2, "miscited", ""))),
-                        Map.entry("evidence", lang == AgentLang.ZH ? "10-07 两笔" : "two trades on 10-07"))) + "\n"
-                + prompts.get(lang, "reviewer.label.ledgerSorted", Map.of("marks", prompts.get(lang, "reviewer.op.under") + " "
-                        + prompts.get(lang, "reviewer.label.ledgerTrade", Map.of("id", 2238, "symbol", "BTCUSDT", "side", "LONG",
-                                "play", "PULLBACK", "opened", "10-09 09:00", "net", "+280")))) + "\n";
-        String shadows = prompts.get(lang, "reviewer.label.shadowHeader") + "\n" + prompts.get(lang, "reviewer.label.shadowNone") + "\n";
-        return new ReviewMaterialAssembler.ReviewMaterial(stats, "", "", "", cases, shadows, market, "", ledger, Map.of(
-                2238L, new ExperienceLedger.PeriodTrade(new BigDecimal("280.00"), LocalDate.of(2026, 10, 9), null, null),
-                2241L, new ExperienceLedger.PeriodTrade(new BigDecimal("-400.00"), LocalDate.of(2026, 10, 9), null, null)),
-                Map.of(), Map.of(), List.of(), List.of(), "", List.of());
-    }
-
-    /** 一档止损宽度的重放结局；未决没有 r */
-    private static CaseFileBuilder.WidthOutcome width(String width, CaseFileBuilder.Outcome outcome, String r) {
-        return new CaseFileBuilder.WidthOutcome(new BigDecimal(width), outcome, r == null ? null : new BigDecimal(r));
+        String memory = prompts.get(lang, "reviewer.label.remindersHeader") + "\n"
+                + prompts.get(lang, "reviewer.label.remindersMistakes") + "\n"
+                + prompts.get(lang, "reviewer.label.remindersMistake", Map.of("id", 1,
+                "title", zh ? "追晚了" : "Chased late",
+                "text", zh ? "要提前埋伏" : "get in before the move, not after it",
+                "spans", zh ? "10-05 到 10-07 出现" : "showed up 10-05 to 10-07",
+                "case", zh ? "10-07 BTCUSDT 做多，涨了一大段才市价追进去，回落就被止损" : "10-07 BTCUSDT long, chased at market after a long run up, stopped on the pullback")) + "\n";
+        return new ReviewMaterialAssembler.ReviewMaterial(cases, shadows, "", market, "", memory, List.of(), List.of());
     }
 }

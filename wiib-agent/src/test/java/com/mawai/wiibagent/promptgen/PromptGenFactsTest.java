@@ -2,7 +2,6 @@ package com.mawai.wiibagent.promptgen;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
@@ -23,7 +22,7 @@ class PromptGenFactsTest {
 
     private final PromptCatalog prompts = new PromptCatalog();
     private final PromptGenFacts facts = new PromptGenFacts(
-            new TraderPromptAssembler(mock(AiTraderMapper.class), prompts, mock(ExperienceLedger.class)), prompts);
+            new TraderPromptAssembler(mock(AiTraderMapper.class), prompts), prompts);
 
     /** 默认规格：杠杆 3~20、保证金上限 20%；1h 噪音线 0.6% */
     @Test

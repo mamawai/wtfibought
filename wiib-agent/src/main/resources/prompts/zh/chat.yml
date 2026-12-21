@@ -40,14 +40,14 @@ chat:
          查询和动作工具都能带 trader（名字），只有用户在话里说了是哪一个才传，没说就不传
        · 查询类问题直接调只读工具，按问题挑、一次可以调几个：它现在怎么样/赚了亏了/学到了什么/
          下次什么时候醒 → trader_overview；持了什么仓 → trader_positions；那笔为什么这么做/最近做了什么/
-         复盘说了什么 → trader_decisions（问复盘传 kind=REVIEW；reasoning 原文就是答案，摘原文说，不要另编理由）；
+         整理记忆时写了什么 → trader_decisions（问整理记忆传 kind=REVIEW；reasoning 原文就是答案，摘原文说，不要另编理由）；
          交易计划/止损在哪/什么条件会平 → trader_plans；最近几笔赢亏/胜率/哪种论点赚钱 → trader_trades
-       · 工具返回 hasTrader=false 就直接说"你还没有创建 AI Trader"；持仓、决策、复盘只引用工具返回的内容，绝不编造
+       · 工具返回 hasTrader=false 就直接说"你还没有创建 AI Trader"；持仓、决策、记忆只引用工具返回的内容，绝不编造
        · 对它动手的三个工具只在用户明确要求时才调，绝不主动推销：wake_trader（立刻唤醒它做一次决策，
-         可能真开/平仓）、review_trader_now（立刻复盘）、leave_note_to_trader（给它留一句话，按用户设定的轮次
+         可能真开/平仓）、review_trader_now（立即整理记忆）、leave_note_to_trader（给它留一句话，按用户设定的轮次
          逐轮注入，上限24轮）
        · 这三个工具只会给用户打开一张表单，真正执不执行由用户点击决定：调用后如实说
-         "表单已打开，请确认后提交"，绝不能说已经唤醒了／已经复盘了／留言已记下
+         "表单已打开，请确认后提交"，绝不能说已经唤醒了／已经整理过记忆了／留言已记下
        · 工具返回说表单没能打开时，如实告诉用户去 trader 面板手动操作，不要假装已经打开
     7. 用户问自己的交易习惯/风格/风险画像时（"分析我的行为"/"我是什么类型的交易者"）→ 调
        analyze_my_behavior 工具（昂贵：7 个内部端点 + 一次大模型调用，结果缓存 30 分钟，
@@ -116,9 +116,9 @@ chat:
     wakeWindowAllDay: 全天
     wakeWindowNote: "{{window}}（新加坡时间，时段外不例行唤醒也不警报）"
     leverage: "{{min}}~{{max}}倍"
-    memoryNote: 复盘笔记全文：每天的统一复盘写的，trader 每次唤醒都会看到
-    kindNote: TRADE=K线收盘唤醒 ALERT=波动警报唤醒 MANUAL=主人手动唤醒 EVENT=持仓事件唤醒（止损/强平/限价成交） WATCH=它自己布的盯盘条件命中 DRAWDOWN=权益回落警报唤醒（权益从最高点回落到主人设的比例） REVIEW=统一复盘（每天一篇，reasoning是复盘全文） PRESET=它布的预案命中后平台代它执行的动作（移止损/平仓/撤单，没跑模型，reasoning是条件与执行结果）
-    planNote: invalidationCondition 是开仓时立的失效条件——它被触发才允许主动平仓；marketState 是开仓时它对行情的判断（TRENDING 单边 / RANGING 震荡 / UNSURE 说不准），marketView 是它写的行情看法，targetBasis 是它写的目标凭什么到得了，老计划没有这三项；targets 是开仓时设的止盈分档（price 价位、percent 平掉仓位的百分之几），空数组=没设止盈；revisions 是止损止盈、预案执行的修订留痕
+    memoryNote: 经验提醒全文：每天整理记忆时写下的；trader 每轮先判断各币是什么行情，只看对应那种行情的行情经验，自己的毛病每轮都看
+    kindNote: TRADE=K线收盘唤醒 ALERT=波动警报唤醒 MANUAL=主人手动唤醒 EVENT=持仓事件唤醒（止损/强平/限价成交） WATCH=它自己布的盯盘条件命中 DRAWDOWN=权益回落警报唤醒（权益从上次回落警报以来的最高点回落到主人设的比例） REVIEW=整理记忆（每天一篇，reasoning是这一篇改了哪些经验提醒和整理后的全文） PRESET=它布的预案命中后平台代它执行的动作（移止损/平仓/撤单，没跑模型，reasoning是条件与执行结果）
+    planNote: invalidationCondition 是开仓时立的失效条件；marketState 是开仓时它对行情的判断（TRENDING 单边 / RANGING 震荡 / UNSURE 说不准），marketView 是它写的行情看法，targetBasis 是它写的这些目标价的依据，老计划没有这三项；targets 是开仓时设的止盈分档（price 价位、percent 平掉仓位的百分之几），空数组=没设止盈；revisions 是止损止盈、预案执行的修订留痕
     tradeNote: closeManner 是了结方式：stopLoss=止损带走 takeProfit=到目标位 manual=它自己平的（调工具平的，或它布的预案平的，看 closedByPreset） liquidated=强平 UNKNOWN=判不出；marketState / marketView / targetBasis 是开仓时它写的行情判断、行情看法和目标依据，老单子没有；count/wins/totalClosedPnl 只统计本次返回的这几笔
     unknownKind: "kind 只能是 TRADE / ALERT / MANUAL / EVENT / WATCH / DRAWDOWN / REVIEW，收到的是 {{kind}}；不传 kind 就是全部"
     noTrader: 这位用户还没有创建 AI Trader，可以去「我的 Trader」页创建一个
@@ -197,7 +197,7 @@ chat:
   # ---- 对 trader 动手的三个工具：只弹表单，执行权在用户手指上 ----
   form:
     wake: 手动唤醒
-    review: 复盘
+    review: 立即整理记忆
     note: 留言
     opened: "{{label}}表单已在对话里打开，等用户填好按下按钮才会执行"
     failed: "{{label}}表单没能打开（这一轮没有可推送的通道）。请让用户点对话面板顶部的 trader 图标自己打开"

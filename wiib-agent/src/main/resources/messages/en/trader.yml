@@ -1,4 +1,4 @@
-# AI Trader interface wording: config validation, action-panel receipts, wake/review blocking reasons.
+# AI Trader interface wording: config validation, action-panel receipts, wake/memory-update blocking reasons.
 # This is a different catalog from prompts/<lang>/trader.yml: that one holds the prompts fed to the
 # model (following the owner's user.lang), this one holds what the user reads (following X-Lang).
 trader:
@@ -22,11 +22,11 @@ trader:
   # Deleting a trader: irreversible, name must match, refused mid-wake
   delete:
     nameMismatch: The name does not match - type this trader's name exactly
-    busy: It is waking up or being reviewed right now - delete once that finishes
+    busy: It is waking up or updating its memory right now - delete once that finishes
 
-  # Resetting into a new round: refused mid-wake or mid-review, and when the old account cannot be closed out
+  # Resetting into a new round: refused during a wake-up or memory update, and when the old account cannot be closed out
   reset:
-    busy: It is waking up or being reviewed right now - reset once that finishes
+    busy: It is waking up or updating its memory right now - reset once that finishes
     # {{reason}} is the refusal from sim
     closeOutFailed: "The old account's positions and orders could not be cleared, so nothing was reset - try again shortly: {{reason}}"
 
@@ -36,11 +36,9 @@ trader:
     notClosed: Only settled trades can be ignored
     staleRequired: Missing required field 'stale'
 
-  # Owner actions on the experience ledger
-  experience:
-    notFound: That experience entry was not found, or its current state does not allow this action
-    pinnedRequired: Missing required field 'pinned'
-    reasonRequired: Retiring needs a reason (the review model is told not to bring the idea back)
+  # Owner actions on the experience reminders
+  reminder:
+    notFound: That experience reminder was not found, or it has already been deleted
 
   # Entry validation for create / update config
   config:
@@ -84,18 +82,9 @@ trader:
     budgetTooTight: Less than {{seconds}}s to the next candle close - there is not enough time budget for this round. Wait for the candle to close
     busy: A whole-board wake-up is already running, so this manual one is skipped (only one whole-board round runs at a time)
 
-  # On-demand review (the daily reflection, any time)
+  # Update memory now (a memory update, any time)
   review:
-    started: Daily reflection started; a REVIEW entry will appear on the arena decision timeline in a few minutes. A failure leaves an ERROR entry, so it never just goes quiet
-    noMaterial: No trade is ready for a daily reflection right now (a trade joins once it has been closed for 24h and debriefed), no shadow order has its result and there is no new opening action, so it was skipped (no model call spent)
-    busy: It is reviewing right now (a debrief or a daily reflection is running) - try again once that one finishes
-
-  # Debrief one trade now (from its trade card)
-  debrief:
-    started: Debrief of this trade started; a debrief will appear on the decision timeline in a few minutes and this card will show it as debriefed. A failure leaves an ERROR entry
-    notFound: This trade is not among this round's closed trades
-    tooEarly: This trade just closed and its closing candle is not in yet; try again in a few minutes
-    noPlan: This trade has no trading plan bound to it, so it cannot be debriefed
-    stale: This trade is ignored, so it is not debriefed
-    done: This trade has already been debriefed
-    roundRunning: A wake round that was running when this trade closed has not finished yet (it may be the one that closed it); try again once it finishes
+    started: Memory update started; a Memory entry will appear on the arena decision timeline in a few minutes. A failure leaves an error entry, so it never just goes quiet
+    noMaterial: No trade or shadow order is ready for a memory update right now (a trade joins 24h after it closed, a shadow order 24h after its result), so it was skipped (no model call spent)
+    busy: A memory update is running right now - try again once it finishes
+    disabled: The memory switch is off - turn it on to update memory

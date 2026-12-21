@@ -35,8 +35,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 论点战绩统计单测：数字必须对——模型只许复述，代码错一位就是给决策喂假账。
- * 配对走 ReviewMaterialAssembler.bestMatch 同一套算法，这里重点验 stale 的"配对后过滤"语义。
+ * 论点战绩统计单测：数字必须对——模型只许复述，代码错一位就是给指令生成器喂假账。
+ * 配对走 TradePairing.pairAll 同一套算法，这里重点验 stale 的"配对后过滤"语义。
  */
 class PlayStatsAssemblerTest {
 
@@ -91,32 +91,36 @@ class PlayStatsAssemblerTest {
         return pl;
     }
 
+    /**
+     * 5 笔一样的分档单：首批三档只成交了第一档，之后加过一次仓（入场上下文里记的是加仓那一单的市价）。入场方式按首批算是分档
+     */
     @Test
-    void ladderBucketAndManagementSummaryUseInitialEntriesAndCountAdds() {
-        AiTraderPlan plan = plan("PULLBACK", T0, false); plan.setPositionId(1L);
-        plan.setEntryCtxJson("{\"orderType\":\"MARKET\"}"); plan.setStopLossPrice(new BigDecimal("99"));
-        List<PlanEntry> entries = new ArrayList<>();
-        String[] prices = {"100", "98", "96", "101"}, quantities = {"3", "4", "3", "1"};
-        for (int i = 0; i < 4; i++) {
-            var entry = new PlanEntry();
-            entry.setLimitPrice(new BigDecimal(prices[i])); entry.setQuantity(new BigDecimal(quantities[i]));
-            entry.setStop(new BigDecimal(i == 3 ? "99" : "94")); entry.setPlacedAt(T0); entry.setClosedAt(T0);
-            entry.setStatus(i == 0 || i == 3 ? "FILLED" : "CANCELLED"); entry.setAdd(i == 3);
-            if ("FILLED".equals(entry.getStatus())) { entry.setFilledPrice(entry.getLimitPrice()); entry.setFee(new BigDecimal("0.06")); }
-            entries.add(entry);
+    void ladderBucketUsesInitialEntries() {
+        List<FuturesPositionDTO> positions = new ArrayList<>();
+        List<AiTraderPlan> plans = new ArrayList<>();
+        for (int n = 0; n < 5; n++) {
+            long open = T0 + n * 7200_000L;
+            AiTraderPlan plan = plan("PULLBACK", open, false); plan.setPositionId(open);
+            plan.setEntryCtxJson("{\"orderType\":\"MARKET\"}");
+            List<PlanEntry> entries = new ArrayList<>();
+            String[] prices = {"100", "98", "96", "101"}, quantities = {"3", "4", "3", "1"};
+            for (int i = 0; i < 4; i++) {
+                var entry = new PlanEntry();
+                entry.setLimitPrice(new BigDecimal(prices[i])); entry.setQuantity(new BigDecimal(quantities[i]));
+                entry.setStop(new BigDecimal(i == 3 ? "99" : "94")); entry.setPlacedAt(open); entry.setClosedAt(open);
+                entry.setStatus(i == 0 || i == 3 ? "FILLED" : "CANCELLED"); entry.setAdd(i == 3);
+                if ("FILLED".equals(entry.getStatus())) { entry.setFilledPrice(entry.getLimitPrice()); entry.setFee(new BigDecimal("0.06")); }
+                entries.add(entry);
+            }
+            PlanEntry.save(plan, entries);
+            plans.add(plan);
+            positions.add(pos("-10", open));
         }
-        PlanEntry.save(plan, entries);
-        FuturesPositionDTO position = pos("-10", T0); position.setId(1L); position.setEntryPrice(new BigDecimal("100.25"));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
-        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(position));
-        when(historyStore.load(eq("BTCUSDT"), eq("5m"), eq(T0), anyLong())).thenReturn(List.of(
-                new KlineBar(T0, T0 + 299999, new BigDecimal("100"), new BigDecimal("101"), new BigDecimal("99"), new BigDecimal("100"), BigDecimal.ONE),
-                new KlineBar(T0 + 300000, T0 + 599999, new BigDecimal("100"), new BigDecimal("101"), new BigDecimal("93"), new BigDecimal("94"), BigDecimal.ONE)));
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).contains("分档 1笔");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("ladder 1 trades");
-        var replays = List.of(new CaseFileBuilder(historyStore).replay(position, plan));
-        assertThat(assembler.replayLines(replays, AgentLang.ZH)).contains("实际合计-0.25R", "其中 1 笔中途加过仓");
-        assertThat(assembler.replayLines(replays, AgentLang.EN)).contains("actual total -0.25R", "1 of them were added to along the way");
+        when(planMapper.selectList(any())).thenReturn(plans);
+        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
+
+        assertThat(assembler.assemble(trader(), AgentLang.ZH)).contains("按入场方式：分档 5笔 0胜5负 合计-50.00 USDT");
+        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("ladder 5 trades, 0W 5L, total -50.00 USDT");
     }
 
     /** 按标签聚合：达样本线的给胜负与盈亏合计，不足的只列笔数 */
@@ -325,7 +329,7 @@ class PlayStatsAssemblerTest {
     }
 
     /**
-     * 按进场位置分桶（只在复盘素材和指令生成器那份里，交易员开场白那份没有）：开仓那根之前 12 根 5m 里逆着方向的极值，
+     * 按进场位置分桶：开仓那根之前 12 根 5m 里逆着方向的极值，
      * 到首批最早成交那一档的成交价，是首开时记的 1h ATR（2）的几倍。
      * 五笔各隔一天开，K 线只铺各自开仓前的 12 根：多单首批最早成交在 101（加仓那档不算）、之前最低 100，0.5 倍；
      * 没有逐档记录的多单按入场价 103 算、之前最低 100，1.5 倍；空单入场 97、之前最高 99，正好 1 倍；
@@ -373,13 +377,12 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planMapper.selectList(any())).thenReturn(plans);
 
-        assertThat(assembler.assembleWithReplay(trader(), AgentLang.ZH)).contains("按进场位置（开仓前 12 根 5m 里逆着这一单方向的极值，"
+        assertThat(assembler.assemble(trader(), AgentLang.ZH)).contains("按进场位置（开仓前 12 根 5m 里逆着这一单方向的极值，"
                 + "到首批成交价的距离是首开时 1h ATR 的几倍）：不到 1 倍 1笔（样本不足） ｜ 1～1.5 倍 1笔（样本不足） ｜ "
                 + "1.5 倍以上 1笔（样本不足）；另 2 笔算不出\n");
-        assertThat(assembler.assembleWithReplay(trader(), AgentLang.EN)).contains(": under 1x 1 trades (insufficient sample) | "
+        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains(": under 1x 1 trades (insufficient sample) | "
                 + "1x to 1.5x 1 trades (insufficient sample) | 1.5x and over 1 trades (insufficient sample); "
                 + "cannot be worked out for 2 more\n");
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).doesNotContain("按进场位置");
     }
 
     /** 首批的一档：在 time 那一刻以 price 成交，止损 95 */
@@ -465,104 +468,6 @@ class PlayStatsAssemblerTest {
     }
 
     /**
-     * 单币轮：止盈到达、亏损离场之后只算这个币，按行情判断、按方向和最近几笔算全部币；按标签、入场方式、按币那几行不给。
-     * 两笔 BTC 多单入场 100、止损 98、止盈 104：新的那笔最高到过 104.5，旧的只到 100.5、亏着平掉，出场后那段铺满、1 小时后价格到过 104.5；
-     * 一笔 ETH 也到过止盈、也是亏损单，不算进 BTC 那两行
-     */
-    @Test
-    void symbolBlockGivesThatSymbolsTargetReachAndTheRecentTradesOfEverySymbol() {
-        long ethOpen = T0 + 2 * 7200_000L, btcNew = T0 + 7200_000L;
-        FuturesPositionDTO eth = pos("-5", ethOpen);
-        eth.setSymbol("ETHUSDT");
-        List<FuturesPositionDTO> positions = List.of(eth, pos("20", btcNew), pos("-10", T0));
-        List<AiTraderPlan> plans = new ArrayList<>();
-        for (FuturesPositionDTO p : positions) {
-            p.setEntryPrice(new BigDecimal("100"));
-            p.setClosedPrice(new BigDecimal("99"));
-            AiTraderPlan pl = plan("PULLBACK", p.getId(), false);
-            pl.setSymbol(p.getSymbol());
-            pl.setStopLossPrice(new BigDecimal("98"));
-            pl.setTakeProfitsJson("[{\"price\":104,\"percent\":100}]");
-            plans.add(pl);
-        }
-        when(historyStore.load(eq("ETHUSDT"), eq("5m"), anyLong(), anyLong())).thenReturn(bars(ethOpen, "105"));
-        List<KlineBar> btcBars = new ArrayList<>(bars(T0, "100.5"));
-        btcBars.addAll(bars(btcNew, "104.5"));
-        // 旧那笔出场后 24 小时那段其余的根，平的；新那笔的两根就在这一段里
-        for (int k = 1; k < 288; k++) {
-            long at = T0 + 3_600_000L + k * 300_000L;
-            if (at != btcNew && at != btcNew + 300_000L) {
-                btcBars.add(new KlineBar(at, at + 299_999L, new BigDecimal("100"), new BigDecimal("100.2"),
-                        new BigDecimal("99.8"), new BigDecimal("100"), BigDecimal.ONE));
-            }
-        }
-        when(historyStore.load(eq("BTCUSDT"), eq("5m"), anyLong(), anyLong())).thenReturn(btcBars);
-        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
-        when(planMapper.selectList(any())).thenReturn(plans);
-
-        assertThat(assembler.assembleForSymbol(trader(), "BTCUSDT", AgentLang.ZH))
-                .startsWith("————— 本局战绩（代码统计，盈亏已计入手续费与资金费；止盈到达、亏损离场之后只算 BTCUSDT 的单子，"
-                        + "按开仓时的行情判断、按方向、方向对账和最近几笔算全部币；")
-                .contains("按开仓时的行情判断：没写 3笔（样本不足）\n")
-                .contains("按方向：做多 3笔（样本不足）\n")
-                .contains("：设了止盈 2 笔，持仓期间到过第一档 1 笔；没到的 1 笔里，途中到过 +0.5R 的 0 笔\n")
-                .contains("亏损离场之后（平仓满 24 小时、首批设了止盈的亏损单 1 笔）：出场后 4 小时内价格到过第一档止盈 1 笔，24 小时内到过 1 笔\n")
-                .contains("最近 3 笔：做多 3笔（样本不足）\n")
-                .doesNotContain("PULLBACK").doesNotContain("按入场方式").doesNotContain("按币");
-        assertThat(assembler.assembleForSymbol(trader(), "BTCUSDT", AgentLang.EN))
-                .contains("take-profit reach and after losing exits count BTCUSDT trades only");
-    }
-
-    /** 一笔单子开仓那根和下一根 5m：开仓那根收在 100，下一根最高到 high */
-    private static List<KlineBar> bars(long open, String high) {
-        return List.of(
-                new KlineBar(open, open + 299_999L, new BigDecimal("100"), new BigDecimal("100.2"),
-                        new BigDecimal("99.8"), new BigDecimal("100"), BigDecimal.ONE),
-                new KlineBar(open + 300_000L, open + 599_999L, new BigDecimal("100"), new BigDecimal(high),
-                        new BigDecimal("99.5"), new BigDecimal("100"), BigDecimal.ONE));
-    }
-
-    /**
-     * 重放汇总：5 笔多单入场 100、止损 98（R=2）、目标 106，开仓后那根 5m 最低 97.5、最高 100.5。
-     * 止损原样被打（-1R），放宽到 1.5 倍以上没碰到；每笔净 -10、开仓数量 5，实际 = -10 ÷ (5×2) = -1R。
-     * 复盘素材和指令生成器要的那份带这两行，交易员开场白那份不带。
-     */
-    @Test
-    void replaySummaryCountsOutcomesPerStopWidth() {
-        List<FuturesPositionDTO> positions = new ArrayList<>();
-        List<AiTraderPlan> plans = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            long open = T0 + i * 7200_000L;
-            FuturesPositionDTO p = pos("-10", open);
-            p.setEntryPrice(new BigDecimal("100"));
-            p.setOpenedQuantity(new BigDecimal("5"));
-            positions.add(p);
-            AiTraderPlan pl = plan("PULLBACK", open, false);
-            pl.setStopLossPrice(new BigDecimal("98"));
-            pl.setTakeProfitsJson("[{\"price\":106,\"percent\":100}]");
-            plans.add(pl);
-            when(historyStore.load(eq("BTCUSDT"), eq("5m"), eq(open), anyLong())).thenReturn(List.of(
-                    new KlineBar(open + 300_000L, open + 599_999L, new BigDecimal("100"), new BigDecimal("100.5"),
-                            new BigDecimal("97.5"), new BigDecimal("98"), BigDecimal.ONE)));
-        }
-        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
-        when(planMapper.selectList(any())).thenReturn(plans);
-
-        String out = assembler.assembleWithReplay(trader(), AgentLang.ZH);
-
-        assertThat(out).contains("原计划不动重放 5笔（")
-                .contains("：止损原样 到目标0 止损5 未决0 合计-5.20R ｜ 止损1.5倍 到目标0 止损0 未决5 合计+0R ｜ "
-                        + "止损2倍 到目标0 止损0 未决5 合计+0R ｜ 止损3倍 到目标0 止损0 未决5 合计+0R\n")
-                // 没有加过仓的单子，管理动作行不带加仓那半句
-                .contains("管理动作 5笔：实际合计-5.00R，原计划不动合计-5.20R（两边都已扣手续费、都不含资金费）\n");
-        assertThat(out.indexOf("管理动作")).isLessThan(out.indexOf("样本少时"));
-
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
-                .contains("PULLBACK：5笔 0胜5负 盈亏合计-50.00 USDT")
-                .doesNotContain("原计划不动", "管理动作");
-    }
-
-    /**
      * stale 计划必须先配对占位再被过滤：把它从配对池里提前拿掉，
      * 它的仓位就会错配到同 symbol/side 的别的计划上，统计的盈亏合计会被顶乱。
      */
@@ -625,7 +530,7 @@ class PlayStatsAssemblerTest {
         assertThat(out).contains("REVERSAL：1笔");
     }
 
-    /** 无已平仓位 / 全配不上计划 → null，不注入 */
+    /** 无已平仓位 / 全配不上计划 → null，这一块缺席 */
     @Test
     void returnsNullWhenNoPairedTrades() {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of());
@@ -636,7 +541,7 @@ class PlayStatsAssemblerTest {
         assertThat(assembler.assemble(trader(), AgentLang.ZH)).isNull();
     }
 
-    /** sim 抖一下不许把唤醒带崩：统计块缺席即可 */
+    /** sim 抖一下不许把指令生成器带崩：统计块缺席即可 */
     @Test
     void returnsNullOnSimFailure() {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt()))

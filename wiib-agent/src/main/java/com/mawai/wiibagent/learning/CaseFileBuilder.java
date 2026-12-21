@@ -8,7 +8,6 @@ import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.market.FuturesFeeRates;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import lombok.RequiredArgsConstructor;
@@ -27,8 +26,8 @@ import java.util.Map;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 复盘的事实表：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、持仓期间到过几档止盈、
- * 第一次收回入场价、出场后 4h/24h 最有利价）、开仓后不动的重放，加计划与入场上下文。
+ * 整理记忆的事实表：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、持仓期间到过几档止盈、
+ * 第一次收回入场价）、出场之后 4h / 24h 内两个方向各走了多远，加计划与入场上下文。
  * 纯代码，数字全来自本地 kline_history。
  */
 @Component
@@ -37,19 +36,18 @@ public class CaseFileBuilder {
 
     static final long BAR_MS = KlineHistoryStore.DEFAULT_BAR_MILLIS;
     static final long AFTER_SHORT_MS = 4 * 3_600_000L;
-    /** 出场后看多久；一笔单子的 K 线和重放也都到这里为止 */
+    /** 出场后看多久；一笔单子的 K 线也到这里为止 */
     static final long AFTER_LONG_MS = 24 * 3_600_000L;
     /** 方向指标看开仓后多久 */
     static final long DIRECTION_MS = 24 * 3_600_000L;
-    /** 重放的几档止损宽度：原样、1.5 倍、2 倍、3 倍 */
-    static final List<BigDecimal> STOP_WIDTHS = List.of(
-            BigDecimal.ONE, new BigDecimal("1.5"), new BigDecimal("2"), new BigDecimal("3"));
 
     /** 持仓期间路径事实的缓存最多存几笔 */
     static final int HELD_CACHE_SIZE = 20_000;
     /** 进场位置看开仓所在那根之前几根已收盘的 5m */
     static final int ENTRY_LOOKBACK_BARS = 12;
-    /** 出场后 24 小时那段一共几根：从平仓那一根的下一根起，到平仓那根开盘之后整 24 小时之前开盘的最后一根，和路径行取的一样 */
+    /** 出场后 4 小时那段一共几根：从平仓那一根的下一根起，到平仓那根开盘之后整 4 小时开盘的那根为止 */
+    static final int AFTER_SHORT_BARS = (int) (AFTER_SHORT_MS / BAR_MS);
+    /** 出场后 24 小时那段一共几根：从平仓那一根的下一根起，到平仓那根开盘之后整 24 小时之前开盘的最后一根，和事实表出场之后那一行取的一样 */
     static final int AFTER_BARS = (int) (AFTER_LONG_MS / BAR_MS) - 1;
     /** 行情分档看开仓那根前后各多久 */
     static final long REGIME_HALF_MS = 12 * 3_600_000L;
@@ -61,8 +59,8 @@ public class CaseFileBuilder {
     /** 已平仓位进场、离场两头的事实，按仓位编号存 */
     private final Cache<Long, Timing> timingCache = Caffeine.newBuilder().maximumSize(HELD_CACHE_SIZE).build();
 
-    /** 一笔已了结交易：sim 仓位 + 配对的计划 + 入场上下文 + 路径 + 重放（没计划止损或开仓后没 K 线时为 null） */
-    public record TradeCase(FuturesPositionDTO pos, AiTraderPlan plan, JsonNode entryCtx, Path path, Replay replay) {
+    /** 一笔已了结交易：sim 仓位 + 配对的计划 + 入场上下文 + 路径 */
+    public record TradeCase(FuturesPositionDTO pos, AiTraderPlan plan, JsonNode entryCtx, Path path) {
         public String playType() {
             return plan == null ? null : plan.getPlayType();
         }
@@ -82,27 +80,35 @@ public class CaseFileBuilder {
      * 一直没到过入场价有利一侧的没有浮盈，mfe 三项为 null。
      * minToHalfR / minTo1R 是开仓后多少分钟第一次走到 +0.5R / +1R；firstBackAt 是入场根之后第一根收盘穿回入场价的时刻，平仓那一根看出场价。
      * targetsHit 是持仓期间按最大浮盈价到过首批下单时设的几档止盈（加仓时改的不算），首批没设止盈为 null，一直没有浮盈的是 0。
-     * afterMs 是出场后的 K 线覆盖了多久（平仓那根的下一根开盘到最后一根收盘），盖满 24 小时记 24 小时，出场后一根都没有是 0。
-     * bestAfter4h 是出场后 4 小时内的最有利价，覆盖不到 4 小时为 null；bestAfter 是覆盖到的这一段里的最有利价。
-     * targetsAfter 是这一段里到过计划里的几档止盈，没设止盈或出场后没有 K 线为 null。
+     * after4h / after24h 是出场之后 4 小时、24 小时那两段的走势（见 {@link After}），那段的 K 线不齐为 null。
      * 窗口内没有 K 线时全部为 null、hourly 为空。
      */
     public record Path(BigDecimal mfePrice, Long mfeAt, BigDecimal mfeR,
                        BigDecimal maePrice, BigDecimal maeR,
                        Long minToHalfR, Long minTo1R, Long firstBackAt, Integer targetsHit,
-                       List<KlineBar> hourly,
-                       BigDecimal bestAfter4h, BigDecimal bestAfter, Integer targetsAfter, long afterMs) {
+                       List<KlineBar> hourly, After after4h, After after24h) {
         static final Path EMPTY = new Path(null, null, null, null, null, null, null, null, null,
-                List.of(), null, null, null, 0);
+                List.of(), null, null);
     }
 
     /**
-     * 一笔已平仓位持仓期间的路径事实，平仓之后不再变：最大浮盈几 R、到 +0.5R 用了几分钟、到过首批下单时设的几档止盈、首批共设了几档。
+     * 出场之后一段时间的走势，从平仓那一根 5m 的下一根起：4 小时那段 {@value #AFTER_SHORT_BARS} 根，
+     * 24 小时那段 {@value #AFTER_BARS} 根（和 {@link Timing} 出场后那几项同一个边界）。
+     * adversePct / favourablePct：这段里逆着 / 顺着这一单的方向离出场价最远走了出场价的百分之几（做多逆向看最低价、顺向看最高价，
+     * 做空反过来），一直没越过出场价的那一边是 0。
+     * backToEntry：价格到过入场价（交易行里的入场价，做多最高价不低于它、做空最低价不高于它）；出场价不在入场价不利一侧的为 null。
+     * firstTarget：价格到过第一档止盈（计划止盈档里离入场价最近的那一档）；没设止盈为 null
+     */
+    public record After(BigDecimal adversePct, BigDecimal favourablePct, Boolean backToEntry, Boolean firstTarget) {
+    }
+
+    /**
+     * 一笔已平仓位持仓期间的路径事实，平仓之后不再变：最大浮盈、最大逆向各几 R、到 +0.5R 用了几分钟、到过首批下单时设的几档止盈、首批共设了几档。
      * 各项缺了的缘由同 {@link Path}。trade_history 清单、交易记录、战绩块都用它
      */
-    public record Held(BigDecimal maxFavorableR, Long minutesToHalfR, Integer targetsHit, int targets) {
+    public record Held(BigDecimal maxFavorableR, BigDecimal maxAdverseR, Long minutesToHalfR, Integer targetsHit, int targets) {
         static Held of(Path p, AiTraderPlan plan) {
-            return new Held(p.mfeR(), p.minToHalfR(), p.targetsHit(), initialTargets(plan).size());
+            return new Held(p.mfeR(), p.maeR(), p.minToHalfR(), p.targetsHit(), initialTargets(plan).size());
         }
     }
 
@@ -115,7 +121,7 @@ public class CaseFileBuilder {
      *       到入场价的距离，是首开时记下的 1h ATR 的几倍（见 {@link CaseFileBuilder#openAtr}）；入场价在那个极值外侧时是负数。
      *       没有首开那份 ATR、那几根缺一根为 null</li>
      *   <li>targetIn4h / targetIn24h：出场后 4 小时、24 小时内价格到没到过首批第一档止盈，首批没设止盈都是 false；
-     *       出场后的几项和事实表路径行同一个边界：都从平仓那一根的下一根 5m 起，4 小时那段到平仓那根开盘之后整 4 小时开盘的那根为止（含这根），
+     *       出场后的几项和事实表出场之后那一行同一个边界：都从平仓那一根的下一根 5m 起，4 小时那段到平仓那根开盘之后整 4 小时开盘的那根为止（含这根），
      *       24 小时那段到整 24 小时之前开盘的最后一根为止。afterComplete：24 小时那段 {@value #AFTER_BARS} 根一根不缺，不齐时出场后那几项不作数</li>
      *   <li>move4h / move24h：开仓所在那根 5m 的收盘价是基准，开盘晚它整 4 / 24 小时的那根 5m 收盘比基准高是 1、低是 −1、一样是 0；
      *       那根还没有为 null</li>
@@ -130,40 +136,6 @@ public class CaseFileBuilder {
     public record Timing(BigDecimal entryAtr, boolean targetIn4h, boolean targetIn24h, boolean afterComplete,
                          Integer move4h, Integer move24h, BigDecimal efficiency, Boolean stopIn4h, Boolean stopIn24h,
                          boolean backIn4h, boolean backIn24h, Boolean oneRIn4h, Boolean oneRIn24h) {
-    }
-
-    /** 重放的结局：到过止盈档并且整仓了结、没到过止盈档就被止损、走完仓位还没了结 */
-    public enum Outcome { TARGET, STOP, OPEN }
-
-    /**
-     * 一档止损宽度的重放结局。r 按同样的风险金额折算，扣估算的交易手续费；未决为 null。
-     */
-    public record WidthOutcome(BigDecimal width, Outcome outcome, BigDecimal r) {
-    }
-
-    /**
-     * 首批计划不动的重放，R 是首批数量 × 加权入场到止损的距离；无首批档记录的沿用单档算法。
-     * favR / advR / holdR 是以入场参照价计算的价格位置：favR / advR 看首档成交后最多 24 小时，holdR 要覆盖满 24 小时才有。
-     * spanMs 是首档成交后的 K 线覆盖了多久（重放开始算的那根开盘到最后一根收盘），盖满 24 小时记 24 小时；withAdds 标记实际里有加仓。
-     */
-    public record Replay(BigDecimal actualR, BigDecimal favR, BigDecimal advR, BigDecimal holdR, long spanMs,
-                         List<WidthOutcome> widths, boolean withAdds) {
-        /** 止损原样那一档，就是开仓后什么都不动 */
-        public WidthOutcome untouched() {
-            return widths.getFirst();
-        }
-    }
-
-    /** 一档止损宽度在一批交易上的合计：到目标、止损、未决各几笔，r 是已决那几笔的折算盈亏合计 */
-    public record WidthTally(BigDecimal width, int target, int stop, int open, BigDecimal r) {
-    }
-
-    /**
-     * 一批重放的汇总。widths 按 {@link #STOP_WIDTHS} 的顺序；
-     * managed 是"实际"和"开仓后不动"两边都有数的笔数，actualR / untouchedR 只合计这几笔。
-     */
-    public record ReplaySummary(int trades, List<WidthTally> widths, int managed,
-                                BigDecimal actualR, BigDecimal untouchedR, long withAdds) {
     }
 
     /**
@@ -197,12 +169,11 @@ public class CaseFileBuilder {
 
     public TradeCase build(FuturesPositionDTO pos, AiTraderPlan plan) {
         long openMs = TradePairing.msOf(pos.getCreatedAt());
-        long closeMs = TradePairing.msOf(pos.getUpdatedAt());
-        long openBar = openMs - Math.floorMod(openMs, BAR_MS);
-        long closeBar = closeMs - Math.floorMod(closeMs, BAR_MS);
-        List<KlineBar> bars = bars(pos, plan, openBar);
-        return new TradeCase(pos, plan, entryCtx(plan),
-                path(pos, plan, bars.stream().filter(b -> b.openTime() >= openBar).toList(), openMs, openBar, closeBar), replay(pos, plan, bars, openBar));
+        long openBar = floorBar(openMs);
+        long closeBar = floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+        // 开仓那根到平仓后 24 小时；平仓满 24 小时后这一段不再变
+        List<KlineBar> bars = historyStore.load(pos.getSymbol(), KlineHistoryStore.DEFAULT_INTERVAL, openBar, closeBar + AFTER_LONG_MS);
+        return new TradeCase(pos, plan, entryCtx(plan), path(pos, plan, bars, openMs, openBar, closeBar));
     }
 
     /**
@@ -223,13 +194,13 @@ public class CaseFileBuilder {
             }
         }
         uncached.forEach((symbol, list) -> {
-            long from = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow();
-            long to = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow() + BAR_MS;
+            long from = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow();
+            long to = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow() + BAR_MS;
             List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
             for (FuturesPositionDTO pos : list) {
                 long openMs = TradePairing.msOf(pos.getCreatedAt());
-                long openBar = LadderReplay.floorBar(openMs);
-                long closeBar = LadderReplay.floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+                long openBar = floorBar(openMs);
+                long closeBar = floorBar(TradePairing.msOf(pos.getUpdatedAt()));
                 List<KlineBar> bars = all.stream().filter(b -> b.openTime() >= openBar && b.openTime() <= closeBar).toList();
                 AiTraderPlan plan = planByPos.get(pos);
                 Held held = Held.of(path(pos, plan, bars, openMs, openBar, closeBar), plan);
@@ -261,16 +232,16 @@ public class CaseFileBuilder {
             }
         }
         uncached.forEach((symbol, list) -> {
-            long from = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow()
+            long from = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow()
                     - REGIME_HALF_MS;
-            long to = list.stream().mapToLong(p -> LadderReplay.floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow()
+            long to = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow()
                     + AFTER_LONG_MS + BAR_MS;
             List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
             Map<Long, KlineBar> byOpen = new HashMap<>();
             all.forEach(b -> byOpen.put(b.openTime(), b));
             for (FuturesPositionDTO pos : list) {
-                long openBar = LadderReplay.floorBar(TradePairing.msOf(pos.getCreatedAt()));
-                long closeBar = LadderReplay.floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+                long openBar = floorBar(TradePairing.msOf(pos.getCreatedAt()));
+                long closeBar = floorBar(TradePairing.msOf(pos.getUpdatedAt()));
                 List<KlineBar> before = all.stream()
                         .filter(b -> b.openTime() >= openBar - ENTRY_LOOKBACK_BARS * BAR_MS && b.openTime() < openBar).toList();
                 List<KlineBar> after = all.stream()
@@ -407,27 +378,6 @@ public class CaseFileBuilder {
                 .orElse(pos.getEntryPrice());
     }
 
-    /** 只要重放：论点战绩每轮都算 */
-    public Replay replay(FuturesPositionDTO pos, AiTraderPlan plan) {
-        long openMs = TradePairing.msOf(pos.getCreatedAt());
-        long openBar = openMs - Math.floorMod(openMs, BAR_MS);
-        return replay(pos, plan, bars(pos, plan, openBar), openBar);
-    }
-
-    /**
-     * 一笔单子的 5m K 线：从首批最早挂出那根（没有逐档记录的是开仓那根）到平仓后 24 小时。
-     * 路径和重放都只看这一段，平仓满 24 小时后这一段不再变
-     */
-    private List<KlineBar> bars(FuturesPositionDTO pos, AiTraderPlan plan, long openBar) {
-        long closeMs = TradePairing.msOf(pos.getUpdatedAt());
-        return historyStore.load(pos.getSymbol(), KlineHistoryStore.DEFAULT_INTERVAL,
-                replayStart(plan, openBar), closeMs - Math.floorMod(closeMs, BAR_MS) + AFTER_LONG_MS);
-    }
-
-    private static long replayStart(AiTraderPlan plan, long openBar) {
-        return PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).mapToLong(e -> LadderReplay.floorBar(e.getPlacedAt())).min().orElse(openBar);
-    }
-
     /** 首批下单时设的止盈档，加仓时改的不算；没有逐档记录的老计划用计划上的止盈档 */
     private static List<TargetRung> initialTargets(AiTraderPlan plan) {
         return PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).findFirst()
@@ -435,8 +385,9 @@ public class CaseFileBuilder {
                 .orElseGet(() -> TargetRung.of(plan));
     }
 
-    public static boolean hasFilledAdds(AiTraderPlan plan) {
-        return PlanEntry.read(plan).stream().anyMatch(e -> e.isAdd() && "FILLED".equals(e.getStatus()));
+    /** 这个时刻所在那根 5m 的开盘时刻 */
+    private static long floorBar(long time) {
+        return time - Math.floorMod(time, BAR_MS);
     }
 
     /**
@@ -463,7 +414,7 @@ public class CaseFileBuilder {
         boolean isLong = "LONG".equals(plan.getSide());
         long cancelledAt = entry == null ? plan.getClosedWakeTime() : entry.getClosedAt();
         int cross = 0;
-        while (cross < bars.size() && !LadderReplay.crosses(bars.get(cross), limit, isLong)) {
+        while (cross < bars.size() && !crosses(bars.get(cross), limit, isLong)) {
             cross++;
         }
         if (cross == bars.size()) {
@@ -492,6 +443,11 @@ public class CaseFileBuilder {
         return new CancelledLimit(plan, entry, limit, stop, targets, cancelledAt, bars.get(cross).openTime(), end, hit);
     }
 
+    /** 限价单成交要穿过限价：多单要有价低于限价，空单要有价高于，正好等于不算，和模拟盘的限价单一样 */
+    private static boolean crosses(KlineBar bar, BigDecimal limit, boolean isLong) {
+        return isLong ? bar.low().compareTo(limit) < 0 : bar.high().compareTo(limit) > 0;
+    }
+
     /** 这根的最低价有没有到 price 或更低（down），或者最高价有没有到 price 或更高 */
     private static boolean reaches(KlineBar b, BigDecimal price, boolean down) {
         return down ? b.low().compareTo(price) <= 0 : b.high().compareTo(price) >= 0;
@@ -501,35 +457,6 @@ public class CaseFileBuilder {
     private static int reached(List<TargetRung> rungs, BigDecimal best, boolean isLong) {
         return (int) rungs.stream()
                 .filter(r -> isLong ? best.compareTo(r.price()) >= 0 : best.compareTo(r.price()) <= 0).count();
-    }
-
-    /** 一批重放合计成每档止损宽度一行，加"实际"对"开仓后不动" */
-    public static ReplaySummary summarize(List<Replay> replays) {
-        List<WidthTally> widths = new ArrayList<>();
-        for (int i = 0; i < STOP_WIDTHS.size(); i++) {
-            int target = 0;
-            int stop = 0;
-            int open = 0;
-            BigDecimal r = BigDecimal.ZERO;
-            for (Replay replay : replays) {
-                WidthOutcome o = replay.widths().get(i);
-                switch (o.outcome()) {
-                    case TARGET -> target++;
-                    case STOP -> stop++;
-                    case OPEN -> open++;
-                }
-                if (o.r() != null) {
-                    r = r.add(o.r());
-                }
-            }
-            widths.add(new WidthTally(STOP_WIDTHS.get(i), target, stop, open, r));
-        }
-        List<Replay> managed = replays.stream()
-                .filter(r -> r.actualR() != null && r.untouched().r() != null).toList();
-        return new ReplaySummary(replays.size(), widths, managed.size(),
-                managed.stream().map(Replay::actualR).reduce(BigDecimal.ZERO, BigDecimal::add),
-                managed.stream().map(r -> r.untouched().r()).reduce(BigDecimal.ZERO, BigDecimal::add),
-                managed.stream().filter(Replay::withAdds).count());
     }
 
     /** 计划上的入场上下文 JSON 解析成树；没计划或没存给 null */
@@ -570,79 +497,6 @@ public class CaseFileBuilder {
         return out;
     }
 
-    private static Replay replay(FuturesPositionDTO pos, AiTraderPlan plan, List<KlineBar> bars, long openBar) {
-        List<PlanEntry> initial = PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).toList();
-        if (!initial.isEmpty()) return LadderReplay.replay(pos, initial, bars, hasFilledAdds(plan));
-        BigDecimal entry = pos.getEntryPrice();
-        BigDecimal r = dist(entry, plan == null ? null : plan.getStopLossPrice());
-        List<KlineBar> after = bars.stream().filter(b -> b.openTime() > openBar).toList();
-        if (r == null || after.isEmpty()) {
-            return null;
-        }
-        boolean isLong = "LONG".equals(pos.getSide());
-        BigDecimal fav = BigDecimal.ZERO;
-        BigDecimal adv = BigDecimal.ZERO;
-        BigDecimal hold = null;
-        for (KlineBar b : after) {
-            if (b.openTime() >= openBar + DIRECTION_MS) {
-                break;
-            }
-            fav = fav.max(isLong ? b.high().subtract(entry) : entry.subtract(b.low()));
-            adv = adv.max(isLong ? entry.subtract(b.low()) : b.high().subtract(entry));
-            hold = isLong ? b.close().subtract(entry) : entry.subtract(b.close());
-        }
-        long coveredTo = after.getLast().openTime() + BAR_MS;
-        long spanMs = coveredTo >= openBar + DIRECTION_MS ? DIRECTION_MS : coveredTo - openBar - BAR_MS;
-        // 止盈档由近到远排好，重放时一档一档碰
-        List<TargetRung> rungs = TargetRung.of(plan).stream()
-                .sorted(Comparator.comparing(t -> t.price().subtract(entry).abs())).toList();
-        JsonNode ctx = entryCtx(plan);
-        BigDecimal openRate = ctx != null && "LIMIT".equals(ctx.path("orderType").asString(null))
-                ? FuturesFeeRates.MAKER : FuturesFeeRates.TAKER;
-        List<WidthOutcome> widths = STOP_WIDTHS.stream()
-                .map(w -> walk(after, isLong, entry, r.multiply(w), rungs, w, openRate)).toList();
-        BigDecimal actualR = pos.getClosedPnl() == null || pos.getOpenedQuantity() == null ? null
-                : pos.getClosedPnl().add(pos.getFundingFeeTotal() == null ? BigDecimal.ZERO : pos.getFundingFeeTotal())
-                .divide(pos.getOpenedQuantity().multiply(r), 2, RoundingMode.HALF_UP);
-        return new Replay(actualR, frac(fav, r), frac(adv, r).negate(), spanMs >= DIRECTION_MS ? frac(hold, r) : null, spanMs,
-                widths, hasFilledAdds(plan));
-    }
-
-    /**
-     * 逐根走：先看止损再看止盈档，同一根里都碰到算止损。碰到一档就按它的占比了结那部分，剩下的仓位接着走；
-     * 整个仓位了结才算已决。
-     */
-    private static WidthOutcome walk(List<KlineBar> bars, boolean isLong, BigDecimal entry,
-                                     BigDecimal stopDist, List<TargetRung> rungs, BigDecimal width, BigDecimal openRate) {
-        // left 是还没了结的仓位比例，gain 是已了结各档的占比 × 目标距离
-        BigDecimal left = BigDecimal.ONE;
-        BigDecimal gain = BigDecimal.ZERO;
-        BigDecimal fee = entry.multiply(openRate);
-        BigDecimal stopPrice = isLong ? entry.subtract(stopDist) : entry.add(stopDist);
-        int next = 0;
-        for (KlineBar b : bars) {
-            BigDecimal advExc = isLong ? entry.subtract(b.low()) : b.high().subtract(entry);
-            if (advExc.compareTo(stopDist) >= 0) {
-                fee = fee.add(left.multiply(stopPrice).multiply(FuturesFeeRates.TAKER));
-                return new WidthOutcome(width, next == 0 ? Outcome.STOP : Outcome.TARGET,
-                        gain.subtract(left.multiply(stopDist)).subtract(fee)
-                                .divide(stopDist, 2, RoundingMode.HALF_UP));
-            }
-            BigDecimal favExc = isLong ? b.high().subtract(entry) : entry.subtract(b.low());
-            while (next < rungs.size() && favExc.compareTo(rungs.get(next).price().subtract(entry).abs()) >= 0) {
-                BigDecimal share = rungs.get(next).percent().movePointLeft(2);
-                gain = gain.add(share.multiply(rungs.get(next).price().subtract(entry).abs()));
-                fee = fee.add(share.multiply(rungs.get(next).price()).multiply(FuturesFeeRates.TAKER));
-                left = left.subtract(share);
-                next++;
-            }
-            if (left.signum() <= 0) {
-                return new WidthOutcome(width, Outcome.TARGET, gain.subtract(fee).divide(stopDist, 2, RoundingMode.HALF_UP));
-            }
-        }
-        return new WidthOutcome(width, Outcome.OPEN, null);
-    }
-
     private static Path path(FuturesPositionDTO pos, AiTraderPlan plan, List<KlineBar> bars,
                              long openMs, long openBar, long closeBar) {
         if (bars.isEmpty()) {
@@ -654,6 +508,7 @@ public class CaseFileBuilder {
         long closeMs = TradePairing.msOf(pos.getUpdatedAt());
 
         List<KlineBar> inTrade = new ArrayList<>();
+        List<KlineBar> afterExit = new ArrayList<>();
         // 有利 / 逆向都记成离入场价的差值，价位最后按方向反推
         BigDecimal mfeExc = null;
         Long mfeAt = null;
@@ -661,42 +516,36 @@ public class CaseFileBuilder {
         Long minToHalfR = null;
         Long minTo1R = null;
         Long firstBackAt = null;
-        BigDecimal best4h = null;
-        BigDecimal bestAfter = null;
         for (KlineBar b : bars) {
-            if (b.openTime() <= closeBar) {
-                inTrade.add(b);
-                Seen fav = seen(b, pos, isLong, openBar, closeBar, closeMs);
-                BigDecimal favExc = isLong ? fav.price().subtract(entry) : entry.subtract(fav.price());
-                BigDecimal advExc = isLong ? entry.subtract(b.low()) : b.high().subtract(entry);
-                if (mfeExc == null || favExc.compareTo(mfeExc) > 0) {
-                    mfeExc = favExc;
-                    mfeAt = fav.at();
+            if (b.openTime() > closeBar) {
+                afterExit.add(b);
+                continue;
+            }
+            inTrade.add(b);
+            Seen fav = seen(b, pos, isLong, openBar, closeBar, closeMs);
+            BigDecimal favExc = isLong ? fav.price().subtract(entry) : entry.subtract(fav.price());
+            BigDecimal advExc = isLong ? entry.subtract(b.low()) : b.high().subtract(entry);
+            if (mfeExc == null || favExc.compareTo(mfeExc) > 0) {
+                mfeExc = favExc;
+                mfeAt = fav.at();
+            }
+            if (maeExc == null || advExc.compareTo(maeExc) > 0) {
+                maeExc = advExc;
+            }
+            if (stopDist != null) {
+                long minutes = Math.max(0, (fav.at() - openMs) / 60_000);
+                if (minToHalfR == null && favExc.compareTo(stopDist.multiply(new BigDecimal("0.5"))) >= 0) {
+                    minToHalfR = minutes;
                 }
-                if (maeExc == null || advExc.compareTo(maeExc) > 0) {
-                    maeExc = advExc;
+                if (minTo1R == null && favExc.compareTo(stopDist) >= 0) {
+                    minTo1R = minutes;
                 }
-                if (stopDist != null) {
-                    long minutes = Math.max(0, (fav.at() - openMs) / 60_000);
-                    if (minToHalfR == null && favExc.compareTo(stopDist.multiply(new BigDecimal("0.5"))) >= 0) {
-                        minToHalfR = minutes;
-                    }
-                    if (minTo1R == null && favExc.compareTo(stopDist) >= 0) {
-                        minTo1R = minutes;
-                    }
-                }
-                // 平仓那一根的收盘在平仓之后，看出场价
-                BigDecimal settled = b.openTime() == closeBar ? pos.getClosedPrice() : b.close();
-                if (firstBackAt == null && b.openTime() > openBar
-                        && (isLong ? settled.compareTo(entry) < 0 : settled.compareTo(entry) > 0)) {
-                    firstBackAt = b.openTime();
-                }
-            } else if (b.openTime() <= closeBar + AFTER_LONG_MS) {
-                BigDecimal fav = isLong ? b.high() : b.low();
-                if (b.openTime() <= closeBar + AFTER_SHORT_MS) {
-                    best4h = better(best4h, fav, isLong);
-                }
-                bestAfter = better(bestAfter, fav, isLong);
+            }
+            // 平仓那一根的收盘在平仓之后，看出场价
+            BigDecimal settled = b.openTime() == closeBar ? pos.getClosedPrice() : b.close();
+            if (firstBackAt == null && b.openTime() > openBar
+                    && (isLong ? settled.compareTo(entry) < 0 : settled.compareTo(entry) > 0)) {
+                firstBackAt = b.openTime();
             }
         }
         // 一直没到过入场价的有利一侧：没有浮盈
@@ -704,20 +553,53 @@ public class CaseFileBuilder {
             mfeExc = null;
             mfeAt = null;
         }
-        // 出场后数据覆盖到哪：最后一根 5m 的收盘时刻
-        long coveredTo = bars.getLast().openTime() + BAR_MS;
-        long afterMs = bestAfter == null ? 0 : coveredTo >= closeBar + AFTER_LONG_MS ? AFTER_LONG_MS : coveredTo - closeBar - BAR_MS;
-        boolean has4h = afterMs >= AFTER_SHORT_MS;
-        List<TargetRung> rungs = TargetRung.of(plan);
-        Integer targetsAfter = bestAfter == null || rungs.isEmpty() ? null : reached(rungs, bestAfter, isLong);
         BigDecimal mfe = mfeExc == null ? null : isLong ? entry.add(mfeExc) : entry.subtract(mfeExc);
         BigDecimal mae = maeExc == null ? null : isLong ? entry.subtract(maeExc) : entry.add(maeExc);
         List<TargetRung> initial = initialTargets(plan);
         Integer targetsHit = initial.isEmpty() ? null : mfe == null ? 0 : reached(initial, mfe, isLong);
+        // 第一档止盈：计划止盈档里离入场价最近的那一档
+        BigDecimal firstTarget = TargetRung.of(plan).stream().map(TargetRung::price)
+                .min(Comparator.comparing(p -> p.subtract(entry).abs())).orElse(null);
         return new Path(mfe, mfeAt, frac(mfeExc == null ? null : mfeExc.abs(), stopDist),
                 mae, frac(maeExc == null ? null : maeExc.abs(), stopDist),
                 minToHalfR, minTo1R, firstBackAt, targetsHit, hourlyBars(inTrade),
-                has4h ? best4h : null, bestAfter, targetsAfter, afterMs);
+                after(afterExit, closeBar, AFTER_SHORT_BARS, pos, firstTarget, isLong),
+                after(afterExit, closeBar, AFTER_BARS, pos, firstTarget, isLong));
+    }
+
+    /**
+     * 出场之后从平仓那一根的下一根起 n 根 5m 的走势，见 {@link After}；这 n 根缺一根给 null
+     *
+     * @param afterExit   平仓那一根之后的 5m，按开盘先后
+     * @param firstTarget 第一档止盈价，没设止盈为 null
+     */
+    private static After after(List<KlineBar> afterExit, long closeBar, int n, FuturesPositionDTO pos,
+                               BigDecimal firstTarget, boolean isLong) {
+        List<KlineBar> window = afterExit.stream().filter(b -> b.openTime() <= closeBar + n * BAR_MS).toList();
+        if (window.size() < n) {
+            return null;
+        }
+        BigDecimal high = window.stream().map(KlineBar::high).max(Comparator.naturalOrder()).orElseThrow();
+        BigDecimal low = window.stream().map(KlineBar::low).min(Comparator.naturalOrder()).orElseThrow();
+        BigDecimal exit = pos.getClosedPrice();
+        BigDecimal entry = pos.getEntryPrice();
+        // 顺着这一单的方向最远到过的价
+        BigDecimal best = isLong ? high : low;
+        boolean lossExit = isLong ? exit.compareTo(entry) < 0 : exit.compareTo(entry) > 0;
+        return new After(pctOfExit(isLong ? exit.subtract(low) : high.subtract(exit), exit),
+                pctOfExit(isLong ? high.subtract(exit) : exit.subtract(low), exit),
+                lossExit ? reachedPrice(best, entry, isLong) : null,
+                firstTarget == null ? null : reachedPrice(best, firstTarget, isLong));
+    }
+
+    /** 离出场价的价差是出场价的百分之几，两位小数；没越过出场价（差值是负的）记 0 */
+    private static BigDecimal pctOfExit(BigDecimal move, BigDecimal exit) {
+        return move.max(BigDecimal.ZERO).multiply(BigDecimal.valueOf(100)).divide(exit, 2, RoundingMode.HALF_UP);
+    }
+
+    /** 顺着方向最远到过的价有没有到 price：做多不低于它，做空不高于它 */
+    private static boolean reachedPrice(BigDecimal best, BigDecimal price, boolean isLong) {
+        return isLong ? best.compareTo(price) >= 0 : best.compareTo(price) <= 0;
     }
 
     /** 一个价和它出现的时刻 */

@@ -26,16 +26,17 @@ import java.util.function.LongSupplier;
 
 /**
  * 影子单：trader 认真考虑过但没真做的单子。这里管记、查和把结果抄回来，不碰账户。
- * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、满 24 小时按盘口市价平）；
- * 用到的时候（同币同向再记一张、主人页列出来、每日反思备料）去 sim 同步一次，结束而且资金费收完了就抄回来、算 R 和钱
+ * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、到期按盘口市价平）；
+ * 用到的时候（同币同向再记一张、主人页列出来、整理记忆备料）去 sim 同步一次，结束而且资金费收完了就抄回来、算 R 和钱
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class TraderShadowStore {
 
-    /** 记下多久到期 */
-    static final long LIFE_MS = 24 * 3_600_000L;
+    /** 它能定的到期时长，小时 */
+    static final int MIN_LIFE_HOURS = 1;
+    static final int MAX_LIFE_HOURS = 168;
     /** 建单结果不明的，过了这么久 sim 那边还查不到就当没建成，删掉 */
     static final long UNKNOWN_GIVE_UP_MS = 5 * 60_000L;
     private static final int SCALE = 8;
@@ -46,9 +47,9 @@ public class TraderShadowStore {
     /** 墙钟注入点 */
     LongSupplier nowMs = System::currentTimeMillis;
 
-    /** 它要记的一张影子单，工具参数原样；limitPrice 为空是按现价入场 */
+    /** 它要记的一张影子单，工具参数原样；limitPrice 为空是按现价入场，lifeHours 为空是默认时长 */
     public record Spec(String symbol, String side, BigDecimal quantity, BigDecimal limitPrice, BigDecimal stopPrice,
-                       BigDecimal targetPrice, String whyNot, Long ledgerRef) {
+                       BigDecimal targetPrice, String whyNot, Integer lifeHours) {
     }
 
     /** 记一张的结果 */
@@ -56,7 +57,7 @@ public class TraderShadowStore {
         record Ok(AiTraderShadow shadow) implements Placed {
         }
 
-        /** 现价入场按实际成交价复核止损没过，没记下；entry 是那个成交价 */
+        /** 当场成交的按实际成交价复核止损没过，没记下；entry 是那个成交价 */
         record Rejected(BigDecimal entry) implements Placed {
         }
 
@@ -67,7 +68,7 @@ public class TraderShadowStore {
 
     /**
      * 一张影子单写得全不全：方向合法；数量为正、对得上步长和最小名义额（同真单）；止损、目标都有，各在入场价该在的那一侧；
-     * 止损离入场价不小于来回手续费的 2 倍；限价不能当场就成交（同真单）；写了为什么不真做。通过返回 null，否则是拒因
+     * 止损离入场价不小于来回手续费的 2 倍；写了为什么不真做；给了时长的在范围内。通过返回 null，否则是拒因
      *
      * @param mark 现在的标记价
      */
@@ -86,13 +87,13 @@ public class TraderShadowStore {
         if (spec.whyNot() == null || spec.whyNot().isBlank()) {
             return prompts.get(lang, "trader.guard.shadowWhyNotRequired");
         }
-        BigDecimal limit = spec.limitPrice();
-        // 买入限价不低于现价、卖出限价不高于现价：记下去当场就算成交，不是限价
-        if (limit != null && (isLong ? limit.compareTo(mark) >= 0 : limit.compareTo(mark) <= 0)) {
-            return prompts.get(lang, "trader.guard.shadowLimitMarketable", Map.of(
-                    "rule", prompts.get(lang, isLong ? "trader.guard.limitMarketableLong" : "trader.guard.limitMarketableShort"),
-                    "limit", plain(limit), "mark", plain(mark)));
+        Integer life = spec.lifeHours();
+        if (life != null && (life < MIN_LIFE_HOURS || life > MAX_LIFE_HOURS)) {
+            return prompts.get(lang, "trader.guard.shadowLifeRange",
+                    Map.of("min", MIN_LIFE_HOURS, "max", MAX_LIFE_HOURS, "given", life));
         }
+        BigDecimal limit = spec.limitPrice();
+        // 填了限价的先按限价查（同 sim 建单时那一查），当场成交的由 sim 再按实际成交价查一遍
         BigDecimal entry = limit == null ? mark : limit;
         String qty = quantityReject(spec, entry, prompts, lang);
         if (qty != null) return qty;
@@ -175,15 +176,14 @@ public class TraderShadowStore {
         s.setStopPrice(spec.stopPrice());
         s.setTargetPrice(spec.targetPrice());
         s.setWhyNot(spec.whyNot().strip());
-        s.setLedgerRef(spec.ledgerRef());
         s.setPlacedAt(now);
-        s.setExpiresAt(now + LIFE_MS);
+        s.setExpiresAt(now + PaperOrderRequest.lifeMs(spec.lifeHours()));
         s.setStatus(AiTraderShadow.STATUS_OPEN);
         mapper.insert(s);
         PaperOrderView v;
         try {
             v = simTradeClient.createPaperOrder(new PaperOrderRequest(clientKey(s), spec.symbol(), spec.side(),
-                    spec.quantity(), spec.limitPrice(), spec.stopPrice(), spec.targetPrice()));
+                    spec.quantity(), spec.limitPrice(), spec.stopPrice(), spec.targetPrice(), spec.lifeHours()));
         } catch (RuntimeException e) {
             if (SimTradeClient.isTransportFailure(e)) {
                 log.warn("[Shadow] 建纸面单没回结果，之后同步再确认 id={} msg={}", s.getId(), e.toString());
@@ -210,17 +210,7 @@ public class TraderShadowStore {
         return all;
     }
 
-    /** 本局进过每日反思、出了结果的影子单：账本里"拦下几张"和按方向的合计数的就是这些 */
-    public List<AiTraderShadow> reviewed(long traderId, int roundNo) {
-        return mapper.selectList(new LambdaQueryWrapper<AiTraderShadow>()
-                .eq(AiTraderShadow::getTraderId, traderId)
-                .eq(AiTraderShadow::getRoundNo, roundNo)
-                .eq(AiTraderShadow::getStatus, AiTraderShadow.STATUS_SETTLED)
-                .isNotNull(AiTraderShadow::getReviewId)
-                .orderByAsc(AiTraderShadow::getId));
-    }
-
-    /** 这几张记上进了哪一篇每日反思 */
+    /** 这几张记上进了哪一次整理记忆 */
     public void markReviewed(List<Long> ids, long reviewId) {
         if (!ids.isEmpty()) {
             mapper.update(null, new LambdaUpdateWrapper<AiTraderShadow>()
@@ -258,7 +248,7 @@ public class TraderShadowStore {
     // ==================== 同步 ====================
 
     /**
-     * 同步这些行（就地改，删掉的从列表里拿掉）。sim 不可用就照库里现状，不往外抛：主人页、每日反思照样能用。
+     * 同步这些行（就地改，删掉的从列表里拿掉）。sim 不可用就照库里现状，不往外抛：主人页、整理记忆照样能用。
      * 建单结果不明的：按幂等键去 sim 问，有就接上，过了一会儿还没有就删行；
      * 接上纸面单还没结束的：结束而且资金费收完了就抄回来
      */

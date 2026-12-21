@@ -61,7 +61,7 @@ public class TraderModelFactory {
         return new RoundModel(entry.model(), webSearchEnabled(trader, endpoint));
     }
 
-    /** 只要模型、不管联网的（复盘、单笔复盘）用这个 */
+    /** 只要模型、不管联网的（整理记忆）用这个 */
     public ChatModel modelFor(AiTrader trader) {
         return roundModel(trader).model();
     }

@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.learning;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
@@ -11,9 +10,7 @@ import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -24,7 +21,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -32,11 +28,10 @@ import java.util.function.Predicate;
 
 /**
  * 尺子（纯代码）：拿本局配上计划的已平仓位量几样东西——开仓后 4h、24h 方向对没对、比同样多空比例随便选好多少，
- * 行情分档下的赚亏，止损和亏损离场之后的走势，盯盘按方向，亏损了结后 60 分钟内再开。只给主人页和统一复盘素材，不给 trader
- * （亏损后再开那一项止损叫醒的那一轮也给）。主人页那份另带本局写下的看法对账（{@link TraderViews#summary(AiTrader, long, long)}）。
+ * 行情分档下的赚亏，止损和亏损离场之后的走势，盯盘按方向，亏损了结后 60 分钟内再开。只给主人页，不给 trader。
+ * 另带本局写下的看法对账（{@link TraderViews#summary(AiTrader, long, long)}）。
  * 取数和战绩块同一个入口（{@link PlayStatsAssembler#settled(AiTrader, int)}），每笔的路径事实在 {@link CaseFileBuilder.Timing}
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class Ruler {
@@ -52,19 +47,16 @@ public class Ruler {
     static final String TIME = "TIME";
     /** 算"动了仓位"的交易动作 */
     private static final Set<String> MOVE_TOOLS = Set.of("close_position", "set_stop_loss", "set_take_profit", "cancel_order");
-    /** 行情三档的词表名，从最震荡到最单边 */
-    private static final List<String> TIER_NAMES = List.of("choppy", "middle", "trending");
 
     private final PlayStatsAssembler playStats;
     private final TraderWatchStore watchStore;
     private final TraderPlanStore planStore;
     private final WatchRounds watchRounds;
-    private final PromptCatalog prompts;
-    /** 主人页那份带上本局写下的看法对账 */
+    /** 带上本局写下的看法对账 */
     private final TraderViews traderViews;
 
     /**
-     * 一把尺子量出来的全部。trades 是样本笔数；direction 是 4h、24h 两段；views 是本局写下的看法对账（主人页才有，复盘素材里另有一块）
+     * 一把尺子量出来的全部。trades 是样本笔数；direction 是 4h、24h 两段；views 是本局写下的看法对账
      */
     public record Report(int trades, List<Horizon> direction, Regime regime, Stops stops, List<WatchRow> watches,
                          Reentry reentry, TraderViews.Summary views) {
@@ -113,25 +105,11 @@ public class Ruler {
 
     /** 主人页：量这个 trader 本局的单子，连同本局写下的看法对账 */
     public Report measure(AiTrader t) {
-        return report(t, traderViews.summary(t, 0, System.currentTimeMillis()));
-    }
-
-    private Report report(AiTrader t, TraderViews.Summary views) {
         List<Settled> trades = playStats.settled(t, PlayStatsAssembler.FETCH_LIMIT);
         return new Report(trades.size(),
                 List.of(horizon(4, trades, CaseFileBuilder.Timing::move4h), horizon(24, trades, CaseFileBuilder.Timing::move24h)),
-                regime(trades), stops(trades), watches(t), reentry(trades.stream().map(Settled::pos).toList()), views);
-    }
-
-    /** 统一复盘素材里的尺子块（看法对账另成一块）；本局没有可量的单子或取数失败返回空串，不挡复盘 */
-    public String block(AiTrader t, AgentLang lang) {
-        try {
-            Report r = report(t, null);
-            return r.trades() == 0 ? "" : render(r, lang);
-        } catch (Exception e) {
-            log.warn("[Ruler] 尺子没量成，本篇复盘不带 traderId={} msg={}", t.getId(), e.toString());
-            return "";
-        }
+                regime(trades), stops(trades), watches(t), reentry(trades.stream().map(Settled::pos).toList()),
+                traderViews.summary(t, 0, System.currentTimeMillis()));
     }
 
     // ==================== 方向 ====================
@@ -278,9 +256,9 @@ public class Ruler {
 
     /**
      * 亏损了结后 60 分钟内同一个币再开的单子：开仓前 60 分钟之内、同一个币上有一笔亏损了结的，同方向的算同向，
-     * 只有反方向的算反手。positions 是同一批已平仓位（都有净盈亏），顺序不限；止损叫醒的那一轮的开场白也用它
+     * 只有反方向的算反手。positions 是同一批已平仓位（都有净盈亏），顺序不限
      */
-    public static Reentry reentry(List<FuturesPositionDTO> positions) {
+    private static Reentry reentry(List<FuturesPositionDTO> positions) {
         List<FuturesPositionDTO> same = new ArrayList<>();
         List<FuturesPositionDTO> reverse = new ArrayList<>();
         for (FuturesPositionDTO b : positions) {
@@ -309,68 +287,5 @@ public class Ruler {
 
     private static BigDecimal net(List<BigDecimal> pnls) {
         return pnls.stream().reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    // ==================== 成文 ====================
-
-    /** 复盘素材里的尺子块：块头、方向两段、行情三档、止损、亏损离场之后、盯盘、亏损后再开 */
-    String render(Report r, AgentLang lang) {
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.rulerHeader", Map.of("n", r.trades())))
-                .append('\n');
-        for (Horizon h : r.direction()) {
-            sb.append(prompts.get(lang, "reviewer.label.rulerDirection", Map.of("h", h.hours()))).append('\n');
-            for (DirectionRow row : h.rows()) {
-                sb.append(directionRow(row, lang)).append('\n');
-            }
-        }
-        sb.append(regimeLine(r.regime(), lang)).append('\n');
-        Stops s = r.stops();
-        sb.append(prompts.get(lang, "reviewer.label.rulerStops", Map.of(
-                "n4", s.n4h(), "t4", s.touched4h(), "n24", s.n24h(), "t24", s.touched24h()))).append('\n');
-        sb.append(prompts.get(lang, "reviewer.label.rulerLossExits", Map.of(
-                "n", s.lossExits(), "b4", s.back4h(), "b24", s.back24h(),
-                "rn", s.oneRBase(), "r4", s.oneR4h(), "r24", s.oneR24h()))).append('\n');
-        List<String> watchRows = r.watches().stream().map(w -> prompts.get(lang, "reviewer.label.rulerWatchRow", Map.of(
-                "dir", prompts.get(lang, "reviewer.label.rulerWatchDir." + w.direction().toLowerCase(Locale.ROOT)),
-                "set", w.set(), "fired", w.fired(), "opened", w.openedRounds(), "moved", w.movedRounds()))).toList();
-        sb.append(prompts.get(lang, "reviewer.label.rulerWatches", Map.of("rows",
-                String.join(prompts.get(lang, "reviewer.label.rulerSep"), watchRows)))).append('\n');
-        sb.append(prompts.get(lang, "reviewer.label.rulerReentry", Map.of(
-                "sameN", r.reentry().same().n(), "sameW", r.reentry().same().wins(), "sameNet", signed(r.reentry().same().net()),
-                "revN", r.reentry().reverse().n(), "revW", r.reentry().reverse().wins(),
-                "revNet", signed(r.reentry().reverse().net())))).append('\n');
-        return sb.toString();
-    }
-
-    /** 一行方向：做多、做空、合计各用各的写法（基准说的不是一回事）；还没有单子的写一句 */
-    private String directionRow(DirectionRow row, AgentLang lang) {
-        String side = row.side().toLowerCase(Locale.ROOT);
-        if (row.n() == 0) {
-            return prompts.get(lang, "reviewer.label.rulerDirectionNone",
-                    Map.of("side", prompts.get(lang, "reviewer.label.rulerSide." + side)));
-        }
-        return prompts.get(lang, "reviewer.label.rulerDirectionRow." + side, Map.of(
-                "n", row.n(), "hits", row.hits(), "hitPct", row.hitPct(),
-                "basePct", row.basePct(), "skill", signed(row.skillPct()), "se", row.sePct()));
-    }
-
-    private String regimeLine(Regime regime, AgentLang lang) {
-        List<String> tiers = new ArrayList<>();
-        for (int i = 0; i < regime.tiers().size(); i++) {
-            Tier t = regime.tiers().get(i);
-            String name = prompts.get(lang, "reviewer.label.rulerTier." + TIER_NAMES.get(i));
-            tiers.add(t.n() == 0 ? prompts.get(lang, "reviewer.label.rulerTierEmpty", Map.of("name", name))
-                    : prompts.get(lang, "reviewer.label.rulerTierRow", Map.of(
-                    "name", name, "from", t.from().toPlainString(), "to", t.to().toPlainString(),
-                    "n", t.n(), "wins", t.wins(), "net", signed(t.net()))));
-        }
-        return prompts.get(lang, "reviewer.label.rulerRegime", Map.of(
-                "rows", String.join(prompts.get(lang, "reviewer.label.rulerSep"), tiers),
-                "unknown", regime.unknown() == 0 ? ""
-                        : prompts.get(lang, "reviewer.label.rulerRegimeUnknown", Map.of("n", regime.unknown()))));
-    }
-
-    private static String signed(BigDecimal v) {
-        return v.signum() >= 0 ? "+" + v.toPlainString() : v.toPlainString();
     }
 }

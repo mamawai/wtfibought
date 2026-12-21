@@ -25,27 +25,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 本局论点战绩统计（纯代码，可单测）：sim 已平仓位 ⟵配对⟶ 本局计划，按论点标签聚合成
- * 统计块，另按入场方式、按币、按开仓时写的行情判断、按方向各分一次桶，再加方向对账一行、止盈到达一行（用持仓期间的路径事实
+ * 统计块，另按入场方式、按币、按开仓时写的行情判断、按方向、按进场位置各分一次桶，再加方向对账一行、止盈到达一行（用持仓期间的路径事实
  * {@link CaseFileBuilder#held}）、亏损离场之后一行（方向对账和它用进场离场两头的事实 {@link CaseFileBuilder#timing}）、
- * 最近 {@value #RECENT} 笔按多空分开一行。三份：整盘轮开场白的（{@link #assemble}）；单币轮开场白的没有按标签、入场方式、币分的那几行，
- * 止盈到达和亏损离场之后只算这个币（{@link #assembleForSymbol}）；复盘素材和指令生成器的多一行按进场位置分的桶、
- * 一段开仓后不动的重放汇总（{@link #assembleWithReplay}）。
- * 配对复用 {@link TradePairing#pairAll}——复盘/竞技场/统计
- * 三处必须同一套算法。事实裁定归代码，模型只许引用不许自算，与复盘战绩表同一条纪律。
+ * 最近 {@value #RECENT} 笔按多空分开一行。
+ * 给主人看的指令生成器用它，trader 的开场白不给。
+ * 配对复用 {@link TradePairing#pairAll}——整理记忆/竞技场/统计
+ * 三处必须同一套算法。事实裁定归代码，模型只许引用不许自算。
  * <p>
  * stale 过滤在<b>配对之后</b>：被忽略的计划仍参与配对占位，先滤后配会让它的仓位
  * 错配到同 symbol/side 的别的计划上。
  * <p>
- * 任何取数/配对失败返回 null——统计块缺席不挡唤醒。
+ * 任何取数/配对失败返回 null——统计块缺席不挡指令生成器。
  */
 @Slf4j
 @Component
@@ -58,7 +55,7 @@ public class PlayStatsAssembler {
     static final int MIN_SAMPLE = 5;
     /** 最近这么多笔单独一行 */
     static final int RECENT = 10;
-    /** 已平仓位拉取上限，与复盘素材同口径；唤醒取已平仓位也用它，两处口径必须一致 */
+    /** 已平仓位拉取上限；唤醒、trade_history 取已平仓位也用它，几处口径一致 */
     public static final int FETCH_LIMIT = 200;
     /** 进场位置三组的界：不到 1 倍、1～1.5 倍（含 1 不含 1.5）、1.5 倍以上 */
     private static final BigDecimal ENTRY_ATR_FAR = new BigDecimal("1.5");
@@ -77,58 +74,17 @@ public class PlayStatsAssembler {
     public record Settled(FuturesPositionDTO pos, AiTraderPlan plan, CaseFileBuilder.Held held, CaseFileBuilder.Timing timing) {
     }
 
-    /** 交易员每轮开场白的统计块；本局无可统计交易或任何失败 → null（不注入） */
-    public String assemble(AiTrader t, AgentLang lang) {
-        return orAbsent(t, () -> block(settled(t), false, "", lang));
-    }
-
     /**
-     * 单币轮开场白的统计块：按开仓时的行情判断、按方向、方向对账、最近几笔算全部币，止盈到达和亏损离场之后只算这个币；
-     * 本局无可统计交易或任何失败 → null（不注入）
+     * 指令生成器的统计块：本局最近了结、配上了计划的交易，最多 {@value #MAX_TRADES} 笔。
+     * 本局无可统计交易 → null；取数、配对出错不挡调用方，也是 null（这一块缺席）
      */
-    public String assembleForSymbol(AiTrader t, String symbol, AgentLang lang) {
-        return orAbsent(t, () -> {
-            List<Settled> trades = settled(t);
-            if (trades.isEmpty()) {
-                return null;
-            }
-            List<Settled> mine = trades.stream().filter(s -> symbol.equals(s.pos().getSymbol())).toList();
-            StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsHeaderSymbol",
-                    Map.of("symbol", symbol))).append('\n');
-            sb.append(marketLine(trades, lang)).append('\n');
-            sb.append(sideLine(trades, lang)).append('\n');
-            sb.append(directionLine(trades, lang)).append('\n');
-            appendLine(sb, targetLine(mine, lang));
-            appendLine(sb, lossExitLine(mine, lang));
-            sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
-            sb.append(prompts.get(lang, "trader.label.playStatsFooter")).append('\n');
-            return sb.toString();
-        });
-    }
-
-    /** 复盘素材和指令生成器的统计块：比开场白那份多一行按进场位置分的桶，和一段开仓后不动的重放汇总（样本够了才带） */
-    public String assembleWithReplay(AiTrader t, AgentLang lang) {
-        return orAbsent(t, () -> {
-            List<Settled> trades = settled(t);
-            List<CaseFileBuilder.Replay> replays = trades.stream()
-                    .map(s -> caseFiles.replay(s.pos(), s.plan())).filter(Objects::nonNull).toList();
-            return block(trades, true, replays.size() >= MIN_SAMPLE ? replayLines(replays, lang) : "", lang);
-        });
-    }
-
-    /** 取数、配对出错不挡调用方：这一块缺席 */
-    private String orAbsent(AiTrader t, Supplier<String> block) {
+    public String assemble(AiTrader t, AgentLang lang) {
         try {
-            return block.get();
+            return block(settled(t, MAX_TRADES), lang);
         } catch (Exception e) {
-            log.warn("[PlayStats] 论点战绩统计失败，本轮不注入 traderId={} msg={}", t.getId(), e.toString());
+            log.warn("[PlayStats] 论点战绩统计失败，指令生成器这一块缺席 traderId={} msg={}", t.getId(), e.toString());
             return null;
         }
-    }
-
-    /** 本局最近了结、配上了计划的交易，最近的在前，最多 {@value #MAX_TRADES} 笔；主人标了不算数的不在里面 */
-    private List<Settled> settled(AiTrader t) {
-        return settled(t, MAX_TRADES);
     }
 
     /**
@@ -164,10 +120,10 @@ public class PlayStatsAssembler {
     }
 
     /**
-     * 成文：标签行、入场方式行、按币行、按行情判断行、按方向行、方向对账行、按进场位置行（entryAtr 时才有）、止盈到达行、
-     * 亏损离场之后行、最近几笔行，extra 接在后面，最后是 footer；一笔都没有返回 null
+     * 成文：标签行、入场方式行、按币行、按行情判断行、按方向行、方向对账行、按进场位置行、止盈到达行、
+     * 亏损离场之后行、最近几笔行，最后是 footer；一笔都没有返回 null
      */
-    private String block(List<Settled> trades, boolean entryAtr, String extra, AgentLang lang) {
+    private String block(List<Settled> trades, AgentLang lang) {
         if (trades.isEmpty()) {
             return null;
         }
@@ -202,13 +158,10 @@ public class PlayStatsAssembler {
         sb.append(marketLine(trades, lang)).append('\n');
         sb.append(sideLine(trades, lang)).append('\n');
         sb.append(directionLine(trades, lang)).append('\n');
-        if (entryAtr) {
-            appendLine(sb, entryAtrLine(trades, lang));
-        }
+        appendLine(sb, entryAtrLine(trades, lang));
         appendLine(sb, targetLine(trades, lang));
         appendLine(sb, lossExitLine(trades, lang));
         sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
-        sb.append(extra);
         sb.append(prompts.get(lang, "trader.label.playStatsFooter")).append('\n');
         return sb.toString();
     }
@@ -389,34 +342,6 @@ public class PlayStatsAssembler {
             }
         }
         return rows.toString();
-    }
-
-    /**
-     * 重放汇总：一行按止损宽度列到目标 / 止损 / 未决各几笔与折算盈亏合计；
-     * "实际"和"开仓后不动"两边都有数的笔够了再加一行管理动作。复盘素材的本期汇总也用它。
-     */
-    public String replayLines(List<CaseFileBuilder.Replay> replays, AgentLang lang) {
-        CaseFileBuilder.ReplaySummary s = CaseFileBuilder.summarize(replays);
-        StringBuilder rows = new StringBuilder();
-        for (CaseFileBuilder.WidthTally w : s.widths()) {
-            if (!rows.isEmpty()) {
-                rows.append(prompts.get(lang, "trader.label.playStatsEntrySep"));
-            }
-            rows.append(prompts.get(lang, "trader.label.playStatsReplayRow", Map.of(
-                    "width", w.width().compareTo(BigDecimal.ONE) == 0
-                            ? prompts.get(lang, "trader.label.playStatsReplayOriginal")
-                            : prompts.get(lang, "trader.label.playStatsReplayWidth", Map.of("width", w.width().toPlainString())),
-                    "target", w.target(), "stop", w.stop(), "open", w.open(), "r", signed(w.r()))));
-        }
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsReplayLine",
-                Map.of("n", s.trades(), "rows", rows.toString()))).append('\n');
-        if (s.managed() > 0) {
-            String adds = s.withAdds() == 0 ? ""
-                    : prompts.get(lang, "trader.label.playStatsManageAdds", Map.of("n", s.withAdds()));
-            sb.append(prompts.get(lang, "trader.label.playStatsManageLine", Map.of(
-                    "n", s.managed(), "actual", signed(s.actualR()), "untouched", signed(s.untouchedR()), "adds", adds))).append('\n');
-        }
-        return sb.toString();
     }
 
     private static String signedSum(List<BigDecimal> pnls) {

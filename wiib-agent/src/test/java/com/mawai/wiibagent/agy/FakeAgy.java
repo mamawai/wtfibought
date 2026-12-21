@@ -89,13 +89,9 @@ public final class FakeAgy {
 
         private final List<Object> ops = new ArrayList<>();
 
-        /** 调一次模型：先打钩子（不接工具的一轮没挂钩子，不打），再吐这次回复的文字（空串就是只调工具不说话），结束时报用量 */
+        /** 调一次模型：先打钩子，再吐这次回复的文字（空串就是只调工具不说话），结束时报用量 */
         public Turn model(String text) {
-            ops.add((Runnable) () -> {
-                if (launch.run() != null) {
-                    injected.addAll(launch.run().beforeModelCall());
-                }
-            });
+            ops.add((Runnable) () -> injected.addAll(launch.run().beforeModelCall()));
             return modelWithoutHook(text);
         }
 

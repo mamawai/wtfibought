@@ -14,12 +14,10 @@ import tools.jackson.databind.node.ArrayNode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -28,8 +26,8 @@ import java.util.stream.Collectors;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 决策正文的读法：结论块怎么定位、按币怎么分段、被主人标记"不算数"（stale）的交易怎么从正文里剔掉。
- * 唤醒回注、对话回看、复盘摘编三处共用——各剔一套，被否掉的那笔交易会从某个口子漏回去继续教坏模型。
+ * 决策正文的读法：结论块怎么定位、按币怎么分段、第一段的看法块怎么读、被主人标记"不算数"（stale）的交易怎么从正文里剔掉。
+ * 唤醒回注、对话回看、整理记忆的素材三处共用——各剔一套，被否掉的那笔交易会从某个口子漏回去继续教坏模型。
  * <p>
  * 结论标记在 {@link PromptCatalog} 的 {@code trader.mark.*}。
  * <b>读旧决策时两门语言的标记都认</b>：库里的决策是当时那门语言写的，用户切过语言后只认当前这套，
@@ -41,7 +39,7 @@ public class DecisionText {
 
     private final PromptCatalog prompts;
 
-    /** 命中的结论块：块正文 + 它是用哪门语言写的（小节标签得按同一门认） */
+    /** 命中的结论块（或第一段的看法块）：块正文 + 它是用哪门语言写的（小节标签得按同一门认） */
     public record Conclusion(AgentLang lang, int index, int markLength) {
         public String body(String reasoning) {
             return reasoning.substring(index + markLength).strip();
@@ -53,13 +51,18 @@ public class DecisionText {
      * 决策行按写入时的语言落库，中途切语言不能丢历史；两套标记字面不同，多认一套不误伤。
      */
     public Conclusion locateConclusion(String reasoning, AgentLang lang) {
-        Conclusion hit = matchConclusion(reasoning, lang);
+        return locate(reasoning, lang, "trader.mark.conclusion");
+    }
+
+    /** 按 markKey 那个标记找最后一块：先认这门语言的，认不到再试别的语言 */
+    private Conclusion locate(String text, AgentLang lang, String markKey) {
+        Conclusion hit = match(text, lang, markKey);
         if (hit != null) {
             return hit;
         }
         for (AgentLang other : AgentLang.values()) {
             if (other != lang) {
-                hit = matchConclusion(reasoning, other);
+                hit = match(text, other, markKey);
                 if (hit != null) {
                     return hit;
                 }
@@ -68,9 +71,9 @@ public class DecisionText {
         return null;
     }
 
-    private Conclusion matchConclusion(String reasoning, AgentLang lang) {
-        String mark = prompts.get(lang, "trader.mark.conclusion");
-        int idx = reasoning.lastIndexOf(mark);
+    private Conclusion match(String text, AgentLang lang, String markKey) {
+        String mark = prompts.get(lang, markKey);
+        int idx = text.lastIndexOf(mark);
         return idx < 0 ? null : new Conclusion(lang, idx, mark.length());
     }
 
@@ -179,6 +182,25 @@ public class DecisionText {
         return null;
     }
 
+    /**
+     * 这一轮第一段末尾的看法块（{@code trader.mark.views} 起、按 [SYMBOL] 分段、每段一行看法）里各币的看法，
+     * 看法块标记只认这一轮的语言，有几块取最后一块。没写看法块给空表；段里认不出看法行的币不在里面
+     */
+    public Map<String, View> roundViews(String text, AgentLang lang) {
+        Conclusion block = match(text, lang, "trader.mark.views");
+        Map<String, View> out = new HashMap<>();
+        if (block == null) {
+            return out;
+        }
+        for (ConclusionSegment s : splitSegments(block.body(text))) {
+            View v = view(s.body());
+            if (v != null) {
+                out.put(s.symbol(), v);
+            }
+        }
+        return out;
+    }
+
     /** 方向词、行情类型词在词表里的 key 尾巴 → 落库的值 */
     private static final Map<String, String> DIRS = Map.of(
             "up", AiTraderView.UP, "down", AiTraderView.DOWN, "unsure", AiTraderView.UNSURE);
@@ -199,19 +221,6 @@ public class DecisionText {
                 .map(Pattern::quote).collect(Collectors.joining("|"));
         Matcher m = Pattern.compile("(?i)" + prefix + "\\s*[:：]?\\s*(" + words + ")").matcher(text);
         return m.find() ? byWord.get(m.group(1).toLowerCase(Locale.ROOT)) : null;
-    }
-
-    /** 账本编号的写法：#后面跟数字 */
-    private static final Pattern LEDGER_REF = Pattern.compile("#(\\d{1,18})(?!\\d)");
-
-    /** 一段文字里引用的账本 #编号，按出现顺序去重 */
-    public static Set<Long> ledgerRefs(String text) {
-        Set<Long> ids = new LinkedHashSet<>();
-        Matcher m = LEDGER_REF.matcher(text);
-        while (m.find()) {
-            ids.add(Long.parseLong(m.group(1)));
-        }
-        return ids;
     }
 
     /** 结论块正文里第一个 [SYMBOL] 标记之前的引子（总评、主人留言的对账行）；没分段的整块都是引子 */

@@ -32,7 +32,7 @@ class EntryContextTest {
     private final KlineFetcher klineFetcher = mock(KlineFetcher.class);
     private final EconCalendarMapper calendarMapper = mock(EconCalendarMapper.class);
     private final BinanceRestClient binance = mock(BinanceRestClient.class);
-    private final EntryContext ctx = new EntryContext(klineFetcher, calendarMapper, binance, mock(PriceReach.class));
+    private final EntryContext ctx = new EntryContext(klineFetcher, calendarMapper, binance);
 
     private static EconCalendarMapper.Row event(String country, long eventTime, String title) {
         EconCalendarMapper.Row row = new EconCalendarMapper.Row();
@@ -65,8 +65,6 @@ class EntryContextTest {
         // 首开：首开那份 1h ATR 就是这次的
         assertThat(json.get("openAtr1h")).isEqualTo(json.get("atr1h"));
         assertThat(json.path("stopAtr").asDecimal()).isPositive();
-        assertThat(json.path("adx1h").isNumber()).isTrue();
-        assertThat(json.path("bollBw1h").asDecimal()).isPositive();
         assertThat(json.path("eventMin").asLong()).isEqualTo(30);
         assertThat(json.path("eventTitle").asString()).isEqualTo("CPI");
         assertThat(json.path("funding").asString()).isEqualTo("0.00010000");
@@ -84,7 +82,6 @@ class EntryContextTest {
         assertThat(json.path("orderType").asString()).isEqualTo("MARKET");
         assertThat(json.path("leverage").asInt()).isEqualTo(80);
         assertThat(json.path("stopPct").asDecimal()).isEqualByComparingTo("1.932");
-        assertThat(json.has("adx1h")).isFalse();
         assertThat(json.has("atr1h")).isFalse();
         assertThat(json.has("openAtr1h")).isFalse();
         assertThat(json.has("stopAtr")).isFalse();

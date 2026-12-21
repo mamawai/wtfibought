@@ -54,7 +54,7 @@ class TraderActionToolkitTest {
         return MAPPER.readTree(json);
     }
 
-    /** formType 是前端认卡的唯一依据，三个工具各推各的，串了就是点唤醒弹出复盘 */
+    /** formType 是前端认卡的唯一依据，三个工具各推各的，串了就是点唤醒弹出整理记忆 */
     @Test
     void 三个工具各推各的表单() {
         toolkit.wakeTrader(null, CTX);

@@ -25,7 +25,7 @@ public class PriceReachToolkit {
 
     static final int DEFAULT_HOURS = 4;
     static final int MAX_HOURS = 72;
-    static final int DEFAULT_DAYS = PriceReach.RECENT_DAYS;
+    static final int DEFAULT_DAYS = 7;
     static final int MAX_DAYS = 30;
     static final double MIN_PCT = 0.05;
     static final double MAX_PCT = 50;
@@ -83,7 +83,7 @@ public class PriceReachToolkit {
             out.put("lastClose", lastClose);
         }
         out.put("distancePct", fraction.movePointRight(2).setScale(3, RoundingMode.HALF_UP));
-        PriceReach.Reach r = PriceReach.reach(bars, h, List.of(fraction)).getFirst();
+        PriceReach.Reach r = PriceReach.reach(bars, h, fraction);
         out.put("starts", r.starts());
         out.put("upPct", r.upPct());
         out.put("downPct", r.downPct());

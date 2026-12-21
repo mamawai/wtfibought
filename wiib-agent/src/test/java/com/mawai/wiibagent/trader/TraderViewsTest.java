@@ -7,7 +7,6 @@ import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
-import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderView;
@@ -21,9 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +36,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 看法：结论段里的看法行怎么记，对账怎么算（口径同尺子），唤醒回注、主人页、统一复盘三处怎么读
+ * 看法：结论段里的看法行怎么记，对账怎么算（口径同尺子），唤醒回注、主人页、整理记忆三处怎么读
  */
 class TraderViewsTest {
 
@@ -151,41 +147,61 @@ class TraderViewsTest {
     }
 
     /**
-     * 唤醒回注，每个例行轮算一个点：BTC 80 小时前看跌，30 小时前起看涨，之后四个例行轮里三轮重写了（30、20、2 小时前），
-     * 10 小时前那一轮没重写，沿用 20 小时前写的那条。
-     * 4h：30 小时前那个点 4h 后 100 → 102 对，20 小时前 101 → 99 错，10 小时前沿用的 103 → 105 对，2 小时前的没到期；
-     * 24h：看涨两个点（20 小时前写的和沿用它的，都没到期）、不确定一个点（30 小时前写的，24h 后 100 → 105 涨），2 小时前那条没写 24h。
-     * 一次没写的方向也列，写 0 次。
-     * 这段价格 100 → 104；这个看法开始以来 BTC 了结一笔赚 50（之前那笔、ETH 的不算）；命中过的证伪线只数这段时间的。
-     * ETH 本局没写过看法，没有它
+     * 第一段末尾的看法块：写了两块取最后一块，段里认不出看法行的币不在里面；英文轮认英文标记；
+     * 没写这一轮语言的看法块是空表
      */
     @Test
-    void factsTellSinceWhenTheViewHeldAndHowItScored() {
+    void roundViewsReadTheLastViewsBlock() {
+        DecisionText text = new DecisionText(prompts);
+
+        assertThat(text.roundViews("""
+                先写一块草稿：
+                [本轮看法]
+                [BTCUSDT]
+                看法：4h 看涨，24h 看涨，行情 单边
+                改主意了，以下面为准。
+                [本轮看法]
+                [BTCUSDT]
+                看法：4h 看跌，24h 不确定，行情 单边
+                [ETHUSDT]
+                看法：4h 不确定，24h 看涨，行情 震荡
+                [SOLUSDT]
+                还没想好
+                """, AgentLang.ZH)).containsOnly(
+                Map.entry("BTCUSDT", new DecisionText.View("DOWN", "UNSURE", "TRENDING")),
+                Map.entry("ETHUSDT", new DecisionText.View("UNSURE", "UP", "RANGING")));
+        String en = "[ROUND VIEWS]\n[BTCUSDT]\nView: 4h bullish, 24h bullish, market trending";
+        assertThat(text.roundViews(en, AgentLang.EN))
+                .containsOnly(Map.entry("BTCUSDT", new DecisionText.View("UP", "UP", "TRENDING")));
+        assertThat(text.roundViews(en, AgentLang.ZH)).isEmpty();
+    }
+
+    /**
+     * 唤醒回注：BTC 80 小时前看跌，30 小时前起看涨，之后四个例行轮里三轮重写了（30、20、2 小时前），10 小时前那一轮没重写，
+     * 现在的看涨从 30 小时前起算过了 4 个例行轮；这段价格 100 → 104；命中过的证伪线只数这段时间的。
+     * ETH 本局没写过看法，没有它；SOL 只写过行情类型、没写过 4h 方向，也没有它
+     */
+    @Test
+    void factsTellSinceWhenTheViewHeldAndWhatFalsifiedIt() {
         long wake = T + 100 * HOUR;
         when(mapper.selectList(any())).thenReturn(List.of(
                 view(1L, "BTCUSDT", wake - 80 * HOUR, "DOWN", "DOWN"),
                 view(2L, "BTCUSDT", wake - 30 * HOUR, "UP", "UNSURE"),
                 view(3L, "BTCUSDT", wake - 20 * HOUR, "UP", "UP"),
-                view(5L, "BTCUSDT", wake - 2 * HOUR, "UP", null)), List.of());
+                view(5L, "BTCUSDT", wake - 2 * HOUR, "UP", null)), List.of(),
+                List.of(view("SOLUSDT", wake - 5 * HOUR, null, null, "RANGING")));
         when(decisionMapper.selectList(any())).thenReturn(List.of(routine(1L, wake - 80 * HOUR), routine(2L, wake - 30 * HOUR),
                 routine(3L, wake - 20 * HOUR), routine(4L, wake - 10 * HOUR), routine(5L, wake - 2 * HOUR)));
         when(store.load("BTCUSDT", "5m", wake - 30 * HOUR, wake)).thenReturn(List.of(
-                bar(wake - 30 * HOUR, "100"), bar(wake - 26 * HOUR, "102"), bar(wake - 20 * HOUR, "101"),
-                bar(wake - 16 * HOUR, "99"), bar(wake - 10 * HOUR, "103"), bar(wake - 6 * HOUR, "105"),
-                bar(wake - 300_000L, "104")));
+                bar(wake - 30 * HOUR, "100"), bar(wake - 300_000L, "104")));
         when(watchStore.firedFalsifiers(7L, 2)).thenReturn(List.of(falsifier(wake - 50 * HOUR), falsifier(wake - 12 * HOUR)));
-        List<FuturesPositionDTO> closed = List.of(closed("BTCUSDT", wake - 10 * HOUR, "50"),
-                closed("BTCUSDT", wake - 40 * HOUR, "-20"), closed("ETHUSDT", wake - 5 * HOUR, "-30"));
 
-        Map<String, String> facts = views.facts(trader(), List.of("BTCUSDT", "ETHUSDT"), wake, closed, AgentLang.ZH);
+        Map<String, String> facts = views.facts(trader(), List.of("BTCUSDT", "ETHUSDT", "SOLUSDT"), wake, AgentLang.ZH);
 
         assertThat(facts).containsOnlyKeys("BTCUSDT");
-        assertThat(facts.get("BTCUSDT")).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.view.header") + "\n"
+        assertThat(facts.get("BTCUSDT")).isEqualTo("  看法对账（代码按已收盘的 5m 算）：\n"
                 + "  - 现在的 4h 看法「看涨」从 " + SGT.shortFormat(wake - 30 * HOUR) + " 起没变过，这期间过了 4 个例行轮；"
                 + "这段时间价格 +4.00%（第一次写下那根 5m 的收盘到最近一根已收盘 5m 的收盘）\n"
-                + "  - 近 72h 的例行轮：4h 预判 看涨 4 次（到期 3，对 2）、看跌 0 次、不确定 0 次；"
-                + "24h 预判 看涨 2 次（到期 0，对 0）、看跌 0 次、不确定 1 次（到期 1，之后涨 1、跌 0）\n"
-                + "  - 这个 4h 看法开始以来，这个币了结的单子 1 笔，1 胜，合计 +50.00 USDT\n"
                 + "  - 这个 4h 看法开始以来命中过的证伪线：" + SGT.shortFormat(wake - 12 * HOUR)
                 + " BTCUSDT 标记价 98.9 触及 99 以下\n");
     }
@@ -202,14 +218,6 @@ class TraderViewsTest {
         w.setFiredPrice(new BigDecimal("98.9"));
         w.setFalsifies(true);
         return w;
-    }
-
-    private static FuturesPositionDTO closed(String symbol, long closedAt, String pnl) {
-        FuturesPositionDTO p = new FuturesPositionDTO();
-        p.setSymbol(symbol);
-        p.setClosedPnl(new BigDecimal(pnl));
-        p.setUpdatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(closedAt), ZoneId.systemDefault()));
-        return p;
     }
 
     /**
@@ -251,9 +259,9 @@ class TraderViewsTest {
     }
 
     /**
-     * 统一复盘：各币 4h 看法连着同一个方向的各段，每个例行轮算一个点。三个例行轮里 BTC 每轮都重写：先看跌两次
-     * （4h 后 100 → 98 对、101 → 102 错），再看涨一次（99 → 97 错）；ETH 是两轮之间一个单币轮写的不确定，后两个例行轮沿用它，
-     * 算两个点，没有 K 线。主人页那份找得到最长的一段是 BTC 看跌那一小时；窗口里没有看法就是空串
+     * 整理记忆：各币 4h 看法连着同一个方向的各段，每个例行轮算一个点，只给起止、几次和这段价格，不给对错。
+     * 三个例行轮里 BTC 每轮都重写：先看跌两次（100 → 101），再看涨一次；ETH 是两轮之间一个单币轮写的不确定，
+     * 后两个例行轮沿用它，算两个点，没有 K 线。主人页那份找得到最长的一段是 BTC 看跌那一小时；窗口里没有看法就是空串
      */
     @Test
     void reviewBlockListsTheRunsAndSummaryFindsTheLongest() {
@@ -267,17 +275,11 @@ class TraderViewsTest {
 
         String block = views.reviewBlock(trader(), T - HOUR, T + 3 * HOUR, AgentLang.ZH);
 
-        assertThat(block).startsWith(prompts.get(AgentLang.ZH, "reviewer.label.viewHeader", Map.of("n", 5)) + "\n")
-                .contains("4h 预判：看涨 1 次、看跌 2 次、不确定 2 次；看涨看跌里已到期 3 次，对 1 次（33.3%）；"
-                        + "同样多空比例随便选的期望 55.6%，能力 -22.2 个百分点，标准误 28.9\n")
-                .contains("24h 预判：看涨 0 次、看跌 0 次、不确定 0 次；看涨看跌里还没有到期的\n")
-                .endsWith(prompts.get(AgentLang.ZH, "reviewer.label.viewRuns") + "\n"
-                        + "- BTCUSDT " + SGT.shortFormat(T) + " → " + SGT.shortFormat(T + HOUR)
-                        + " 看跌 2 次：4h 到期 2 对 1，24h 到期 0 对 0；这段价格 +1.00%\n"
-                        + "- BTCUSDT " + SGT.shortFormat(T + 2 * HOUR) + " → " + SGT.shortFormat(T + 2 * HOUR)
-                        + " 看涨 1 次：4h 到期 1 对 0，24h 到期 0 对 0；这段价格 +0.00%\n"
-                        + "- ETHUSDT " + SGT.shortFormat(T + HOUR) + " → " + SGT.shortFormat(T + 2 * HOUR)
-                        + " 不确定 2 次：4h 到期 0 对 0，24h 到期 0 对 0；这段价格 —\n");
+        assertThat(block).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.label.viewHeader", Map.of("n", 5)) + "\n"
+                + prompts.get(AgentLang.ZH, "reviewer.label.viewRuns") + "\n"
+                + "- BTCUSDT " + SGT.shortFormat(T) + " → " + SGT.shortFormat(T + HOUR) + " 看跌 2 次：这段价格 +1.00%\n"
+                + "- BTCUSDT " + SGT.shortFormat(T + 2 * HOUR) + " → " + SGT.shortFormat(T + 2 * HOUR) + " 看涨 1 次：这段价格 +0.00%\n"
+                + "- ETHUSDT " + SGT.shortFormat(T + HOUR) + " → " + SGT.shortFormat(T + 2 * HOUR) + " 不确定 2 次：这段价格 —\n");
         TraderViews.Summary summary = views.summary(trader(), 0, T + 3 * HOUR);
         assertThat(summary.views()).isEqualTo(5);
         assertThat(summary.longest()).isEqualTo(new TraderViews.Streak("BTCUSDT", "DOWN", T, T + HOUR, 2));

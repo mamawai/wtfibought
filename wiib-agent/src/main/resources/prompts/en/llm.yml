@@ -26,7 +26,7 @@ llm:
 
   callLimit:
     # The placeholder receipt for tool_calls the fuse skipped (ModelCallLimiter): says plainly "not
-    # executed" rather than faking a success - the model and the retrospective both read it, and it is
+    # executed" rather than faking a success - the model and the memory update both read it, and it is
     # persisted with the conversation context
     notExecuted: "Not executed: the model-call limit for this run was reached and the tool was skipped."
     # Appended to the last tool receipt the fuse still lets through (shared by chat leaves / trader wake-ups; names no one's closing format)

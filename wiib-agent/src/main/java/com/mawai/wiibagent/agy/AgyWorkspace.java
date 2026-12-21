@@ -58,17 +58,15 @@ final class AgyWorkspace {
         return md.append("---\n").append(launch.systemPrompt()).append('\n').toString();
     }
 
-    /** 工具都标成 eager：一开始就把定义给模型，不让它先去"发现"工具。同目录上一轮留下的配置也靠这一份盖掉 */
+    /** 工具都标成 eager：一开始就把定义给模型，不让它先去"发现"工具 */
     private static ObjectNode mcpConfig(AgyRun run, String baseUrl) {
         ObjectNode config = MAPPER.createObjectNode();
-        ObjectNode servers = config.putObject("mcpServers");
-        if (run != null) {
-            ObjectNode server = servers.putObject(MCP_SERVER).put("serverUrl", baseUrl + AgyMcpController.PATH);
-            server.putObject("headers").put("Authorization", "Bearer " + run.token());
-            ObjectNode tools = server.putObject("tools");
-            for (ToolDefinition definition : run.toolDefinitions()) {
-                tools.putObject(definition.name()).put("eager", true);
-            }
+        ObjectNode server = config.putObject("mcpServers").putObject(MCP_SERVER)
+                .put("serverUrl", baseUrl + AgyMcpController.PATH);
+        server.putObject("headers").put("Authorization", "Bearer " + run.token());
+        ObjectNode tools = server.putObject("tools");
+        for (ToolDefinition definition : run.toolDefinitions()) {
+            tools.putObject(definition.name()).put("eager", true);
         }
         return config;
     }
@@ -76,15 +74,13 @@ final class AgyWorkspace {
     /** 钩子只支持命令型：用 curl 把 agy 给的 JSON 原样发过来（stdin 得读掉），回包原样交还给 agy */
     private static ObjectNode hooks(AgyRun run, String baseUrl) {
         ObjectNode hooks = MAPPER.createObjectNode();
-        if (run != null) {
-            hooks.putObject(MCP_SERVER).putArray("PreInvocation").addObject()
-                    .put("type", "command")
-                    .put("command", "curl -s -m " + HOOK_CURL_SECONDS + " -X POST -H 'Content-Type: application/json'"
-                            + " -H 'Authorization: Bearer " + run.token() + "' --data-binary @- "
-                            + baseUrl + AgyHookController.PATH)
-                    // agy 自己掐钩子的时限，比 curl 的略宽
-                    .put("timeout", HOOK_CURL_SECONDS + 5);
-        }
+        hooks.putObject(MCP_SERVER).putArray("PreInvocation").addObject()
+                .put("type", "command")
+                .put("command", "curl -s -m " + HOOK_CURL_SECONDS + " -X POST -H 'Content-Type: application/json'"
+                        + " -H 'Authorization: Bearer " + run.token() + "' --data-binary @- "
+                        + baseUrl + AgyHookController.PATH)
+                // agy 自己掐钩子的时限，比 curl 的略宽
+                .put("timeout", HOOK_CURL_SECONDS + 5);
         return hooks;
     }
 }

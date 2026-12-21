@@ -6,8 +6,8 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
 /**
- * 新加坡时间：工具输出、klines 的 endTime、盯盘条件、开场白和复盘素材里的时刻都从这里成文。
- * 带年份的 yyyy-MM-dd HH:mm 能读回；MM-dd HH:mm 是只给看的短写法；MM-dd HH:mm:ss 只给复盘里动作的先后。
+ * 新加坡时间：工具输出、klines 的 endTime、盯盘条件、开场白和整理记忆的素材里的时刻都从这里成文。
+ * 带年份的 yyyy-MM-dd HH:mm 能读回；MM-dd HH:mm 是只给看的短写法；MM-dd HH:mm:ss 只给整理记忆的素材里动作的先后。
  */
 public final class SGT {
 

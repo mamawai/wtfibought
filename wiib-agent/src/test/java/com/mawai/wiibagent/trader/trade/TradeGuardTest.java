@@ -155,8 +155,9 @@ class TradeGuardTest {
                 new BigDecimal("108"), List.of(), "RANGE", "反抽", "突破阻力", "RANGING", "100~108 来回", null);
         var facts = OpenFacts.of(request, new BigDecimal("100"), EQUITY);
         assertThat(facts.path("entryRef").asDecimal()).isEqualByComparingTo("104");
-        assertThat(facts.path("lossAtStop").asDecimal()).isEqualByComparingTo("40.62");
-        assertThat(facts.path("feeRoundTrip").asDecimal()).isEqualByComparingTo("0.62");
+        // 三档都挂着按 maker 进、taker 出：(306 + 416 + 318) × (0.02% + 0.05%) = 0.728；止损 108 离均价 104 共 4 × 10 = 40
+        assertThat(facts.path("lossAtStop").asDecimal()).isEqualByComparingTo("40.73");
+        assertThat(facts.path("feeRoundTrip").asDecimal()).isEqualByComparingTo("0.73");
     }
 
     // ---------- 止盈：可以不设，设了最多 3 档 ----------
@@ -310,24 +311,17 @@ class TradeGuardTest {
                 .contains("占权益20.5%");
     }
 
-    // ---------- 限价单必须挂在现价另一侧 ----------
+    // ---------- 挂上就成交的限价档 ----------
 
-    /** 做多限价等于现价＝挂出去当场成交：拒，并说清该用 MARKET 还是挂到现价另一侧 */
+    /** 做多限价 102000 高于现价：放行，保证金和止损方向都按现价算 */
     @Test
-    void marketableLongLimitRejected() {
-        TradeGuard.OpenReq atMark = withLimitPrice(base(), MARK);
-        assertThat(validateOpen(atMark, EQUITY, MARK, WL, cfg(), List.of()))
-                .contains("当场按现价成交").contains("MARKET").contains("做多限价要低于现价");
-    }
-
-    /** 做空限价：挂在现价下方拒，挂在上方放行 */
-    @Test
-    void shortLimitMustRestAboveMark() {
-        TradeGuard.OpenReq below = withLimitPrice(baseShort(), new BigDecimal("99000"));
-        assertThat(validateOpen(below, EQUITY, MARK, WL, cfg(), List.of()))
-                .contains("当场按现价成交").contains("做空限价要高于现价");
-        TradeGuard.OpenReq above = withLimitPrice(baseShort(), new BigDecimal("101000"));
-        assertThat(validateOpen(above, EQUITY, MARK, WL, cfg(), List.of())).isNull();
+    void marketableLimitIsCheckedAtMark() {
+        // 0.2×100000/10=2000=正好20% 放行；按限价算是 20.4%
+        TradeGuard.OpenReq through = withQuantity(withLimitPrice(base(), new BigDecimal("102000")), new BigDecimal("0.2"));
+        assertThat(validateOpen(through, EQUITY, MARK, WL, cfg(), List.of())).isNull();
+        // 止损 101000 在限价下方、现价上方：按现价算站错边
+        assertThat(validateOpen(withStopLossPrice(through, new BigDecimal("101000")), EQUITY, MARK, WL, cfg(), List.of()))
+                .contains("止损价方向错误").contains("入场参考100000");
     }
 
     // ---------- 仓位数与双开 ----------

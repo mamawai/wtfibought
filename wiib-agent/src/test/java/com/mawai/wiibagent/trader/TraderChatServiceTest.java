@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
  * 对话轨读 trader 的唯一入口：只查询、不动手。
  * <p>
  * 查询拿的是已经定位好的 trader，定位规则（谁的、哪一个）归 {@code SessionTraderLocatorTest}；
- * 动作（留言/唤醒/点播复盘）的准入与语义归 {@link TraderActionServiceTest}。
+ * 动作（留言/唤醒/立即整理记忆）的准入与语义归 {@link TraderActionServiceTest}。
  */
 class TraderChatServiceTest {
 
@@ -211,7 +211,7 @@ class TraderChatServiceTest {
                                                         TradeRecordService.DecisionRef close) {
         return new TradeRecordService.TradeRecord(id, "BTCUSDT", "LONG", 5, new BigDecimal("100"),
                 new BigDecimal("100").add(new BigDecimal(pnl)), new BigDecimal(pnl), 1_000L, 2_000L,
-                "manual", plan, null, null, close, null, false, false, null, null, null);
+                "manual", plan, null, null, close);
     }
 
     // ==================== stale：忽略的交易从 chat 教材消失（口径3：chat 跟随忽略） ====================
@@ -229,7 +229,7 @@ class TraderChatServiceTest {
     }
 
     /**
-     * decisions：新格式剔 stale 分段、错误格式落在 stale 生命期内整行剔——与复盘时间线同一套识别逻辑；
+     * decisions：新格式剔 stale 分段、错误格式落在 stale 生命期内整行剔——与整理记忆的素材同一套识别逻辑；
      * 只处理别的币的轮，错误格式也不为这个币的计划整行剔
      */
     @Test

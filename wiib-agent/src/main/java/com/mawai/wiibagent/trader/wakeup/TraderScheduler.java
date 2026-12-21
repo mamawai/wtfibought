@@ -45,7 +45,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 唤醒时段（ai_trader.wake_window，见 {@link WakeWindow}）只在这里过滤：例行/警报/持仓事件时段外静默跳过，手动唤醒不拦。
  * 边界撞上 High 级数据公布时刻，例行触发先过 {@link EconCalendarGate}（最多等 30s 拿实际值）再发。
  * <p>
- * 复盘不归这里管：单笔复盘和统一复盘有自己的调度和位子（{@code ReviewScheduler}），不占唤醒位，日线边界和别的边界一样只发例行唤醒。
+ * 整理记忆不归这里管：它有自己的调度和位子（{@code ReviewScheduler}），不占唤醒位，日线边界和别的边界一样只发例行唤醒。
  * <p>
  * 进活的口是"起新轮"：关着时不起新轮，到来的事交还给对端（交接时是新实例；冷切时没有对端，就丢了，
  * 持仓事件和盯盘命中库里有，下一轮开场白照样报）。在跑的轮是一份手上的活（wake-rounds）。
@@ -204,7 +204,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
      */
     private void fireRoutine(AiTrader trader, long boundary, boolean fresh) {
         long id = trader.getId();
-        Desks.Placement p = desks.routine(id, WakeScope.book(trader), boundary, nowMs.getAsLong());
+        Desks.Placement p = desks.routine(id, WakeScope.book(trader), boundary);
         switch (p.place()) {
             case STARTED -> run(trader, p, round -> runner.wake(trader, boundary, round));
             case TAKEN -> log.info("[TraderSched] 整盘轮在跑，例行插进去 traderId={} boundary={}", id, boundary);
@@ -257,8 +257,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
         WakeScope scope = WakeScope.of(trader, trigger.symbol());
         // 别的轮已经把这条盯盘命中告诉过模型的，不再单独叫
         Desks.Placement p = desks.trigger(traderId, scope, trigger,
-                t -> t instanceof WatchTrigger hit && !watchStore.wokenIds(List.of(hit.watch().getId())).isEmpty(),
-                nowMs.getAsLong());
+                t -> t instanceof WatchTrigger hit && !watchStore.wokenIds(List.of(hit.watch().getId())).isEmpty());
         switch (p.place()) {
             case STARTED -> {
                 log.info("[TraderSched] 非例行唤醒 traderId={} 范围={} {}", traderId, scope.single() ? scope.symbol() : "整盘", trigger);
@@ -420,14 +419,6 @@ public class TraderScheduler implements Intake, InFlight, Carried {
     // ---------- 动作面板 ----------
 
     /**
-     * 有没有 atMs 那一刻就在跑、到现在还没跑完、看得到这个币的轮：整盘轮，或者只处理这个币的单币轮。
-     * 立即复盘用：平掉这笔的那一轮在平仓那一刻就在跑，它的决策行要整轮跑完才落库。旧实例持有的当作有
-     */
-    public boolean runningAt(long traderId, String symbol, long atMs) {
-        return desks.runningAt(traderId, symbol, atMs);
-    }
-
-    /**
      * 手动唤醒的准入预检：不能唤醒时给出原因，能唤醒返回 null。
      * 动作面板拿它决定按钮点不点得动，与 {@link #tryManualWake} 共用同一份判断——
      * 面板显示的拒因就是真点下去会拿到的那一句。
@@ -510,7 +501,7 @@ public class TraderScheduler implements Intake, InFlight, Carried {
         long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
         long boundary = WakeIntervals.align(nowMs.getAsLong(), intervalMs);
         // 预检只是"看一眼"不占位；预检到现在之间可能有别的整盘轮先起来了，起新轮的口也可能刚关上
-        Desks.Placement p = desks.manual(trader.getId(), WakeScope.book(trader), nowMs.getAsLong());
+        Desks.Placement p = desks.manual(trader.getId(), WakeScope.book(trader));
         if (p.place() != Desks.Place.STARTED) {
             return messages.get("trader.wake.busy");
         }

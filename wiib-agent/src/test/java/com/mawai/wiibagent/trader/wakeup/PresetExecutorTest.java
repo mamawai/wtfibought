@@ -130,7 +130,13 @@ class PresetExecutorTest {
         pending.setSymbol("BTCUSDT"); pending.setOrderSide("OPEN_LONG");
         pending.setLimitPrice(new BigDecimal("102")); pending.setQuantity(new BigDecimal("2"));
         pending.setStopLosses(List.of(new FuturesStopLoss("s2", new BigDecimal("98"), new BigDecimal("2"))));
-        when(sim.getPendingOrders(99L, "BTCUSDT")).thenReturn(List.of(pending));
+        // 这一档自己带的止损 101 比预案的 100 紧：预案只收紧，这档保留原样
+        FuturesOrderResponse tighter = new FuturesOrderResponse();
+        tighter.setOrderId(601L); tighter.setGroupId("group"); tighter.setStatus("PENDING");
+        tighter.setSymbol("BTCUSDT"); tighter.setOrderSide("OPEN_LONG");
+        tighter.setLimitPrice(new BigDecimal("103")); tighter.setQuantity(new BigDecimal("1"));
+        tighter.setStopLosses(List.of(new FuturesStopLoss("s3", new BigDecimal("101"), new BigDecimal("1"))));
+        when(sim.getPendingOrders(99L, "BTCUSDT")).thenReturn(List.of(pending, tighter));
         if (positionFailed) {
             doThrow(new IllegalStateException("仓位已平")).when(sim).setStopLoss(eq(99L), any());
         }
@@ -148,8 +154,9 @@ class PresetExecutorTest {
         var calls = inOrder(sim);
         calls.verify(sim).setOrderProtection(eq(99L), eq(600L), any());
         calls.verify(sim).setStopLoss(eq(99L), any());
+        verify(sim, never()).setOrderProtection(eq(99L), eq(601L), any());
         // 结果是一句人话：挂单同步情况跟在后面，不带原始 JSON
-        String suffix = "；同组挂单改了 1 档，保留原样 0 档，没改成 0 档" + (positionFailed ? "；仓位没确认改成" : "");
+        String suffix = "；同组挂单改了 1 档，保留原样 1 档，没改成 0 档" + (positionFailed ? "；仓位没确认改成" : "");
         String result = (positionFailed ? "仓位已平" : "BTCUSDT LONG 止损 98→100") + suffix;
         verify(watchStore).recordAction(31L, !positionFailed, result);
         assertThat(w.getActionOk()).isEqualTo(!positionFailed);
@@ -232,7 +239,7 @@ class PresetExecutorTest {
         holding();
         AiTraderWatch looser = watch("{\"type\":\"MOVE_STOP\",\"positionId\":5,\"stopLossPrice\":97,\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"}");
         assertThat(executor.execute(looser, new BigDecimal("1899"), AT)).isTrue();
-        verify(watchStore).recordAction(31L, false, "新止损 97 比现挂的 98 松，没有移");
+        verify(watchStore).recordAction(31L, false, "新止损 97 比现挂的 98 松，没有移（平台规则）");
         verify(sim, never()).setStopLoss(anyLong(), any());
         verify(planStore, never()).appendRevision(anyLong(), anyLong(), any(), any(), any());
     }

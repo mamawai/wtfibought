@@ -6,7 +6,7 @@ import java.util.Set;
 /** 唤醒档位：心跳周期的码和毫秒数，以及把时刻对齐到档位边界 */
 public final class WakeIntervals {
 
-    /** interval → 毫秒；唤醒预算、建 trader 校验、提示词都共用同一份。5m、15m、1d 只留数学（盯盘条件的收盘周期、统一复盘的日线边界用），不是心跳档位 */
+    /** interval → 毫秒；唤醒预算、建 trader 校验、提示词都共用同一份。5m、15m、1d 只留数学（盯盘条件的收盘周期、整理记忆的日线边界用），不是心跳档位 */
     public static final Map<String, Long> MS = Map.of(
             "5m", 300_000L, "15m", 900_000L, "1h", 3_600_000L, "4h", 14_400_000L, "1d", 86_400_000L);
     /** 心跳档位只有两档，不在这里的档位例行 / 手动 / 非例行都不叫 */

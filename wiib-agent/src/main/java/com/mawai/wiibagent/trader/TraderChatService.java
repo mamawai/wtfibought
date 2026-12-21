@@ -22,7 +22,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Stream;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -48,9 +47,6 @@ public class TraderChatService {
     static final int MAX_TRADES = TradeRecordService.LIMIT;
     static final int DEFAULT_TRADES = 10;
     private static final int RECENT_CLOSED_PLANS = 5;
-    private static final List<String> ALL_KINDS =
-            Stream.concat(AiTraderDecision.WAKE_KINDS.stream(),
-                    Stream.of(AiTraderDecision.KIND_REVIEW, AiTraderDecision.KIND_PRESET)).toList();
 
     private final TraderService traderService;
     private final TraderModelFactory modelFactory;
@@ -60,7 +56,7 @@ public class TraderChatService {
     private final TradeRecordService tradeRecordService;
     /** 只借它的唤醒三项（上次/下次唤醒、能不能唤醒）；动作不从这里走 */
     private final TraderActionService actionService;
-    /** stale 教材过滤的共用入口（与复盘时间线/唤醒回注同一套识别逻辑） */
+    /** stale 教材过滤的共用入口（与整理记忆的素材/唤醒回注同一套识别逻辑） */
     private final DecisionText decisionText;
     /** 返回 JSON 里的说明字段（chat.traderQuery.*）按 lang 取：这些字段是喂给 chat 模型看的 */
     private final PromptCatalog prompts;
@@ -91,7 +87,7 @@ public class TraderChatService {
     }
 
     /**
-     * 概况：状态/权益/轮次/配置 + 上次/下次唤醒与拦因 + 经验账本全文（账本是"它学到了什么"的唯一载体，必须给全）。
+     * 概况：状态/权益/轮次/配置 + 上次/下次唤醒与拦因 + 经验提醒全文（"它学到了什么"的唯一载体，必须给全）。
      * 唤醒三项与动作面板同源，表单卡上给用户看的就是它们。
      */
     public String overview(AiTrader t, AgentLang lang) {
@@ -110,7 +106,6 @@ public class TraderChatService {
                 .put("model", TraderModelFactory.modelName(t, endpoint))
                 .put("consecutiveFailures", t.getConsecutiveFailures())
                 .put("reviewEnabled", t.getReviewEnabled())
-                .put("learnedRestrictionHold", t.getLearnedRestrictionHold())
                 .put("alertEnabled", t.getAlertEnabled())
                 // 权益回落警报的比例%，null=没启用
                 .put("equityDropPct", t.getEquityDropPct())
@@ -169,18 +164,18 @@ public class TraderChatService {
      * 决策时间线。<b>reasoning 给全文</b>：用户质询"你那笔为什么开多"靠的就是它，
      * 截断了正好把收尾的[本轮结论]切掉，剩一堆行情铺垫等于没给。
      *
-     * @param kind 只取这一类（TRADE/ALERT/MANUAL/REVIEW，不分大小写），空=全部。问复盘只拉 REVIEW，不用连带交易轮的全文
+     * @param kind 只取这一类（TRADE/ALERT/MANUAL/REVIEW，不分大小写），空=全部。问整理记忆只拉 REVIEW，不用连带交易轮的全文
      */
     public String decisions(AiTrader t, Integer limit, String kind, AgentLang lang) {
         int n = limit == null ? DEFAULT_DECISIONS : Math.clamp(limit, 1, MAX_DECISIONS);
         String kindFilter = kind == null || kind.isBlank() ? null : kind.trim().toUpperCase(Locale.ROOT);
-        if (kindFilter != null && !ALL_KINDS.contains(kindFilter)) {
-            // 错参数不能变成空名单：模型会据此答用户"还没复盘过"
+        if (kindFilter != null && !AiTraderDecision.ALL_KINDS.contains(kindFilter)) {
+            // 错参数不能变成空名单：模型会据此答用户"还没整理过记忆"
             return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                     .put("hasTrader", true)
                     .put("error", prompts.get(lang, "chat.traderQuery.unknownKind", Map.of("kind", kind))));
         }
-        // stale 教材过滤（口径3：chat 跟随忽略）：新格式剔段、错误格式落在 stale 生命期内整轮剔，与复盘时间线同一套识别
+        // stale 教材过滤（口径3：chat 跟随忽略）：新格式剔段、错误格式落在 stale 生命期内整轮剔，与整理记忆的素材同一套识别
         List<AiTraderPlan> allPlans = planStore.listAll(t.getId(), t.getRoundNo());
         ArrayNode arr = MAPPER.createArrayNode();
         for (AiTraderDecision d : traderService.decisions(t.getId(), n, null, null, null, null,
@@ -197,7 +192,7 @@ public class TraderChatService {
                     .put("time", time(d.getWakeTime()))
                     .put("wakeTime", d.getWakeTime())
                     .put("kind", d.getKind())
-                    // 只处理一个币的轮是哪个币；看整盘的轮、复盘行、预案行为空
+                    // 只处理一个币的轮是哪个币；看整盘的轮、整理记忆行、预案行为空
                     .put("symbol", d.getSymbol())
                     .put("status", d.getStatus())
                     .put("equity", d.getEquity())

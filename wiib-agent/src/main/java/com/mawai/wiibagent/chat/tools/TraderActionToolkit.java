@@ -17,7 +17,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 对 trader 动手的三个入口，挂在主 agent 上（与 {@link DeepAnalysisToolkit} 并列）。
  * <p>
  * <b>它们只开表单，不执行</b>：每个工具都只往 SSE 推一张待填的卡，用户在卡上按下按钮才真动手，
- * 执行走 REST 打到 TraderActionService。所以模型没有能力唤醒、复盘或落库留言——
+ * 执行走 REST 打到 TraderActionService。所以模型没有能力唤醒、整理记忆或落库留言——
  * 这正是这层存在的意义，误触最多是多弹一张卡。
  * 带了 trader（名字）也只是让卡上先高亮那个，对哪个 trader 动手仍由用户在卡上选。
  * <p>

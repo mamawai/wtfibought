@@ -41,9 +41,8 @@ class PriceReachToolkitTest {
     /** 往上 1%、2% 每个起点都到过；往下 1% 只有 5 个起点到过，2% 没有 */
     @Test
     void countsStartsReachingEachDistanceBothWays() {
-        List<PriceReach.Reach> r = PriceReach.reach(bars(), 4, List.of(new BigDecimal("0.01"), new BigDecimal("0.02")));
-
-        assertThat(r).containsExactly(new PriceReach.Reach(12, 12, 5), new PriceReach.Reach(12, 12, 0));
+        assertThat(PriceReach.reach(bars(), 4, new BigDecimal("0.01"))).isEqualTo(new PriceReach.Reach(12, 12, 5));
+        assertThat(PriceReach.reach(bars(), 4, new BigDecimal("0.02"))).isEqualTo(new PriceReach.Reach(12, 12, 0));
     }
 
     /** 中间缺一根：后面那段跨过缺口的起点不算，只剩缺口前头两个起点 */
@@ -52,8 +51,7 @@ class PriceReachToolkitTest {
         List<KlineBar> gapped = bars();
         gapped.remove(50);
 
-        assertThat(PriceReach.reach(gapped, 4, List.of(new BigDecimal("0.01"))))
-                .containsExactly(new PriceReach.Reach(2, 2, 0));
+        assertThat(PriceReach.reach(gapped, 4, new BigDecimal("0.01"))).isEqualTo(new PriceReach.Reach(2, 2, 0));
     }
 
     /** 按百分比给距离：默认看 4h、回看 7 天 */

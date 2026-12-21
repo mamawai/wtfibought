@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  * 止损为什么在这个价格。invalidationCondition 是"什么市场状况说明论点错了"，什么时候平仓由模型自己定。
  * <p>
  * 价格字段是最近一次开仓或加仓的快照，当前生效的止损止盈单在 sim 上；移止损、加仓、平仓、补立
- * 都往 revisionsJson 追加一条带理由的记录。平了归档不删，论点配结局喂复盘和论点战绩；
+ * 都往 revisionsJson 追加一条带理由的记录。平了归档不删，论点配结局喂整理记忆和论点战绩；
  * stale=主人说这笔不算数，退出统计。
  * <p>
  * 只有持仓和没成交的开仓挂单才有计划，空仓的币没有。漏立的用 write_plan 补，已有的改不了。
@@ -83,14 +83,14 @@ public class AiTraderPlan {
 
     /**
      * LIVE=仓位/挂单存活 CLOSED=已了结归档。归档不删：论点→结局的配对数据是
-     * reviewer 复盘的原料（和 sim 已平仓位先按 positionId 配对，没有 id 的按开仓时间就近兜底）。
+     * reviewer 整理记忆的原料（和 sim 已平仓位先按 positionId 配对，没有 id 的按开仓时间就近兜底）。
      */
     private String status;
 
     /** 归档时刻(ms)：唤醒开头发现仓位已了结的那根边界，或重置时刻 */
     private Long closedWakeTime;
 
-    /** 主人标记忽略：true=不进论点战绩统计与复盘教材；权益/排行榜照常。仅 CLOSED 可标，可逆 */
+    /** 主人标记忽略：true=不进论点战绩统计与整理记忆的教材；权益/排行榜照常。仅 CLOSED 可标，可逆 */
     private Boolean stale;
 
     /**
@@ -100,8 +100,8 @@ public class AiTraderPlan {
     private Long positionId;
 
     /**
-     * 最近一次开仓或加仓的上下文快照 JSON：orderType / leverage / placedAt / hourBj / stopPct / atr1h / stopAtr / adx1h / bollBw1h /
-     * eventMin / eventTitle / funding（见 EntryContext）。复盘按维度对照用；取不到的字段缺席，整体可为 null
+     * 最近一次开仓或加仓的上下文快照 JSON：orderType / leverage / placedAt / hourBj / stopPct / atr1h / stopAtr /
+     * eventMin / eventTitle / funding（见 EntryContext）。整理记忆按维度对照用；取不到的字段缺席，整体可为 null
      */
     private String entryCtxJson;
 
@@ -110,7 +110,7 @@ public class AiTraderPlan {
     /** 逐档原始安排与执行状态，首批档的 add 为 false。 */
     private String entriesJson;
 
-    /** 这笔单子进了哪篇统一复盘（ai_trader_decision 的 REVIEW 行 id）；null=还没进 */
+    /** 这笔单子进了哪一次整理记忆（ai_trader_decision 的 REVIEW 行 id）；null=还没进 */
     private Long reviewId;
 
     @TableField(fill = FieldFill.INSERT)

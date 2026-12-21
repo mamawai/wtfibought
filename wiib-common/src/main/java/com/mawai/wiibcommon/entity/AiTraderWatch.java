@@ -16,7 +16,7 @@ import java.util.List;
  * 类型：TOUCH_ABOVE / TOUCH_BELOW 标记价触及价位，CLOSE_ABOVE / CLOSE_BELOW 某周期收盘站上 / 跌破价位，AT_TIME 到某时刻。
  * 每条记两个币：盯哪个币的价格（symbol），为哪个可交易币布的（forSymbol），多数时候是同一个。
  * set_watch 一次整组替换"为某个币布的、盯某个币价格的"那一组：旧的标 REPLACED，新的 ARMED；命中标 FIRED 并记下时刻与价。
- * 只有 ARMED 的会被盯；FIRED / REPLACED 留着给时间线和复盘看。
+ * 只有 ARMED 的会被盯；FIRED / REPLACED 留着给时间线和整理记忆看。
  */
 @Data
 @TableName("ai_trader_watch")

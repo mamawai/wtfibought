@@ -11,7 +11,7 @@ import java.util.List;
  * @param model        模型名，`agy models` 列出来的那种（自带档位）
  * @param systemPrompt 系统提示词，写成 custom agent 的正文
  * @param builtinTools 许它用的 agy 自带工具（如 search_web），空表就一个都不给
- * @param run          这一轮的登记：有它就接上 MCP 工具和钩子；null 就什么都不接（统一复盘那种不带工具的）
+ * @param run          这一轮的登记：MCP 工具和钩子接到它上面
  */
 public record AgyLaunch(long userId, Path workspace, String model, String systemPrompt,
                         List<String> builtinTools, AgyRun run) {

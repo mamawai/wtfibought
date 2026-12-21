@@ -249,9 +249,15 @@ public class PresetExecutor implements InFlight {
             return new Done(false, prompts.get(lang, "trader.preset.positionGone"));
         }
         BigDecimal stop = action.path("stopLossPrice").asDecimal();
+        // 预案移止损只许收紧：比仓位现挂最紧那档松就不移
+        BigDecimal current = StopOrders.tightest(pos);
+        if (current != null && ("LONG".equals(pos.getSide()) ? stop.compareTo(current) < 0 : stop.compareTo(current) > 0)) {
+            return new Done(false, prompts.get(lang, "trader.preset.stopLooser", Map.of(
+                    "stop", WatchText.num(stop), "current", WatchText.num(current))));
+        }
         AiTraderPlan plan = planStore.liveFor(trader.getId(), trader.getRoundNo(), pos.getSymbol(), pos.getSide());
         return switch (StopOrders.move(simTradeClient, trader.getSimUserId(), pos, stop, pos.getMarkPrice(),
-                plan == null ? null : plan.getOrderGroup(), e -> SimTradeClient.describe(e, messages, lang))) {
+                plan == null ? null : plan.getOrderGroup(), true, e -> SimTradeClient.describe(e, messages, lang))) {
             case StopOrders.Moved m -> {
                 String from = m.from() == null ? prompts.get(lang, "trader.revise.none") : WatchText.num(m.from());
                 // 同组还挂着的档改得怎样，跟在修订和结果后面；没有挂单就没有这半句
@@ -271,8 +277,6 @@ public class PresetExecutor implements InFlight {
             }
             case StopOrders.WrongSide _ -> new Done(false, prompts.get(lang, "trader.preset.stopWrongSide", Map.of(
                     "stop", WatchText.num(stop), "mark", WatchText.num(pos.getMarkPrice()))));
-            case StopOrders.Looser l -> new Done(false, prompts.get(lang, "trader.preset.stopLooser", Map.of(
-                    "stop", WatchText.num(stop), "current", WatchText.num(l.current()))));
         };
     }
 

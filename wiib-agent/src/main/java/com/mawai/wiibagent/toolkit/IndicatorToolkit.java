@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -28,7 +29,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * {@link KlineStructureCalculator} 出。三个工具的分工：
  * <ul>
  *   <li>{@code klines} —— 原始 K 线加每根的主动买入量，含还在走的末根（它的 close 就是最新价），让它自己看形态</li>
- *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…），要的话另带最近至多 48 根各自的收盘价和指标值</li>
+ *   <li>{@code indicators} —— 刚收盘那根的点状态（RSI/MACD/BOLL/ATR…，周期可以自己传），要的话另带最近至多 48 根各自的收盘价和指标值</li>
  *   <li>{@code kline_structure} —— 整段的路径：摆动点、分段量价、量能密集带</li>
  * </ul>
  * 后两个只按已收盘的 K 线算：唤醒时在走的那根才开了几秒，量比这类数掺进它全是噪声。
@@ -59,7 +60,7 @@ public class IndicatorToolkit {
     private static final int KLINE_BARS = 192;
     /** swing 半窗上限：window*2+1 得装得下，192 根理论到 95；卡 50 是不让模型把窗口开到没有 swing 可出 */
     private static final int MAX_SWING_WINDOW = 50;
-    /** kline_structure 其余几个参数的上限：都夹在 192 根装得下、回包不至于失控的范围里 */
+    /** kline_structure 其余几个参数的上限：都夹在 192 根装得下、回包不至于失控的范围里；均线个数、均线周期、ATR 周期 indicators 也用 */
     private static final int MAX_SEGMENTS = 12;
     private static final int MAX_FOCUS_RADIUS = 10;
     private static final int MAX_TOP_VOLUME = 30;
@@ -68,6 +69,14 @@ public class IndicatorToolkit {
     private static final int MAX_ATR_PERIOD = 100;
     private static final int MAX_VOL_BINS = 96;
     private static final int MAX_SWING_LEVELS = 20;
+    /** indicators 另外几个周期的上限：取满窗口（至少 191 根已收盘）都算得出来的值 */
+    private static final int MAX_RSI_PERIOD = 100;
+    /** MACD 要 慢线+信号线 根 */
+    private static final int MAX_MACD_PERIOD = 90;
+    private static final int MAX_KDJ_BARS = 100;
+    private static final int MAX_KDJ_SMOOTHING = 20;
+    /** ADX 要 两倍周期+1 根 */
+    private static final int MAX_ADX_PERIOD = 50;
     /** indicators 的序列最多给几根 */
     static final int MAX_SERIES = 48;
     /** indicators 的序列里收盘价那一列的名字 */
@@ -114,10 +123,37 @@ public class IndicatorToolkit {
                              @ToolParam(required = false, description = """
                                      Column names the series keeps: close and the indicator fields; all of them when omitted.
                                      An unknown name returns an error listing the available ones.""")
-                             List<String> fields) {
+                             List<String> fields,
+                             @ToolParam(required = false, description = "Simple moving average periods, 1 to 4 of them, each 2-180 (default [7, 25, 99]); fields ma<period>")
+                             List<Integer> maPeriods,
+                             @ToolParam(required = false, description = "Exponential moving average periods, 1 to 4 of them, each 2-180 (default [12, 20, 26]); fields ema<period>")
+                             List<Integer> emaPeriods,
+                             @ToolParam(required = false, description = "RSI period, Wilder RMA (2-100, default 14); field rsi<period>")
+                             Integer rsiPeriod,
+                             @ToolParam(required = false, description = "MACD [fast, slow, signal], each 2-90 with fast below slow (default [12, 26, 9])")
+                             List<Integer> macdPeriods,
+                             @ToolParam(required = false, description = "Bollinger band period (2-180, default 20)")
+                             Integer bollPeriod,
+                             @ToolParam(required = false, description = "How many standard deviations the Bollinger bands sit from the middle (0.5-5, default 2)")
+                             Double bollStdDev,
+                             @ToolParam(required = false, description = "ATR period, Wilder RMA (2-100, default 14); field atr<period>")
+                             Integer atrPeriod,
+                             @ToolParam(required = false, description = "KDJ [RSV bars, K smoothing, D smoothing]: RSV bars 2-100, each smoothing 1-20 (default [9, 3, 3])")
+                             List<Integer> kdjPeriods,
+                             @ToolParam(required = false, description = "ADX and plus_di/minus_di period (2-50, default 14)")
+                             Integer adxPeriod,
+                             @ToolParam(required = false, description = "Averaging period of volume_ma, volume_ratio and obv_ma (2-180, default 20); fields volume_ma<period>, obv_ma<period>")
+                             Integer volumePeriod) {
         String err = validateInterval(interval);
         if (err != null) {
             return error(err);
+        }
+        CryptoIndicatorCalculator.Periods periods;
+        try {
+            periods = periods(maPeriods, emaPeriods, rsiPeriod, macdPeriods, bollPeriod, bollStdDev, atrPeriod,
+                    kdjPeriods, adxPeriod, volumePeriod);
+        } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
         }
         String sym = QuantConstants.normalizeSymbolLenient(symbol);
         List<KlineBar> bars = KlineBar.closed(klineFetcher.fetch(sym, interval, KLINE_BARS, endTimeMs(endTime)), nowMs.getAsLong());
@@ -125,10 +161,10 @@ public class IndicatorToolkit {
             return error("kline data unavailable");
         }
         List<BigDecimal[]> rows = toCalcRows(bars);
-        Map<String, Object> last = CryptoIndicatorCalculator.calcAll(rows);
-        // 根数不够连末根都算不出：只回那句报错
+        Map<String, Object> last = CryptoIndicatorCalculator.calcAll(rows, periods);
+        // 已收盘的不到 30 根，连末根都算不出：整份只回这一句
         if (last.containsKey("error")) {
-            return MAPPER.writeValueAsString(last);
+            return error("fewer than 30 closed bars, indicators cannot be computed");
         }
         // 末根是哪一根：它的开盘时刻，和序列、klines 的 time 同一种写法
         Map<String, Object> out = new LinkedHashMap<>();
@@ -137,7 +173,7 @@ public class IndicatorToolkit {
         if (series == null) {
             return MAPPER.writeValueAsString(out);
         }
-        List<Map<String, BigDecimal>> points = CryptoIndicatorCalculator.calcSeries(rows, Math.clamp(series, 1, MAX_SERIES));
+        List<Map<String, BigDecimal>> points = CryptoIndicatorCalculator.calcSeries(rows, Math.clamp(series, 1, MAX_SERIES), periods);
         // 序列里能要的列：收盘价，加各指标。time 点不点都带
         List<String> columns = new ArrayList<>(List.of(SERIES_CLOSE));
         columns.addAll(points.getLast().keySet());
@@ -176,6 +212,54 @@ public class IndicatorToolkit {
     /** 序列里这一列留不留：没点名就全留 */
     private static boolean kept(List<String> fields, String column) {
         return fields == null || fields.isEmpty() || fields.contains(column);
+    }
+
+    /** 模型传的指标周期，没传的用默认；越界抛出，原因里写着范围 */
+    private static CryptoIndicatorCalculator.Periods periods(List<Integer> ma, List<Integer> ema, Integer rsi,
+                                                            List<Integer> macd, Integer boll, Double bollStdDev,
+                                                            Integer atr, List<Integer> kdj, Integer adx, Integer volume) {
+        CryptoIndicatorCalculator.Periods d = CryptoIndicatorCalculator.Periods.defaults();
+        return new CryptoIndicatorCalculator.Periods(
+                periodList("maPeriods", ma, d.ma()),
+                periodList("emaPeriods", ema, d.ema()),
+                period("rsiPeriod", rsi, d.rsi(), MAX_RSI_PERIOD),
+                orDefault("macdPeriods", macd, d.macd(),
+                        v -> v.size() == 3 && within(v, 2, MAX_MACD_PERIOD) && v.get(0) < v.get(1),
+                        "[fast, slow, signal], each 2-" + MAX_MACD_PERIOD + " with fast below slow"),
+                period("bollPeriod", boll, d.boll(), MAX_MA_PERIOD),
+                orDefault("bollStdDev", bollStdDev, d.bollStdDev(), v -> v >= 0.5 && v <= 5, "0.5-5"),
+                period("atrPeriod", atr, d.atr(), MAX_ATR_PERIOD),
+                orDefault("kdjPeriods", kdj, d.kdj(),
+                        v -> v.size() == 3 && within(v.subList(0, 1), 2, MAX_KDJ_BARS) && within(v.subList(1, 3), 1, MAX_KDJ_SMOOTHING),
+                        "[RSV bars, K smoothing, D smoothing], RSV bars 2-" + MAX_KDJ_BARS + " and each smoothing 1-" + MAX_KDJ_SMOOTHING),
+                period("adxPeriod", adx, d.adx(), MAX_ADX_PERIOD),
+                period("volumePeriod", volume, d.volume(), MAX_MA_PERIOD));
+    }
+
+    /** 单个周期：2 到 max */
+    private static int period(String name, Integer value, int dflt, int max) {
+        return orDefault(name, value, dflt, v -> v >= 2 && v <= max, "2-" + max);
+    }
+
+    /** 均线周期表：1 到 4 个，每个 2~180 */
+    private static List<Integer> periodList(String name, List<Integer> values, List<Integer> dflt) {
+        return orDefault(name, values, dflt, v -> v.size() <= MAX_MA_PERIODS && within(v, 2, MAX_MA_PERIOD),
+                "1-" + MAX_MA_PERIODS + " periods, each 2-" + MAX_MA_PERIOD);
+    }
+
+    /** 没传（或空表）用默认；传了不合要求不替它改值，抛出说明 rule */
+    private static <T> T orDefault(String name, T value, T dflt, Predicate<T> ok, String rule) {
+        if (value == null || value instanceof List<?> list && list.isEmpty()) {
+            return dflt;
+        }
+        if (!ok.test(value)) {
+            throw new IllegalArgumentException(name + " must be " + rule + ", got " + value);
+        }
+        return value;
+    }
+
+    private static boolean within(List<Integer> values, int min, int max) {
+        return values.stream().allMatch(v -> v >= min && v <= max);
     }
 
     @Tool(name = "kline_structure")

@@ -13,7 +13,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 盯盘条件的成文：命中的一句话（币、类型、价位 / 周期 / 时刻、命中价）、还在盯的条件本身、带的预案动作和它的执行结果。
- * 命中轮首行、【自上次唤醒以来】、承诺块、复盘的盯盘布防块共用
+ * 命中轮首行、【自上次唤醒以来】、承诺块、整理记忆的盯盘布防块共用
  */
 public final class WatchText {
 

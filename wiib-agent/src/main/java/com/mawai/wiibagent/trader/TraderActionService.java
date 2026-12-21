@@ -3,13 +3,11 @@ package com.mawai.wiibagent.trader;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.i18n.RequestLang;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibagent.learning.DebriefRunner;
 import com.mawai.wiibagent.learning.ReviewRunner;
 import com.mawai.wiibagent.learning.ReviewScheduler;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
@@ -27,7 +25,7 @@ import java.util.Map;
 import java.time.ZoneId;
 
 /**
- * trader 几个动作（留言 / 手动唤醒 / 点播复盘 / 立即复盘一笔）的唯一实现。
+ * trader 几个动作（留言 / 手动唤醒 / 立即整理记忆）的唯一实现。
  * <p>
  * 执行入口只有动作面板这一条 REST 路径。对话轨的工具只把表单推给用户看，
  * 碰不到这里——所以模型说不出"我已经唤醒了"，它确实没有那个能力。
@@ -49,7 +47,6 @@ public class TraderActionService {
     private final TraderScheduler scheduler;
     private final ReviewScheduler reviewScheduler;
     private final ReviewRunner reviewRunner;
-    private final DebriefRunner debriefRunner;
     private final AiTraderMapper traderMapper;
     private final AiTraderDecisionMapper decisionMapper;
     /** 三张动作卡的回执与拦因都是当场给用户看的话，跟界面语言 */
@@ -64,7 +61,7 @@ public class TraderActionService {
      *
      * @param wakeBlockedReason   null=可唤醒，否则是不能唤醒的原话
      * @param todayWakes          今天（新加坡时间）本局醒了几次，按叫醒原因分，多的在前；跳过的不算
-     * @param reviewBlockedReason null=可复盘（有没有素材另看 hasReviewMaterial）
+     * @param reviewBlockedReason null=可整理记忆（有没有素材另看 hasReviewMaterial）
      * @param noteRounds          当前留言剩余轮次，0=无待读留言
      */
     public record ActionPanel(String name, String status, String pausedReason,
@@ -171,13 +168,13 @@ public class TraderActionService {
                 scheduler.nextRoutineWakeAt(t), wakeBlockedReason(t, lang));
     }
 
-    // ========== 点播复盘 ==========
+    // ========== 立即整理记忆 ==========
 
     /**
-     * 点播复盘：准入同步、执行异步。
+     * 立即整理记忆：准入同步、执行异步。
      * <p>
-     * 复盘预算 {@link ReviewRunner#REVIEW_TIMEOUT_SECONDS} 与整条工作台 SSE 同为 600s，
-     * 同步跑满就一秒不剩给回答。但"有没有新素材"留在同步侧当场答：
+     * 整理记忆的预算 {@link ReviewRunner#REVIEW_TIMEOUT_SECONDS} 比整条工作台 SSE 的 600s 还长，同步跑等不完。
+     * 但"有没有新素材"留在同步侧当场答：
      * 那是用户唯一关心的"会不会白花钱"，推给时间线等于让他等几分钟再去扑空。
      */
     public ActionResult review(long userId, long traderId) {
@@ -194,13 +191,13 @@ public class TraderActionService {
             // 成功而不是失败：跳过是一次省下模型调用的正确决定，界面上不该是红的
             return new ActionResult(true, messages.get("trader.review.noMaterial"));
         }
-        // 占的是复盘位：和单笔复盘、08:00 的统一复盘共用，同一个 trader 一次只跑一篇，账本和 memory 才不会被两篇同时写
+        // 占的是整理记忆位：和 08:00 的整理记忆共用，同一个 trader 一次只跑一篇，记忆和 memory 才不会被两篇同时写
         if (!reviewScheduler.tryOccupy(t.getId())) {
             return new ActionResult(false, messages.get("trader.review.busy"));
         }
         Thread.startVirtualThread(() -> {
             try {
-                // 拿到复盘位之后重新读一遍：前面查素材这一会儿它可能刚重置开了新局，或者已经删了
+                // 拿到整理记忆位之后重新读一遍：前面查素材这一会儿它可能刚重置开了新局，或者已经删了
                 AiTrader fresh = traderMapper.selectById(t.getId());
                 if (fresh != null) {
                     reviewRunner.review(fresh, at);
@@ -208,7 +205,7 @@ public class TraderActionService {
             } catch (Exception e) {
                 // review() 自己兜住模型调用的失败并留 ERROR 行；这里兜的是它之前那几步库查询，
                 // 异步之后没人接得住，不打日志就彻底无声
-                log.warn("[TraderAction] 点播复盘异常逃逸 traderId={} msg={}", t.getId(), e.getMessage());
+                log.warn("[TraderAction] 立即整理记忆异常逃逸 traderId={} msg={}", t.getId(), e.getMessage());
             } finally {
                 reviewScheduler.release(t.getId());
             }
@@ -216,57 +213,11 @@ public class TraderActionService {
         return new ActionResult(true, messages.get("trader.review.started"));
     }
 
-
-    // ========== 立即复盘一笔 ==========
-
-    /**
-     * 主人点某一笔的"立即复盘"：准入同步、执行异步。先占复盘位再判这一笔能不能做，占着位的时候重置、删除进不来；
-     * 拿到位之后按库里最新的交易员判和跑。平仓那一刻就在跑、看得到这个币的唤醒轮还没跑完的，等它跑完
-     */
-    public ActionResult debrief(long userId, long traderId, long positionId) {
-        AiTrader t = traderService.owned(userId, traderId);
-        if (t == null) {
-            return new ActionResult(false, messages.get("trader.notFound"));
-        }
-        if (!reviewScheduler.tryOccupy(t.getId())) {
-            return new ActionResult(false, messages.get("trader.review.busy"));
-        }
-        boolean started = false;
-        try {
-            AiTrader fresh = traderMapper.selectById(t.getId());
-            if (fresh == null) {
-                return new ActionResult(false, messages.get("trader.notFound"));
-            }
-            DebriefRunner.ManualDue due = debriefRunner.manualDue(fresh, positionId, System.currentTimeMillis());
-            if (due.due() == null) {
-                return new ActionResult(false, messages.get(due.refusal()));
-            }
-            FuturesPositionDTO pos = due.due().position();
-            if (scheduler.runningAt(fresh.getId(), pos.getSymbol(), TradePairing.msOf(pos.getUpdatedAt()))) {
-                return new ActionResult(false, messages.get("trader.debrief.roundRunning"));
-            }
-            Thread.startVirtualThread(() -> {
-                try {
-                    debriefRunner.debrief(fresh, due.due());
-                } catch (Exception e) {
-                    // debrief() 自己兜住模型调用的失败并落 ERROR 行；这里兜的是落库这些
-                    log.warn("[TraderAction] 立即复盘异常逃逸 traderId={} positionId={} msg={}", fresh.getId(), positionId, e.getMessage());
-                } finally {
-                    reviewScheduler.release(fresh.getId());
-                }
-            });
-            started = true;
-            return new ActionResult(true, messages.get("trader.debrief.started"));
-        } finally {
-            // 没开跑就当场放位
-            if (!started) {
-                reviewScheduler.release(t.getId());
-            }
-        }
-    }
-
-    /** 不能复盘的原因，null=可以：只看复盘位，唤醒在跑不挡复盘。素材有无另看 {@link ReviewRunner#hasMaterial} */
+    /** 不能整理记忆的原因，null=可以：记忆开关关着，或者整理记忆位被占着；唤醒在跑不挡整理记忆。素材有无另看 {@link ReviewRunner#hasMaterial} */
     public String reviewBlockedReason(AiTrader t) {
+        if (Boolean.FALSE.equals(t.getReviewEnabled())) {
+            return messages.get("trader.review.disabled");
+        }
         return reviewScheduler.isBusy(t.getId()) ? messages.get("trader.review.busy") : null;
     }
 
@@ -294,7 +245,7 @@ public class TraderActionService {
                 MAX_NOTE_ROUNDS, MAX_NOTE_CHARS);
     }
 
-    /** 今天（新加坡时间零点起）本局醒了几次，按叫醒原因分，多的在前；复盘不算醒来，跳过的不算 */
+    /** 今天（新加坡时间零点起）本局醒了几次，按叫醒原因分，多的在前；整理记忆不算醒来，跳过的不算 */
     private Map<String, Long> todayWakes(AiTrader t) {
         long dayStart = SGT.dayStart(System.currentTimeMillis());
         List<Map<String, Object>> rows = decisionMapper.selectMaps(new QueryWrapper<AiTraderDecision>()
@@ -313,7 +264,7 @@ public class TraderActionService {
         return out;
     }
 
-    /** 本局最新的一条指定类型决策行；含 ERROR，面板要说得清"上次复盘失败了" */
+    /** 本局最新的一条指定类型决策行；含 ERROR，面板要说得清"上次整理记忆失败了" */
     private AiTraderDecision latestDecision(AiTrader t, List<String> kinds) {
         return decisionMapper.selectOne(new LambdaQueryWrapper<AiTraderDecision>()
                 .eq(AiTraderDecision::getTraderId, t.getId())

@@ -49,7 +49,7 @@ class ModelCallLimiterTest {
         // 每个未执行的 tool_call 都要有配对的 tool_result，否则这段历史一送上游就是 400
         assertThat(placeholder.getResponses()).extracting(ToolResponseMessage.ToolResponse::id)
                 .containsExactly("call_a", "call_b");
-        // 占位内容要说清"没执行"，模型/复盘看得懂，不是伪造的成功结果——传进去的文案原样落回执
+        // 占位内容要说清"没执行"，模型/整理记忆看得懂，不是伪造的成功结果——传进去的文案原样落回执
         assertThat(placeholder.getResponses()).allSatisfy(r ->
                 assertThat(r.responseData()).isEqualTo(NOT_EXECUTED));
     }

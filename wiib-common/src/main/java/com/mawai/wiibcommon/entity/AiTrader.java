@@ -42,16 +42,15 @@ public class AiTrader {
     private String customPrompt;
 
     /**
-     * 复盘笔记：统一复盘落账后由代码渲染写入（限长文本），每次唤醒注入提示词。
-     * trader 侧只读只注入——本字段即记忆学习的接口。ALWAYS：清空笔记=写 null
+     * 经验提醒的全文：整理记忆之后（没素材那天有毛病过期也算）、主人删一条之后由代码从 ai_trader_reminder 渲染写入，给公开页和对话看；
+     * trader 不读它（每轮拿的是按它判断的行情挑过的那部分）。ALWAYS：清空=写 null
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String memory;
 
     /**
      * 主人留言：trader 动作面板写入，随提示词注入，每注入一次 {@link #ownerNoteRounds} 减 1，
-     * 减到 0 连同本列一起清空。与 memory 的分工：memory 是复盘沉淀的长期笔记，
-     * 这里是主人阶段性交代的一句话。
+     * 减到 0 连同本列一起清空。这里是主人阶段性交代的一句话。
      * ALWAYS：清空=写 null
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
@@ -67,11 +66,8 @@ public class AiTrader {
     /** 对账出来、还没成功告诉过模型的事件行，按币存的 JSON 数组；管那个币的那一轮在开场白里报，成功了才清 */
     private String unreportedEvents;
 
-    /** 复盘开关：管单笔复盘和统一复盘两种；关掉只停复盘，已有笔记照常注入 */
+    /** 记忆开关：开着每天整理一次记忆、更新经验提醒，唤醒时按它写下的看法给它看；关掉就不再整理，也不给它看 */
     private Boolean reviewEnabled;
-
-    /** 经验账本里限制型规律能否作为观望理由；false=只供参考 */
-    private Boolean learnedRestrictionHold;
 
     /** 波动哨兵警报开关 */
     private Boolean alertEnabled;
@@ -94,7 +90,7 @@ public class AiTrader {
 
     /**
      * 唤醒时段（新加坡时间）"HH:mm-HH:mm"，5 分钟粒度、两端含、可跨午夜；null=全天。
-     * 只管交易类唤醒（例行/警报），手动唤醒不拦；单笔复盘和统一复盘不看它——夜里交易了就该复盘夜里的交易。
+     * 只管交易类唤醒（例行/警报），手动唤醒不拦；整理记忆不看它——夜里交易了，整理记忆就该看夜里的交易。
      * 解析与判断见 WakeWindow。改回全天=写 null（updateConfig 列级 set）
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)

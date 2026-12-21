@@ -14,7 +14,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 /**
  * 让 agy 一段一段跑完一个会话：发一段话，等它这一段答完，问要不要下一段，没有就收工。
  * 一段里调哪些工具、调几次模型都是 agy 自己的事，这里只在段与段之间递话。
- * 唤醒、单笔复盘、统一复盘共用；每次都是新起的进程、全新的会话。
+ * 唤醒、整理记忆共用；每次都是新起的进程、全新的会话。
  */
 @Component
 @RequiredArgsConstructor

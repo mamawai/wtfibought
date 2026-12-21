@@ -5,13 +5,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.handover.Start;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibagent.learning.DebriefRunner;
 import com.mawai.wiibagent.learning.ReviewRunner;
 import com.mawai.wiibagent.learning.ReviewScheduler;
 import com.mawai.wiibagent.trader.TraderActionService.ActionPanel;
@@ -29,7 +26,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -55,9 +51,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 三个动作（留言 / 手动唤醒 / 点播复盘）的唯一实现。
+ * 三个动作（留言 / 手动唤醒 / 立即整理记忆）的唯一实现。
  * <p>
- * 这里钉的是<b>准入</b>与<b>如实回报</b>：唤醒与复盘都是花钱且动真仓位的事，
+ * 这里钉的是<b>准入</b>与<b>如实回报</b>：唤醒与整理记忆都是花钱且动真仓位的事，
  * 什么情况下不许做必须写死；做没做成也得一字不差地传回给用户，不能报"已唤醒"了事。
  * <p>
  * 归属（traderId 归不归这个人）归 {@link TraderServiceTest}，查询归 {@link TraderChatServiceTest}。
@@ -82,16 +78,15 @@ class TraderActionServiceTest {
     private final TraderService traderService = mock(TraderService.class);
     private final TraderScheduler scheduler = mock(TraderScheduler.class);
     private final ReviewRunner reviewRunner = mock(ReviewRunner.class);
-    private final DebriefRunner debriefRunner = mock(DebriefRunner.class);
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
 
-    /** 复盘位用真的：桩成固定 true/false 就测不出"占了之后第二次会被拦"这条 */
+    /** 整理记忆位用真的：桩成固定 true/false 就测不出"占了之后第二次会被拦"这条 */
     private final ReviewScheduler reviewScheduler = new ReviewScheduler(
-            mock(AiTraderMapper.class), mock(DebriefRunner.class), mock(ReviewRunner.class), TraderPeer.NONE);
+            mock(AiTraderMapper.class), mock(ReviewRunner.class), TraderPeer.NONE);
 
     private final TraderActionService service = new TraderActionService(
-            traderService, scheduler, reviewScheduler, reviewRunner, debriefRunner, traderMapper, decisionMapper, new MessageCatalog());
+            traderService, scheduler, reviewScheduler, reviewRunner, traderMapper, decisionMapper, new MessageCatalog());
 
     {
         // 进程启动时由编排开口
@@ -152,11 +147,9 @@ class TraderActionServiceTest {
         assertThat(service.clearNote(ME, TID).ok()).isFalse();
         assertThat(service.wake(ME, TID).ok()).isFalse();
         assertThat(service.review(ME, TID).ok()).isFalse();
-        assertThat(service.debrief(ME, TID, 42L).ok()).isFalse();
 
         verify(scheduler, never()).tryManualWake(any());
         verify(reviewRunner, never()).review(any(), anyLong());
-        verify(debriefRunner, never()).manualDue(any(), anyLong(), anyLong());
         verify(traderMapper, never()).update(any(), any());
     }
 
@@ -332,10 +325,10 @@ class TraderActionServiceTest {
         verify(scheduler, never()).tryManualWake(any());
     }
 
-    // ---------- 点播复盘 ----------
+    // ---------- 立即整理记忆 ----------
 
     /**
-     * 复盘预算 600s、工作台整条 SSE 也只有 600s——同步跑满就没时间让汇总模型开口了。
+     * 整理记忆的预算 1800s，比工作台整条 SSE 的 600s 还长，同步跑等不完。
      * 所以点播是"准入同步、执行异步"：当场答复派没派出去，结果去时间线上看。
      */
     @Test
@@ -352,7 +345,7 @@ class TraderActionServiceTest {
     }
 
     /**
-     * 没有新的已了结交易就没什么可复的。跳过是省下一次深模型调用的正确决定，
+     * 没有新的已了结交易就没什么可整理的。跳过是省下一次深模型调用的正确决定，
      * <b>ok 必须为 true</b>——压成失败会让面板红一下，用户以为出了故障。
      */
     @Test
@@ -368,9 +361,24 @@ class TraderActionServiceTest {
         verify(reviewRunner, never()).review(any(), anyLong());
     }
 
-    /** 拿到复盘位之后重新读库：查素材这一会儿刚重置开了新局，复盘按新局跑，不拿旧局的那份；已经删了就不跑 */
+    /** 记忆开关关着：当场回绝，不查素材也不开跑 */
     @Test
-    void 点播复盘拿到复盘位后按库里最新的交易员跑() throws Exception {
+    void 记忆开关关着时不开跑() {
+        AiTrader t = running();
+        t.setReviewEnabled(false);
+        owned(t);
+
+        ActionResult r = service.review(ME, TID);
+
+        assertThat(r.ok()).isFalse();
+        assertThat(r.message()).contains("记忆开关");
+        verify(reviewRunner, never()).hasMaterial(any(), anyLong());
+        verify(reviewRunner, never()).review(any(), anyLong());
+    }
+
+    /** 拿到整理记忆位之后重新读库：查素材这一会儿刚重置开了新局，整理记忆按新局跑，不拿旧局的那份；已经删了就不跑 */
+    @Test
+    void 立即整理记忆拿到位子后按库里最新的交易员跑() throws Exception {
         AiTrader t = running();
         owned(t);
         when(reviewRunner.hasMaterial(eq(t), anyLong())).thenReturn(true);
@@ -391,81 +399,7 @@ class TraderActionServiceTest {
         verify(reviewRunner, after(300).times(1)).review(any(), anyLong());
     }
 
-    /** 平仓了的一笔：币和平仓时刻 */
-    private static FuturesPositionDTO closedAt(long closeMs) {
-        FuturesPositionDTO pos = new FuturesPositionDTO();
-        pos.setSymbol("BTCUSDT");
-        pos.setUpdatedAt(Instant.ofEpochMilli(closeMs).atZone(ZoneId.systemDefault()).toLocalDateTime());
-        return pos;
-    }
-
-    /** 立即复盘一笔：拿到复盘位之后按库里最新的交易员判和跑，能做就异步开跑并当场答复，跑完放掉复盘位 */
-    @Test
-    void 立即复盘能做就异步开跑() throws Exception {
-        owned(running());
-        AiTrader fresh = running();
-        when(traderMapper.selectById(TID)).thenReturn(fresh);
-        DebriefRunner.Due due = new DebriefRunner.Due(closedAt(1_785_110_400_000L), new AiTraderPlan());
-        when(debriefRunner.manualDue(eq(fresh), eq(42L), anyLong())).thenReturn(new DebriefRunner.ManualDue(due, null));
-
-        ActionResult r = service.debrief(ME, TID, 42L);
-
-        assertThat(r.ok()).isTrue();
-        assertThat(r.message()).contains("时间线");
-        verify(scheduler).runningAt(TID, "BTCUSDT", 1_785_110_400_000L);
-        verify(debriefRunner, timeout(2000)).debrief(fresh, due);
-        for (int i = 0; i < 200 && reviewScheduler.isBusy(TID); i++) {
-            Thread.sleep(10);
-        }
-        assertThat(reviewScheduler.isBusy(TID)).isFalse();
-    }
-
-    /** 这一笔不能做：回原因，当场放掉复盘位，不开跑 */
-    @Test
-    void 立即复盘不能做时回原因并放位() {
-        AiTrader t = running();
-        owned(t);
-        when(debriefRunner.manualDue(eq(t), eq(42L), anyLong())).thenReturn(new DebriefRunner.ManualDue(null, "trader.debrief.done"));
-
-        ActionResult r = service.debrief(ME, TID, 42L);
-
-        assertThat(r.ok()).isFalse();
-        assertThat(r.message()).contains("已经复盘过");
-        assertThat(reviewScheduler.isBusy(TID)).isFalse();
-        verify(debriefRunner, never()).debrief(any(), any());
-    }
-
-    /** 平仓那一刻就在跑、看得到这个币的唤醒轮还没跑完：回绝等它跑完，当场放位，不开跑 */
-    @Test
-    void 平仓时在跑的轮没跑完时拒绝立即复盘() {
-        AiTrader t = running();
-        owned(t);
-        DebriefRunner.Due due = new DebriefRunner.Due(closedAt(1_785_110_400_000L), new AiTraderPlan());
-        when(debriefRunner.manualDue(eq(t), eq(42L), anyLong())).thenReturn(new DebriefRunner.ManualDue(due, null));
-        when(scheduler.runningAt(TID, "BTCUSDT", 1_785_110_400_000L)).thenReturn(true);
-
-        ActionResult r = service.debrief(ME, TID, 42L);
-
-        assertThat(r.ok()).isFalse();
-        assertThat(r.message()).contains("还没跑完");
-        assertThat(reviewScheduler.isBusy(TID)).isFalse();
-        verify(debriefRunner, never()).debrief(any(), any());
-    }
-
-    /** 复盘位被占着：当场回绝，连这一笔都不去查 */
-    @Test
-    void 正在复盘时拒绝立即复盘() {
-        owned(running());
-        assertThat(reviewScheduler.tryOccupy(TID)).isTrue();
-
-        ActionResult r = service.debrief(ME, TID, 42L);
-
-        assertThat(r.ok()).isFalse();
-        assertThat(r.message()).contains("正在复盘");
-        verify(debriefRunner, never()).manualDue(any(), anyLong(), anyLong());
-    }
-
-    /** 复盘位被占着（单笔复盘或 08:00 的统一复盘在跑）：当场回绝，连素材都不去查 */
+    /** 整理记忆位被占着（08:00 的整理记忆在跑）：当场回绝，连素材都不去查 */
     @Test
     void 正在复盘时拒绝点播复盘() {
         owned(running());
@@ -474,15 +408,15 @@ class TraderActionServiceTest {
         ActionResult r = service.review(ME, TID);
 
         assertThat(r.ok()).isFalse();
-        assertThat(r.message()).contains("正在复盘");
+        assertThat(r.message()).contains("正在整理记忆");
         verify(reviewRunner, never()).hasMaterial(any(), anyLong());
         verify(reviewRunner, never()).review(any(), anyLong());
     }
 
     /**
-     * 同一 trader 不并行：一次复盘是 600s 预算的深模型大调用，连点两下就是花两份钱写两篇，
+     * 同一 trader 不并行：一次整理记忆是 600s 预算的深模型大调用，连点两下就是花两份钱写两篇，
      * 而 ai_trader.memory 是全文覆盖写，后完成的那篇会把另一篇的教训直接顶掉。
-     * 占的是复盘位，和单笔复盘、08:00 的统一复盘共用；跑完放掉，下一次点得动。
+     * 占的是整理记忆位，和 08:00 的整理记忆共用；跑完放掉，下一次点得动。
      * 让 mock 卡在 review() 里不返回，复现"上一次还在跑"的那段窗口。
      */
     @Test
@@ -500,12 +434,12 @@ class TraderActionServiceTest {
 
         try {
             assertThat(service.review(ME, TID).ok()).isTrue();
-            assertThat(started.await(5, TimeUnit.SECONDS)).as("第一次的异步复盘要先跑起来").isTrue();
+            assertThat(started.await(5, TimeUnit.SECONDS)).as("第一次的异步整理记忆要先跑起来").isTrue();
 
             ActionResult second = service.review(ME, TID);
 
             assertThat(second.ok()).isFalse();
-            assertThat(second.message()).contains("跑完再点");
+            assertThat(second.message()).contains("整理完再点");
         } finally {
             release.countDown();   // 断言失败也要放行，别让虚拟线程把这条用例吊死
         }
@@ -529,8 +463,8 @@ class TraderActionServiceTest {
     }
 
     /**
-     * 三张卡的状态一次取齐：唤醒卡、复盘卡、留言卡。
-     * 复盘那条要连 ERROR 一起取——面板得说得清"上次那篇是失败的"，而不是装作没跑过。
+     * 三张卡的状态一次取齐：唤醒卡、整理记忆卡、留言卡。
+     * 整理记忆那条要连 ERROR 一起取——面板得说得清"上次那篇是失败的"，而不是装作没跑过。
      */
     @Test
     void 面板一次取齐三张卡的状态() {

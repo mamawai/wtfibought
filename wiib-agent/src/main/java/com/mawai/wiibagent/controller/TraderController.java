@@ -9,9 +9,8 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.dto.PositionHistoryDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibcommon.entity.AiTraderExperience;
-import com.mawai.wiibcommon.entity.AiTraderExperienceGroup;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderReminder;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.entity.UserLedger;
@@ -22,8 +21,8 @@ import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibagent.i18n.UserLangResolver;
-import com.mawai.wiibagent.learning.ExperienceLedger;
 import com.mawai.wiibagent.learning.Ruler;
+import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.llm.SseChannel;
 import com.mawai.wiibquant.external.sim.SimTradeApi;
@@ -59,8 +58,6 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -96,7 +93,7 @@ public class TraderController {
     private final UserLangResolver userLangResolver;
     private final MessageCatalog messages;
     private final TraderLiveHub liveHub;
-    private final ExperienceLedger ledger;
+    private final TraderReminders reminders;
     private final TraderScheduler scheduler;
     private final TraderWatchStore watchStore;
     private final TraderPlanStore planStore;
@@ -119,14 +116,14 @@ public class TraderController {
     /**
      * 主人视图：公开视图 + 配置回显。llmEndpointId=这个 trader 选的端点，null=跟随默认端点；
      * agyModel=用 agy 跑时的模型名，null=走端点；wakeWindow null=全天；
-     * learnedRestrictionHold=账本里限制型规律能否作为观望理由；webSearchEnabled=联网搜索开关，端点也开了才真搜；
+     * reviewEnabled=记忆开关（关了不整理记忆，唤醒时也不给经验提醒）；webSearchEnabled=联网搜索开关，端点也开了才真搜；
      * equityDropPct=权益回落警报的比例%，null=没启用
      */
     public record TraderOwnerView(TraderPublicView pub, Long llmEndpointId, String agyModel,
                                   String customPrompt,
                                   TraderRiskConfig spec, boolean alertEnabled, BigDecimal alertThresholdMult,
                                   BigDecimal equityDropPct,
-                                  boolean reviewEnabled, boolean learnedRestrictionHold,
+                                  boolean reviewEnabled,
                                   boolean webSearchEnabled, String wakeWindow) {
     }
 
@@ -144,7 +141,6 @@ public class TraderController {
                 t.getAlertThresholdMult() == null ? BigDecimal.ONE : t.getAlertThresholdMult(),
                 t.getEquityDropPct(),
                 !Boolean.FALSE.equals(t.getReviewEnabled()),
-                Boolean.TRUE.equals(t.getLearnedRestrictionHold()),
                 Boolean.TRUE.equals(t.getWebSearchEnabled()),
                 t.getWakeWindow());
     }
@@ -193,7 +189,7 @@ public class TraderController {
     public record UpsertRequest(String name, String symbols, String intervalCode, String customPrompt,
                                 Long llmEndpointId, String agyModel, TraderRiskConfig spec,
                                 Boolean alertEnabled, BigDecimal alertThresholdMult, BigDecimal equityDropPct,
-                                Boolean reviewEnabled, Boolean learnedRestrictionHold,
+                                Boolean reviewEnabled,
                                 Boolean webSearchEnabled, String wakeWindow) {
         TraderService.UpsertReq toReq() {
             TraderRiskConfig s = spec;
@@ -202,7 +198,7 @@ public class TraderController {
                     s == null ? null : s.leverageMin(), s == null ? null : s.leverageMax(),
                     s == null ? null : s.marginPctMax(),
                     s == null ? null : s.allowMultiPosition(), s == null ? null : s.allowHedge(),
-                    alertEnabled, alertThresholdMult, equityDropPct, reviewEnabled, learnedRestrictionHold,
+                    alertEnabled, alertThresholdMult, equityDropPct, reviewEnabled,
                     webSearchEnabled, wakeWindow);
         }
     }
@@ -247,16 +243,10 @@ public class TraderController {
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
-    /** carryNotes 空=true（带入笔记到新局）；false 只清生效版本，历届存档保留 */
-    public record ResetRequest(Boolean carryNotes) {
-    }
-
     @PostMapping("/{id}/reset")
-    @Operation(summary = "重置开新局（旧账户挂单全撤、仓位全平，round+1，新子账户注资10000，历史留档；唤醒或复盘中拒；carryNotes=false不带入经验账本）")
-    public Result<Void> reset(@CurrentUserId long userId, @PathVariable long id,
-                              @RequestBody(required = false) ResetRequest req) {
-        boolean carry = req == null || req.carryNotes() == null || req.carryNotes();
-        String err = traderService.reset(userId, id, carry);
+    @Operation(summary = "重置开新局（旧账户挂单全撤、仓位全平，round+1，新子账户注资10000，历史留档，新局不带经验提醒；唤醒或整理记忆中拒）")
+    public Result<Void> reset(@CurrentUserId long userId, @PathVariable long id) {
+        String err = traderService.reset(userId, id);
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
@@ -277,7 +267,7 @@ public class TraderController {
     }
 
     @PostMapping("/{id}/plan/{planId}/stale")
-    @Operation(summary = "标记/取消忽略一笔已了结交易（仅本人、仅CLOSED；忽略后AI统计与复盘不再参考，公开记录不变）")
+    @Operation(summary = "标记/取消忽略一笔已了结交易（仅本人、仅CLOSED；忽略后AI统计与整理记忆不再参考，公开记录不变）")
     public Result<Void> setPlanStale(@CurrentUserId long userId, @PathVariable long id, @PathVariable long planId,
                                      @RequestBody PlanStaleRequest req) {
         if (req.stale() == null) {
@@ -287,150 +277,54 @@ public class TraderController {
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
-    // ========== 经验账本（主人管理） ==========
+    // ========== 经验提醒（主人看、删） ==========
 
-    /**
-     * 主人页账本一条：条目本身 + 代码按名下单子算的账（主人标了不算数的单子不算）。groupId 是所属大类，null＝没归类。
-     * shown＝trader 现在看得到它：没归类的是现役的规律，或破满 2 次的现役执行缺口（按开仓那一轮数，同一轮开的几笔算一次）；
-     * 归进大类的看大类给不给 trader 看
-     */
-    public record ExperienceView(long id, int roundNo, String playType, String kind, String slot, String direction,
-                                 String text, String evidence, String status, boolean pinned, String retireReason,
-                                 Long sourceId, int citedOpen, int citedHold, int segmentNo, int idleReviews,
-                                 LocalDateTime createdAt, Long groupId, boolean shown, ExperienceLedger.Tally tally) {
+    /** 主人页一条行情经验或没做的单子：regime 是 DOWN / UP / RANGE */
+    public record ReminderView(long id, String regime, String text, LocalDateTime updatedAt) {
     }
 
-    /**
-     * 主人页账本的一个大类：tally 的 under 系列是下面现役条目名下的单子合起来（同一笔只算一次），
-     * segment 系列是转正、降级看的那份（当前段、不算各条新增时自带的单子）。shown＝trader 现在看得到它：现役的规律类，或合起来破满 2 次的执行缺口类
-     */
-    public record ExperienceGroupView(long id, int roundNo, String name, String kind, String direction, String status,
-                                      boolean pinned, String retireReason, int idleReviews, LocalDateTime createdAt,
-                                      boolean shown, ExperienceLedger.Tally tally) {
+    /** 主人页一条毛病：status 是 ACTIVE（在提醒）或 EXPIRED（过期，trader 不再看到）；spans 是代码记的哪几天出现、哪几天正常 */
+    public record MistakeView(long id, String title, String text, String latestCase, String status,
+                              List<TraderReminders.Span> spans, LocalDateTime updatedAt) {
     }
 
-    /** 主人页的账本：本局全部大类和条目 */
-    public record LedgerView(List<ExperienceGroupView> groups, List<ExperienceView> entries) {
+    /** 主人页的经验提醒：market 是真做过的单子来的行情经验，mistakes 是自己的毛病（含过期的），untaken 是影子单来的没做的单子 */
+    public record RemindersView(List<ReminderView> market, List<MistakeView> mistakes, List<ReminderView> untaken) {
     }
 
-    @GetMapping("/{id}/experiences")
-    @Operation(summary = "我的 trader 的经验账本（仅主人；本局全部大类和条目：现役、发现、退役），各带代码按名下单子算的账")
-    public Result<LedgerView> experiences(@CurrentUserId long userId, @PathVariable long id) {
+    @GetMapping("/{id}/reminders")
+    @Operation(summary = "我的 trader 的经验提醒（仅主人；本局没删的：行情经验、自己的毛病含过期的、没做的单子）")
+    public Result<RemindersView> reminders(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
             return Result.fail(messages.get("trader.notFound"));
         }
-        // 先读大类再读条目：读完大类之后才归进新大类的条目，这一次当没归类
-        List<AiTraderExperienceGroup> groups = ledger.allGroups(t.getId(), t.getRoundNo());
-        Map<Long, AiTraderExperienceGroup> byId = groups.stream()
-                .collect(Collectors.toMap(AiTraderExperienceGroup::getId, g -> g));
-        List<AiTraderExperience> all = ledger.all(t.getId(), t.getRoundNo());
-        for (AiTraderExperience e : all) {
-            if (e.getGroupId() != null && !byId.containsKey(e.getGroupId())) {
-                e.setGroupId(null);
-            }
-        }
-        Map<Long, ExperienceLedger.Tally> tallies = ledger.tallies(all);
-        Map<Long, ExperienceLedger.Tally> groupTallies = ledger.groupTallies(groups, all);
-        List<ExperienceGroupView> groupViews = groups.stream().map(g -> new ExperienceGroupView(g.getId(), g.getRoundNo(),
-                g.getName(), g.getKind(), g.getDirection(), g.getStatus(), g.getPinned(), g.getRetireReason(),
-                g.getIdleReviews(), g.getCreatedAt(),
-                AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus()) && ExperienceLedger.shown(g, groupTallies.get(g.getId())),
-                groupTallies.get(g.getId()))).toList();
-        List<ExperienceView> entryViews = all.stream().map(e -> {
-            AiTraderExperienceGroup g = e.getGroupId() == null ? null : byId.get(e.getGroupId());
-            boolean shown = AiTraderExperience.STATUS_ACTIVE.equals(e.getStatus()) && (g == null
-                    ? ExperienceLedger.shown(e, tallies.get(e.getId()))
-                    : AiTraderExperience.STATUS_ACTIVE.equals(g.getStatus()) && ExperienceLedger.shown(g, groupTallies.get(g.getId())));
-            return new ExperienceView(e.getId(), e.getRoundNo(), e.getPlayType(), e.getKind(), e.getSlot(), e.getDirection(),
-                    e.getText(), e.getEvidence(), e.getStatus(), e.getPinned(), e.getRetireReason(),
-                    e.getSourceId(), e.getCitedOpen(), e.getCitedHold(), e.getSegmentNo(), e.getIdleReviews(), e.getCreatedAt(),
-                    e.getGroupId(), shown, tallies.get(e.getId()));
-        }).toList();
-        return Result.ok(new LedgerView(groupViews, entryViews));
+        List<AiTraderReminder> all = reminders.list(t.getId(), t.getRoundNo());
+        return Result.ok(new RemindersView(
+                marketViews(all, AiTraderReminder.KIND_MARKET),
+                all.stream().filter(r -> AiTraderReminder.KIND_MISTAKE.equals(r.getKind()))
+                        .map(r -> new MistakeView(r.getId(), r.getTitle(), r.getText(), r.getLatestCase(), r.getStatus(),
+                                TraderReminders.spans(r), r.getUpdatedAt())).toList(),
+                marketViews(all, AiTraderReminder.KIND_UNTAKEN)));
     }
 
-    /** 包装 Boolean：缺字段是格式错误要拒 */
-    public record PinRequest(Boolean pinned) {
+    /** kind 是 MARKET（行情经验）或 UNTAKEN（没做的单子） */
+    private static List<ReminderView> marketViews(List<AiTraderReminder> all, String kind) {
+        return all.stream().filter(r -> kind.equals(r.getKind()))
+                .map(r -> new ReminderView(r.getId(), r.getRegime(), r.getText(), r.getUpdatedAt())).toList();
     }
 
-    public record RetireRequest(String reason) {
-    }
-
-    @PostMapping("/{id}/experience/{eid}/pin")
-    @Operation(summary = "钉住/取消钉住一条经验（钉住的不会被代码自动降级或退役，复盘也删不掉）")
-    public Result<Void> pinExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid,
-                                      @RequestBody PinRequest req) {
-        if (req.pinned() == null) {
-            return Result.fail(messages.get("trader.experience.pinnedRequired"));
-        }
-        return experienceOp(userId, id, t -> ledger.pin(t.getId(), eid, req.pinned()));
-    }
-
-    @PostMapping("/{id}/experience/{eid}/retire")
-    @Operation(summary = "主人退役一条经验（留在退役名单，不再注入；理由会给复盘看）；从大类里拿出来，大类空了就一起删掉（钉住的留着）")
-    public Result<Void> retireExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid,
-                                         @RequestBody RetireRequest req) {
-        if (req.reason() == null || req.reason().isBlank()) {
-            return Result.fail(messages.get("trader.experience.reasonRequired"));
-        }
-        return experienceOp(userId, id, t -> ledger.retireByOwner(t.getId(), eid, req.reason()));
-    }
-
-    @PostMapping("/{id}/experience/{eid}/revive")
-    @Operation(summary = "把退役的经验恢复为现役，回来是没归类的")
-    public Result<Void> reviveExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid) {
-        return experienceOp(userId, id, t -> ledger.revive(t.getId(), eid));
-    }
-
-    @DeleteMapping("/{id}/experience/{eid}")
-    @Operation(summary = "物理删除一条经验及其名下单子；它所在的大类空了就一起删掉（钉住的留着）")
-    public Result<Void> deleteExperience(@CurrentUserId long userId, @PathVariable long id, @PathVariable long eid) {
-        return experienceOp(userId, id, t -> ledger.delete(t.getId(), eid));
-    }
-
-    @PostMapping("/{id}/experience-group/{gid}/pin")
-    @Operation(summary = "钉住/取消钉住一个大类（钉住的不会被代码自动降级或退役，复盘也删不掉，下面的条目都走了也留着）")
-    public Result<Void> pinExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid,
-                                           @RequestBody PinRequest req) {
-        if (req.pinned() == null) {
-            return Result.fail(messages.get("trader.experience.pinnedRequired"));
-        }
-        return experienceOp(userId, id, t -> ledger.pinGroup(t.getId(), gid, req.pinned()));
-    }
-
-    @PostMapping("/{id}/experience-group/{gid}/retire")
-    @Operation(summary = "主人退役一个大类（下面的条目随它一起不再注入；理由会给复盘看）")
-    public Result<Void> retireExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid,
-                                              @RequestBody RetireRequest req) {
-        if (req.reason() == null || req.reason().isBlank()) {
-            return Result.fail(messages.get("trader.experience.reasonRequired"));
-        }
-        return experienceOp(userId, id, t -> ledger.retireGroupByOwner(t.getId(), gid, req.reason()));
-    }
-
-    @PostMapping("/{id}/experience-group/{gid}/revive")
-    @Operation(summary = "把退役的大类恢复为现役，下面随它退役的条目一起回来")
-    public Result<Void> reviveExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid) {
-        return experienceOp(userId, id, t -> ledger.reviveGroup(t.getId(), gid));
-    }
-
-    @DeleteMapping("/{id}/experience-group/{gid}")
-    @Operation(summary = "删除一个大类：只拆类，现役大类下面的条目退回没归类，退役大类下面的条目退役；条目和名下单子都不删")
-    public Result<Void> deleteExperienceGroup(@CurrentUserId long userId, @PathVariable long id, @PathVariable long gid) {
-        return experienceOp(userId, id, t -> ledger.deleteGroup(t.getId(), gid));
-    }
-
-    /** 主人改了账本就重渲染 memory，trader 下一轮读到的是改后的 */
-    private Result<Void> experienceOp(long userId, long traderId, Predicate<AiTrader> op) {
-        AiTrader t = traderService.owned(userId, traderId);
+    @DeleteMapping("/{id}/reminder/{rid}")
+    @Operation(summary = "主人删一条经验提醒（之后哪里都不再出现），删完重写公开页的全文")
+    public Result<Void> deleteReminder(@CurrentUserId long userId, @PathVariable long id, @PathVariable long rid) {
+        AiTrader t = traderService.owned(userId, id);
         if (t == null) {
             return Result.fail(messages.get("trader.notFound"));
         }
-        if (!op.test(t)) {
-            return Result.fail(messages.get("trader.experience.notFound"));
+        if (!reminders.delete(t.getId(), rid)) {
+            return Result.fail(messages.get("trader.reminder.notFound"));
         }
-        ledger.writeMemory(t, userLangResolver.of(userId));
+        reminders.writeMemory(t, userLangResolver.of(userId));
         return Result.ok(null);
     }
 
@@ -449,7 +343,7 @@ public class TraderController {
     // ========== 影子单（主人看） ==========
 
     @GetMapping("/{id}/shadows")
-    @Operation(summary = "我的 trader 本局的影子单（仅主人；新的在前。开着的能出结果就先按 5m K 线算掉：先到止损、先到目标，或记下满 24 小时按收盘价）")
+    @Operation(summary = "我的 trader 本局的影子单（仅主人；新的在前。还开着的先去 sim 同步一次，结果定了就抄回来）")
     public Result<List<AiTraderShadow>> shadows(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -458,13 +352,13 @@ public class TraderController {
         return Result.ok(shadowStore.list(t.getId(), t.getRoundNo()));
     }
 
-    // ========== 动作面板（留言 / 手动唤醒 / 点播复盘） ==========
+    // ========== 动作面板（留言 / 手动唤醒 / 立即整理记忆） ==========
     // 三个动作的执行入口只有这里。对话轨的工具只把表单推给用户看，模型碰不到执行那一步。
     // 一律 Result.ok(ActionResult)：业务结果（被拦下、无素材跳过）要显示在卡片里，
     // 走 Result.fail 会被前端当成接口报错弹 toast。
 
     @GetMapping("/{id}/action-panel")
-    @Operation(summary = "动作面板状态：上次/下次唤醒、留言剩余轮次、可否唤醒与复盘")
+    @Operation(summary = "动作面板状态：上次/下次唤醒、留言剩余轮次、可否唤醒与整理记忆")
     public Result<TraderActionService.ActionPanel> actionPanel(@CurrentUserId long userId, @PathVariable long id) {
         TraderActionService.ActionPanel panel = actionService.panel(userId, id);
         return panel == null ? Result.fail(messages.get("trader.notFound")) : Result.ok(panel);
@@ -490,16 +384,9 @@ public class TraderController {
     }
 
     @PostMapping("/{id}/review")
-    @Operation(summary = "点播复盘（异步跑；无新素材则跳过且不消耗模型调用）")
+    @Operation(summary = "立即整理记忆（异步跑；无新素材则跳过且不消耗模型调用）")
     public Result<TraderActionService.ActionResult> review(@CurrentUserId long userId, @PathVariable long id) {
         return Result.ok(actionService.review(userId, id));
-    }
-
-    @PostMapping("/{id}/debrief/{positionId}")
-    @Operation(summary = "立即复盘一笔已平仓的单子（异步跑；复盘成功过的、没绑计划的、忽略了的不做）")
-    public Result<TraderActionService.ActionResult> debrief(@CurrentUserId long userId, @PathVariable long id,
-                                                             @PathVariable long positionId) {
-        return Result.ok(actionService.debrief(userId, id, positionId));
     }
 
     /** rounds 空=1 轮（等同"念一次就清"）；越界由 service 钳到 1~24 */
@@ -522,8 +409,9 @@ public class TraderController {
     }
 
     /**
-     * 详情视图：公开视图 + 实时持仓/挂单 + 本局存活计划 + 经验账本。
-     * memory=账本渲染文本，trader 每次唤醒真正读到的东西；lastReviewAt 是最近一次复盘写 memory 的时刻（ms），没有=null。
+     * 详情视图：公开视图 + 实时持仓/挂单 + 本局存活计划 + 经验提醒全文。
+     * memory=经验提醒全文（不分行情全列，trader 每轮只看按它判断的行情挑过的那部分），没有=null；
+     * lastReviewAt 是本局最近一次整理记忆的时刻（ms），没有=null。
      * 公开口径与时间线一致：REVIEW 行本就带 memoryAfter 快照。
      * nextWakeAt=下次例行唤醒时刻，不在运行中为 null；watches=本局还在盯的条件（参数本就在时间线的 set_watch 动作里公开）。
      */
@@ -536,7 +424,7 @@ public class TraderController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "trader详情（当前持仓/挂单实时现查 + 各持仓的交易计划 + 经验账本）")
+    @Operation(summary = "trader详情（当前持仓/挂单实时现查 + 各持仓的交易计划 + 经验提醒全文）")
     public Result<TraderDetailView> detail(@PathVariable long id) {
         long viewer = viewerId();
         AiTrader t = traderService.byId(id);
@@ -557,12 +445,12 @@ public class TraderController {
         }
         Long nextWakeAt = AiTrader.STATUS_RUNNING.equals(t.getStatus()) ? scheduler.nextRoutineWakeAt(t) : null;
         return Result.ok(new TraderDetailView(publicView(t, viewer, modelName(t)), positions, pending,
-                plans, t.getMemory(), traderService.latestReviewTime(id),
+                plans, t.getMemory(), traderService.latestReviewTime(t),
                 nextWakeAt, watchStore.armed(id, t.getRoundNo())));
     }
 
     @GetMapping("/{id}/decisions")
-    @Operation(summary = "决策时间线（倒序分页，before传上一页最旧wakeTime；from/to 为 wakeTime 区间 [from,to)；wakeOnly=true 只要真醒来的那几种行，复盘和预案执行不要）")
+    @Operation(summary = "决策时间线（倒序分页，before传上一页最旧wakeTime；from/to 为 wakeTime 区间 [from,to)；wakeOnly=true 只要真醒来的那几种行，整理记忆和预案执行不要）")
     public Result<List<AiTraderDecision>> decisions(@PathVariable long id,
                                                     @RequestParam(defaultValue = "50") int limit,
                                                     @RequestParam(required = false) Long before,

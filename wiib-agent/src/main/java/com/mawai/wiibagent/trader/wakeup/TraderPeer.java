@@ -17,7 +17,7 @@ public interface TraderPeer {
     /** 旧实例收尾时接不住的事交还给新实例；fresh 是旧实例关口后才到点发的例行（不是没读到重发的） */
     void handBack(long traderId, Arrival arrival, boolean fresh);
 
-    /** 旧实例放手了这个 trader（唤醒那边，或者复盘位） */
+    /** 旧实例放手了这个 trader（唤醒那边，或者整理记忆位） */
     void released(long traderId, Held what);
 
     /** 放手的是哪一样 */

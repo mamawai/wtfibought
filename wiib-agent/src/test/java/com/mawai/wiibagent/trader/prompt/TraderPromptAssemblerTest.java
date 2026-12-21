@@ -6,13 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.learning.ExperienceLedger;
-import com.mawai.wiibagent.mapper.AiTraderExperienceGroupMapper;
-import com.mawai.wiibagent.mapper.AiTraderExperienceMapper;
-import com.mawai.wiibagent.mapper.AiTraderExperienceTradeMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.trader.trade.TraderPlanStore;
-import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -37,11 +31,7 @@ class TraderPromptAssemblerTest {
 
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final PromptCatalog prompts = new PromptCatalog();
-    /** 真账本只为认 memory 是不是渲染文本，mapper 和计划仓都是 mock */
-    private final TraderPromptAssembler assembler = new TraderPromptAssembler(traderMapper, prompts,
-            new ExperienceLedger(mock(AiTraderExperienceMapper.class), mock(AiTraderExperienceTradeMapper.class),
-                    mock(AiTraderExperienceGroupMapper.class), traderMapper, mock(TraderPlanStore.class),
-                    mock(TraderShadowStore.class), prompts));
+    private final TraderPromptAssembler assembler = new TraderPromptAssembler(traderMapper, prompts);
 
     private AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -208,7 +198,7 @@ class TraderPromptAssemblerTest {
 
     /**
      * 收尾格式是系统强制：自定义指令改不掉；骨架按真实币种生成，段头独占一行；
-     * 位置在自定义指令之后、输出语言之前。复盘素材/stale 剔段/观望门控全靠它切分币段。
+     * 位置在自定义指令之后、输出语言之前。整理记忆的素材/stale 剔段/观望门控全靠它切分币段。
      */
     @Test
     void 收尾格式系统强制且按币种生成骨架() {
@@ -255,7 +245,8 @@ class TraderPromptAssemblerTest {
         String prompt = assembler.assemble(trader(), AgentLang.ZH);
 
         assertThat(prompt)
-                .contains("虚拟资金")
+                .contains("操盘一个账户：真实行情，Binance 合约规则。这个账户的权益在竞技场公开排名。")
+                .doesNotContain("虚拟资金")
                 .contains("失效条件")
                 .contains("以文末「主人的交易指令」为准")
                 .doesNotContain("浮亏不是平仓理由")
@@ -268,19 +259,31 @@ class TraderPromptAssemblerTest {
                 .doesNotContain("2:1");
     }
 
-    /** 模板必须交代护栏会拒的动作：放宽止损、把止盈放到现价另一侧、给已有计划的仓再写计划、开仓没写行情判断 */
+    /**
+     * 模板必须交代护栏会拒的动作：把止损、止盈放到现价另一侧、给已有计划的仓再写计划、开仓没写行情判断；
+     * 按出处分成交易所规则、平台规则两组：同币一个杠杆在交易所那组，开仓必带止损在平台那组
+     */
     @Test
     void templateMentionsGuardRejections() {
         String prompt = assembler.assemble(trader(), AgentLang.ZH);
 
         assertThat(prompt)
                 .contains("write_plan")
-                .contains("放宽止损")
+                .contains("set_stop_loss 把止损放到现价另一侧")
                 .contains("set_take_profit 把任一档放到现价另一侧")
-                .contains("计划不可改写")
+                .contains("计划写下后不能改")
                 .contains("marketState 行情判断（TRENDING / RANGING / UNSURE 三选一）")
                 .contains("没写 targetBasis 目标依据");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("a marketState").contains("no targetBasis");
+        int exchange = prompt.indexOf("交易所规则（");
+        int platform = prompt.indexOf("平台规则（");
+        assertThat(exchange).isPositive().isLessThan(platform);
+        assertThat(prompt.indexOf("- 同一个币用不同的杠杆")).isBetween(exchange, platform);
+        assertThat(prompt.indexOf("- 开仓不带止损价")).isGreaterThan(platform);
+        String en = assembler.assemble(trader(), AgentLang.EN);
+        assertThat(en).contains("a marketState").contains("no targetBasis");
+        assertThat(en.indexOf("- Two different leverages on one symbol"))
+                .isBetween(en.indexOf("Exchange rules ("), en.indexOf("Platform rules ("));
+        assertThat(en.indexOf("- Opening without a stop-loss price")).isGreaterThan(en.indexOf("Platform rules ("));
     }
 
     /** 仓位规格随配置渲染：杠杆措辞是"区间里选"而非上限——模型选低了同样被拒；保证金只有上限 */
@@ -292,7 +295,7 @@ class TraderPromptAssemblerTest {
         custom.setMarginPctMax(new BigDecimal("10"));
 
         String p = assembler.assemble(custom, AgentLang.ZH);
-        assertThat(p).contains("50~100 倍").contains("不是上限").contains("最多占当前权益的 10%，没有下限");
+        assertThat(p).contains("50~100 倍").contains("不是上限：低于 50 倍同样被拒").contains("最多占当前权益的 10%，没有下限");
     }
 
     /** 单仓模式的措辞要把"挂单也占坑"讲明，否则模型会先挂单绕过 */
@@ -342,6 +345,8 @@ class TraderPromptAssemblerTest {
                 .doesNotContain("都分三段", "未挂 web_search 时保留原流程")
                 .contains("[本轮结论]")
                 .contains("指令没覆盖到的，你自己定")
+                .contains("开仓、加仓、反手只能在交易决策段做，在这之前会被拒；其余工具每一段都能用")
+                .doesNotContain("已有事实要求")
                 .doesNotContain("只需要回答一个问题")
                 .doesNotContain("检验旧论点")
                 .doesNotContain("先看大周期定方向");
@@ -352,47 +357,7 @@ class TraderPromptAssemblerTest {
     void feeNumbersRendered() {
         String p = assembler.assemble(trader(), AgentLang.ZH);
 
-        assertThat(p).contains("0.04%").contains("0.08%");
-    }
-
-    /** 经验账本（reviewer 渲染后写入 memory 列）非空即注入；为空不渲染该节 */
-    @Test
-    void memoryInjectedWhenPresent() {
-        AiTrader t = trader();
-        t.setMemory("【经验账本】\n#1 规律·执行型 ｜ 突破回踩不守住颈线就别追 ｜ 照做 6 笔，赚 4 亏 2，合计 +310.50 USDT");
-
-        // 认段头
-        assertThat(assembler.assemble(t, AgentLang.ZH))
-                .contains("————— 经验账本（").contains("别追");
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
-                .doesNotContain("————— 经验账本（");
-    }
-
-    /** 账本的用法说明夹在段头与账本正文之间，按主人的观望理由开关二选一 */
-    @Test
-    void ledgerUsageLineFollowsHoldSwitch() {
-        AiTrader t = trader();
-        t.setMemory("【经验账本】\n〔PULLBACK〕\n#1 规律·限制型 ｜ ADX<30 不做回踩 ｜ 违反 5 笔，赚 1 亏 4，合计 -420.00 USDT");
-
-        t.setLearnedRestrictionHold(false);
-        String denied = assembler.assemble(t, AgentLang.ZH);
-        assertThat(denied).contains("这一类不能单独当作不开仓的理由").doesNotContain("主人已允许");
-        assertThat(denied.indexOf("————— 经验账本（")).isLessThan(denied.indexOf("这一类不能单独当作不开仓的理由"));
-        assertThat(denied.indexOf("这一类不能单独当作不开仓的理由")).isLessThan(denied.indexOf("【经验账本】"));
-
-        t.setLearnedRestrictionHold(true);
-        assertThat(assembler.assemble(t, AgentLang.ZH))
-                .contains("主人已允许你拿这一类当不开仓的理由").doesNotContain("不能单独当作不开仓的理由");
-    }
-
-    /** 还没迁移的旧自由文本：只注入正文，不加用法说明 */
-    @Test
-    void legacyMemoryGetsNoLedgerUsageLine() {
-        AiTrader t = trader();
-        t.setMemory("教训：突破回踩不守住颈线就别追。");
-
-        assertThat(assembler.assemble(t, AgentLang.ZH))
-                .contains("别追").doesNotContain("这一类不能单独当作不开仓的理由");
+        assertThat(p).contains("0.05%").contains("0.10%");
     }
 
     /** 用户风格指令的优先级必须明示：风格冲突听主人的，仓位规格与硬性规则不可覆盖 */
@@ -403,11 +368,11 @@ class TraderPromptAssemblerTest {
         assertThat(p).contains("听主人的").contains("不在可覆盖范围").contains("只做突破，不抄底。");
     }
 
-    /** system 只放身份/规则/格式：账户 JSON、最近决策、战绩块都不在这里（它们走开场白的观察包） */
+    /** system 只放身份/规则/格式：账户 JSON、最近决策、战绩块、经验提醒（memory 列）都不在这里 */
     @Test
     void systemPromptCarriesNoAccountOrHistoryData() {
         AiTrader t = trader();
-        t.setMemory("反转单要等确认");
+        t.setMemory("【经验提醒】反转单要等确认");
 
         String prompt = assembler.assemble(t, AgentLang.ZH);
 
@@ -415,6 +380,7 @@ class TraderPromptAssemblerTest {
                 .doesNotContain("\"equity\"")
                 .doesNotContain("最近决策（最新在前")
                 .doesNotContain("本局论点战绩")
-                .contains("————— 经验账本（");
+                .doesNotContain("反转单要等确认")
+                .doesNotContain("账本");
     }
 }

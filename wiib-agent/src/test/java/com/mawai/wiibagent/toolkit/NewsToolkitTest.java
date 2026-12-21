@@ -121,20 +121,4 @@ class NewsToolkitTest {
         assertThat(titles).startsWith("{\"matched\":53,\"returned\":53,").doesNotContain("区块奖励将减半");
         verify(newsEventMapper, times(1)).count(isNull(), anyLong(), anyLong());
     }
-
-    /** 带起止时刻的存档视图：两头按新加坡时间读成毫秒传给查询，右端不含 */
-    @Test
-    void archiveViewSearchesBetweenTwoSGTs() {
-        NewsEventItem hit = new NewsEventItem();
-        hit.setId(9L);
-        hit.setTitle("ZEC 减半临近");
-        hit.setContent("区块奖励将减半");
-        hit.setUrl("https://z");
-        hit.setPublishedAt(1794283200000L);
-        when(newsEventMapper.search(null, 1794279600000L, 1794286800000L, 30)).thenReturn(List.of(hit));
-
-        String json = toolkit.archiveFor(AgentLang.ZH).newsArchive("2026-11-10 11:00", "2026-11-10 13:00", null);
-
-        assertThat(json).contains("ZEC 减半临近").contains("2026-11-10 12:00:00");
-    }
 }

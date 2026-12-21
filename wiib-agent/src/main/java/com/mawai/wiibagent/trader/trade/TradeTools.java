@@ -33,8 +33,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -95,14 +95,12 @@ public class TradeTools {
     private final MessageCatalog messages;
     /** 开仓那一套：护栏、逐档下单、立计划；普通开仓和反手的新仓共用 */
     private final PositionOpener opener;
-    /** 这个币现在能不能开仓、加仓、反手（整盘的联网轮到交易段才许） */
-    private final Predicate<String> openingAllowed;
+    /** 现在能不能开仓、加仓、反手（一轮写完看法、进了交易决策那一段才许） */
+    private final BooleanSupplier openingAllowed;
     /** 这个 trader 的账户闸：几轮同时在跑，写动作在这里排队 */
     private final AccountGate gate;
     /** 影子单：记、查、结算 */
     private final TraderShadowStore shadows;
-    /** 经验账本里它现在看得到的条目编号：影子单填的 ledgerRef 只认这些；用到才取 */
-    private final Supplier<Set<Long>> shownLedgerIds;
     /** 这一轮上次看到的账户，动手前拿现状和它比 */
     private final SeenAccount seen = new SeenAccount();
     /** 正在做的这个写动作动了哪几个币：过了动手前的检查才记上，做完按它刷新看到的账户、在闸里记一笔 */
@@ -114,11 +112,10 @@ public class TradeTools {
                       Function<String, BigDecimal> markPrice,
                       TraderPlanStore planStore, TraderWatchStore watchStore, WakeCtx ctx,
                       PromptCatalog prompts, MessageCatalog messages, EntryContext entryContext,
-                      Predicate<String> openingAllowed, AccountGate gate,
-                      TraderShadowStore shadows, Supplier<Set<Long>> shownLedgerIds) {
+                      BooleanSupplier openingAllowed, AccountGate gate,
+                      TraderShadowStore shadows) {
         this.gate = gate;
         this.shadows = shadows;
-        this.shownLedgerIds = shownLedgerIds;
         this.simTradeClient = simTradeClient;
         this.simUserId = simUserId;
         this.symbolWhitelist = symbolWhitelist;
@@ -349,10 +346,10 @@ public class TradeTools {
                                @ToolParam(description = "Take-profit rungs, optional: up to 3, each {price, percent}; they are recorded as the plan's targets", required = false) List<TargetRung> takeProfits,
                                @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                                @ToolParam(description = "One sentence citing concrete data behind this trade") String signalsUsed,
-                               @ToolParam(description = "Market condition that proves this thesis wrong") String invalidationCondition,
+                               @ToolParam(description = "The condition under which this thesis is wrong") String invalidationCondition,
                                @ToolParam(description = MARKET_STATE_DESC) String marketState,
                                @ToolParam(description = MARKET_VIEW_DESC) String marketView,
-                               @ToolParam(description = "Why the take-profit targets can be reached; required when takeProfits is set", required = false) String targetBasis) {
+                               @ToolParam(description = "What the take-profit targets are based on; required when takeProfits is set", required = false) String targetBasis) {
         TradeGuard.OpenReq req = new TradeGuard.OpenReq(symbol, side, entries, leverage,
                 stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
                 takeProfits == null ? List.of() : takeProfits,
@@ -372,7 +369,7 @@ public class TradeTools {
             if (other != null) {
                 return rejected("open_position", argSummary, other);
             }
-            if (!openingAllowed.test(symbol)) {
+            if (!openingAllowed.getAsBoolean()) {
                 return rejected("open_position", argSummary, prompts.get(ctx.lang(), "trader.reject.openingStage"));
             }
             try {
@@ -464,10 +461,10 @@ public class TradeTools {
             @ToolParam(description = "NEW position take-profit rungs, optional, up to 3 {price, percent}", required = false) List<TargetRung> takeProfits,
             @ToolParam(description = "NEW thesis: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
             @ToolParam(description = "Concrete market evidence for the new trade and why reverse now") String signalsUsed,
-            @ToolParam(description = "Market condition that would invalidate the NEW thesis") String invalidationCondition,
+            @ToolParam(description = "The condition under which the NEW thesis is wrong") String invalidationCondition,
             @ToolParam(description = MARKET_STATE_DESC) String marketState,
             @ToolParam(description = MARKET_VIEW_DESC) String marketView,
-            @ToolParam(description = "Why the NEW position's take-profit targets can be reached; required when takeProfits is set", required = false) String targetBasis) {
+            @ToolParam(description = "What the NEW position's take-profit targets are based on; required when takeProfits is set", required = false) String targetBasis) {
         ObjectNode args = MAPPER.createObjectNode().put("positionId", positionId)
                 .put("quantity", quantity).put("leverage", leverage).put("stopLossPrice", stopLossPrice)
                 .put("playType", playType).put("signalsUsed", signalsUsed)
@@ -498,7 +495,7 @@ public class TradeTools {
             if (other != null) {
                 return rejected("reverse_position", args, other);
             }
-            if (!openingAllowed.test(pos.getSymbol())) {
+            if (!openingAllowed.getAsBoolean()) {
                 return rejected("reverse_position", args, prompts.get(ctx.lang(), "trader.reject.openingStage"));
             }
             String changed = changedSince("reverse_position", pos.getSymbol(), true, before);
@@ -623,18 +620,13 @@ public class TradeTools {
             boolean isLong = "LONG".equals(pos.getSide());
             BigDecimal newStop = BigDecimal.valueOf(stopLossPrice);
             BigDecimal mark = markPrice.apply(pos.getSymbol());
-            switch (StopOrders.move(simTradeClient, simUserId, pos, newStop, mark, orderGroup(pos), this::simReason)) {
+            switch (StopOrders.move(simTradeClient, simUserId, pos, newStop, mark, orderGroup(pos), false, this::simReason)) {
                 // 止损挂到现价另一侧，下一 tick 就是市价平仓
                 case StopOrders.WrongSide _ -> {
                     return rejected("set_stop_loss", args, prompts.get(ctx.lang(), "trader.reject.stopWrongSide", Map.of(
                             "mark", mark.stripTrailingZeros().toPlainString(),
                             "rule", prompts.get(ctx.lang(), isLong ? "trader.reject.stopRuleLong" : "trader.reject.stopRuleShort"),
                             "given", newStop.stripTrailingZeros().toPlainString())));
-                }
-                // 止损只许收紧：放宽止损=放大风险；想给仓位更多空间说明论点已动摇，该查失效条件而不是松止损
-                case StopOrders.Looser l -> {
-                    return rejected("set_stop_loss", args, prompts.get(ctx.lang(), "trader.reject.stopOnlyTighter",
-                            Map.of("current", l.current().stripTrailingZeros().toPlainString())));
                 }
                 case StopOrders.Moved m -> {
                     revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.moveStop"),
@@ -802,10 +794,10 @@ public class TradeTools {
     public String writePlan(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                             @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                             @ToolParam(description = "One sentence citing concrete data behind holding this position") String signalsUsed,
-                            @ToolParam(description = "Market condition that proves this thesis wrong (NOT a PnL number)") String invalidationCondition,
+                            @ToolParam(description = "The condition under which this thesis is wrong") String invalidationCondition,
                             @ToolParam(description = MARKET_STATE_DESC) String marketState,
                             @ToolParam(description = MARKET_VIEW_DESC) String marketView,
-                            @ToolParam(description = "Why the position's current take-profit orders can be reached; required when it has any", required = false) String targetBasis) {
+                            @ToolParam(description = "What the position's current take-profit orders are based on; required when it has any", required = false) String targetBasis) {
         ObjectNode args = MAPPER.createObjectNode()
                 .put("positionId", positionId)
                 .put("playType", playType)
@@ -1175,10 +1167,10 @@ public class TradeTools {
                              @ToolParam(description = "Stop-loss price, REQUIRED") Double stopLossPrice,
                              @ToolParam(description = "Target price, REQUIRED") Double targetPrice,
                              @ToolParam(description = "One sentence: why you are not taking this trade for real") String whyNot,
-                             @ToolParam(description = "Number of the experience-ledger entry this is about, if any", required = false) Long ledgerRef) {
+                             @ToolParam(description = "Hours from recording until it expires (1-168, 24 when omitted)", required = false) Integer lifeHours) {
         ObjectNode args = MAPPER.createObjectNode().put("symbol", symbol).put("side", side).put("quantity", quantity)
                 .put("entryPrice", entryPrice).put("stopLossPrice", stopLossPrice).put("targetPrice", targetPrice)
-                .put("whyNot", whyNot).put("ledgerRef", ledgerRef);
+                .put("whyNot", whyNot).put("lifeHours", lifeHours);
         if (roundExpired()) {
             return expired(SHADOW_TOOL, args);
         }
@@ -1193,13 +1185,10 @@ public class TradeTools {
         try {
             BigDecimal mark = markPrice.apply(symbol);
             TraderShadowStore.Spec spec = new TraderShadowStore.Spec(symbol, side, decimal(quantity), decimal(entryPrice),
-                    decimal(stopLossPrice), decimal(targetPrice), whyNot, ledgerRef);
+                    decimal(stopLossPrice), decimal(targetPrice), whyNot, lifeHours);
             String reject = TraderShadowStore.validate(spec, mark, prompts, ctx.lang());
             if (reject != null) {
                 return rejected(SHADOW_TOOL, args, reject);
-            }
-            if (ledgerRef != null && !shownLedgerIds.get().contains(ledgerRef)) {
-                return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowLedgerRef", Map.of("ref", ledgerRef)));
             }
             // 影子单不碰账户，不进账户闸；同一个币同一个方向只留一张由库里的唯一索引兜着
             return placeShadow(spec, mark, args);
@@ -1210,7 +1199,7 @@ public class TradeTools {
 
     /**
      * 这个币这个方向没有没结束的影子单才记；有就拒，把那张说清楚。
-     * 记的结果：记下了回入场价（现价入场是实际成交价）和到期时刻；按实际成交价止损不够远的没记下，按成交价说拒因；
+     * 记的结果：记下了回入场价（当场成交的是实际成交价）和到期时刻；按实际成交价止损不够远的没记下，按成交价说拒因；
      * 模拟盘没回结果的说可能已记下、别重记
      */
     private String placeShadow(TraderShadowStore.Spec spec, BigDecimal mark, ObjectNode args) {
@@ -1235,9 +1224,9 @@ public class TradeTools {
                     .put("stopLossPrice", s.getStopPrice()).put("targetPrice", s.getTargetPrice())
                     .put("expiresAt", SGT.format(s.getExpiresAt())));
             case TraderShadowStore.Placed.Rejected(BigDecimal entry) -> {
-                // 按实际成交价把现价入场重查一遍，拒因说的就是那个价
+                // 当场成交的按实际成交价重查一遍，拒因说的就是那个价
                 TraderShadowStore.Spec atFill = new TraderShadowStore.Spec(spec.symbol(), spec.side(), spec.quantity(), null,
-                        spec.stopPrice(), spec.targetPrice(), spec.whyNot(), spec.ledgerRef());
+                        spec.stopPrice(), spec.targetPrice(), spec.whyNot(), spec.lifeHours());
                 String reason = TraderShadowStore.validate(atFill, entry, prompts, ctx.lang());
                 yield rejected(SHADOW_TOOL, args, reason != null ? reason
                         : prompts.get(ctx.lang(), "trader.guard.stopLossDirection", Map.of("rule", prompts.get(ctx.lang(),
