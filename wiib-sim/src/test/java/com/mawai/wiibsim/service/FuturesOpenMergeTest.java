@@ -126,14 +126,14 @@ class FuturesOpenMergeTest {
 
     @Test
     void 同向市价单并入_均价加权_订单记OPEN() {
-        // 现有 LONG 50x entry90 qty1；@110 再开1 → 新均价 (90+110)/2=100，加保证金 110/50=2.20，手续费 0.04
+        // 现有 LONG 50x entry90 qty1；@110 再开1 → 新均价 (90+110)/2=100，加保证金 110/50=2.20，手续费 110×0.05%=0.055 → 0.06
         FuturesPosition lp = pos(1L, "LONG", FuturesPosition.CROSS, 50, "90", "1", "1.80");
         when(positionMapper.selectList(any())).thenReturn(List.of(lp));
 
         service.doOpenPosition(UID, marketReq("LONG", "CROSS", 50, "1"));
 
-        verify(crossMarginService).assertCanAfford(eq(UID), argThat(c -> c.compareTo(new BigDecimal("2.24")) == 0));
-        verify(userMapper).atomicSettleBalance(eq(UID), argThat(c -> c.compareTo(new BigDecimal("-0.04")) == 0));
+        verify(crossMarginService).assertCanAfford(eq(UID), argThat(c -> c.compareTo(new BigDecimal("2.26")) == 0));
+        verify(userMapper).atomicSettleBalance(eq(UID), argThat(c -> c.compareTo(new BigDecimal("-0.06")) == 0));
         verify(positionMapper).atomicIncreasePosition(eq(1L),
                 argThat(p -> p.compareTo(new BigDecimal("100")) == 0),
                 argThat(q -> q.compareTo(BigDecimal.ONE) == 0),
@@ -181,8 +181,8 @@ class FuturesOpenMergeTest {
 
         service.doOpenPosition(UID, marketReq("LONG", "ISOLATED", 50, "1"));
 
-        // @110 开1个币 50x：保证金 110/50=2.20 + 手续费 0.04，手续费也占额度，别只报保证金
-        verify(crossMarginService).assertCanAfford(eq(UID), argThat(c -> c.compareTo(new BigDecimal("2.24")) == 0));
+        // @110 开1个币 50x：保证金 110/50=2.20 + 手续费 0.06，手续费也占额度，别只报保证金
+        verify(crossMarginService).assertCanAfford(eq(UID), argThat(c -> c.compareTo(new BigDecimal("2.26")) == 0));
     }
 
     @Test

@@ -78,7 +78,7 @@ public class TradeStreamConsumer implements Intake {
     private final TraderSymbolService traderSymbolService;
     /** 纸面单和真单同一个入口触发 */
     private final PaperOrderService paperOrderService;
-    /** 每个币处理到哪一刻了：纸面单满 24 小时先等它追上 */
+    /** 每个币处理到哪一刻了：纸面单到期先等它追上 */
     private final TradeWatermark watermark;
     /** 读线程和每一批的处理都交给它，关停时等它清零 */
     private final Executor executor;

@@ -32,7 +32,7 @@ import java.util.function.LongSupplier;
  * <li>建单：现价按这一刻的盘口吃；限价挂上就吃得到当场成交，吃不到挂着（{@link #create}）。</li>
  * <li>触发：和真单走同一个入口 {@link TradeStreamConsumer}，逐笔成交、补漏 K 线、30 秒巡检都覆盖（{@link #hits}）。
  * 限价严格穿过按挂单价成交（maker），止损止盈摸到就按那一刻盘口吃（taker）。</li>
- * <li>满 24 小时：闹钟准时处理，先等到期前的成交处理完，没成交的归档，拿着的按盘口市价平（{@link #expire}）。</li>
+ * <li>到期（建单时定的时长，默认 24 小时）：闹钟准时处理，先等到期前的成交处理完，没成交的归档，拿着的按盘口市价平（{@link #expire}）。</li>
  * <li>过点超过 1 分钟才处理（停机、卡住）：按单走 1m K 线补（{@link #walk}）。</li>
  * </ul>
  * 改状态一律带条件，同一时刻几条路径进来只有一条改得成；时刻都记触发它的那一格行情的时刻
@@ -42,7 +42,6 @@ import java.util.function.LongSupplier;
 @RequiredArgsConstructor
 public class PaperOrderService implements Alarms.Source {
 
-    static final long LIFE_MS = 24 * 3_600_000L;
     /** 到点晚了这么久以上（停机、卡住）就不等成交流了，按 1m K 线补 */
     static final long RECOVER_AFTER_MS = 60_000L;
     /** 平仓价取不到、补完落库被别的路径抢先改了，隔多久再来 */
@@ -51,6 +50,8 @@ public class PaperOrderService implements Alarms.Source {
     private static final long KLINE_RETRY_MS = 60_000L;
     private static final int KLINE_MAX_ATTEMPTS = 30;
     private static final long MINUTE_MS = 60_000L;
+    /** 补到期时一次向 Binance 要几根 1m K 线 */
+    private static final int BARS_PAGE = 1000;
     private static final int SCALE = 8;
 
     private final FuturesPaperOrderMapper mapper;
@@ -94,7 +95,7 @@ public class PaperOrderService implements Alarms.Source {
         o.setStopPrice(req.stopPrice());
         o.setTargetPrice(req.targetPrice());
         o.setCreatedAtMs(now);
-        o.setExpireAtMs(now + LIFE_MS);
+        o.setExpireAtMs(now + PaperOrderRequest.lifeMs(req.lifeHours()));
         o.setFundingTotal(BigDecimal.ZERO);
         o.setAttempts(0);
 
@@ -212,7 +213,7 @@ public class PaperOrderService implements Alarms.Source {
         alarms.cancel(alarmName(o.getId()));
     }
 
-    // ==================== 满 24 小时 ====================
+    // ==================== 到期 ====================
 
     /** 到期闹钟：过点不久就准时处理，晚太久（停机、卡住）就按 1m K 线补 */
     void expire(long id) {
@@ -366,7 +367,11 @@ public class PaperOrderService implements Alarms.Source {
         long first = fromMs / MINUTE_MS * MINUTE_MS;
         long last = (untilMs - 1) / MINUTE_MS * MINUTE_MS;
         if (last < first) return List.of();
-        List<KlineBar> got = restClient.futuresBars1m(symbol, first, untilMs);
+        // 一页一页拉：时长最长 7 天的单子要补一万多根，Binance 一次最多给 1500 根
+        List<KlineBar> got = new ArrayList<>();
+        for (long start = first; start <= last; start += BARS_PAGE * MINUTE_MS) {
+            got.addAll(restClient.futuresBars1m(symbol, start, Math.min(untilMs, start + BARS_PAGE * MINUTE_MS - 1)));
+        }
         List<KlineBar> out = new ArrayList<>();
         long expect = first;
         for (KlineBar bar : got) {

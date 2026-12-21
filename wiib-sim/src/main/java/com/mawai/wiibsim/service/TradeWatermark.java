@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 /**
- * 每个合约币的成交流处理到哪一刻了：纸面单满 24 小时、资金费到点快照，都要先等"那一刻之前发生的成交都处理完"再动手。
+ * 每个合约币的成交流处理到哪一刻了：纸面单到期、资金费到点快照，都要先等"那一刻之前发生的成交都处理完"再动手。
  * 只由读成交 Stream 的那条路更新（{@link TradeStreamConsumer}），补漏和巡检不动它；只增不减
  */
 @Slf4j

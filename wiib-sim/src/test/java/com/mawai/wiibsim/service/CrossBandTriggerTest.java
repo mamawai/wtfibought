@@ -295,10 +295,10 @@ class CrossBandTriggerTest {
         ArgumentCaptor<FuturesOrder> order = ArgumentCaptor.forClass(FuturesOrder.class);
         verify(orderMapper).insert(order.capture());
         assertThat(order.getValue().getQuantity()).isEqualByComparingTo("0.5");
-        // 清算费 1.25%×49650=620.63，但余额只剩 500−369.86=130.14，只收这么多
-        assertThat(order.getValue().getLiquidationFee()).isEqualByComparingTo("130.14");
+        // 清算费 1.25%×49650=620.63，但余额只剩 500−374.83=125.17，只收这么多
+        assertThat(order.getValue().getLiquidationFee()).isEqualByComparingTo("125.17");
 
-        // −350 − 手续费 49650×0.0004=19.86 − 清算费 130.14，余额正好扣到 0
+        // −350 − 手续费 49650×0.0005=24.83 − 清算费 125.17，余额正好扣到 0
         ArgumentCaptor<BigDecimal> settle = ArgumentCaptor.forClass(BigDecimal.class);
         verify(crossMargin).settle(eq(UID), settle.capture(), eq(LedgerBizType.CROSS_LIQUIDATION), isNull(), isNull());
         assertThat(settle.getValue()).isEqualByComparingTo("-500");

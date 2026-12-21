@@ -27,7 +27,7 @@ public class TradingConfig {
     /** 合约平仓手续费率（maker口径，默认0.02%） */
     private BigDecimal futuresCloseCommissionRate = FuturesFeeRates.MAKER;
 
-    /** 合约taker手续费率（默认0.04%，市价/止损止盈触发/强平成交） */
+    /** 合约taker手续费率（默认0.05%，市价/止损止盈触发/强平成交） */
     private BigDecimal futuresTakerCommissionRate = FuturesFeeRates.TAKER;
 
     /** 杠杆/融资配置 */

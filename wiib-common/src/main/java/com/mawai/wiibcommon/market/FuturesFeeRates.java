@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 public final class FuturesFeeRates {
 
     public static final BigDecimal MAKER = new BigDecimal("0.0002");
-    public static final BigDecimal TAKER = new BigDecimal("0.0004");
+    public static final BigDecimal TAKER = new BigDecimal("0.0005");
 
     private FuturesFeeRates() {
     }

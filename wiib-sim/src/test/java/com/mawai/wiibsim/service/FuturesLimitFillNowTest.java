@@ -119,7 +119,7 @@ class FuturesLimitFillNowTest {
         return captor.getValue();
     }
 
-    /** 挂 100.5 买 2：卖盘 100.0×1 + 100.5×1 吃满，按加权均价 100.25 成交，吃单费 200.50×0.04%=0.08 */
+    /** 挂 100.5 买 2：卖盘 100.0×1 + 100.5×1 吃满，按加权均价 100.25 成交，吃单费 200.50×0.05%=0.10 */
     @Test
     void 限价开多_盘口在挂单价以内够整笔_当场吃单成交() {
         when(positionMapper.selectList(any())).thenReturn(List.of());
@@ -131,7 +131,7 @@ class FuturesLimitFillNowTest {
         assertThat(order.getStatus()).isEqualTo("FILLED");
         assertThat(order.getLimitPrice()).isEqualByComparingTo("100.5");
         assertThat(order.getFilledPrice()).isEqualByComparingTo("100.25");
-        assertThat(order.getCommission()).isEqualByComparingTo("0.08");
+        assertThat(order.getCommission()).isEqualByComparingTo("0.10");
         verify(positionMapper).insert(argThat((FuturesPosition p) -> p.getEntryPrice().compareTo(new BigDecimal("100.25")) == 0));
         verify(cacheService, never()).zAdd(anyString(), anyString(), anyDouble());
     }
@@ -150,7 +150,7 @@ class FuturesLimitFillNowTest {
         verify(cacheService).zAdd(eq("futures:limit:open_long:" + SYMBOL), eq("100"), anyDouble());
     }
 
-    /** 逐仓多 1 @100、保证金 10，挂 99.5 卖出平仓：买一 99.5×1 够，当场成交，吃单费 99.50×0.04%=0.04 */
+    /** 逐仓多 1 @100、保证金 10，挂 99.5 卖出平仓：买一 99.5×1 够，当场成交，吃单费 99.50×0.05%=0.05 */
     @Test
     void 限价平多_盘口够_当场吃单平仓() {
         FuturesPosition pos = new FuturesPosition();
@@ -178,7 +178,7 @@ class FuturesLimitFillNowTest {
         FuturesOrder order = insertedOrder();
         assertThat(order.getOrderType()).isEqualTo("LIMIT");
         assertThat(order.getStatus()).isEqualTo("FILLED");
-        assertThat(order.getCommission()).isEqualByComparingTo("0.04");
+        assertThat(order.getCommission()).isEqualByComparingTo("0.05");
         verify(cacheService, never()).zAdd(anyString(), anyString(), anyDouble());
     }
 

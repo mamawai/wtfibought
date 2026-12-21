@@ -30,7 +30,7 @@ public class FuturesPaperOrder {
 
     public static final String OUTCOME_STOP = "STOP";
     public static final String OUTCOME_TARGET = "TARGET";
-    /** 满 24 小时按盘口市价平 */
+    /** 到期按盘口市价平 */
     public static final String OUTCOME_EXPIRED = "EXPIRED";
 
     @TableId(type = IdType.AUTO)
@@ -59,6 +59,7 @@ public class FuturesPaperOrder {
 
     private Long createdAtMs;
 
+    /** 到期时刻：建单时刻加建单时定的时长 */
     private Long expireAtMs;
 
     private BigDecimal entryPrice;

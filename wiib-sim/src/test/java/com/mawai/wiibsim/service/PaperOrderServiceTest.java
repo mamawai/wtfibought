@@ -38,7 +38,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 纸面单：现价按盘口成交、按实际成交价复核止损；限价严格穿过按挂单价成交；止损止盈摸到按盘口吃，同格止损在前；
- * 只认到期之前的行情；满 24 小时准时平或归档；晚太久按 1m K 线补；拿着那段的资金费都有定论才算结果定了
+ * 只认到期之前的行情；到期时刻按建单时定的时长（默认 24 小时），到点准时平或归档；晚太久按 1m K 线补；拿着那段的资金费都有定论才算结果定了
  */
 class PaperOrderServiceTest {
 
@@ -85,7 +85,7 @@ class PaperOrderServiceTest {
     }
 
     private static PaperOrderRequest request(String side, String limit, String stop, String target) {
-        return new PaperOrderRequest("shadow-1", SYMBOL, side, d("1"), limit == null ? null : d(limit), d(stop), d(target));
+        return new PaperOrderRequest("shadow-1", SYMBOL, side, d("1"), limit == null ? null : d(limit), d(stop), d(target), null);
     }
 
     private static FuturesPaperOrder order(String status, String side, String limit, String stop, String target) {
@@ -111,6 +111,15 @@ class PaperOrderServiceTest {
     }
 
     /** from 起每分钟一根，价格都是 flat，overrides 按第几根给最高价、最低价 */
+    /** 补到期是一页一页要的：像 Binance 那样，只回开盘时刻落在请求那一段里的 */
+    private void restGives(List<KlineBar> all) {
+        when(rest.futuresBars1m(eq(SYMBOL), anyLong(), anyLong())).thenAnswer(inv -> {
+            long from = inv.getArgument(1);
+            long to = inv.getArgument(2);
+            return all.stream().filter(b -> b.openTime() >= from && b.openTime() <= to).toList();
+        });
+    }
+
     private static List<KlineBar> bars(long from, int n, String flat, Map<Integer, String[]> overrides) {
         List<KlineBar> out = new ArrayList<>();
         for (int i = 0; i < n; i++) {
@@ -132,20 +141,20 @@ class PaperOrderServiceTest {
 
         assertThat(v.status()).isEqualTo(FuturesPaperOrder.OPEN);
         assertThat(v.entryPrice()).isEqualByComparingTo("100.05");
-        assertThat(v.entryFee()).isEqualByComparingTo("0.04002");
+        assertThat(v.entryFee()).isEqualByComparingTo("0.050025");
         assertThat(v.filledAtMs()).isEqualTo(NOW);
         assertThat(v.expireAtMs()).isEqualTo(NOW + DAY);
         verify(index).addStops(any());
         verify(alarms).set(eq("paper:7"), eq(NOW + DAY), any());
     }
 
-    /** 标记价 100 时止损 99.82 刚好够远，盘口吃到 99.90 后就不够了：不留单，回成交价 */
+    /** 标记价 100 时止损 99.80 刚好够远（来回吃单费 2 倍 0.1998），盘口吃到 99.90 后就不够了：不留单，回成交价 */
     @Test
     void 按实际成交价止损不够远_不留单() {
         when(prices.fresh(SYMBOL)).thenReturn(d("100"));
         when(fillPricer.futures(SYMBOL, true, d("1"), d("100"))).thenReturn(d("99.90"));
 
-        PaperOrderView v = service.create(request("LONG", null, "99.82", "104"));
+        PaperOrderView v = service.create(request("LONG", null, "99.80", "104"));
 
         assertThat(v.status()).isEqualTo(PaperOrderView.REJECTED);
         assertThat(v.entryPrice()).isEqualByComparingTo("99.90");
@@ -162,6 +171,16 @@ class PaperOrderServiceTest {
         assertThat(v.entryPrice()).isNull();
         verify(index).addLimit(any());
         verify(alarms).set(eq("paper:7"), eq(NOW + DAY), any());
+    }
+
+    @Test
+    void 建单时定了时长_按它到期() {
+        when(prices.fresh(SYMBOL)).thenReturn(d("100"));
+
+        PaperOrderView v = service.create(new PaperOrderRequest("shadow-1", SYMBOL, "LONG", d("1"), d("95"), d("93"), d("100"), 72));
+
+        assertThat(v.expireAtMs()).isEqualTo(NOW + 3 * DAY);
+        verify(alarms).set(eq("paper:7"), eq(NOW + 3 * DAY), any());
     }
 
     @Test
@@ -209,7 +228,7 @@ class PaperOrderServiceTest {
         assertThat(hits).singleElement().satisfies(h -> assertThat(h.stopLoss()).isTrue());
         hits.getFirst().run().run();
         verify(mapper).casClose(eq(7L), eq(FuturesPaperOrder.OUTCOME_STOP), argThat(p -> is(p, "97.9")),
-                argThat(f -> is(f, "0.03916")), eq(2_000L));
+                argThat(f -> is(f, "0.04895")), eq(2_000L));
         verify(alarms).cancel("paper:7");
     }
 
@@ -223,7 +242,7 @@ class PaperOrderServiceTest {
         assertThat(service.hits(SYMBOL, List.of(new PriceTick(d("105"), d("105"), d("105"), o.getExpireAtMs())))).isEmpty();
     }
 
-    // ==================== 满 24 小时 ====================
+    // ==================== 到期 ====================
 
     @Test
     void 准点到期_拿着的按盘口市价平_记到期时刻() {
@@ -282,10 +301,8 @@ class PaperOrderServiceTest {
         long t = o.getExpireAtMs();
         service.nowMs = () -> t + 5 * MIN;
         when(mapper.selectById(7L)).thenReturn(o);
-        long first = 0L;
         int n = (int) ((t - 1) / MIN + 1);
-        when(rest.futuresBars1m(eq(SYMBOL), anyLong(), anyLong()))
-                .thenReturn(bars(first, n, "96", Map.of(10, new String[]{"96", "94.5"}, 20, new String[]{"96", "92"})));
+        restGives(bars(0L, n, "96", Map.of(10, new String[]{"96", "94.5"}, 20, new String[]{"96", "92"})));
         when(mapper.casFill(anyLong(), any(), any(), anyBoolean(), anyLong())).thenReturn(1);
         when(mapper.casClose(anyLong(), anyString(), any(), any(), anyLong())).thenReturn(1);
 
@@ -319,8 +336,7 @@ class PaperOrderServiceTest {
         service.nowMs = () -> t + 5 * MIN;
         when(mapper.selectById(7L)).thenReturn(o);
         int n = (int) ((t - 1) / MIN + 1);
-        when(rest.futuresBars1m(eq(SYMBOL), anyLong(), anyLong()))
-                .thenReturn(bars(0L, n, "96", Map.of(10, new String[]{"96", "94.5"})));
+        restGives(bars(0L, n, "96", Map.of(10, new String[]{"96", "94.5"})));
 
         service.expire(7L);
 

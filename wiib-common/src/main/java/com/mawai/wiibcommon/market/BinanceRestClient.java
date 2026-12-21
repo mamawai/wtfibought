@@ -194,7 +194,7 @@ public class BinanceRestClient extends BaseRestClientConfig {
 
     /**
      * 按时间段拉 1m K 线。startTime 往下取整到整分（那一分钟整根算进来，宁多不漏）。
-     * 空窗由调用方限在 1h 内（MatchPriceConsumer），一页装得下。请求失败/空回包 → 空列表。
+     * 一次要的根数由调用方限在一页以内：撮合的空窗在 1h 内（MatchPriceConsumer），纸面单补到期自己分页（PaperOrderService）。请求失败/空回包 → 空列表。
      */
     private List<KlineBar> bars1m(String baseUrl, String path, String symbol, long fromMs, long toMs) {
         if (baseUrl == null || baseUrl.isBlank()) return List.of();

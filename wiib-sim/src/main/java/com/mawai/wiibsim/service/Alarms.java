@@ -17,7 +17,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 闹钟：到某个精确时刻做一件事。纸面单满 24 小时、资金费结算时刻都靠它。
+ * 闹钟：到某个精确时刻做一件事。纸面单到期、资金费结算时刻都靠它。
  * 和 {@code @Scheduled} 任务排在同一个按时刻排序的堆里（{@code scheduledTaskPool}），
  * 到点只把活交给后台执行器（一件活一个虚拟线程，交接时等它清零），调度线程上不跑活。
  * <p>
