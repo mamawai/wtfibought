@@ -547,6 +547,8 @@ html.pwa nav a {
     .btn.plain:hover{background:var(--ctl);color:var(--color-foreground)}
   }
   .btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+  /* 现在做不了、但点一下会说原因的 */
+  .btn[aria-disabled=true]{opacity:.4}
   .btn.sm{height:28px;padding:0 12px;border-radius:8px;font-size:12.5px}
   .btn.lg{height:44px;padding:0 20px;border-radius:13px;font-size:15px}
   .btn.wide{width:100%}

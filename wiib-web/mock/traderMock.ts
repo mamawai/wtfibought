@@ -267,26 +267,36 @@ const watches = () => {
   ];
 };
 
-/** 工作台那张卡上的经验提醒全文：和 reminders() 是同一批，过期的毛病不在里面 */
-const memory = () => {
-  const md = (n: number) => daysAgo(n).slice(5);
-  return `【经验提醒】只是参考。先看盘判断现在是什么行情，再看哪条用得上。
+/** 竞技场详情页带的那一份：在用的，过期的毛病不在里面 */
+const activeReminders = (): TraderReminders => {
+  const r = reminders();
+  return { ...r, mistakes: r.mistakes.filter(m => m.status === 'ACTIVE') };
+};
 
-**行情经验**
+/** 经验提醒全文，照后端 TraderReminders.renderAll 的写法：整理记忆那一行正文的后半就是它 */
+const memoryText = () => {
+  const r = activeReminders();
+  const names = { DOWN: '下跌行情', UP: '上涨行情', RANGE: '震荡行情' } as const;
+  const groups = (rows: TraderReminders['market']) => (['DOWN', 'UP', 'RANGE'] as const)
+    .filter(k => rows.some(x => x.regime === k))
+    .map(k => `${names[k]}：\n${rows.filter(x => x.regime === k).map(x => `- ${x.text}`).join('\n')}`)
+    .join('\n\n');
+  const span = (s: TraderReminders['mistakes'][number]['spans'][number]) =>
+    `${s.from === s.to ? s.from.slice(5) : `${s.from.slice(5)} 到 ${s.to.slice(5)}`} ${s.state === 'SEEN' ? '出现' : '正常'}`;
+  const mistakes = r.mistakes.map(m =>
+    `- ${m.title}：${m.text}\n  - ${m.spans.map(span).join('；')}。${m.latestCase ? `\n  - 最近一次：${m.latestCase}` : ''}`).join('\n');
+  return `【经验提醒】从真做过的单子里整理出来的记忆。trader 每轮先判断各币是什么行情，只看对应那种行情的行情经验；自己的毛病每轮都看。
 
-- 下跌行情里：反抽到前一段下跌的起点附近受阻、资金流也往外走时，顺势做空比较顺。不是下跌行情时，看到同样的形态不要空。
-- 下跌行情里：急跌之后先别追，等第一次反抽站不上去再进，止损放在反抽高点外面。
-- 震荡行情里：只在区间上下沿附近做，中间位置不开新仓。区间被放量突破之后就别再按震荡做。
+行情经验
 
-**自己的毛病**
+${groups(r.market)}
 
-- 止损放得太近，止损要放到结构位外面，别贴着入场价放：${md(18)} 到 ${md(9)} 出现；${md(8)} 到 ${md(1)} 正常。
-- 失效条件到了还多等一根，写下的失效条件一到，当根就平，不等下一根确认：${md(4)} 到 ${md(2)} 出现。最近一次：${md(2)} SOL 做多，4h 收盘跌破 205 之后又多拿了一根，203.1 被止损带走。
+自己的毛病
+${mistakes}
 
-【没做的单子】这些是你当时想做但没做的，结果是模拟盘算出来的，不是真成交，分量比上面真做过的经验低。同样先看盘判断行情。
+【没做的单子】从影子单整理的：没有真成交过，结果是模拟盘算的，分量比真做过的低；trader 同样只看对应行情的那部分。
 
-- 想做没做、后来到了目标：${md(1)} ZEC 做空。
-- 想做没做、后来打了止损：${md(3)} BTC 做空。`;
+${groups(r.untaken)}`;
 };
 
 // ==================== 净值曲线 ====================
@@ -392,17 +402,14 @@ const decisions = () => {
     {
       id: 8997, traderId: 1, roundNo: 3, wakeTime: t - 14 * HOUR, intervalCode: '4h',
       kind: 'REVIEW', status: 'OK', equity: null,
-      // 整理记忆：只维护经验提醒，没有简报，正文是这次怎么改的
-      reasoning: `【行情经验】
-- 新增，下跌行情里：急跌之后先别追，等第一次反抽站不上去再进，止损放在反抽高点外面。
+      // 整理记忆：正文照后端的写法，前半是本期改动，空一行，后半是整理完的全文
+      reasoning: `【本期改动】
+- #42 失效条件到了还多等一根：这一期还有
+- #41 止损放得太近：这一期没有
+- 新增行情经验（下跌行情）：下跌行情里：急跌之后先别追，等第一次反抽站不上去再进，止损放在反抽高点外面。
+- 新增没做的单子（震荡行情）：想做没做、后来打了止损：${daysAgo(3).slice(5)} BTC 做空。
 
-【自己的毛病】
-- 失效条件到了还多等一根：今天还有。SOL 做多，4h 收盘跌破 205 之后又多拿了一根才平。
-- 止损放得太近：今天没有。
-- 行情走完才进场：今天没碰到相关的单子。
-
-【没做的单子】
-- 新增，想做没做、后来打了止损：BTC 做空。`,
+${memoryText()}`,
       actionsJson: null,
       toolCalls: 0, modelCalls: 1, promptTokens: 22400, completionTokens: 2100, totalTokens: 24500, cachedTokens: 18900,
       latencyMs: 18900, error: null, createdAt: '2026-09-04 22:00:00', hasTrace: false,
@@ -1175,6 +1182,14 @@ async function playLive(res: ServerResponse, alive: () => boolean) {
 
 // ==================== 插件 ====================
 
+/** 动作面板三个动作做成时后端回的那句话 */
+const ACTION_DONE: Record<string, string> = {
+  'POST wake': '已触发一次唤醒，trader 正在后台做决策；结果稍后出现在竞技场的决策时间线上',
+  'POST review': '已开始整理记忆，几分钟后会在竞技场的决策时间线上出现一条「记忆」；失败也会留一条出错的记录，不会没有下文',
+  'POST note': '留言已记下，接下来 1 次唤醒都会带上',
+  'DELETE note': '留言已撤回，trader 不会再看到它',
+};
+
 const ok = (res: ServerResponse, data: unknown) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify({ code: 0, msg: 'ok', data }));
@@ -1250,7 +1265,9 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
           const tr = TRADERS.find(x => x.id === Number(panelMatch[1])) ?? TRADERS[0];
           return ok(res, {
             name: tr.name, status: tr.status, pausedReason: tr.pausedReason,
-            lastWakeAt: now() - 12 * MIN, nextWakeAt: nextWake(), wakeBlockedReason: null,
+            lastWakeAt: now() - 12 * MIN, nextWakeAt: nextWake(),
+            // 暂停的那只唤醒不了，原因照后端的原话
+            wakeBlockedReason: tr.status === 'PAUSED' ? 'trader 当前是暂停状态，手动唤醒不绕过暂停：请先去「我的 Trader」页启动它' : null,
             lastReviewAt: now() - 14 * HOUR, lastReviewStatus: 'OK',
             hasReviewMaterial: true, reviewBlockedReason: null,
             note: null, noteRounds: 1, noteMaxRounds: 24, noteMaxChars: 500,
@@ -1320,7 +1337,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
             positions: mine ? POSITIONS : [],
             pendingOrders: mine ? PENDING_ORDERS : [],
             plans: mine ? PLANS : [],
-            memory: mine ? memory() : null,
+            reminders: mine ? activeReminders() : { market: [], mistakes: [], untaken: [] },
             lastReviewAt: mine ? now() - 14 * HOUR : null,
             nextWakeAt: tr.status === 'RUNNING' ? nextWake() : null,
             watches: mine ? watches() : [],
@@ -1455,6 +1472,9 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         if (req.method !== 'GET') {
           // 新建回新 trader 的 id；不存状态，回 1 号让页面落到一个有数据的 trader 上
           if (path === '/api/ai/trader') return ok(res, 1);
+          // 动作面板的三个动作：页面把回来的那句话原样显示
+          const actionMatch = path.match(/^\/api\/ai\/trader\/\d+\/(wake|review|note)$/);
+          if (actionMatch) return ok(res, { ok: true, message: ACTION_DONE[`${req.method} ${actionMatch[1]}`] });
           if (path === '/api/futures/close-all') return ok(res, { closedCount: POSITIONS.length, failures: [] });
           const reverseMatch = path.match(/^\/api\/futures\/reverse\/(\d+)$/);
           if (reverseMatch) {

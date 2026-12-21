@@ -1180,9 +1180,9 @@ export interface TraderDetailView {
   positions: FuturesPosition[];
   pendingOrders: FuturesOrder[];
   plans: AiTraderPlanView[];
-  /** 经验提醒全文（行情经验、自己的毛病、没做的单子），整理记忆之后由代码写出；公开，谁都看得到；还没有为 null */
-  memory: string | null;
-  /** 最近一次整理记忆写 memory 的 wakeTime(ms)，没有=null */
+  /** 本局在用的经验提醒（行情经验、自己的毛病、没做的单子）；公开，谁都看得到；过期的毛病不在里面 */
+  reminders: TraderReminders;
+  /** 最近一次整理记忆的 wakeTime(ms)，没有=null */
   lastReviewAt: number | null;
   /** 下次例行唤醒时刻(ms)；不在运行中为 null */
   nextWakeAt: number | null;

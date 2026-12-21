@@ -5,7 +5,9 @@ import { traderApi } from '../../api';
 import { useToast } from '../ui/use-toast';
 import { SureButton } from '../SureButton';
 import { cn } from '../../lib/utils';
+import { noReminders } from './traderTools';
 import type { TraderMistakeReminder, TraderRegime, TraderRegimeReminder, TraderReminders } from '../../types';
+import './ReminderPanel.css';
 
 /** 按行情分组的顺序和图标 */
 const REGIMES: { key: TraderRegime; icon: typeof TrendingDown }[] = [
@@ -18,9 +20,7 @@ const REGIMES: { key: TraderRegime; icon: typeof TrendingDown }[] = [
 const md = (d: string) => d.slice(5, 10);
 
 /**
- * 账本页的「经验提醒」页签（样式见 TraderBook.css .rm）：整理记忆时维护的三类，只给主人看，每条都能删。
- * 行情经验 → 自己的毛病（过期的收在后面，点开才看）→ 没做的单子（影子单来的，分量低，上面一句话写明）。
- * 行情经验和没做的单子都按行情分组列
+ * 账本页的「经验提醒」页签：主人看自己 trader 的三类经验提醒（含过期的毛病），每条都能删。
  *
  * @param traderId 看的是哪个 trader 的
  */
@@ -31,7 +31,6 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
   const [failed, setFailed] = useState(false);
   // 正在删的那一条
   const [busy, setBusy] = useState<number | null>(null);
-  const [expiredOpen, setExpiredOpen] = useState(false);
 
   const load = useCallback(() => traderApi.reminders(traderId)
     .then(v => { setData(v); setFailed(false); })
@@ -56,23 +55,38 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
     );
   }
   if (data == null) return <div className="empty"><Loader2 className="ic animate-spin" /></div>;
-  if (data.market.length + data.mistakes.length + data.untaken.length === 0) {
+  if (noReminders(data)) {
     return <div className="empty"><b>{t('reminders.empty')}</b><span>{t('reminders.emptySub')}</span></div>;
   }
+  return <ReminderList data={data} busy={busy} onDelete={remove} />;
+}
 
+/**
+ * 经验提醒的三类列出来（样式见 ReminderPanel.css）：行情经验 → 自己的毛病（过期的收在后面，点开才看）→
+ * 没做的单子（影子单来的，分量低，上面一句话写明）。行情经验和没做的单子都按行情分组列。
+ * 账本页给主人看、能删；竞技场详情页谁都能看、只看不删
+ *
+ * @param busy     正在删的那一条
+ * @param onDelete 给了每条才有删除
+ */
+export function ReminderList({ data, busy = null, onDelete }: {
+  data: TraderReminders; busy?: number | null; onDelete?: (id: number) => void;
+}) {
+  const { t } = useTranslation('ai');
+  const [expiredOpen, setExpiredOpen] = useState(false);
   const active = data.mistakes.filter(m => m.status === 'ACTIVE');
   const expired = data.mistakes.filter(m => m.status === 'EXPIRED');
   const mistake = (m: TraderMistakeReminder) => (
-    <MistakeRow key={m.id} m={m} busy={busy === m.id} onDelete={() => remove(m.id)} />
+    <MistakeRow key={m.id} m={m} busy={busy === m.id} onDelete={onDelete && (() => onDelete(m.id))} />
   );
 
   return (
-    <div>
+    <div className="rml">
       {data.market.length > 0 && (
         <section className="rm-s">
           <h3 className="sh3">{t('reminders.market.title')}</h3>
           <p className="hint">{t('reminders.market.hint')}</p>
-          <ByRegime rows={data.market} busy={busy} onDelete={remove} />
+          <ByRegime rows={data.market} busy={busy} onDelete={onDelete} />
         </section>
       )}
       {data.mistakes.length > 0 && (
@@ -96,7 +110,7 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
         <section className="rm-s">
           <h3 className="sh3">{t('reminders.untaken.title')}</h3>
           <div className="note rm-n"><Info className="ic" /><div>{t('reminders.untaken.note')}</div></div>
-          <ByRegime rows={data.untaken} busy={busy} onDelete={remove} />
+          <ByRegime rows={data.untaken} busy={busy} onDelete={onDelete} />
         </section>
       )}
     </div>
@@ -104,7 +118,7 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
 }
 
 /** 按行情分组列：下跌、上涨、震荡，哪一种没有就不出那一组 */
-function ByRegime({ rows, busy, onDelete }: { rows: TraderRegimeReminder[]; busy: number | null; onDelete: (id: number) => void }) {
+function ByRegime({ rows, busy, onDelete }: { rows: TraderRegimeReminder[]; busy: number | null; onDelete?: (id: number) => void }) {
   const { t } = useTranslation('ai');
   return (
     <>
@@ -114,7 +128,7 @@ function ByRegime({ rows, busy, onDelete }: { rows: TraderRegimeReminder[]; busy
           <div key={key} className="rm-g">
             <span className="tag"><Icon className="ic" />{t(`reminders.regime.${key}`)}</span>
             {of.map(r => (
-              <Row key={r.id} updatedAt={r.updatedAt} busy={busy === r.id} onDelete={() => onDelete(r.id)}>
+              <Row key={r.id} updatedAt={r.updatedAt} busy={busy === r.id} onDelete={onDelete && (() => onDelete(r.id))}>
                 <p className="tx">{r.text}</p>
               </Row>
             ))}
@@ -126,7 +140,7 @@ function ByRegime({ rows, busy, onDelete }: { rows: TraderRegimeReminder[]; busy
 }
 
 /** 一条毛病：名字（过期的带个标）→ 提醒 → 哪几天出现、哪几天正常 → 最近一次 */
-function MistakeRow({ m, busy, onDelete }: { m: TraderMistakeReminder; busy: boolean; onDelete: () => void }) {
+function MistakeRow({ m, busy, onDelete }: { m: TraderMistakeReminder; busy: boolean; onDelete?: () => void }) {
   const { t } = useTranslation('ai');
   const expired = m.status === 'EXPIRED';
   // 一段只有一天就只写那一天
@@ -142,9 +156,9 @@ function MistakeRow({ m, busy, onDelete }: { m: TraderMistakeReminder; busy: boo
   );
 }
 
-/** 一行：左边内容和「几号更新」，右边删除（点两下才删） */
+/** 一行：左边内容和「几号更新」；能删的右边有删除（点两下才删） */
 function Row({ updatedAt, busy, onDelete, off, children }: {
-  updatedAt: string; busy: boolean; onDelete: () => void; off?: boolean; children: ReactNode;
+  updatedAt: string; busy: boolean; onDelete?: () => void; off?: boolean; children: ReactNode;
 }) {
   const { t } = useTranslation('ai');
   return (
@@ -153,12 +167,12 @@ function Row({ updatedAt, busy, onDelete, off, children }: {
         {children}
         <p className="ft">{t('reminders.updated', { d: md(updatedAt) })}</p>
       </div>
-      {busy ? <Loader2 className="ic animate-spin mute" /> : (
+      {onDelete && (busy ? <Loader2 className="ic animate-spin mute" /> : (
         <SureButton className="btn sm" idleClassName="plain" sureLabel={t('reminders.deleteSure')} title={t('reminders.deleteTip')}
                     onConfirm={onDelete}>
           {t('reminders.delete')}
         </SureButton>
-      )}
+      ))}
     </div>
   );
 }

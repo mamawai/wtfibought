@@ -7,7 +7,6 @@ import { useToast } from '../components/ui/use-toast';
 import { DatePicker } from '../components/ui/date-picker';
 import { Seg } from '../components/ui/seg';
 import { Tabs } from '../components/ui/tabs';
-import { Markdown } from '../components/Markdown';
 import { AgyTag } from '../components/arena/AgyTag';
 import { DecisionCard } from '../components/arena/DecisionCard';
 import { EquityCurve, type CurveEvent } from '../components/arena/EquityCurve';
@@ -15,15 +14,16 @@ import { HeartbeatStrip } from '../components/arena/HeartbeatStrip';
 import { Holdings, WatchList } from '../components/arena/HoldingsPanel';
 import { LiveRunCard } from '../components/arena/LiveRunCard';
 import { PnlPct } from '../components/arena/PnlPct';
+import { ReminderList } from '../components/arena/ReminderPanel';
 import { ScoreStrip } from '../components/arena/ScoreStrip';
 import { STATUS_META } from '../components/arena/traderStatus';
 import { TradeCard } from '../components/arena/TradeCard';
 import { TraderLedger } from '../components/arena/TraderLedger';
 import { TraderPositionHistory } from '../components/arena/TraderPositionHistory';
-import { doneTrades } from '../components/arena/traderTools';
+import { doneTrades, noReminders } from '../components/arena/traderTools';
 import { COIN_MAP, getCoin } from '../lib/coinConfig';
 import { cn, dayBounds, fmtDate, fmtDateTime, fmtNum, fmtTokens, parseServerTime, spinIcon, DAY_MS } from '../lib/utils';
-import type { AiTraderDecisionView, TradeDecisionRef, TradeRecordView, TraderDetailView, TraderEquityPoint } from '../types';
+import type { AiTraderDecisionView, TradeDecisionRef, TradeRecordView, TraderDetailView, TraderEquityPoint, TraderReminders } from '../types';
 import '../components/arena/traderHead.css';
 import './ArenaDetail.css';
 
@@ -63,14 +63,13 @@ function mergeNewer(prev: AiTraderDecisionView[], page: AiTraderDecisionView[]):
   return fresh.length ? [...fresh, ...prev].sort((a, b) => b.wakeTime - a.wakeTime) : prev;
 }
 
-/** 经验提醒全文（谁都看得到）：一块浅灰，正文先露一截；比露出来的长才底下渐隐、出「展开全文」，点了铺开 */
-function NotesCard({ time, content }: { time: number | null | undefined; content: string | null | undefined }) {
+/** 经验提醒（谁都看得到，只看不删）：一块浅灰，先露一截；比露出来的长才底下渐隐、出「展开全文」，点了铺开 */
+function NotesCard({ reminders }: { reminders: TraderReminders | undefined }) {
   const { t } = useTranslation(['ai', 'common']);
   const [open, setOpen] = useState(false);
-  // 收着时正文有没有被截掉；栏宽变了会重新折行，跟着再量
+  // 收着时有没有被截掉；栏宽变了会重新折行，跟着再量
   const [long, setLong] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const text = content?.trim() || '';
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el || open) return;
@@ -79,16 +78,12 @@ function NotesCard({ time, content }: { time: number | null | undefined; content
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, open]);
+  }, [reminders, open]);
   return (
     <div className="blk">
-      <div className="nt-h">
-        <b>{t('detail.memoryShort')}</b>
-        {time != null && text && <span>{t('detail.lastAt', { time: fmtDateTime(time) })}</span>}
-      </div>
-      {text ? (
+      {reminders && !noReminders(reminders) ? (
         <>
-          <div ref={bodyRef} className={cn('nt-b', open && 'open', long && 'long')}><Markdown content={text} /></div>
+          <div ref={bodyRef} className={cn('nt-b', open && 'open', long && 'long')}><ReminderList data={reminders} /></div>
           {long && (
             <button type="button" className="linkb nt-more" onClick={() => setOpen(o => !o)}>
               {open ? t('common:collapse') : t('detail.expandFull')}
@@ -576,8 +571,11 @@ export function ArenaDetail() {
           )}
           {/* 经验提醒只有当前这一份，不随局次切换 */}
           <section className="w-notes">
-            <div className="sec-h"><h2>{t('detail.notesTitle')}</h2></div>
-            <NotesCard time={detail?.lastReviewAt} content={detail?.memory} />
+            <div className="sec-h">
+              <h2>{t('detail.notesTitle')}</h2>
+              {detail?.lastReviewAt != null && <span className="r">{t('detail.lastAt', { time: fmtDateTime(detail.lastReviewAt) })}</span>}
+            </div>
+            <NotesCard reminders={detail?.reminders} />
           </section>
         </aside>
       </div>

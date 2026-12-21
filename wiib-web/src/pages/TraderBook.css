@@ -15,28 +15,9 @@
   .p-tb .how[open] summary{color:var(--color-foreground)}
   .p-tb .how > div{max-width:86ch;margin-top:10px;color:var(--color-muted-foreground)}
   .p-tb .how > div p + p{margin-top:6px}
-  /* 小节标题：影子单的「每一张」、经验提醒的三类 */
+  /* 小节标题：影子单的「每一张」（经验提醒那三节的在 ReminderPanel.css） */
   .p-tb .sh3{margin:34px 0 0;font-size:16px;font-weight:600;letter-spacing:-.01em}
   .p-tb .sh3 + .hint{margin:4px 0 12px}
-
-  /* ---- 经验提醒 ---- */
-  .p-tb .rm-s:first-child > .sh3{margin-top:0}
-  /* 没做的单子上面那句：分量低、不是真成交 */
-  .p-tb .rm-n{max-width:86ch;margin:10px 0 12px}
-  /* 按行情分的一组：一个小标签，下面是这一组的几条 */
-  .p-tb .rm-g{margin-top:16px}
-  .p-tb .rm-g + .rm-g{margin-top:26px}
-  .p-tb .rm-g > .tag{margin-bottom:2px}
-  /* 一条：左边内容，右边删除 */
-  .p-tb .rm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;padding:14px 0;border-bottom:1px solid var(--color-border)}
-  .p-tb .rm:last-child{border-bottom:0}
-  .p-tb .rm .ti{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px;font-size:15px;font-weight:600}
-  .p-tb .rm .tx{max-width:72ch;font-size:15px;line-height:1.65}
-  .p-tb .rm .sub{max-width:72ch;margin-top:6px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground)}
-  .p-tb .rm .ft{margin-top:6px;font-size:12px;color:var(--color-muted-foreground)}
-  /* 过期的毛病：字淡下去 */
-  .p-tb .rm.off .ti,.p-tb .rm.off .tx{color:var(--color-muted-foreground)}
-  .p-tb .rm-x{margin-top:12px;font-size:13px}
 
   /* ---- 影子单 ---- */
   /* 几格合计：小灰字的名字、一个大数、底下一行小字 */

@@ -267,10 +267,7 @@
   .p-tw .wa .rr span{display:block;margin-top:3px;font-size:12px;color:var(--color-muted-foreground);white-space:nowrap}
 
   /* ---- 右栏：经验提醒，先露一截，被截掉了（.long）底下渐隐 ---- */
-  .p-tw .nt-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
-  .p-tw .nt-h b{font-size:15px;font-weight:600}
-  .p-tw .nt-h span{font-size:12px;color:var(--color-muted-foreground)}
-  .p-tw .nt-b{position:relative;max-height:232px;overflow:hidden;font-size:14px;line-height:1.7}
+  .p-tw .nt-b{position:relative;max-height:320px;overflow:hidden}
   .p-tw .nt-b.long:not(.open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(transparent,var(--color-fill));pointer-events:none}
   .p-tw .nt-b.open{max-height:none}
   .p-tw .nt-more{margin-top:10px;font-size:13px}

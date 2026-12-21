@@ -326,6 +326,8 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
     const r = await action();
     toast(r.message, r.ok ? 'success' : 'error');
   }, null, refreshOwner);
+  /** 现在做不了的动作：按钮是暗的，点一下把原因说出来（手机上没有悬停，看不到 title） */
+  const orWhyNot = (why: string | null | undefined, go: () => void) => () => { if (why) toast(why, 'error'); else go(); };
 
   const set = (patch: Partial<TraderUpsertRequest>) => setForm(f => ({ ...f, ...patch }));
   const setSpec = (patch: Partial<TraderSpec>) => setForm(f => {
@@ -503,16 +505,18 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
                    { value: 'RUN', label: <><i className={cn(running && 'on')} />{t('my.act.run')}</> },
                    { value: 'PAUSE', label: t('my.act.pause') },
                  ]} />
-            <button type="button" className={cn('btn', busy === 'wake' && 'busy')} disabled={busy != null || !!panel?.wakeBlockedReason}
-                    title={panel?.wakeBlockedReason ?? undefined} onClick={() => runAction('wake', () => traderApi.wake(mine.pub.id))}>
+            <button type="button" className={cn('btn', busy === 'wake' && 'busy')} disabled={busy != null} aria-disabled={!!panel?.wakeBlockedReason}
+                    title={panel?.wakeBlockedReason ?? undefined}
+                    onClick={orWhyNot(panel?.wakeBlockedReason, () => runAction('wake', () => traderApi.wake(mine.pub.id)))}>
               <Zap className="ic" /><span>{t('term.manualWake')}</span>
             </button>
             {/* 有一条留言还没念完时按钮是墨色的 */}
             <button type="button" className={cn('btn', panel?.note && 'on')} aria-expanded={noteOpen} onClick={toggleNote}>
               <MessageCircle className="ic" />{t('my.act.note')}
             </button>
-            <button type="button" className={cn('btn', busy === 'review' && 'busy')} disabled={busy != null || !!panel?.reviewBlockedReason}
-                    title={panel?.reviewBlockedReason ?? undefined} onClick={() => runAction('review', () => traderApi.review(mine.pub.id))}>
+            <button type="button" className={cn('btn', busy === 'review' && 'busy')} disabled={busy != null} aria-disabled={!!panel?.reviewBlockedReason}
+                    title={panel?.reviewBlockedReason ?? undefined}
+                    onClick={orWhyNot(panel?.reviewBlockedReason, () => runAction('review', () => traderApi.review(mine.pub.id)))}>
               <NotebookPen className="ic" /><span>{t('term.reviewNow')}</span>
             </button>
             <span className="sp" />

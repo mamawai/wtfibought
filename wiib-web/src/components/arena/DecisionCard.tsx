@@ -38,10 +38,14 @@ export function DecisionCard({ d, mine, highlight }: {
     void traderApi.decisionTrace(d.traderId, d.id).then(setTrace, () => { traceRequested.current = false; });
   };
   const kindLabel = useKindLabel();
-  // 整理记忆：空心圆点，正文直接铺开
+  // 整理记忆：空心圆点
   const isReview = d.kind === 'REVIEW';
-  // 带简报的老 REVIEW 行：默认只铺简报，全文点开看；没有简报的直接铺全文
-  const brief = isReview ? d.brief : null;
+  // 整理记忆的正文前半是本期改动，空一行之后是整理完的全文：默认只铺改动，全文点开看。
+  // 带简报的老 REVIEW 行同样先铺简报；出错的行是模型的原文，直接铺开
+  const text = d.reasoning ?? '';
+  const cut = isReview && !d.brief && d.status === 'OK' ? text.indexOf('\n\n') : -1;
+  const brief = !isReview ? null : cut > 0 ? text.slice(0, cut) : d.brief;
+  const full = cut > 0 ? text.slice(cut + 2) : d.reasoning;
   const [fullOpen, setFullOpen] = useState(false);
   const actions = useMemo(() => parseActions(d.actionsJson), [d.actionsJson]);
   const dataCalls = actions.filter(a => !TRADE_TOOL_SET.has(a.tool));
@@ -139,7 +143,7 @@ export function DecisionCard({ d, mine, highlight }: {
         ? (
           <>
             {brief && <div className="rvb"><Markdown content={brief} /></div>}
-            {d.reasoning && (!brief || fullOpen) && <div className="rvb"><Markdown content={d.reasoning} /></div>}
+            {full && (!brief || fullOpen) && <div className="rvb"><Markdown content={full} /></div>}
             {(brief || (mine && d.hasTrace)) && (
               <div className="lk">
                 {brief && (

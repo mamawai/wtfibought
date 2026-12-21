@@ -1,0 +1,22 @@
+/* 经验提醒的列表：三类各一节，节标题下面一句说明，再是一条一条。账本页和竞技场详情页都用 */
+@layer components {
+  .rml .sh3{margin:34px 0 0;font-size:16px;font-weight:600;letter-spacing:-.01em}
+  .rml .rm-s:first-child > .sh3{margin-top:0}
+  .rml .hint{max-width:86ch;margin:4px 0 12px;font-size:12.5px;line-height:1.65;color:var(--color-muted-foreground)}
+  /* 没做的单子上面那句：分量低、不是真成交 */
+  .rml .rm-n{max-width:86ch;margin:10px 0 12px}
+  /* 按行情分的一组：一个小标签，下面是这一组的几条 */
+  .rml .rm-g{margin-top:16px}
+  .rml .rm-g + .rm-g{margin-top:26px}
+  .rml .rm-g > .tag{margin-bottom:2px}
+  /* 一条：左边内容，能删的右边有删除 */
+  .rml .rm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;padding:14px 0;border-bottom:1px solid var(--color-border)}
+  .rml .rm:last-child{border-bottom:0}
+  .rml .rm .ti{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px;font-size:15px;font-weight:600}
+  .rml .rm .tx{max-width:72ch;font-size:15px;line-height:1.65}
+  .rml .rm .sub{max-width:72ch;margin-top:6px;font-size:13px;line-height:1.6;color:var(--color-muted-foreground)}
+  .rml .rm .ft{margin-top:6px;font-size:12px;color:var(--color-muted-foreground)}
+  /* 过期的毛病：字淡下去 */
+  .rml .rm.off .ti,.rml .rm.off .tx{color:var(--color-muted-foreground)}
+  .rml .rm-x{margin-top:12px;font-size:13px}
+}
