@@ -1,10 +1,9 @@
 package com.mawai.wiibagent.news;
 
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.runtime.AiAgentRuntimeManager.NamedModel;
 import com.mawai.wiibquant.mapper.NewsEventMapper.Untranslated;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.stereotype.Component;
@@ -17,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.mawai.wiibagent.news.NewsWords.NEWS;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -31,11 +31,10 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class NewsTranslator {
 
     /**
-     * 提示词用哪门语言：与"译成什么语言"是两件事。译文目标固定英文（两份 news.yml 里都写死），
+     * 提示词用哪门语言：与"译成什么语言"是两件事。译文目标固定英文（{@link NewsWords} 两门语言的写法里都写死），
      * 这里选的只是指令本身的写法——整篇英文是"译文写英文"最稳的信号，喂进去的素材是中文不受影响。
      */
     private static final AgentLang PROMPT_LANG = AgentLang.EN;
@@ -51,8 +50,6 @@ public class NewsTranslator {
      * 默认出参上限就是整串 JSON 被截断、整轮全废。5 条：典型出参约 800 token，最坏约 3000 token，留得住余量。
      */
     private static final int CHUNK = 5;
-
-    private final PromptCatalog prompts;
 
     /**
      * 一条快讯的译文。
@@ -70,9 +67,11 @@ public class NewsTranslator {
      */
     public Map<Long, Translated> translate(List<NamedModel> models, List<Untranslated> rows) {
         Map<Long, Translated> result = new HashMap<>();
-        for (int from = 0; from < rows.size(); from += CHUNK) {
-            result.putAll(translateChunk(models, rows.subList(from, Math.min(from + CHUNK, rows.size()))));
-        }
+        LangScope.run(PROMPT_LANG, () -> {
+            for (int from = 0; from < rows.size(); from += CHUNK) {
+                result.putAll(translateChunk(models, rows.subList(from, Math.min(from + CHUNK, rows.size()))));
+            }
+        });
         return result;
     }
 
@@ -86,10 +85,9 @@ public class NewsTranslator {
                 content = content.substring(0, CONTENT_CLIP);
                 clipped.add(row.getSourceId());
             }
-            list.append(prompts.get(PROMPT_LANG, "news.flashLine", Map.of(
-                    "id", row.getSourceId(), "title", row.getTitle(), "content", content))).append('\n');
+            list.append(NEWS.flashLine(row.getSourceId(), row.getTitle(), content)).append('\n');
         }
-        Prompt prompt = new Prompt(prompts.get(PROMPT_LANG, "news.translate", Map.of("flashes", list)));
+        Prompt prompt = new Prompt(NEWS.translate(list.toString()));
 
         for (NamedModel model : models) {
             Map<Long, Translated> parsed;

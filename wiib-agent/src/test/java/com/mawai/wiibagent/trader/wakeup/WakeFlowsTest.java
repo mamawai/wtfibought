@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.DecisionText;
@@ -20,6 +20,8 @@ import java.util.Map;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.DOWN;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.RANGE;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.UP;
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
+import static com.mawai.wiibagent.trader.wakeup.WakeFlowWords.FLOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -31,18 +33,18 @@ import static org.mockito.Mockito.when;
  * 一轮的走法：每种轮都是先写看法、后给经验、再许开仓；看法对上行情才给那种行情的经验，记忆开关关着就不给；
  * 预算用完的那一段只许收尾
  */
+@InLang(AgentLang.ZH)
 class WakeFlowsTest {
 
     private static final long BOUNDARY = 1785171600000L;
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final TraderReminders reminders = mock(TraderReminders.class);
-    private final WakeFlows flows = new WakeFlows(prompts,
-            new WakeObservation(mock(AiTraderDecisionMapper.class), new DecisionText(prompts), prompts, mock(PositionPath.class),
+    private final WakeFlows flows = new WakeFlows(
+            new WakeObservation(mock(AiTraderDecisionMapper.class), new DecisionText(), mock(PositionPath.class),
                     mock(CrossAssetService.class), mock(BinanceRestClient.class)),
-            new TriggerText(prompts),
-            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts, mock(VolatilitySentinel.class)),
-            new DecisionText(prompts), reminders);
+            new TriggerText(),
+            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), mock(VolatilitySentinel.class)),
+            new DecisionText(), reminders);
 
     {
         flows.nowMs = () -> BOUNDARY + 1_000L;
@@ -63,7 +65,7 @@ class WakeFlowsTest {
     private WakeFlows.Flow flow(AiTrader t, String symbol, boolean webSearch) {
         List<WakeTrigger> triggers = symbol == null ? List.of()
                 : List.of(new AlertTrigger(symbol, new BigDecimal("5.2"), new BigDecimal("100000"), AlertTrigger.UP, BOUNDARY));
-        return flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, symbol), AgentLang.ZH, BOUNDARY, triggers, List.of(),
+        return flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, symbol), BOUNDARY, triggers, List.of(),
                 new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", ""), webSearch);
     }
 
@@ -83,7 +85,7 @@ class WakeFlowsTest {
         assertThat(answer(book, "[本轮结论]")).isNull();
 
         WakeFlows.Flow search = flow(trader(), null, true);
-        assertThat(answer(search, "看法块")).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchQuestion"));
+        assertThat(answer(search, "看法块")).isEqualTo(FLOW.searchQuestion());
         assertThat(search.openingAllowed()).isFalse();
         assertThat(answer(search, "不用搜")).startsWith("交易决策段。");
         assertThat(search.openingAllowed()).isTrue();
@@ -100,12 +102,12 @@ class WakeFlowsTest {
      */
     @Test
     void experienceFollowsTheViewsAndComesOnlyInTheDecisionPart() {
-        when(reminders.forWake(any(), any(), any())).thenReturn("【经验提醒】一条提醒");
+        when(reminders.forWake(any(), any())).thenReturn("【经验提醒】一条提醒");
         AiTrader t = trader();
         WakeFlows.Flow flow = flow(t, null, false);
 
         assertThat(flow.opening()).doesNotContain("【经验提醒】");
-        verify(reminders, never()).forWake(any(), any(), any());
+        verify(reminders, never()).forWake(any(), any());
         String decision = answer(flow, """
                 看完了。
                 [本轮看法]
@@ -121,10 +123,10 @@ class WakeFlowsTest {
                 看法：4h 看跌，24h 看跌，行情 说不准
                 """);
 
-        verify(reminders).forWake(t, Map.of("BTCUSDT", DOWN, "ETHUSDT", RANGE, "SOLUSDT", UP), AgentLang.ZH);
+        verify(reminders).forWake(t, Map.of("BTCUSDT", DOWN, "ETHUSDT", RANGE, "SOLUSDT", UP));
         assertThat(decision).contains("没从你前面的[本轮看法]块里读到这些币的看法：ZECUSDT。这些币这一轮不给行情经验。\n【经验提醒】一条提醒\n");
         assertThat(decision.indexOf("【经验提醒】")).isGreaterThan(decision.indexOf("{}"))
-                .isLessThan(decision.indexOf(prompts.get(AgentLang.ZH, "trader.wake.routineScope")));
+                .isLessThan(decision.indexOf(FLOW.routineScope()));
     }
 
     /** 记忆开关关着：不去挑经验提醒，交易决策段只有刷新的账户、行情和问题 */
@@ -136,7 +138,7 @@ class WakeFlowsTest {
 
         String decision = answer(flow, "[本轮看法]\n[BTCUSDT]\n看法：4h 看跌，24h 看跌，行情 单边");
 
-        verify(reminders, never()).forWake(any(), any(), any());
+        verify(reminders, never()).forWake(any(), any());
         assertThat(decision).doesNotContain("经验").doesNotContain("没从你前面");
     }
 
@@ -146,13 +148,12 @@ class WakeFlowsTest {
      */
     @Test
     void anExhaustedBudgetOnlyGetsTheClosingPart() {
-        String exhausted = prompts.get(AgentLang.ZH, "trader.wake.exhausted",
-                Map.of("mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion")));
+        String exhausted = FLOW.exhausted(MARK.conclusion());
 
         WakeFlows.Flow search = flow(trader(), null, true);
         search.replied(new AssistantMessage("查到一半"));
         assertThat(search.next(true, () -> "{}").orElseThrow().getText())
-                .isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchSkipped") + "\n" + exhausted);
+                .isEqualTo(FLOW.searchSkipped() + "\n" + exhausted);
         assertThat(search.openingAllowed()).isFalse();
         assertThat(answer(search, "[本轮结论]")).isNull();
 
@@ -160,9 +161,8 @@ class WakeFlowsTest {
         answer(single, "看法块");
         single.replied(AssistantMessage.builder().content("")
                 .toolCalls(List.of(new AssistantMessage.ToolCall("c1", "function", "get_account", "{}"))).build());
-        assertThat(single.next(true, () -> "{}").orElseThrow().getText()).isEqualTo(prompts.get(AgentLang.ZH,
-                "trader.wake.single.exhausted", Map.of("symbol", "BTCUSDT", "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"),
-                        "unchanged", prompts.get(AgentLang.ZH, "trader.mark.unchanged"))));
+        assertThat(single.next(true, () -> "{}").orElseThrow().getText())
+                .isEqualTo(FLOW.singleExhausted(MARK.conclusion(), "BTCUSDT", MARK.unchanged()));
         assertThat(answer(single, "[本轮结论]")).isNull();
     }
 }

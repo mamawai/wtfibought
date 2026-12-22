@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -19,6 +18,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.i18n.Langs.speaks;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,12 +37,11 @@ class TradeEventListenerTest {
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final SimTradeClient sim = mock(SimTradeClient.class);
     private final UnreportedEvents unreported = mock(UnreportedEvents.class);
-    private final UserLangResolver langResolver = mock(UserLangResolver.class);
+    private final UserLangResolver langResolver = speaks(AgentLang.ZH, 3L);
     private final TradeEventListener listener = new TradeEventListener(mock(StringRedisTemplate.class),
-            mock(RedisConnectionFactory.class), traderMapper, events, sim, unreported, langResolver, new PromptCatalog());
+            mock(RedisConnectionFactory.class), traderMapper, events, sim, unreported, langResolver);
 
     {
-        when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
         // 事件发生后 10 秒读到
         listener.nowMs = () -> 1_786_200_010_000L;
     }

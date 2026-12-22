@@ -2,12 +2,10 @@ package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderReminder;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -20,13 +18,13 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.learning.ReminderWords.REMINDER;
 import static com.mawai.wiibcommon.entity.AiTraderReminder.KIND_MARKET;
 import static com.mawai.wiibcommon.entity.AiTraderReminder.KIND_MISTAKE;
 import static com.mawai.wiibcommon.entity.AiTraderReminder.KIND_UNTAKEN;
@@ -38,7 +36,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 /**
  * 经验提醒（ai_trader_reminder）：整理记忆时写下的行情经验、自己的毛病、没做的单子，一条一行，条数不设上限。
  * 改它的是整理记忆（{@link #apply}），委托人可以删；trader 每轮按自己判断的行情挑着看（{@link #forWake}），
- * 全文写回 ai_trader.memory 给对话看，整理记忆的 REVIEW 行里也存一份（{@link #writeMemory}）；公开页直接读这张表。字都在词表 {@code reminder.*}。
+ * 全文写回 ai_trader.memory 给对话看，整理记忆的 REVIEW 行里也存一份（{@link #writeMemory}）；公开页直接读这张表。字都在 {@link ReminderWords}。
  * <p>
  * 毛病的时间段由代码记，模型每次整理记忆对每条在用的毛病只判三选一：这一期还有、这一期没有、没碰到相关的单子。
  * 还有：最后一段是出现，结束日挪到这一天，最后一段是正常就新开一段出现；没有：同样地延长或新开一段正常；没碰到：不动。
@@ -65,7 +63,6 @@ public class TraderReminders {
 
     private final AiTraderReminderMapper mapper;
     private final AiTraderMapper traderMapper;
-    private final PromptCatalog prompts;
 
     /** 毛病的一段：出现（SEEN）或正常（CLEAR），起止是 yyyy-MM-dd，两头都含 */
     public record Span(String state, String from, String to) {
@@ -111,47 +108,46 @@ public class TraderReminders {
      * 毛病不分行情，在用的都给；行情经验只给映射里出现的行情，按行情分组，写明它刚把哪几个币判成这种行情。
      * 映射里没有的币不给行情经验。一条都没有返回 null
      */
-    public String forWake(AiTrader trader, Map<String, Regime> regimeBySymbol, AgentLang lang) {
+    public String forWake(AiTrader trader, Map<String, Regime> regimeBySymbol) {
         List<AiTraderReminder> active = active(trader.getId(), trader.getRoundNo());
         Map<Regime, List<String>> symbols = new EnumMap<>(Regime.class);
         regimeBySymbol.forEach((symbol, regime) -> symbols.computeIfAbsent(regime, k -> new ArrayList<>()).add(symbol));
         // 每组的组头：它刚把哪几个币判成了这种行情
-        Function<Regime, String> intro = r -> prompts.get(lang, "reminder.wake.regimeIntro", Map.of(
-                "symbols", String.join(prompts.get(lang, "reminder.symbolSep"), symbols.get(r)),
-                "regime", regimeName(r, lang)));
+        Function<Regime, String> intro = r -> REMINDER.wakeRegimeIntro(String.join(REMINDER.symbolSep(), symbols.get(r)),
+                regimeName(r));
         List<String> blocks = new ArrayList<>();
-        String taken = taken(prompts.get(lang, "reminder.wake.takenHeader"),
-                market(active, KIND_MARKET, symbols.keySet(), intro, lang), mistakes(active, lang), lang);
+        String taken = taken(REMINDER.wakeTakenHeader(),
+                market(active, KIND_MARKET, symbols.keySet(), intro), mistakes(active));
         if (taken != null) {
             blocks.add(taken);
         }
-        List<String> untaken = market(active, KIND_UNTAKEN, symbols.keySet(), intro, lang);
+        List<String> untaken = market(active, KIND_UNTAKEN, symbols.keySet(), intro);
         if (!untaken.isEmpty()) {
-            blocks.add(prompts.get(lang, "reminder.wake.untakenHeader") + "\n\n" + String.join("\n", untaken));
+            blocks.add(REMINDER.wakeUntakenHeader() + "\n\n" + String.join("\n", untaken));
         }
         return blocks.isEmpty() ? null : String.join("\n\n", blocks);
     }
 
     /** 全文：在用的全部列出、不分行情挑，写进 ai_trader.memory 给对话看。一条都没有返回 null */
-    private String renderAll(long traderId, int roundNo, AgentLang lang) {
+    private String renderAll(long traderId, int roundNo) {
         List<AiTraderReminder> active = active(traderId, roundNo);
         Set<Regime> all = Set.of(Regime.values());
         List<String> blocks = new ArrayList<>();
-        String taken = taken(prompts.get(lang, "reminder.all.takenHeader"),
-                market(active, KIND_MARKET, all, r -> regimeTitle(r, lang), lang), mistakes(active, lang), lang);
+        String taken = taken(REMINDER.allTakenHeader(),
+                market(active, KIND_MARKET, all, this::regimeTitle), mistakes(active));
         if (taken != null) {
             blocks.add(taken);
         }
-        List<String> untaken = market(active, KIND_UNTAKEN, all, r -> regimeTitle(r, lang), lang);
+        List<String> untaken = market(active, KIND_UNTAKEN, all, this::regimeTitle);
         if (!untaken.isEmpty()) {
-            blocks.add(prompts.get(lang, "reminder.all.untakenHeader") + "\n\n" + String.join("\n", untaken));
+            blocks.add(REMINDER.allUntakenHeader() + "\n\n" + String.join("\n", untaken));
         }
         return blocks.isEmpty() ? null : String.join("\n\n", blocks);
     }
 
     /** 全文按列写回 ai_trader.memory（一条都没有写 null）；返回全文 */
-    public String writeMemory(AiTrader trader, AgentLang lang) {
-        String rendered = renderAll(trader.getId(), trader.getRoundNo(), lang);
+    public String writeMemory(AiTrader trader) {
+        String rendered = renderAll(trader.getId(), trader.getRoundNo());
         traderMapper.update(null, new LambdaUpdateWrapper<AiTrader>()
                 .eq(AiTrader::getId, trader.getId())
                 .set(AiTrader::getMemory, rendered)
@@ -164,16 +160,16 @@ public class TraderReminders {
     }
 
     /** 真做过的单子来的那块：标题，行情经验一节，毛病一节；两节都空返回 null */
-    private String taken(String header, List<String> market, List<String> mistakes, AgentLang lang) {
+    private String taken(String header, List<String> market, List<String> mistakes) {
         if (market.isEmpty() && mistakes.isEmpty()) {
             return null;
         }
         StringBuilder sb = new StringBuilder(header);
         if (!market.isEmpty()) {
-            sb.append("\n\n").append(prompts.get(lang, "reminder.marketTitle")).append("\n\n").append(String.join("\n", market));
+            sb.append("\n\n").append(REMINDER.marketTitle()).append("\n\n").append(String.join("\n", market));
         }
         if (!mistakes.isEmpty()) {
-            sb.append("\n\n").append(prompts.get(lang, "reminder.mistakeTitle")).append('\n').append(String.join("\n", mistakes));
+            sb.append("\n\n").append(REMINDER.mistakeTitle()).append('\n').append(String.join("\n", mistakes));
         }
         return sb.toString();
     }
@@ -183,7 +179,7 @@ public class TraderReminders {
      * 空行是给时间线上的记忆行的：那里按 Markdown 画，不空行的话下一组的组头会接到上一条后面
      */
     private List<String> market(List<AiTraderReminder> active, String kind, Set<Regime> regimes,
-                                Function<Regime, String> head, AgentLang lang) {
+                                Function<Regime, String> head) {
         List<String> lines = new ArrayList<>();
         for (Regime regime : Regime.values()) {
             if (!regimes.contains(regime)) {
@@ -198,43 +194,50 @@ public class TraderReminders {
                 lines.add("");
             }
             lines.add(head.apply(regime));
-            entries.forEach(r -> lines.add(prompts.get(lang, "reminder.entry", Map.of("text", r.getText()))));
+            entries.forEach(r -> lines.add(REMINDER.entry(r.getText())));
         }
         return lines;
     }
 
     /** 在用的毛病，每条三行：名字和提醒、哪几天出现哪几天正常、最近一次 */
-    private List<String> mistakes(List<AiTraderReminder> active, AgentLang lang) {
+    private List<String> mistakes(List<AiTraderReminder> active) {
         List<String> lines = new ArrayList<>();
         for (AiTraderReminder m : active) {
             if (!KIND_MISTAKE.equals(m.getKind())) {
                 continue;
             }
-            lines.add(prompts.get(lang, "reminder.mistake", Map.of("title", m.getTitle(), "text", m.getText())));
-            lines.add(prompts.get(lang, "reminder.spans", Map.of("spans", spansText(spans(m), lang))));
+            lines.add(REMINDER.mistake(m.getTitle(), m.getText()));
+            lines.add(REMINDER.spans(spansText(spans(m))));
             if (m.getLatestCase() != null) {
-                lines.add(prompts.get(lang, "reminder.latestCase", Map.of("case", m.getLatestCase())));
+                lines.add(REMINDER.latestCase(m.getLatestCase()));
             }
         }
         return lines;
     }
 
     /** 几段时间写成一句："12-01 到 12-10 出现；12-11 到 12-18 正常"，起止同一天只写一天 */
-    String spansText(List<Span> spans, AgentLang lang) {
+    String spansText(List<Span> spans) {
         return spans.stream().map(s -> {
-            String key = SEEN.equals(s.state()) ? "reminder.span.seen" : "reminder.span.clear";
-            return s.from().equals(s.to())
-                    ? prompts.get(lang, key + "Day", Map.of("day", monthDay(s.from())))
-                    : prompts.get(lang, key, Map.of("from", monthDay(s.from()), "to", monthDay(s.to())));
-        }).collect(Collectors.joining(prompts.get(lang, "reminder.spanSep")));
+            boolean seen = SEEN.equals(s.state());
+            String from = monthDay(s.from());
+            if (s.from().equals(s.to())) {
+                return seen ? REMINDER.spanSeenDay(from) : REMINDER.spanClearDay(from);
+            }
+            String to = monthDay(s.to());
+            return seen ? REMINDER.spanSeen(from, to) : REMINDER.spanClear(from, to);
+        }).collect(Collectors.joining(REMINDER.spanSep()));
     }
 
-    private String regimeName(Regime regime, AgentLang lang) {
-        return prompts.get(lang, "reminder.regime." + regime.name().toLowerCase(Locale.ROOT));
+    private String regimeName(Regime regime) {
+        return switch (regime) {
+            case DOWN -> REMINDER.regimeDown();
+            case UP -> REMINDER.regimeUp();
+            case RANGE -> REMINDER.regimeRange();
+        };
     }
 
-    private String regimeTitle(Regime regime, AgentLang lang) {
-        return prompts.get(lang, "reminder.all.regimeTitle", Map.of("regime", regimeName(regime, lang)));
+    private String regimeTitle(Regime regime) {
+        return REMINDER.allRegimeTitle(regimeName(regime));
     }
 
     private static String monthDay(String isoDate) {
@@ -249,7 +252,7 @@ public class TraderReminders {
      *
      * @param day 这一篇记在哪一天（{@link ReviewRunner#day}）
      */
-    public List<String> apply(long traderId, int roundNo, long reviewId, LocalDate day, List<Op> ops, AgentLang lang) {
+    public List<String> apply(long traderId, int roundNo, long reviewId, LocalDate day, List<Op> ops) {
         Map<Long, AiTraderReminder> byId = new LinkedHashMap<>();
         list(traderId, roundNo).forEach(r -> byId.put(r.getId(), r));
         List<String> changes = new ArrayList<>();
@@ -260,8 +263,8 @@ public class TraderReminders {
                     r.setRegime(a.regime().name());
                     r.setText(a.text());
                     mapper.insert(r);
-                    changes.add(prompts.get(lang, KIND_MARKET.equals(a.kind()) ? "reminder.change.addMarket"
-                            : "reminder.change.addUntaken", Map.of("regime", regimeName(a.regime(), lang), "text", a.text())));
+                    changes.add(KIND_MARKET.equals(a.kind()) ? REMINDER.changeAddMarket(regimeName(a.regime()), a.text())
+                            : REMINDER.changeAddUntaken(regimeName(a.regime()), a.text()));
                 }
                 case AddMistake a -> {
                     AiTraderReminder r = entry(traderId, roundNo, reviewId, KIND_MISTAKE);
@@ -270,7 +273,7 @@ public class TraderReminders {
                     r.setLatestCase(a.latestCase());
                     r.setSpansJson(json(mark(List.of(), SEEN, day)));
                     mapper.insert(r);
-                    changes.add(prompts.get(lang, "reminder.change.addMistake", Map.of("title", a.title(), "text", a.text())));
+                    changes.add(REMINDER.changeAddMistake(a.title(), a.text()));
                 }
                 case Rewrite w -> {
                     AiTraderReminder r = byId.get(w.id());
@@ -281,8 +284,7 @@ public class TraderReminders {
                     mapper.update(null, upd(w.id(), reviewId)
                             .set(AiTraderReminder::getRegime, w.regime().name())
                             .set(AiTraderReminder::getText, w.text()));
-                    changes.add(prompts.get(lang, "reminder.change.rewrite", Map.of("id", w.id(),
-                            "regime", regimeName(w.regime(), lang), "text", w.text())));
+                    changes.add(REMINDER.changeRewrite(w.id(), regimeName(w.regime()), w.text()));
                 }
                 case Delete d -> {
                     AiTraderReminder r = byId.get(d.id());
@@ -292,7 +294,7 @@ public class TraderReminders {
                     }
                     mapper.update(null, upd(d.id(), reviewId).set(AiTraderReminder::getStatus, STATUS_DELETED));
                     byId.remove(d.id());
-                    changes.add(prompts.get(lang, "reminder.change.delete", Map.of("id", d.id(), "text", r.getText())));
+                    changes.add(REMINDER.changeDelete(d.id(), r.getText()));
                 }
                 case Judge j -> {
                     AiTraderReminder r = byId.get(j.id());
@@ -302,12 +304,12 @@ public class TraderReminders {
                     }
                     String change = judge(r, j, reviewId, day);
                     if (change != null) {
-                        changes.add(prompts.get(lang, change, Map.of("id", r.getId(), "title", r.getTitle())));
+                        changes.add(change);
                     }
                 }
             }
         }
-        changes.addAll(markExpired(byId.values(), reviewId, day, lang));
+        changes.addAll(markExpired(byId.values(), reviewId, day));
         return changes;
     }
 
@@ -316,16 +318,16 @@ public class TraderReminders {
      *
      * @param day 和有素材时同一个算法（{@link ReviewRunner#day}）
      */
-    public void expire(AiTrader trader, LocalDate day, AgentLang lang) {
-        markExpired(list(trader.getId(), trader.getRoundNo()), null, day, lang);
+    public void expire(AiTrader trader, LocalDate day) {
+        markExpired(list(trader.getId(), trader.getRoundNo()), null, day);
         // 全文和库里那份不一样就重写：有毛病过期了，或者那一列被别处写过
-        if (!Objects.equals(renderAll(trader.getId(), trader.getRoundNo(), lang), trader.getMemory())) {
-            writeMemory(trader, lang);
+        if (!Objects.equals(renderAll(trader.getId(), trader.getRoundNo()), trader.getMemory())) {
+            writeMemory(trader);
         }
     }
 
     /** 在用的毛病里最后一次出现在这一天的 7 天以前的标成过期；返回改动那几行。reviewId 为 null 是没素材那天，不记哪次整理记忆 */
-    private List<String> markExpired(Collection<AiTraderReminder> entries, Long reviewId, LocalDate day, AgentLang lang) {
+    private List<String> markExpired(Collection<AiTraderReminder> entries, Long reviewId, LocalDate day) {
         List<String> changes = new ArrayList<>();
         for (AiTraderReminder r : entries) {
             if (!KIND_MISTAKE.equals(r.getKind()) || !STATUS_ACTIVE.equals(r.getStatus())) {
@@ -334,15 +336,14 @@ public class TraderReminders {
             String lastSeen = lastSeen(spans(r));
             if (expired(lastSeen, day)) {
                 mapper.update(null, upd(r.getId(), reviewId).set(AiTraderReminder::getStatus, STATUS_EXPIRED));
-                changes.add(prompts.get(lang, "reminder.change.expired", Map.of("id", r.getId(), "title", r.getTitle(),
-                        "day", monthDay(lastSeen), "days", EXPIRE_DAYS)));
+                changes.add(REMINDER.changeExpired(r.getId(), r.getTitle(), monthDay(lastSeen), EXPIRE_DAYS));
             }
         }
         return changes;
     }
 
     /**
-     * 一条毛病的判定落库；返回改动那一行的词表 key，什么都没动返回 null。内存里那份只改时间段，同一篇后面看过期要用。
+     * 一条毛病的判定落库；返回改动那一行，什么都没动返回 null。内存里那份只改时间段，同一篇后面看过期要用。
      * 在用的：还有、没有各延长或新开一段（还有带了经过就换上），没碰到不动；过期的：只认还有，回到在用、新开一段出现
      */
     private String judge(AiTraderReminder r, Judge j, long reviewId, LocalDate day) {
@@ -371,8 +372,9 @@ public class TraderReminders {
             u.set(AiTraderReminder::getStatus, STATUS_ACTIVE);
         }
         mapper.update(null, u);
-        return !active ? "reminder.change.revived"
-                : j.verdict() == Verdict.PRESENT ? "reminder.change.seen" : "reminder.change.clear";
+        return !active ? REMINDER.changeRevived(r.getId(), r.getTitle())
+                : j.verdict() == Verdict.PRESENT ? REMINDER.changeSeen(r.getId(), r.getTitle())
+                : REMINDER.changeClear(r.getId(), r.getTitle());
     }
 
     /**

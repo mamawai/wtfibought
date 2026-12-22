@@ -16,7 +16,6 @@ import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
 import com.mawai.wiibagent.controller.ChatWorkbenchController;
 import com.mawai.wiibagent.handover.PeerRelay;
-import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.llm.SseChannel;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
@@ -26,6 +25,7 @@ import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
+import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.trader.TraderService;
@@ -50,6 +50,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
+import static com.mawai.wiibagent.i18n.Langs.zh;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -96,20 +98,22 @@ class ChatWakeTest {
         when(light.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
         ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
         when(chatModelFactory.modelsFor(any())).thenReturn(new ChatModelFactory.Models(deep, light));
-        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), ChatTestEndpoints.newsToolkit(),
+        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), mock(NewsToolkit.class),
                 mock(EconCalendarToolkit.class), mock(WhaleToolkit.class), mock(DerivativesToolkit.class),
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class),
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), traderChatService,
                 ChatTestEndpoints.oneTrader(1L, mine, traderChatService),
-                mock(WorkbenchRunRegistry.class), childRuns, registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                8)
-                .leavesFor(ChatTestEndpoints.eps(1L, "gpt-5"), AgentLang.ZH);
+                mock(WorkbenchRunRegistry.class), childRuns, registry, ChatTestEndpoints.TOOLS, 8)
+                .leavesFor(ChatTestEndpoints.eps(1L, "gpt-5"));
     }
 
-    /** 派一个立刻完成的子运行，等它交付完再返回：之后的模型调用一定看得见它的报告 */
+    /**
+     * 派一个立刻完成的子运行，等它交付完再返回：之后的模型调用一定看得见它的报告。
+     * 生产里派发总在某一轮中间，语言是那一轮的
+     */
     private void spawnAndDeliver(String body) {
-        ChildRunRegistry.Spawn spawn = childRuns.spawn(new ChildRunRegistry.Spec(SESSION, 1L,
-                ChildRun.Kind.DELEGATE, "调研", "任务书", AgentLang.ZH), run -> body);
+        ChildRunRegistry.Spawn spawn = zh(() -> childRuns.spawn(new ChildRunRegistry.Spec(SESSION, 1L,
+                ChildRun.Kind.DELEGATE, "调研", "任务书"), run -> body));
         long deadline = System.currentTimeMillis() + 5_000;
         while (spawn.run().status() == ChildRun.Status.RUNNING && System.currentTimeMillis() < deadline) {
             Thread.onSpinWait();
@@ -117,10 +121,11 @@ class ChatWakeTest {
         assertThat(spawn.run().status()).isEqualTo(ChildRun.Status.DONE);
     }
 
+    /** 直接跑 runner，没经过定语言的 {@link ChatTurnStreamer}，在这里定 */
     private ChatTurnRunner.TurnResult turn(String message) {
-        return new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, mock(WorkbenchRunRegistry.class),
+        return zh(() -> new ChatTurnRunner(contextStore, childRuns, mock(WorkbenchRunRegistry.class),
                 ChatTestEndpoints.compactor())
-                .run(leaves(), 1L, SESSION, message, null, answer::append, s -> { }, new CompletableFuture<>());
+                .run(leaves(), 1L, SESSION, message, null, answer::append, s -> { }, new CompletableFuture<>()));
     }
 
     private String savedText() {
@@ -133,7 +138,7 @@ class ChatWakeTest {
     @Test
     void 轮进行中到的报告排进下一次模型调用() {
         // 工具执行期间报告到了：第二次调模型前它已经在收件箱里
-        when(traderChatService.overview(mine, AgentLang.ZH)).thenAnswer(inv -> {
+        when(traderChatService.overview(mine)).thenAnswer(inv -> {
             spawnAndDeliver("调研结论");
             return "{\"hasTrader\":true}";
         });
@@ -179,14 +184,13 @@ class ChatWakeTest {
         // 唤醒轮：用户侧消息是唤醒指令，答案带补充标头
         ChatTurnRunner turnRunner = mock(ChatTurnRunner.class);
         doAnswer((Answer<ChatTurnRunner.TurnResult>) inv -> {
-            assertThat((String) inv.getArgument(3)).isEqualTo(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.wake.instruction"));
+            assertThat((String) inv.getArgument(3)).isEqualTo(zh(CHAT::wakeInstruction));
             Consumer<String> sink = inv.getArgument(5);
             sink.accept("补充内容");
             return ChatTurnRunner.TurnResult.COMPLETED;
         }).when(turnRunner).run(any(), anyLong(), any(), any(), any(), any(), any(), any());
         ChatHistoryService history = mock(ChatHistoryService.class);
-        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, mock(WorkbenchRunRegistry.class),
-                registry, ChatTestEndpoints.PROMPTS);
+        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, mock(WorkbenchRunRegistry.class), registry);
         List<String> frames = new ArrayList<>();
         SseEmitter emitter = new SseEmitter() {
             @Override
@@ -201,7 +205,7 @@ class ChatWakeTest {
 
         streamer.run(new SseChannel(emitter), 1L, SESSION, null, leaves, null, null, true);
 
-        String header = ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.wake.header");
+        String header = zh(CHAT::wakeHeader);
         verify(history, never()).append(any(), anyLong(), eq("user"), any());
         verify(history).append(eq(SESSION), eq(1L), eq("assistant"), eq(header + "\n\n补充内容"), any(), any(), any());
         // 标头先于正文作为第一帧答案 token 推出
@@ -216,17 +220,16 @@ class ChatWakeTest {
         when(turnRunner.run(any(), anyLong(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(ChatTurnRunner.TurnResult.COMPLETED);
         ChatHistoryService history = mock(ChatHistoryService.class);
-        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, mock(WorkbenchRunRegistry.class),
-                registry, ChatTestEndpoints.PROMPTS);
+        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, mock(WorkbenchRunRegistry.class), registry);
         UsageTrackingChatModel model = new UsageTrackingChatModel(mock(ChatModel.class));
         ChatAgentFactory agentFactory = mock(ChatAgentFactory.class);
-        when(agentFactory.leavesFor(any(), any()))
+        when(agentFactory.leavesFor(any()))
                 .thenReturn(new ChatAgentFactory.Leaves("x", model, null, null, AgentLang.ZH, 256_000));
         ChatConcurrencyGate gate = ChatTestEndpoints.openGate(10);
         ChatWorkbenchController controller = new ChatWorkbenchController(agentFactory, endpointService, registry,
                 mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, mock(ChatTurnRewinder.class), mock(WorkbenchRunRegistry.class),
-                childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(), ChatTestEndpoints.PROMPTS,
+                childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
                 ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
         ChatWorkbenchController.SessionRequest request = new ChatWorkbenchController.SessionRequest();
         request.setSessionId(SESSION);
@@ -242,7 +245,7 @@ class ChatWakeTest {
         controller.wake(1L, request, mock(HttpServletResponse.class));
 
         verify(turnRunner, timeout(5_000)).run(any(), eq(1L), eq(SESSION),
-                eq(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.wake.instruction")), isNull(), any(), any(), any());
+                eq(zh(CHAT::wakeInstruction)), isNull(), any(), any(), any());
     }
 
     private static String text(Message m) {

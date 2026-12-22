@@ -3,11 +3,9 @@ package com.mawai.wiibagent.chat;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.llm.SseChannel;
@@ -23,6 +21,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.List;
 import java.util.UUID;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
+import static com.mawai.wiibagent.i18n.Langs.zh;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -88,9 +88,6 @@ class ContextCompactorRealRunTest {
     @Autowired
     private LlmEndpointService endpointService;
 
-    @Autowired
-    private PromptCatalog prompts;
-
     private final ListAppender<ILoggingEvent> compactLogs = new ListAppender<>();
 
     @AfterEach
@@ -105,7 +102,7 @@ class ContextCompactorRealRunTest {
 
         ChatEndpoints llmConfig = endpointService.chatEndpoints(ADMIN_USER_ID);
         assertThat(llmConfig).as("先用管理员账号在 AI 页「模型配置」加一条 BYOK 端点再跑").isNotNull();
-        ChatAgentFactory.Leaves leaves = chatAgentFactory.leavesFor(llmConfig, AgentLang.ZH);
+        ChatAgentFactory.Leaves leaves = zh(() -> chatAgentFactory.leavesFor(llmConfig));
         String sessionId = "wb-1-compact-realrun-" + UUID.randomUUID();
 
         List<String> answers;
@@ -134,8 +131,7 @@ class ContextCompactorRealRunTest {
         assertThat(logs).filteredOn(line -> line.contains("整理完成")).as("第 2、3 轮开头各整理一次").hasSize(2);
         assertThat(logs).filteredOn(line -> line.contains("沿用原历史")).as("整理静默失败了，绿是假绿").isEmpty();
         assertThat(answers).hasSize(3).allSatisfy(answer -> assertThat(answer).isNotBlank());
-        assertThat(finalHistory.getFirst().getText())
-                .startsWith(prompts.get(AgentLang.ZH, "chat.compact.preamble"));
+        assertThat(finalHistory.getFirst().getText()).startsWith(zh(CHAT::compactPreamble));
         // BTC 的止损只在摘要里，ETH 的开仓价在原样留下的上一问答里
         assertThat(answers.getLast().replace(",", ""))
                 .contains("94200")

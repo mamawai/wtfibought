@@ -4,6 +4,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.gate.ApprovalRegistry;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.analysis.DeepAnalysisService;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisService;
@@ -13,6 +14,7 @@ import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
+import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.trader.TraderChatService;
@@ -45,6 +47,7 @@ import static org.mockito.Mockito.when;
  * <b>建的是生产的 {@link ChatAgentFactory#leavesFor} 并真跑</b>——自己搭个循环自己塞这两样，
  * 只能证明它们各自好使（那件事 ModelCallLimiterTest 已经证过），证明不了生产装配里传上了。
  */
+@InLang(AgentLang.ZH)
 class MainLeafTest {
 
     private static final String SESSION = "wb-1-main-leaf";
@@ -76,13 +79,13 @@ class MainLeafTest {
         // run_deep_analysis 必须是能执行的真工具（要真走到工具边）——
         // 工厂内部自己 new DeepAnalysisToolkit，天然就是真的，这里只喂它的依赖
         ChatEndpoints llmConfig = ChatTestEndpoints.eps(1L, "gpt-5");   // 叶子指纹含 userId（trader 工具按它认人）
-        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), ChatTestEndpoints.newsToolkit(),
+        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), mock(NewsToolkit.class),
                 mock(EconCalendarToolkit.class), mock(WhaleToolkit.class), mock(DerivativesToolkit.class),
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class), deepAnalysisService, mock(BehaviorAnalysisService.class),
                 traderChatService, mock(SessionTraderLocator.class), runRegistry,
                 ChatTestEndpoints.childRuns(mock(ChatContextStore.class)),
-                registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, limit)
-                .leavesFor(llmConfig, AgentLang.ZH);
+                registry, ChatTestEndpoints.TOOLS, limit)
+                .leavesFor(llmConfig);
     }
 
     /** 与 {@code ChatTurnRunner} 同款跑法：会话号一份进闸门、一份进工具的 ToolContext；答案 token 逐帧收进 chunks */

@@ -1,10 +1,9 @@
 package com.mawai.wiibagent.trader.trade;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
 import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
@@ -30,9 +29,9 @@ import static org.mockito.Mockito.when;
 /**
  * 影子单：写得全不全怎么查；结果从 sim 的纸面单同步回来、算 R 和钱；建单结果不明的怎么收尾；在整理记忆时看过的怎么取、怎么记
  */
+@InLang(AgentLang.ZH)
 class TraderShadowStoreTest {
 
-    private static final PromptCatalog PROMPTS = new PromptCatalog();
     /** 记下的时刻：很久以前，早就到期了 */
     private static final long PLACED = 1785171630000L;
     private static final long EXPIRES = PLACED + PaperOrderRequest.lifeMs(null);
@@ -82,26 +81,26 @@ class TraderShadowStoreTest {
     void validateChecksTheOrderIsComplete() {
         BigDecimal mark = new BigDecimal("700");
         // ZEC 步长 0.001、最小名义额 5 USDT
-        assertThat(TraderShadowStore.validate(spec("SHORT", null, null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("正数");
-        assertThat(TraderShadowStore.validate(spec("SHORT", "0.0015", null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("0.001");
-        assertThat(TraderShadowStore.validate(spec("SHORT", "0.001", null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("0.7 USDT");
-        assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", "守规矩不追空"), mark, PROMPTS, AgentLang.ZH)).isNull();
-        assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "690", "等反抽"), mark, PROMPTS, AgentLang.ZH)).isNull();
+        assertThat(TraderShadowStore.validate(spec("SHORT", null, null, "720", "680", "x"), mark)).contains("正数");
+        assertThat(TraderShadowStore.validate(spec("SHORT", "0.0015", null, "720", "680", "x"), mark)).contains("0.001");
+        assertThat(TraderShadowStore.validate(spec("SHORT", "0.001", null, "720", "680", "x"), mark)).contains("0.7 USDT");
+        assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", "守规矩不追空"), mark)).isNull();
+        assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "690", "等反抽"), mark)).isNull();
         // 现价 100010 进的多单止损 100000：来回手续费 100010×0.0005 + 100000×0.0005 = 100.005，2 倍 200.01，给的只有 10
-        assertThat(TraderShadowStore.validate(spec("LONG", null, "100000", "102000", "x"), new BigDecimal("100010"), PROMPTS, AgentLang.ZH))
+        assertThat(TraderShadowStore.validate(spec("LONG", null, "100000", "102000", "x"), new BigDecimal("100010")))
                 .isEqualTo("止损离入场参照价 100010 只有 10：影子单的止损离入场价不能小于来回手续费的 2 倍（平台规则），这一张至少要 200.1");
         // 限价入场按 maker：100000×0.0002 + 99860×0.0005 = 69.93，2 倍 139.86，给的 140 够了
-        assertThat(TraderShadowStore.validate(spec("LONG", "100000", "99860", "102000", "x"), new BigDecimal("100500"), PROMPTS, AgentLang.ZH)).isNull();
-        assertThat(TraderShadowStore.validate(spec("BUY", null, "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("LONG");
-        assertThat(TraderShadowStore.validate(spec("SHORT", null, null, "680", "x"), mark, PROMPTS, AgentLang.ZH)).contains("止损");
+        assertThat(TraderShadowStore.validate(spec("LONG", "100000", "99860", "102000", "x"), new BigDecimal("100500"))).isNull();
+        assertThat(TraderShadowStore.validate(spec("BUY", null, "720", "680", "x"), mark)).contains("LONG");
+        assertThat(TraderShadowStore.validate(spec("SHORT", null, null, "680", "x"), mark)).contains("止损");
         // 空单目标填 0 也在入场价下方，照样要拒
-        assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "0", "x"), mark, PROMPTS, AgentLang.ZH)).contains("targetPrice");
-        assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", " "), mark, PROMPTS, AgentLang.ZH)).contains("whyNot");
+        assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "0", "x"), mark)).contains("targetPrice");
+        assertThat(TraderShadowStore.validate(spec("SHORT", null, "720", "680", " "), mark)).contains("whyNot");
         // 空单限价不高于现价也记得下：这里按限价查，当场成交的价由 sim 再查
-        assertThat(TraderShadowStore.validate(spec("SHORT", "699", "720", "680", "x"), mark, PROMPTS, AgentLang.ZH)).isNull();
+        assertThat(TraderShadowStore.validate(spec("SHORT", "699", "720", "680", "x"), mark)).isNull();
         // 止损、目标按入场参照价看：限价 710 的空单，止损 705 在错的一侧，目标 715 也在错的一侧
-        assertThat(TraderShadowStore.validate(spec("SHORT", "710", "705", "690", "x"), mark, PROMPTS, AgentLang.ZH)).contains("710");
-        assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "715", "x"), mark, PROMPTS, AgentLang.ZH)).contains("SHORT");
+        assertThat(TraderShadowStore.validate(spec("SHORT", "710", "705", "690", "x"), mark)).contains("710");
+        assertThat(TraderShadowStore.validate(spec("SHORT", "710", "730", "715", "x"), mark)).contains("SHORT");
     }
 
     /** 到期时长给了就得在 1 到 168 小时之间 */
@@ -109,7 +108,7 @@ class TraderShadowStoreTest {
     void validateRejectsLifeOutOfRange() {
         TraderShadowStore.Spec tooLong = new TraderShadowStore.Spec("ZECUSDT", "SHORT", BigDecimal.ONE, null,
                 new BigDecimal("720"), new BigDecimal("680"), "x", 169);
-        assertThat(TraderShadowStore.validate(tooLong, new BigDecimal("700"), PROMPTS, AgentLang.ZH))
+        assertThat(TraderShadowStore.validate(tooLong, new BigDecimal("700")))
                 .isEqualTo("lifeHours 要在 1 到 168 小时之间，你给了 169（平台规则）");
     }
 

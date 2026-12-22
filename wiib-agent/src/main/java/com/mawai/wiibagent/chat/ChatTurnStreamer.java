@@ -4,7 +4,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.gate.ApprovalRegistry;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ContextUsage;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
 import com.mawai.wiibagent.llm.SearchEvent;
@@ -31,6 +31,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
+import static com.mawai.wiibagent.chat.gate.HitlWords.HITL;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -58,7 +60,6 @@ public class ChatTurnStreamer {
     private final ChatHistoryService chatHistoryService;
     private final WorkbenchRunRegistry runRegistry;
     private final ApprovalRegistry approvalRegistry;
-    private final PromptCatalog prompts;
     /** 心跳专用：只发注释帧(微秒级)，单线程够所有会话用；虚拟线程不支持定时调度故用平台线程 */
     private final ScheduledExecutorService heartbeatScheduler =
             Executors.newSingleThreadScheduledExecutor(r -> {
@@ -77,10 +78,10 @@ public class ChatTurnStreamer {
      * 带轮起始标记的用户消息是哪门语言拼的（拼法见 {@link Turn#run}），不是就 empty。
      * 认全部语言：切语言后旧轮还是旧语言。重新生成定位本轮提问、整理上下文找上一问都用它
      */
-    static Optional<AgentLang> turnLang(Message message, PromptCatalog prompts) {
+    static Optional<AgentLang> turnLang(Message message) {
         if (message instanceof UserMessage) {
             for (AgentLang lang : AgentLang.values()) {
-                if (message.getText().startsWith(prompts.get(lang, "chat.turn.timePrefix"))) {
+                if (message.getText().startsWith(LangScope.call(lang, CHAT::turnTimePrefix))) {
                     return Optional.of(lang);
                 }
             }
@@ -89,7 +90,7 @@ public class ChatTurnStreamer {
     }
 
     /**
-     * 跑一轮到底。
+     * 跑一轮到底，语言用叶子的那门：系统提示词和工具说明就是按它建的。
      *
      * @param message  用户提问；唤醒轮为 null
      * @param rollback null=普通轮；非空=重新生成轮：提问已在库里不再落一遍，新答案落库后顶掉其中那条旧答案；
@@ -98,7 +99,7 @@ public class ChatTurnStreamer {
      */
     public void run(SseChannel channel, long userId, String sessionId, String message,
                     ChatAgentFactory.Leaves leaves, ChatTurnRewinder.Rollback rollback, ChatIntent intent, boolean wake) {
-        new Turn(channel, userId, sessionId, message, leaves, rollback, intent, wake).run();
+        LangScope.run(leaves.lang(), () -> new Turn(channel, userId, sessionId, message, leaves, rollback, intent, wake).run());
     }
 
     /** 一轮的执行现场：入参与跑出来的中间量都在这儿，各种结局收尾时直接取用。 */
@@ -154,13 +155,12 @@ public class ChatTurnStreamer {
 
                 String enriched;
                 if (wake) {
-                    enriched = prompts.get(leaves.lang(), "chat.wake.instruction");
-                    prefix = prompts.get(leaves.lang(), "chat.wake.header") + "\n\n";
+                    enriched = CHAT.wakeInstruction();
+                    prefix = CHAT.wakeHeader() + "\n\n";
                 } else {
-                    // 补充时间信息（带年份：模型没有时钟，年份是它最容易错的一位）。轮起始标记按语言取自词表（chat.turn.*），认的一侧在 turnLang
-                    enriched = prompts.get(leaves.lang(), "chat.turn.timeMark",
-                            Map.of("time", SGT.format(System.currentTimeMillis()))) + "\n"
-                            + prompts.get(leaves.lang(), "chat.turn.questionPrefix") + message;
+                    // 补充时间信息（带年份：模型没有时钟，年份是它最容易错的一位）。轮起始标记随语言变，认的一侧在 turnLang
+                    enriched = CHAT.turnTimeMark(SGT.format(System.currentTimeMillis())) + "\n"
+                            + CHAT.turnQuestionPrefix() + message;
                 }
 
                 // 轮开始清零，划出本轮账本的起点
@@ -181,8 +181,7 @@ public class ChatTurnStreamer {
                     turnRunner.restore(sessionId, userId, rollback.before());
                 }
                 if (!channel.isClosed()) {
-                    channel.send("error", MAPPER.createObjectNode()
-                            .put("message", LlmErrorMessages.classify(e, prompts, leaves.lang())));
+                    channel.send("error", MAPPER.createObjectNode().put("message", LlmErrorMessages.classify(e)));
                     // 正常收尾而非 completeWithError：原因已随上面的 error 事件发出去了，
                     // 再把异常抛回 MVC 只会让 GlobalExceptionHandler 往 event-stream 里写 JSON，
                     // 撞 HttpMessageNotWritableException，反而把真实错误盖掉
@@ -231,7 +230,7 @@ public class ChatTurnStreamer {
          * 用户点了停止：半截答案照落库（token 已经烧掉了，屏幕上那段也该留得住），done 收尾即完结。
          */
         private void finishCancelled(boolean pending) {
-            String stopped = ChatTurnRunner.cancelledAnswer(prompts, leaves.lang(), fullAnswer());
+            String stopped = ChatTurnRunner.cancelledAnswer(fullAnswer());
             // 中断的轮不报上下文用量：工具过程没落库，轮中途测到的偏大
             ChatHistoryService.TurnMeta meta = turnMeta(null);
             boolean saved = chatHistoryService.append(sessionId, userId, "assistant", stopped, meta, sourceList(), stepsOrNull());
@@ -269,8 +268,7 @@ public class ChatTurnStreamer {
                             .put("symbol", pendingRequest.symbol())
                             .put("reason", pendingRequest.reason())
                             .put("requestId", pendingRequest.requestId())
-                            .put("resumeMessage",
-                                    prompts.get(leaves.lang(), "chat.hitl.resumeMessage"))));
+                            .put("resumeMessage", HITL.resumeMessage())));
         }
 
         /** 正常作答收尾：答案落库、顶掉旧答案（重生成轮；产出为空则上下文退回）、发 done。 */

@@ -19,10 +19,10 @@ import java.util.List;
 public class ModelCallLimiter {
 
     private final int runLimit;
-    /** 占位回执正文（llm.callLimit.notExecuted）：说清"没执行"，不是伪造的成功结果——
-     * 模型和整理记忆都要看得懂。按语言在建 agent 时由调用方取词表传入 */
+    /** 占位回执正文（{@link LlmWords#callLimitNotExecuted}）：说清"没执行"，不是伪造的成功结果——
+     * 模型和整理记忆都要看得懂。建 agent 时由调用方取好传入 */
     private final String notExecuted;
-    /** 预算收尾提示（llm.callLimit.lastCall）：最后一次能执行工具时贴在回执末尾，下一次模型调用直接给最终答复 */
+    /** 预算收尾提示（{@link LlmWords#callLimitLastCall}）：最后一次能执行工具时贴在回执末尾，下一次模型调用直接给最终答复 */
     private final String lastCall;
 
     public ModelCallLimiter(int runLimit, String notExecuted, String lastCall) {

@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.llm;
 
+import com.mawai.wiibagent.i18n.LangScope;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -112,7 +113,7 @@ public final class ReactLoop {
     };
 
     /** 同批工具并发用。工具全程阻塞在上游 IO 上，不能用 commonPool：容器里就一两个线程 */
-    private static final ExecutorService TOOL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    private static final ExecutorService TOOL_EXECUTOR = Executors.newThreadPerTaskExecutor(LangScope.THREADS);
 
     /** @param messages 收束时的完整历史（含入参那几条） @param modelCalls 本次运行模型被调了几次 */
     public record Result(List<Message> messages, int modelCalls) {

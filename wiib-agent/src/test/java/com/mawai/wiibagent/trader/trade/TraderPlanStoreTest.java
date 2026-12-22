@@ -3,7 +3,7 @@ package com.mawai.wiibagent.trader.trade;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -51,12 +51,12 @@ import static org.mockito.Mockito.when;
  * 计划与仓位怎么绑：唤醒开头的对账（结局怎么找、归档与续立、限价成交绑仓、挂单没了归档），
  * 以及唤醒中下单的新立与覆盖。一行计划对应一个仓位生命期。
  */
+@InLang(AgentLang.ZH)
 class TraderPlanStoreTest {
 
     private static final long BOUNDARY = 1785171600000L;
     /** 计划立案时刻：一小时前 */
     private static final long FILED = BOUNDARY - 3600_000L;
-    private static final PromptCatalog PROMPTS = new PromptCatalog();
 
     @BeforeAll
     static void initTableInfoCache() {
@@ -68,7 +68,7 @@ class TraderPlanStoreTest {
 
     private final AiTraderPlanMapper mapper = mock(AiTraderPlanMapper.class);
     private final SimTradeClient sim = mock(SimTradeClient.class);
-    private final TraderPlanStore store = new TraderPlanStore(mapper, PROMPTS,
+    private final TraderPlanStore store = new TraderPlanStore(mapper,
             new TransactionTemplate(mock(PlatformTransactionManager.class)), sim);
 
     /** sim 里那个订单组现在有哪些订单；不设就是一张都没有 */
@@ -112,7 +112,7 @@ class TraderPlanStoreTest {
             row.set(updated);
             return 1;
         });
-        var concurrent = new TraderPlanStore(mapper, PROMPTS, tx, sim);
+        var concurrent = new TraderPlanStore(mapper, tx, sim);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var a = pool.submit(() -> concurrent.appendRevision(21L, 1L, "stop", "95→96", "preset"));
             var b = pool.submit(() -> concurrent.appendRevision(21L, 2L, "target", "110→112", "wake"));
@@ -201,7 +201,7 @@ class TraderPlanStoreTest {
         AiTraderPlan plan = grouped(null, entry(1L, "PENDING"), entry(2L, "PENDING"));
         when(mapper.selectOne(any())).thenReturn(plan);
         store.cancelEntries(7L, 1, List.of(groupOrder(1, "CANCELLED"), groupOrder(2, "CANCELLED")),
-                "计划失效", BOUNDARY, AgentLang.ZH);
+                "计划失效", BOUNDARY);
         assertThat(PlanEntry.read(plan)).allSatisfy(e -> {
             assertThat(e.getStatus()).isEqualTo("CANCELLED");
             assertThat(e.getClosedAt()).isEqualTo(BOUNDARY - 1000);
@@ -218,7 +218,7 @@ class TraderPlanStoreTest {
         FuturesOrderResponse cancelled = groupOrder(2L, "CANCELLED"); cancelled.setCancelReason(cancelCode);
         groupOrders(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "PENDING"));
         var result = store.reconcile(7, 1, SIM, List.of(position(42, "BTCUSDT", "LONG", FILED)), List.of(), NEVER,
-                BOUNDARY, AgentLang.ZH);
+                BOUNDARY);
         verify(sim, times(1)).getGroupOrders(SIM, "group");
         assertThat(result.events()).hasSize(2);
         assertThat(result.events().getFirst()).isInstanceOf(TraderPlanStore.EntryFilled.class);
@@ -236,7 +236,7 @@ class TraderPlanStoreTest {
         List<FuturesOrderResponse> orders = IntStream.range(0, matches)
                 .mapToObj(i -> groupOrder(i + 1, "PENDING")).toList();
         when(sim.getGroupOrders(SIM, "group")).thenReturn(orders);
-        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.EN);
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY);
         if (matches == 0) {
             assertThat(PlanEntry.read(plan)).isEmpty();
             assertThat(result.live()).isEmpty();
@@ -254,7 +254,7 @@ class TraderPlanStoreTest {
         AiTraderPlan plan = grouped(42L, entry(null, "UNKNOWN"));
         FuturesPositionDTO ended = position(42L, "BTCUSDT", "LONG", FILED + 1000);
         groupOrders(groupOrder(1, "FILLED"), groupOrder(2, secondStatus));
-        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(ended), BOUNDARY, AgentLang.EN);
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(ended), BOUNDARY);
         assertThat(PlanEntry.read(plan)).singleElement().satisfies(e -> {
             assertThat(e.getStatus()).isEqualTo("UNKNOWN");
             assertThat(e.getOrderId()).isNull();
@@ -278,7 +278,7 @@ class TraderPlanStoreTest {
         } else {
             groupOrders(groupOrder(1, state));
         }
-        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.ZH);
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY);
         assertThat(result.live()).containsExactly(plan);
         assertThat(result.events()).isEmpty();
         assertThat(PlanEntry.read(plan).getFirst().getStatus()).isEqualTo("PENDING");
@@ -288,7 +288,7 @@ class TraderPlanStoreTest {
     void fillBindsFromOrderWhenPositionSnapshotPredatesFill() {
         AiTraderPlan plan = grouped(null, entry(1L, "PENDING"));
         groupOrders(groupOrder(1, "FILLED"));
-        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.ZH);
+        var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(), BOUNDARY);
         assertThat(plan.getPositionId()).isEqualTo(42);
         assertThat(result.live()).containsExactly(plan);
         assertThat(result.events()).singleElement().isInstanceOf(TraderPlanStore.EntryFilled.class);
@@ -300,7 +300,7 @@ class TraderPlanStoreTest {
         FuturesOrderResponse cancelled = groupOrder(2L, "CANCELLED"); cancelled.setCancelReason("GROUP_CLOSED");
         groupOrders(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "PENDING"));
         var result = store.reconcile(7, 1, SIM, List.of(), List.of(), closed(position(42, "BTCUSDT", "LONG", FILED)),
-                BOUNDARY, AgentLang.ZH);
+                BOUNDARY);
         assertThat(plan.getStatus()).isEqualTo(AiTraderPlan.STATUS_CLOSED);
         assertThat(PlanEntry.read(plan)).extracting(PlanEntry::getStatus).containsExactly("FILLED", "CANCELLED");
         assertThat(result.live()).hasSize(1);
@@ -316,7 +316,7 @@ class TraderPlanStoreTest {
         FuturesOrderResponse cancelled = groupOrder(2L, "CANCELLED"); cancelled.setCancelReason("GROUP_CLOSED");
         AiTraderPlan next = livePlan("BTCUSDT", "LONG", 43L); next.setId(null); next.setOrderGroup("new");
         groupOrders(cancelled);
-        store.open(next, SIM, AgentLang.ZH);
+        store.open(next, SIM);
         assertThat(PlanEntry.read(old)).extracting(PlanEntry::getStatus).containsExactly("FILLED", "CANCELLED");
         assertThat(PlanEntry.read(old).getLast().getReason()).isEqualTo("仓位了结，平台撤单");
         assertThat(old.getStatus()).isEqualTo(AiTraderPlan.STATUS_CLOSED);
@@ -330,7 +330,7 @@ class TraderPlanStoreTest {
         AiTraderPlan plan = grouped(42L, entry(1L, "PENDING"), entry(2L, "PENDING"), entry(3L, "PENDING"), entry(4L, "PENDING"));
         FuturesOrderResponse cancelled = groupOrder(2, "CANCELLED"); cancelled.setCancelReason("GROUP_CLOSED");
         groupOrders(groupOrder(1, "FILLED"), cancelled, groupOrder(3, "TRIGGERED"), groupOrder(4, "PENDING"));
-        store.overlayEntries(List.of(plan), Set.of(4L), SIM, AgentLang.ZH);
+        store.overlayEntries(List.of(plan), Set.of(4L), SIM);
         List<PlanEntry> entries = PlanEntry.read(plan);
         assertThat(entries).extracting(PlanEntry::getStatus).containsExactly("FILLED", "CANCELLED", "PENDING", "PENDING");
         assertThat(entries.getFirst().getFilledPrice()).isEqualByComparingTo("98990");
@@ -343,7 +343,7 @@ class TraderPlanStoreTest {
     @Test
     void overlaySkipsOrderQueryWhileEntriesStillPending() {
         AiTraderPlan plan = grouped(42L, entry(1L, "FILLED"), entry(2L, "PENDING"));
-        store.overlayEntries(List.of(plan), Set.of(2L), SIM, AgentLang.ZH);
+        store.overlayEntries(List.of(plan), Set.of(2L), SIM);
         assertThat(PlanEntry.read(plan)).extracting(PlanEntry::getStatus).containsExactly("FILLED", "PENDING");
         verify(sim, never()).getGroupOrders(anyLong(), any());
     }
@@ -356,7 +356,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
-                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), NEVER, BOUNDARY, AgentLang.ZH);
+                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), NEVER, BOUNDARY);
 
         assertThat(r.live()).hasSize(1);
         assertThat(r.events()).isEmpty();
@@ -370,7 +370,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", null)));
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
-                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), closed(), BOUNDARY, AgentLang.ZH);
+                List.of(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), List.of(), closed(), BOUNDARY);
 
         assertThat(r.live()).hasSize(1);
         assertThat(r.live().getFirst().getPositionId()).isEqualTo(42L);
@@ -388,7 +388,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("ETHUSDT", "SHORT", null)));
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
-                List.of(), List.of(pendingOpen("ETHUSDT", "SHORT")), closed(), BOUNDARY, AgentLang.ZH);
+                List.of(), List.of(pendingOpen("ETHUSDT", "SHORT")), closed(), BOUNDARY);
 
         assertThat(r.live()).hasSize(1);
         assertThat(r.live().getFirst().getPositionId()).isNull();
@@ -404,7 +404,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
         FuturesPositionDTO closedPos = position(42L, "BTCUSDT", "LONG", FILED + 600_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(closedPos), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(closedPos), BOUNDARY);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).hasSize(1);
@@ -426,7 +426,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
-                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), BOUNDARY, AgentLang.ZH);
+                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), BOUNDARY);
 
         assertThat(r.events()).singleElement().isInstanceOf(TraderPlanStore.Closed.class);
         ArgumentCaptor<AiTraderPlan> archived = ArgumentCaptor.forClass(AiTraderPlan.class);
@@ -453,7 +453,7 @@ class TraderPlanStoreTest {
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM,
                 List.of(position(43L, "BTCUSDT", "LONG", BOUNDARY - 600_000L)), List.of(),
-                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), BOUNDARY, AgentLang.ZH);
+                closed(position(42L, "BTCUSDT", "LONG", FILED + 600_000L)), BOUNDARY);
 
         assertThat(r.events()).hasSize(2);
         assertThat(r.events().get(0)).isInstanceOf(TraderPlanStore.Closed.class);
@@ -470,7 +470,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO first = position(42L, "BTCUSDT", "LONG", FILED + 600_000L);
         FuturesPositionDTO second = position(43L, "BTCUSDT", "LONG", FILED + 2400_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(second, first), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(second, first), BOUNDARY);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).hasSize(2);
@@ -496,7 +496,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", 42L)));
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
-                closed(), BOUNDARY, AgentLang.ZH);
+                closed(), BOUNDARY);
 
         assertThat(r.events()).isEmpty();
         ArgumentCaptor<AiTraderPlan> archived = ArgumentCaptor.forClass(AiTraderPlan.class);
@@ -516,7 +516,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO stopped = position(42L, "BTCUSDT", "LONG", FILED + 300_000L);
         FuturesPositionDTO open = position(43L, "BTCUSDT", "LONG", FILED + 1800_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(open), List.of(), closed(stopped), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(open), List.of(), closed(stopped), BOUNDARY);
 
         assertThat(r.events()).hasSize(2);
         assertThat(closedOf(r.events().get(0)).position()).isSameAs(stopped);
@@ -539,7 +539,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO stopped = position(42L, "BTCUSDT", "LONG", FILED + 300_000L);
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(pendingOpen("BTCUSDT", "LONG")),
-                closed(stopped), BOUNDARY, AgentLang.ZH);
+                closed(stopped), BOUNDARY);
 
         assertThat(r.events()).hasSize(1);
         assertThat(closedOf(r.events().getFirst()).position()).isSameAs(stopped);
@@ -566,7 +566,7 @@ class TraderPlanStoreTest {
         FuturesPositionDTO older = position(1059L, "BTCUSDT", "SHORT", filed - 60_000L);
         FuturesPositionDTO mine = position(1060L, "BTCUSDT", "SHORT", filed + 240_000L);
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(older, mine), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(older, mine), BOUNDARY);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).hasSize(1);
@@ -590,7 +590,7 @@ class TraderPlanStoreTest {
         when(mapper.selectList(any())).thenReturn(List.of(archived, live));
 
         TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(),
-                closed(position(41L, "BTCUSDT", "LONG", BOUNDARY - 1500_000L)), BOUNDARY, AgentLang.ZH);
+                closed(position(41L, "BTCUSDT", "LONG", BOUNDARY - 1500_000L)), BOUNDARY);
 
         assertThat(r.events()).singleElement().isInstanceOf(TraderPlanStore.Cancelled.class);
         verify(mapper, times(1)).updateById(any(AiTraderPlan.class));
@@ -602,7 +602,7 @@ class TraderPlanStoreTest {
     void unboundNoExposureWithoutPositionsIsCancelled() {
         when(mapper.selectList(any())).thenReturn(List.of(livePlan("BTCUSDT", "LONG", null)));
 
-        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(), BOUNDARY, AgentLang.ZH);
+        TraderPlanStore.Reconcile r = store.reconcile(7L, 1, SIM, List.of(), List.of(), closed(), BOUNDARY);
 
         assertThat(r.live()).isEmpty();
         assertThat(r.events()).singleElement().isInstanceOf(TraderPlanStore.Cancelled.class);
@@ -625,7 +625,7 @@ class TraderPlanStoreTest {
                 () -> {
                     fetches.incrementAndGet();
                     return List.of();
-                }, BOUNDARY, AgentLang.ZH);
+                }, BOUNDARY);
 
         assertThat(fetches.get()).isEqualTo(1);
     }
@@ -642,7 +642,7 @@ class TraderPlanStoreTest {
         neu.setSignalsUsed("重新突破，独立新仓");
         neu.setOpenedWakeTime(BOUNDARY);
 
-        store.open(neu, SIM, AgentLang.ZH);
+        store.open(neu, SIM);
 
         ArgumentCaptor<AiTraderPlan> archived = ArgumentCaptor.forClass(AiTraderPlan.class);
         verify(mapper).updateById(archived.capture());
@@ -669,7 +669,7 @@ class TraderPlanStoreTest {
         neu.setInvalidationCondition("4h收盘跌破97000");
         neu.setOpenedWakeTime(BOUNDARY);
 
-        store.cover(neu, AgentLang.ZH);
+        store.cover(neu);
 
         ArgumentCaptor<AiTraderPlan> cap = ArgumentCaptor.forClass(AiTraderPlan.class);
         verify(mapper).updateById(cap.capture());
@@ -689,7 +689,7 @@ class TraderPlanStoreTest {
         AiTraderPlan neu = livePlan("BTCUSDT", "LONG", 42L);
         neu.setId(null);
 
-        store.cover(neu, AgentLang.ZH);
+        store.cover(neu);
 
         verify(mapper).insert(any(AiTraderPlan.class));
         verify(mapper, never()).updateById(any(AiTraderPlan.class));

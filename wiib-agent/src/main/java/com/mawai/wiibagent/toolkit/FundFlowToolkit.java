@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.toolkit;
 
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibquant.market.service.FundFlowService;
 import com.mawai.wiibquant.market.service.FundFlowService.EtfFlows;
 import com.mawai.wiibquant.market.service.FundFlowService.Stablecoins;
@@ -24,8 +25,31 @@ public class FundFlowToolkit {
 
     private final FundFlowService fundFlows;
 
-    // 描述在词表 tool.fund_flows（见 LocalizedToolCallbacks）
     @Tool(name = "fund_flows")
+    @Text(zh = """
+            资金面快照，两段，都是日频数据，金额单位百万美元（Musd）：
+            - btcSpotEtf：美国 BTC 现货 ETF（TFTC 整理自发行商披露）。updatedThrough 数据截止的交易日；daily 最近 10 个交易日每天净流入；
+              cumulativeNetFlowMusd 2024 年 1 月上市以来累计净流入；totalNetAssetsMusd 总净资产；latestPerEtfMusd 最近一天各基金净流入，
+              键是基金代码（IBIT、FBTC、GBTC…；其中 "BTC" 是灰度的 Bitcoin Mini Trust，不是比特币本身）。
+              只含 BTC 的 ETF，不含 ETH ETF 的数据。
+            - stablecoins：DefiLlama 的美元稳定币流通市值。total 全部美元稳定币合计，usdt / usdc 各自；每个给 mcapMusd 当前市值、
+              change7dMusd / change30dMusd 相对 7 天前 / 30 天前流通量的增减（正为增、负为减）。
+              fetchedAt 是这份取到的时刻（新加坡时间；取不到新的时会给一天以内的旧数据，那时就是旧的那一刻）。
+            哪段没取到就列在 unavailable 里。attribution 是 ETF 数据的出处。""",
+          en = """
+            Money-flow snapshot, two parts, both daily data (amounts in millions of USD, "Musd"):
+            - btcSpotEtf: US spot Bitcoin ETFs (TFTC, compiled from issuer disclosures). updatedThrough = the
+              last session in the data; daily = net flow per session for the last 10 sessions;
+              cumulativeNetFlowMusd = net inflow since the January 2024 launch; totalNetAssetsMusd = total
+              net assets; latestPerEtfMusd = the last session's net flow per fund, keyed by fund ticker
+              (IBIT, FBTC, GBTC, ...; "BTC" there is the Grayscale Bitcoin Mini Trust, not bitcoin itself).
+              Bitcoin ETFs only; ETH ETF flows are not included.
+            - stablecoins: USD-pegged stablecoin circulating supply (DefiLlama). total = all USD stablecoins,
+              usdt / usdc each: mcapMusd = current supply, change7dMusd / change30dMusd = change in supply vs 7 / 30
+              days ago (positive = up, negative = down). fetchedAt = when this was
+              fetched (UTC+8; when a fresh one can't be fetched, data up to a day old is given and this is then its time).
+            A part that could not be fetched is listed in `unavailable`. attribution is the ETF data's
+            source line.""")
     public String fundFlows() {
         EtfFlows etf = fundFlows.etfFlows();
         Stablecoins stables = fundFlows.stablecoins();

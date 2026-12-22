@@ -2,11 +2,13 @@ package com.mawai.wiibagent.chat;
 
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.SseChatModel;
 import com.mawai.wiibagent.analysis.DeepAnalysisService;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisService;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
+import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.chat.gate.ApprovalRegistry;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.WorkerKind;
@@ -33,6 +35,7 @@ import reactor.core.publisher.Flux;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -43,6 +46,7 @@ import static org.mockito.Mockito.when;
  * 叶子工厂本身：主 agent 的工具表齐不齐、缓存有没有生效、提示词与搜索许可跟不跟端点能力走。
  * 编排（一轮怎么跑、落库）在 {@link ChatTurnRunnerTest}，不在这里。
  */
+@InLang(AgentLang.ZH)
 class ChatAgentFactoryTest {
 
     private final ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
@@ -54,14 +58,13 @@ class ChatAgentFactoryTest {
     private ChatAgentFactory factory(ChatModel model) {
         when(chatModelFactory.modelsFor(any())).thenReturn(new ChatModelFactory.Models(model, model));
         return new ChatAgentFactory(chatModelFactory,
-                mock(MarketToolkit.class), mock(IndicatorToolkit.class), ChatTestEndpoints.newsToolkit(),
+                mock(MarketToolkit.class), mock(IndicatorToolkit.class), mock(NewsToolkit.class),
                 mock(EconCalendarToolkit.class), mock(WhaleToolkit.class), mock(DerivativesToolkit.class),
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class),
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), mock(TraderChatService.class),
                 mock(SessionTraderLocator.class), mock(WorkbenchRunRegistry.class),
                 ChatTestEndpoints.childRuns(mock(ChatContextStore.class)),
-                new ApprovalRegistry(), ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                12);
+                new ApprovalRegistry(), ChatTestEndpoints.TOOLS, 12);
     }
 
     /** worker 真跑一次（阻塞调用），抓它挂给模型的那个 Prompt */
@@ -115,7 +118,7 @@ class ChatAgentFactoryTest {
     void 主agent工具表齐全() {
         ChatModel model = ChatTestEndpoints.model();
 
-        ChatAgentFactory.Leaves leaves = factory(model).leavesFor(config("gpt-5"), AgentLang.ZH);
+        ChatAgentFactory.Leaves leaves = factory(model).leavesFor(config("gpt-5"));
 
         assertThat(leaves.main()).isNotNull();
         assertThat(toolNamesOf(model, leaves)).containsExactlyInAnyOrder(
@@ -144,7 +147,7 @@ class ChatAgentFactoryTest {
             prompts.add(inv.getArgument(0));
             return new ChatResponse(List.of(new Generation(new AssistantMessage("摘要"))));
         });
-        ChatAgentFactory.Leaves leaves = factory(model).leavesFor(config("gpt-5"), AgentLang.ZH);
+        ChatAgentFactory.Leaves leaves = factory(model).leavesFor(config("gpt-5"));
 
         leaves.main().run(List.of(new UserMessage("你好")), "wb-prefix", null, null);
         leaves.mainClient().execute(List.of(new UserMessage("你好")));
@@ -165,8 +168,8 @@ class ChatAgentFactoryTest {
         ChatModel model = ChatTestEndpoints.model();
         ChatAgentFactory factory = factory(model);
 
-        Prompt researcher = workerPrompt(model, factory.newWorker(WorkerKind.RESEARCHER, AgentLang.ZH, searchEndpoint(), model));
-        Prompt analyst = workerPrompt(model, factory.newWorker(WorkerKind.ANALYST, AgentLang.ZH, searchEndpoint(), model));
+        Prompt researcher = workerPrompt(model, factory.newWorker(WorkerKind.RESEARCHER, searchEndpoint(), model));
+        Prompt analyst = workerPrompt(model, factory.newWorker(WorkerKind.ANALYST, searchEndpoint(), model));
 
         assertThat(toolNames(researcher)).containsExactly("news_search");
         assertThat(carriesSearch(researcher)).isTrue();
@@ -187,10 +190,10 @@ class ChatAgentFactoryTest {
     void 同配置共享叶子改配置后重建() {
         ChatAgentFactory factory = factory();
 
-        ChatAgentFactory.Leaves first = factory.leavesFor(config("gpt-5"), AgentLang.ZH);
+        ChatAgentFactory.Leaves first = factory.leavesFor(config("gpt-5"));
 
-        assertThat(factory.leavesFor(config("gpt-5"), AgentLang.ZH)).isSameAs(first);
-        assertThat(factory.leavesFor(config("gpt-5.1"), AgentLang.ZH)).isNotSameAs(first);
+        assertThat(factory.leavesFor(config("gpt-5"))).isSameAs(first);
+        assertThat(factory.leavesFor(config("gpt-5.1"))).isNotSameAs(first);
         // 两条 verify 各管一件事，都是 isSameAs 抓不到的：
         // 1) 每份配置只建一次。把"先查缓存"那步删掉，第二次照样重建一整套、再被 putIfAbsent
         //    换回旧的——断言全绿而每轮对话都在白建（实测过）
@@ -206,31 +209,31 @@ class ChatAgentFactoryTest {
     void 同一用户切语言拿到不同叶子() {
         ChatAgentFactory factory = factory();
 
-        ChatAgentFactory.Leaves zh = factory.leavesFor(config("gpt-5"), AgentLang.ZH);
-        ChatAgentFactory.Leaves en = factory.leavesFor(config("gpt-5"), AgentLang.EN);
+        ChatAgentFactory.Leaves zh = factory.leavesFor(config("gpt-5"));
+        ChatAgentFactory.Leaves en = en(() -> factory.leavesFor(config("gpt-5")));
+        String enKey = en(() -> ChatAgentFactory.leafKey(config("gpt-5")));
 
-        assertThat(ChatAgentFactory.leafKey(config("gpt-5"), AgentLang.EN))
+        assertThat(enKey)
                 .as("语言不进键 = 切了语言还拿旧叶子")
-                .isNotEqualTo(ChatAgentFactory.leafKey(config("gpt-5"), AgentLang.ZH));
+                .isNotEqualTo(ChatAgentFactory.leafKey(config("gpt-5")));
         assertThat(en).isNotSameAs(zh);
         assertThat(en.lang()).isEqualTo(AgentLang.EN);
         assertThat(zh.lang()).isEqualTo(AgentLang.ZH);
         // 切回去要拿回原来那套，不是再建第三份
-        assertThat(factory.leavesFor(config("gpt-5"), AgentLang.ZH)).isSameAs(zh);
+        assertThat(factory.leavesFor(config("gpt-5"))).isSameAs(zh);
         // 语言只加在叶子这一层：模型指纹本身不含语言，切语言不会连 SDK 客户端和连接池一起重建
-        assertThat(ChatAgentFactory.leafKey(config("gpt-5"), AgentLang.EN))
-                .startsWith(ChatModelFactory.fingerprint(config("gpt-5")));
+        assertThat(enKey).startsWith(ChatModelFactory.fingerprint(config("gpt-5")));
     }
 
     /** 换了主模型端点（换模型、key 换到别的组织）：前缀指纹跟着变，旧端点留下的加密推理不再原样回放 */
     @Test
     void 换主模型端点前缀指纹跟着变() {
         ChatAgentFactory factory = factory();
-        String base = factory.leavesFor(config("gpt-5"), AgentLang.ZH).mainClient().fingerprint();
+        String base = factory.leavesFor(config("gpt-5")).mainClient().fingerprint();
 
-        assertThat(factory.leavesFor(config("gpt-5.1"), AgentLang.ZH).mainClient().fingerprint()).isNotEqualTo(base);
-        assertThat(factory.leavesFor(new ChatEndpoints(1L, ChatTestEndpoints.endpoint("gpt-5", "另一把key"), null),
-                AgentLang.ZH).mainClient().fingerprint()).isNotEqualTo(base);
+        assertThat(factory.leavesFor(config("gpt-5.1")).mainClient().fingerprint()).isNotEqualTo(base);
+        assertThat(factory.leavesFor(new ChatEndpoints(1L, ChatTestEndpoints.endpoint("gpt-5", "另一把key"), null))
+                .mainClient().fingerprint()).isNotEqualTo(base);
     }
 
     /** 上下文窗口烤在叶子上，改了要拿新叶子；它同样不进模型指纹，改窗口不重建 SDK 客户端 */
@@ -239,10 +242,9 @@ class ChatAgentFactoryTest {
         ChatEndpoints small = config("gpt-5");
         small.deep().setContextWindow(128_000);
 
-        assertThat(ChatAgentFactory.leafKey(small, AgentLang.ZH))
-                .isNotEqualTo(ChatAgentFactory.leafKey(config("gpt-5"), AgentLang.ZH));
+        assertThat(ChatAgentFactory.leafKey(small)).isNotEqualTo(ChatAgentFactory.leafKey(config("gpt-5")));
         assertThat(ChatModelFactory.fingerprint(small)).isEqualTo(ChatModelFactory.fingerprint(config("gpt-5")));
-        assertThat(factory().leavesFor(small, AgentLang.ZH).contextWindow()).isEqualTo(128_000);
+        assertThat(factory().leavesFor(small).contextWindow()).isEqualTo(128_000);
     }
 
     // ===== 服务端搜索：提示词跟着端点能力走，许可随每次调用捎上 =====
@@ -252,8 +254,8 @@ class ChatAgentFactoryTest {
     void 主agent提示词按端点搜索能力拼装() {
         ChatAgentFactory factory = factory();
 
-        String withSearch = factory.mainInstruction(AgentLang.ZH, true);
-        String withoutSearch = factory.mainInstruction(AgentLang.ZH, false);
+        String withSearch = factory.mainInstruction(true);
+        String withoutSearch = factory.mainInstruction(false);
 
         assertThat(withSearch).contains("用你的联网搜索").contains("[Web]");
         assertThat(withoutSearch).doesNotContain("用你的联网搜索");
@@ -275,7 +277,7 @@ class ChatAgentFactoryTest {
             prompts.add(inv.getArgument(0));
             return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("答")))));
         });
-        ChatAgentFactory.Leaves leaves = factory(model).leavesFor(new ChatEndpoints(1L, searchEndpoint(), null), AgentLang.ZH);
+        ChatAgentFactory.Leaves leaves = factory(model).leavesFor(new ChatEndpoints(1L, searchEndpoint(), null));
         leaves.main().run(List.of(new UserMessage("过去24小时BTC新闻")), "wb-ws", null, null);
 
         assertThat(prompts).isNotEmpty();

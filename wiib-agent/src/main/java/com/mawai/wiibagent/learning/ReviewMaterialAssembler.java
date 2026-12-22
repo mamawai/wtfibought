@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
@@ -22,7 +21,6 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderReminder;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,7 +36,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -46,6 +43,10 @@ import java.util.stream.Collectors;
 
 import static com.mawai.wiibagent.learning.CaseFileRenderer.nullSafe;
 import static com.mawai.wiibagent.learning.CaseFileRenderer.price;
+import static com.mawai.wiibagent.learning.CaseWords.CASE;
+import static com.mawai.wiibagent.learning.ReviewOpWords.OP;
+import static com.mawai.wiibagent.learning.ReviewWords.REVIEW;
+import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
 
 /**
  * 整理记忆的素材组装（纯代码）：这一批单子（按平仓先后，每笔事实表）、这一期的影子单、看法对账、本期行情、盯盘布防、现在的记忆。
@@ -55,7 +56,7 @@ import static com.mawai.wiibagent.learning.CaseFileRenderer.price;
  * 行情、盯盘布防、撤掉的限价档、看法对账看窗口 (fromMs, toMs]，窗口由 {@link ReviewRunner} 定，右端在 24 小时之前（事实表要看到出场后 24 小时）。
  * 窗口里持有过、但不在这一批的仓位（还拿着的、窗口之后才平的）在单子块末尾各列一行，不给盈亏。
  * <p>
- * 段标签全在 {@link PromptCatalog} 的 {@code reviewer.label.*}；路径指标在 {@link CaseFileBuilder}，
+ * 段标签全在 {@link ReviewWords}；路径指标在 {@link CaseFileBuilder}，
  * 每笔事实表的文本在 {@link CaseFileRenderer}，记忆在 {@link TraderReminders}。
  */
 @Slf4j
@@ -77,7 +78,6 @@ public class ReviewMaterialAssembler {
     private final AiTraderDecisionMapper decisionMapper;
     private final TraderPlanStore planStore;
     private final SimTradeClient simTradeClient;
-    private final PromptCatalog prompts;
     private final CaseFileBuilder caseFiles;
     private final CaseFileRenderer caseRenderer;
     private final TraderWatchStore watchStore;
@@ -130,7 +130,7 @@ public class ReviewMaterialAssembler {
         return closedAt <= toMs && closedAt >= toMs - MAX_AGE_MS;
     }
 
-    public ReviewMaterial assemble(AiTrader trader, long fromMs, long toMs, AgentLang lang) {
+    public ReviewMaterial assemble(AiTrader trader, long fromMs, long toMs) {
         // 先取还拿着的，再取已平的：两次之间平掉的仓位两边都有，按已平的算
         List<FuturesPositionDTO> held = simTradeClient.getAllPositions(trader.getSimUserId());
         List<FuturesPositionDTO> fetched = simTradeClient.getClosedPositions(trader.getSimUserId(), CLOSED_FETCH_LIMIT);
@@ -146,12 +146,12 @@ public class ReviewMaterialAssembler {
         List<AiTraderShadow> due = shadowsDue(trader, toMs);
         return new ReviewMaterial(
                 casesBlock(cases, cancelledLimits(trader, plans, fetched, fromMs, toMs),
-                        heldOutside(plans, fetched, held, inBatch, fromMs, toMs), lang),
-                shadowBlock(trader, due, inBatch, fetched, held, lang),
-                traderViews.reviewBlock(trader, fromMs, toMs, lang),
-                marketBlock(trader, fromMs, toMs, lang),
-                watchBlock(trader, plans, fromMs, toMs, lang),
-                remindersBlock(reminders.list(trader.getId(), trader.getRoundNo()), lang),
+                        heldOutside(plans, fetched, held, inBatch, fromMs, toMs)),
+                shadowBlock(trader, due, inBatch, fetched, held),
+                traderViews.reviewBlock(trader, fromMs, toMs),
+                marketBlock(trader, fromMs, toMs),
+                watchBlock(trader, plans, fromMs, toMs),
+                remindersBlock(reminders.list(trader.getId(), trader.getRoundNo())),
                 cases.stream().map(c -> c.plan().getId()).toList(),
                 due.stream().map(AiTraderShadow::getId).toList());
     }
@@ -178,43 +178,45 @@ public class ReviewMaterialAssembler {
      * 现在的记忆：行情经验、没做的单子（各带编号和行情），还在提醒的毛病（名字、提醒、哪几天出现哪几天正常、最近一次），
      * 再是过期的毛病（又犯了可以判还有）。行情词用记忆更新里的那一套
      */
-    private String remindersBlock(List<AiTraderReminder> entries, AgentLang lang) {
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.remindersHeader")).append('\n');
+    private String remindersBlock(List<AiTraderReminder> entries) {
+        StringBuilder sb = new StringBuilder(REVIEW.remindersHeader()).append('\n');
         if (entries.isEmpty()) {
-            return sb.append(prompts.get(lang, "reviewer.label.remindersNone")).append('\n').toString();
+            return sb.append(REVIEW.remindersNone()).append('\n').toString();
         }
-        appendMarket(sb, entries, AiTraderReminder.KIND_MARKET, "reviewer.label.remindersMarket", lang);
-        appendMarket(sb, entries, AiTraderReminder.KIND_UNTAKEN, "reviewer.label.remindersUntaken", lang);
-        appendMistakes(sb, entries, AiTraderReminder.STATUS_ACTIVE, "reviewer.label.remindersMistakes", lang);
-        appendMistakes(sb, entries, AiTraderReminder.STATUS_EXPIRED, "reviewer.label.remindersExpired", lang);
+        appendMarket(sb, entries, AiTraderReminder.KIND_MARKET, REVIEW.remindersMarket());
+        appendMarket(sb, entries, AiTraderReminder.KIND_UNTAKEN, REVIEW.remindersUntaken());
+        appendMistakes(sb, entries, AiTraderReminder.STATUS_ACTIVE, REVIEW.remindersMistakes());
+        appendMistakes(sb, entries, AiTraderReminder.STATUS_EXPIRED, REVIEW.remindersExpired());
         return sb.toString();
     }
 
     /** kind 是 MARKET（行情经验）或 UNTAKEN（没做的单子） */
-    private void appendMarket(StringBuilder sb, List<AiTraderReminder> entries, String kind, String header, AgentLang lang) {
+    private void appendMarket(StringBuilder sb, List<AiTraderReminder> entries, String kind, String header) {
         List<AiTraderReminder> list = entries.stream().filter(r -> kind.equals(r.getKind())).toList();
         if (list.isEmpty()) {
             return;
         }
-        sb.append(prompts.get(lang, header)).append('\n');
+        sb.append(header).append('\n');
         for (AiTraderReminder r : list) {
-            sb.append(prompts.get(lang, "reviewer.label.remindersEntry", Map.of("id", r.getId(),
-                    "regime", prompts.get(lang, "reviewer.op.regime." + r.getRegime().toLowerCase(Locale.ROOT)),
-                    "text", r.getText()))).append('\n');
+            String regime = switch (TraderReminders.Regime.valueOf(r.getRegime())) {
+                case DOWN -> OP.regimeDown();
+                case UP -> OP.regimeUp();
+                case RANGE -> OP.regimeRange();
+            };
+            sb.append(REVIEW.remindersEntry(r.getId(), regime, r.getText())).append('\n');
         }
     }
 
-    private void appendMistakes(StringBuilder sb, List<AiTraderReminder> entries, String status, String header, AgentLang lang) {
+    private void appendMistakes(StringBuilder sb, List<AiTraderReminder> entries, String status, String header) {
         List<AiTraderReminder> list = entries.stream().filter(r -> AiTraderReminder.KIND_MISTAKE.equals(r.getKind())
                 && status.equals(r.getStatus())).toList();
         if (list.isEmpty()) {
             return;
         }
-        sb.append(prompts.get(lang, header)).append('\n');
+        sb.append(header).append('\n');
         for (AiTraderReminder r : list) {
-            sb.append(prompts.get(lang, "reviewer.label.remindersMistake", Map.of("id", r.getId(), "title", r.getTitle(),
-                    "text", r.getText(), "spans", reminders.spansText(TraderReminders.spans(r), lang),
-                    "case", r.getLatestCase() == null ? prompts.get(lang, "reviewer.label.none") : r.getLatestCase())))
+            sb.append(REVIEW.remindersMistake(r.getId(), r.getTitle(), r.getText(),
+                    reminders.spansText(TraderReminders.spans(r)), r.getLatestCase() == null ? CASE.none() : r.getLatestCase()))
                     .append('\n');
         }
     }
@@ -242,10 +244,10 @@ public class ReviewMaterialAssembler {
      * 影子单块：这一期每张一段——单子、它写的为什么不真做、结果；记下它的那一轮对这个币的结论；它开着的那段时间同币同向的真单
      */
     private String shadowBlock(AiTrader trader, List<AiTraderShadow> due, Set<Long> inBatch,
-                               List<FuturesPositionDTO> closed, List<FuturesPositionDTO> held, AgentLang lang) {
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.shadowHeader")).append('\n');
+                               List<FuturesPositionDTO> closed, List<FuturesPositionDTO> held) {
+        StringBuilder sb = new StringBuilder(REVIEW.shadowHeader()).append('\n');
         if (due.isEmpty()) {
-            return sb.append(prompts.get(lang, "reviewer.label.shadowNone")).append('\n').toString();
+            return sb.append(REVIEW.shadowNone()).append('\n').toString();
         }
         // 几个单币轮可以同一毫秒醒：按唤醒时刻配，再按币配（单币轮只给自己那个币记，整盘轮 symbol 为空）
         List<AiTraderDecision> rounds = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
@@ -255,56 +257,56 @@ public class ReviewMaterialAssembler {
                 .eq(AiTraderDecision::getRoundNo, trader.getRoundNo())
                 .in(AiTraderDecision::getKind, AiTraderDecision.WAKE_KINDS)
                 .in(AiTraderDecision::getWakeTime, due.stream().map(AiTraderShadow::getWakeTime).collect(Collectors.toSet())));
-        String none = prompts.get(lang, "reviewer.label.none");
-        String sep = prompts.get(lang, "reviewer.label.listSep");
+        String none = CASE.none();
+        String sep = REVIEW.listSep();
         Set<Long> closedIds = closed.stream().map(FuturesPositionDTO::getId).collect(Collectors.toSet());
         for (AiTraderShadow s : due) {
-            sb.append(prompts.get(lang, "reviewer.label.shadowRow", Map.ofEntries(
-                    Map.entry("id", s.getId()), Map.entry("placed", SGT.shortFormat(s.getPlacedAt())),
-                    Map.entry("symbol", s.getSymbol()), Map.entry("side", s.getSide()),
-                    Map.entry("qty", price(s.getQuantity())),
-                    Map.entry("entry", price(s.getEntryPrice())),
-                    Map.entry("entryKind", prompts.get(lang, s.getLimitPrice() == null
-                            ? "reviewer.label.shadowEntryMarket" : "reviewer.label.shadowEntryLimit")),
-                    Map.entry("stop", price(s.getStopPrice())), Map.entry("target", price(s.getTargetPrice())),
-                    Map.entry("whyNot", s.getWhyNot()),
-                    Map.entry("result", shadowResult(s, lang))))).append('\n');
+            sb.append(REVIEW.shadowRow(s.getId(), SGT.shortFormat(s.getPlacedAt()), s.getSymbol(), s.getSide(),
+                    price(s.getQuantity()), price(s.getEntryPrice()),
+                    s.getLimitPrice() == null ? REVIEW.shadowEntryMarket() : REVIEW.shadowEntryLimit(), price(s.getStopPrice()),
+                    price(s.getTargetPrice()), s.getWhyNot(), shadowResult(s))).append('\n');
             AiTraderDecision round = rounds.stream().filter(d -> d.getWakeTime().equals(s.getWakeTime())
                     && (d.getSymbol() == null || d.getSymbol().equals(s.getSymbol()))).findFirst().orElse(null);
-            sb.append(round == null ? prompts.get(lang, "reviewer.label.shadowRoundUnknown")
-                    : prompts.get(lang, "reviewer.label.shadowRound", Map.of("decisionId", round.getId(),
-                    "section", symbolSection(round.getReasoning(), s.getSymbol(), none)))).append('\n');
+            sb.append(round == null ? REVIEW.shadowRoundUnknown()
+                    : REVIEW.shadowRound(round.getId(), symbolSection(round.getReasoning(), s.getSymbol(), none))).append('\n');
             // 它开着的那段时间在场的同币同向真单：已平的、还拿着的都算
             List<String> alongside = new ArrayList<>();
             for (FuturesPositionDTO p : closed) {
                 if (sameWay(p, s) && DbTime.msOf(p.getCreatedAt()) <= s.getSettledAt()
                         && DbTime.msOf(p.getUpdatedAt()) >= s.getPlacedAt()) {
-                    alongside.add(alongsideText(p, inBatch.contains(p.getId()) ? "shadowAlongsideBatch" : "shadowAlongsideClosed", lang));
+                    alongside.add(alongsideText(p, inBatch.contains(p.getId())
+                            ? REVIEW.shadowAlongsideBatch() : REVIEW.shadowAlongsideClosed()));
                 }
             }
             for (FuturesPositionDTO p : held) {
                 if (!closedIds.contains(p.getId()) && sameWay(p, s) && DbTime.msOf(p.getCreatedAt()) <= s.getSettledAt()) {
-                    alongside.add(alongsideText(p, "shadowAlongsideHeld", lang));
+                    alongside.add(alongsideText(p, REVIEW.shadowAlongsideHeld()));
                 }
             }
-            sb.append(alongside.isEmpty() ? prompts.get(lang, "reviewer.label.shadowAlongsideNone")
-                    : prompts.get(lang, "reviewer.label.shadowAlongside", Map.of("trades", String.join(sep, alongside)))).append('\n');
+            sb.append(alongside.isEmpty() ? REVIEW.shadowAlongsideNone()
+                    : REVIEW.shadowAlongside(String.join(sep, alongside))).append('\n');
         }
         return sb.toString();
     }
 
     /** 结果那半句：到目标、到止损带出结果的时刻，到期带它记下时定的时长和收盘价；限价没成交的、K 线不全算不出的没有 R */
-    private String shadowResult(AiTraderShadow s, AgentLang lang) {
+    private String shadowResult(AiTraderShadow s) {
         long hours = (s.getExpiresAt() - s.getPlacedAt()) / 3_600_000L;
         if (AiTraderShadow.STATUS_UNFILLED.equals(s.getStatus())) {
-            return prompts.get(lang, "reviewer.label.shadowResultUnfilled", Map.of("hours", hours));
+            return REVIEW.shadowResultUnfilled(hours);
         }
         if (AiTraderShadow.STATUS_NO_DATA.equals(s.getStatus())) {
-            return prompts.get(lang, "reviewer.label.shadowResultNoData");
+            return REVIEW.shadowResultNoData();
         }
-        return prompts.get(lang, "reviewer.label.shadowResult." + s.getOutcome().toLowerCase(Locale.ROOT), Map.of(
-                "at", SGT.shortFormat(s.getSettledAt()), "exit", price(s.getExitPrice()), "r", money(s.getR()),
-                "pnl", money(s.getPnl()), "hours", hours));
+        String at = SGT.shortFormat(s.getSettledAt());
+        String r = money(s.getR());
+        String pnl = money(s.getPnl());
+        return switch (s.getOutcome()) {
+            case AiTraderShadow.OUTCOME_TARGET -> REVIEW.shadowResultTarget(at, r, pnl);
+            case AiTraderShadow.OUTCOME_STOP -> REVIEW.shadowResultStop(at, r, pnl);
+            case AiTraderShadow.OUTCOME_EXPIRED -> REVIEW.shadowResultExpired(hours, price(s.getExitPrice()), r, pnl);
+            default -> throw new IllegalStateException("影子单没见过的结局：" + s.getOutcome());
+        };
     }
 
     /** 金额、R：两位小数，带正负号 */
@@ -316,9 +318,9 @@ public class ReviewMaterialAssembler {
         return s.getSymbol().equals(p.getSymbol()) && s.getSide().equals(p.getSide());
     }
 
-    private String alongsideText(FuturesPositionDTO p, String stateKey, AgentLang lang) {
-        return prompts.get(lang, "reviewer.label.shadowAlongsideTrade", Map.of("id", p.getId(),
-                "opened", SGT.shortFormat(DbTime.msOf(p.getCreatedAt())), "state", prompts.get(lang, "reviewer.label." + stateKey)));
+    /** state 是这笔在不在这一批、平没平的那半句 */
+    private String alongsideText(FuturesPositionDTO p, String state) {
+        return REVIEW.shadowAlongsideTrade(p.getId(), SGT.shortFormat(DbTime.msOf(p.getCreatedAt())), state);
     }
 
     // ==================== 这一批单子 ====================
@@ -327,41 +329,33 @@ public class ReviewMaterialAssembler {
      * 这一批单子按平仓先后列出，每笔是事实表；末尾是窗口里没成交就撤掉的限价档、窗口里持有过但不在这一批的仓位
      */
     private String casesBlock(List<CaseFileBuilder.TradeCase> cases, List<CaseFileBuilder.CancelledLimit> cancelled,
-                              List<HeldOutside> held, AgentLang lang) {
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.casesHeader",
-                Map.of("guide", caseRenderer.guide(lang)))).append('\n');
+                              List<HeldOutside> held) {
+        StringBuilder sb = new StringBuilder(REVIEW.casesHeader(CASE.guide())).append('\n');
         if (cases.isEmpty()) {
-            sb.append(prompts.get(lang, "reviewer.label.casesNone")).append('\n');
+            sb.append(REVIEW.casesNone()).append('\n');
         }
         for (CaseFileBuilder.TradeCase c : cases) {
-            sb.append(caseRenderer.render(c, lang));
+            sb.append(caseRenderer.render(c));
         }
         if (!cancelled.isEmpty()) {
-            sb.append(prompts.get(lang, "reviewer.label.cancelledHeader")).append('\n');
+            sb.append(REVIEW.cancelledHeader()).append('\n');
             for (CaseFileBuilder.CancelledLimit c : cancelled) {
                 AiTraderPlan plan = c.plan();
-                sb.append(prompts.get(lang, "reviewer.label.cancelledRow", Map.of(
-                        "symbol", plan.getSymbol(), "side", plan.getSide(),
-                        "limit", price(c.limit()),
-                        "stop", price(c.stop()),
-                        "target", caseRenderer.targets(c.targets(), lang),
-                        "closed", SGT.shortFormat(c.cancelledAt()),
-                        "reason", c.entry() == null ? prompts.get(lang, "trader.cancelReason.unknown") : nullSafe(c.entry().getReason()),
-                        "after", cancelledAfter(c, lang)))).append('\n');
+                sb.append(REVIEW.cancelledRow(plan.getSymbol(), plan.getSide(), price(c.limit()), price(c.stop()),
+                        caseRenderer.targets(c.targets()), SGT.shortFormat(c.cancelledAt()),
+                        c.entry() == null ? PLAN.cancelledUnknown() : nullSafe(c.entry().getReason()),
+                        cancelledAfter(c))).append('\n');
             }
         }
-        sb.append(prompts.get(lang, "reviewer.label.heldHeader")).append('\n');
+        sb.append(REVIEW.heldHeader()).append('\n');
         if (held.isEmpty()) {
-            sb.append(prompts.get(lang, "reviewer.label.heldNone")).append('\n');
+            sb.append(REVIEW.heldNone()).append('\n');
         }
         for (HeldOutside h : held) {
-            sb.append(prompts.get(lang, "reviewer.label.heldRow", Map.of(
-                    "id", h.pos().getId(),
-                    "symbol", h.pos().getSymbol(), "side", h.pos().getSide(),
-                    "play", h.plan().getPlayType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : h.plan().getPlayType(),
-                    "opened", SGT.shortFormat(DbTime.msOf(h.pos().getCreatedAt())),
-                    "entry", entryPrice(h.plan(), h.pos(), lang),
-                    "state", prompts.get(lang, h.closedInWindow() ? "reviewer.label.heldClosed" : "reviewer.label.heldOpen"))))
+            sb.append(REVIEW.heldRow(h.pos().getId(), h.pos().getSymbol(), h.pos().getSide(),
+                    h.plan().getPlayType() == null ? CASE.untyped() : h.plan().getPlayType(),
+                    SGT.shortFormat(DbTime.msOf(h.pos().getCreatedAt())), entryPrice(h.plan(), h.pos()),
+                    h.closedInWindow() ? REVIEW.heldClosed() : REVIEW.heldOpen()))
                     .append('\n');
         }
         return sb.toString();
@@ -409,12 +403,12 @@ public class ReviewMaterialAssembler {
     }
 
     /** 这一行的价：首批里最早成交那一档的成交价；首批没有成交档的（续立、补立的计划，没有逐档记录的旧计划）给仓位均价 */
-    private String entryPrice(AiTraderPlan plan, FuturesPositionDTO pos, AgentLang lang) {
+    private String entryPrice(AiTraderPlan plan, FuturesPositionDTO pos) {
         return PlanEntry.read(plan).stream()
                 .filter(e -> !e.isAdd() && "FILLED".equals(e.getStatus()))
                 .min(Comparator.comparing(PlanEntry::getClosedAt))
-                .map(e -> prompts.get(lang, "reviewer.label.heldFirstFill", Map.of("price", price(e.getFilledPrice()))))
-                .orElseGet(() -> prompts.get(lang, "reviewer.label.heldAverage", Map.of("price", price(pos.getEntryPrice()))));
+                .map(e -> REVIEW.heldFirstFill(price(e.getFilledPrice())))
+                .orElseGet(() -> REVIEW.heldAverage(price(pos.getEntryPrice())));
     }
 
     /**
@@ -447,19 +441,17 @@ public class ReviewMaterialAssembler {
     }
 
     /** 撤掉的限价档之后怎么走的那半句：没穿过限价位的只说到过几档；穿过的带上那一根的时刻和走到哪了结 */
-    private String cancelledAfter(CaseFileBuilder.CancelledLimit c, AgentLang lang) {
-        String targets = caseRenderer.targetsAfter(c.targets(), c.reachedTargets(), lang);
+    private String cancelledAfter(CaseFileBuilder.CancelledLimit c) {
+        String targets = caseRenderer.targetsAfter(c.targets(), c.reachedTargets());
         if (c.end() == CaseFileBuilder.CancelledEnd.NOT_CROSSED) {
-            return prompts.get(lang, "reviewer.label.cancelledNotCrossed", Map.of("targetsAfter", targets));
+            return REVIEW.cancelledNotCrossed(targets);
         }
-        return prompts.get(lang, "reviewer.label.cancelledCrossed", Map.of(
-                "at", SGT.shortFormat(c.crossedAt()),
-                "end", prompts.get(lang, switch (c.end()) {
-                    case STOPPED -> "reviewer.label.cancelledStopped";
-                    case TARGETS_DONE -> "reviewer.label.cancelledTargetsDone";
-                    default -> "reviewer.label.cancelledUndecided";
-                }),
-                "targetsAfter", targets));
+        String end = switch (c.end()) {
+            case STOPPED -> REVIEW.cancelledStopped();
+            case TARGETS_DONE -> REVIEW.cancelledTargetsDone();
+            default -> REVIEW.cancelledUndecided();
+        };
+        return REVIEW.cancelledCrossed(SGT.shortFormat(c.crossedAt()), end, targets);
     }
 
     /**
@@ -480,9 +472,9 @@ public class ReviewMaterialAssembler {
 
     // ==================== 本期行情 ====================
 
-    private String marketBlock(AiTrader t, long fromMs, long toMs, AgentLang lang) {
+    private String marketBlock(AiTrader t, long fromMs, long toMs) {
         long from = Math.max(fromMs, toMs - MARKET_LOOKBACK_MS);
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.marketHeader")).append('\n');
+        StringBuilder sb = new StringBuilder(REVIEW.marketHeader()).append('\n');
         for (String symbol : t.getSymbols().split(",")) {
             symbol = symbol.trim();
             if (symbol.isEmpty()) {
@@ -490,15 +482,11 @@ public class ReviewMaterialAssembler {
             }
             CaseFileBuilder.MarketWindow w = caseFiles.market(symbol, from, toMs);
             if (w == null) {
-                sb.append(prompts.get(lang, "reviewer.label.marketNoBars", Map.of("symbol", symbol))).append('\n');
+                sb.append(REVIEW.marketNoBars(symbol)).append('\n');
                 continue;
             }
-            sb.append(prompts.get(lang, "reviewer.label.marketRow", Map.of(
-                    "symbol", symbol,
-                    "open", price(w.open()), "close", price(w.close()),
-                    "low", price(w.low()), "lowAt", SGT.shortFormat(w.lowAt()),
-                    "high", price(w.high()), "highAt", SGT.shortFormat(w.highAt()),
-                    "range", w.lowToHighPct()))).append('\n');
+            sb.append(REVIEW.marketRow(symbol, price(w.open()), price(w.close()), price(w.low()), SGT.shortFormat(w.lowAt()),
+                    price(w.high()), SGT.shortFormat(w.highAt()), w.lowToHighPct())).append('\n');
         }
         return sb.toString();
     }
@@ -510,7 +498,7 @@ public class ReviewMaterialAssembler {
      *
      * @param plans 本局全部计划，认动作动的是哪个币用
      */
-    private String watchBlock(AiTrader t, List<AiTraderPlan> plans, long fromMs, long toMs, AgentLang lang) {
+    private String watchBlock(AiTrader t, List<AiTraderPlan> plans, long fromMs, long toMs) {
         List<AiTraderWatch> rows = watchStore.inWindow(t.getId(), t.getRoundNo(), fromMs, toMs);
         List<AiTraderWatch> created = rows.stream()
                 .filter(w -> w.getCreatedWakeTime() > fromMs && w.getCreatedWakeTime() <= toMs).toList();
@@ -520,19 +508,14 @@ public class ReviewMaterialAssembler {
         // 期间为哪些币布过条件，按条件归属的币算，不按盯的是哪个币的价格
         Set<String> createdSymbols = new LinkedHashSet<>();
         created.forEach(w -> createdSymbols.add(w.getForSymbol()));
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.watchHeader")).append('\n');
-        sb.append(prompts.get(lang, "reviewer.label.watchSummary", Map.of(
-                "n", created.size(),
-                "symbols", createdSymbols.isEmpty() ? prompts.get(lang, "reviewer.label.none") : String.join(", ", createdSymbols),
-                "hits", fired.size(),
-                "armed", watchStore.armed(t.getId(), t.getRoundNo()).size()))).append('\n');
+        StringBuilder sb = new StringBuilder(REVIEW.watchHeader()).append('\n');
+        sb.append(REVIEW.watchSummary(created.size(), createdSymbols.isEmpty() ? CASE.none() : String.join(", ", createdSymbols),
+                fired.size(), watchStore.armed(t.getId(), t.getRoundNo()).size())).append('\n');
         WatchRounds.Coins coins = WatchRounds.Coins.of(plans);
         for (AiTraderWatch w : fired) {
-            sb.append(prompts.get(lang, "reviewer.label.watchHit", Map.of(
-                    "firedAt", SGT.shortFormat(w.getFiredAt()),
-                    "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang) + WatchText.falsifyTag(w, prompts, lang),
-                    "note", WatchText.note(w, prompts, lang),
-                    "followUp", followUp(t, w, coins, lang)))).append('\n');
+            sb.append(REVIEW.watchHit(SGT.shortFormat(w.getFiredAt()),
+                    WatchText.detail(w, w.getFiredPrice()) + WatchText.falsifyTag(w), WatchText.note(w),
+                    followUp(t, w, coins))).append('\n');
         }
         return sb.toString();
     }
@@ -541,25 +524,24 @@ public class ReviewMaterialAssembler {
      * 得知命中的那轮：时刻、唤醒类型、那轮对该币的交易动作（带做成的时刻）、条件归属那个币的结论段（带那一轮写完的时刻）。
      * 开场白里告诉它的，woke_at 就是那一轮的 wake_time；进行中插话告诉它的，woke_at 是插进去那一刻，找那时在跑的那一轮，换一句写法
      */
-    private String followUp(AiTrader t, AiTraderWatch w, WatchRounds.Coins coins, AgentLang lang) {
+    private String followUp(AiTrader t, AiTraderWatch w, WatchRounds.Coins coins) {
         WatchRounds.Told told = watchRounds.told(t, w);
         if (told == null) {
-            return prompts.get(lang, "reviewer.label.watchUnreported");
+            return REVIEW.watchUnreported();
         }
         AiTraderDecision d = told.round();
         boolean midRound = told.midRound();
-        String none = prompts.get(lang, "reviewer.label.none");
+        String none = CASE.none();
         // 那一轮开始的时刻：开场白里告诉的就是 woke_at
-        long roundStart = midRound && d != null ? d.getWakeTime() : w.getWokeAt();
-        return prompts.get(lang, midRound ? "reviewer.label.watchFollowUpMid" : "reviewer.label.watchFollowUp", Map.of(
-                "wokeAt", SGT.shortFormat(roundStart),
-                "toldAt", SGT.shortFormat(w.getWokeAt()),
-                "kind", d == null ? none : d.getKind(),
-                "actions", d == null ? none : tradeActions(d, w.getForSymbol(), midRound ? w.getWokeAt() : null, coins, lang),
-                // 结论是那一轮最后写的，落库时刻就是写完的时刻
-                "written", d == null ? "" : prompts.get(lang, "reviewer.label.watchWritten",
-                        Map.of("time", SGT.shortFormat(DbTime.msOf(d.getCreatedAt())))),
-                "section", d == null ? none : symbolSection(d.getReasoning(), w.getForSymbol(), none)));
+        String roundStart = SGT.shortFormat(midRound && d != null ? d.getWakeTime() : w.getWokeAt());
+        String kind = d == null ? none : d.getKind();
+        String actions = d == null ? none : tradeActions(d, w.getForSymbol(), midRound ? w.getWokeAt() : null, coins);
+        // 结论是那一轮最后写的，落库时刻就是写完的时刻
+        String written = d == null ? "" : REVIEW.watchWritten(SGT.shortFormat(DbTime.msOf(d.getCreatedAt())));
+        String section = d == null ? none : symbolSection(d.getReasoning(), w.getForSymbol(), none);
+        return midRound
+                ? REVIEW.watchFollowUpMid(roundStart, kind, SGT.shortFormat(w.getWokeAt()), actions, written, section)
+                : REVIEW.watchFollowUp(roundStart, kind, actions, written, section);
     }
 
     /**
@@ -568,21 +550,22 @@ public class ReviewMaterialAssembler {
      *
      * @param since 插话告诉它的时刻：只列这之后做的；老行的动作没记时刻，照列。开场白里告诉的给 null
      */
-    private String tradeActions(AiTraderDecision d, String symbol, Long since, WatchRounds.Coins coins, AgentLang lang) {
+    private String tradeActions(AiTraderDecision d, String symbol, Long since, WatchRounds.Coins coins) {
         List<String> out = new ArrayList<>();
         for (WatchRounds.Leg leg : WatchRounds.legs(d, symbol, since, coins)) {
             JsonNode a = leg.node();
             String tool = a.path("tool").asString();
-            String status = TradeActions.status(a);
-            String key = TradeActions.REJECTED.equals(status) ? "watchRejected"
-                    : TradeActions.ERROR.equals(status) ? "watchFailed"
-                    : TradeActions.NOT_ATTEMPTED.equals(status) ? "watchNotAttempted"
-                    : TradeActions.LIQUIDATED.equals(status) ? "watchLiquidated"
-                    : TradeActions.UNKNOWN.equals(status) ? "watchUnknown" : null;
             String at = leg.at() == null ? "" : SGT.shortFormat(leg.at()) + " ";
-            out.add(at + (key == null ? tool : prompts.get(lang, "reviewer.label." + key, Map.of("tool", tool))));
+            out.add(at + switch (TradeActions.status(a)) {
+                case TradeActions.REJECTED -> REVIEW.watchRejected(tool);
+                case TradeActions.ERROR -> REVIEW.watchFailed(tool);
+                case TradeActions.NOT_ATTEMPTED -> REVIEW.watchNotAttempted(tool);
+                case TradeActions.LIQUIDATED -> REVIEW.watchLiquidated(tool);
+                case TradeActions.UNKNOWN -> REVIEW.watchUnknown(tool);
+                default -> tool;
+            });
         }
-        return out.isEmpty() ? prompts.get(lang, "reviewer.label.watchNoAction") : String.join(", ", out);
+        return out.isEmpty() ? REVIEW.watchNoAction() : String.join(", ", out);
     }
 
     /** 那轮结论里该币的段，压成一行 */

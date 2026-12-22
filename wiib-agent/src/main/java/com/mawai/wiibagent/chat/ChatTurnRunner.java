@@ -1,10 +1,8 @@
 package com.mawai.wiibagent.chat;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ContextUsage;
 import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.llm.SearchEvent;
@@ -25,6 +23,8 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 
 /**
  * 一轮对话的编排：载入历史 → 加本轮提问与收尾指令 → 主 agent 流式作答 → 终态落库。
@@ -54,7 +54,6 @@ public class ChatTurnRunner {
 
     private final ChatContextStore contextStore;
     private final ChildRunRegistry childRuns;
-    private final PromptCatalog prompts;
     /** 工具调用事件的出口：ReactLoop 手里只有 sessionId，经它转成 SSE 帧 */
     private final WorkbenchRunRegistry runRegistry;
     private final ContextCompactor compactor;
@@ -74,10 +73,10 @@ public class ChatTurnRunner {
 
     /** 中断这一轮的最终文本：半截答案照留（token 已经烧掉了），一个字都没出就立块牌子。
      *  展示历史与模型上下文用同一份措辞，两边不打架 */
-    static String cancelledAnswer(PromptCatalog prompts, AgentLang lang, String partial) {
+    static String cancelledAnswer(String partial) {
         return partial == null || partial.isBlank()
-                ? prompts.get(lang, "chat.cancelledEmpty")
-                : partial + "\n\n" + prompts.get(lang, "chat.cancelledNote");
+                ? CHAT.cancelledEmpty()
+                : partial + "\n\n" + CHAT.cancelledNote();
     }
 
     /**
@@ -97,8 +96,6 @@ public class ChatTurnRunner {
                           ChatIntent intent, Consumer<String> answerTokenSink, Consumer<SearchEvent> searchSink,
                           CompletableFuture<Void> cancel) {
         long startedAt = System.currentTimeMillis();
-        // 语言取自叶子：它是建叶子时按用户语言写死的，已经在叶子缓存键里，不必再查一次
-        AgentLang lang = leaves.lang();
         String prefix = leaves.mainClient().fingerprint();
         // 先挂收件箱再读历史：之后到的报告进收件箱，之前到的已经在库里、随历史读进来
         Deque<Message> inbox = new ConcurrentLinkedDeque<>();
@@ -122,7 +119,7 @@ public class ChatTurnRunner {
         // 整理也是一次模型调用：开跑前就点了停的不整理
         boolean compacting = !cancel.isDone() && compactor.shouldCompact(leaves, contextTokens, history);
         if (compacting) {
-            runRegistry.publishProgress(sessionId, prompts.get(lang, "chat.compact.progress"));
+            runRegistry.publishProgress(sessionId, CHAT.compactProgress());
             history = compactor.compact(leaves, history, cancel).orElse(history);
         }
         List<Message> working = new ArrayList<>(history);
@@ -133,9 +130,9 @@ public class ChatTurnRunner {
                 leaves.deep().markAbandoned();
             }
             // 开跑前或整理时点了停：作答一次都不调
-            return cancelTurn(userId, sessionId, working, "", lang, prefix);
+            return cancelTurn(userId, sessionId, working, "", prefix);
         }
-        working.add(new UserMessage(turnTail(lang, intent)));
+        working.add(new UserMessage(turnTail(intent)));
 
         // 中断时半截答案已经攒在这儿：token 逐帧进来，掐断在哪一帧就攒到哪一帧
         StringBuilder emitted = new StringBuilder();
@@ -149,7 +146,7 @@ public class ChatTurnRunner {
             // 在途那条流已被中断信号掐断、循环在检查点退出了，但收尾帧没到、
             // 这次调用的 token 未知——账本就此不可信，标记让它退化成只报耗时
             leaves.deep().markAbandoned();
-            return cancelTurn(userId, sessionId, working, emitted.toString(), lang, prefix);
+            return cancelTurn(userId, sessionId, working, emitted.toString(), prefix);
         }
 
         List<Message> finalMessages = result.messages();
@@ -178,28 +175,27 @@ public class ChatTurnRunner {
     /**
      * 进模型前垫的最后一条消息，恒为用户侧——整段输入以 assistant 结尾，模型只会补一句"没什么可补充的"。
      * <ul>
-     *   <li>{@link ChatIntent#promptKey()}：按钮意图的动作指令（本轮必须调哪个工具），只有按钮直发的一轮才垫。</li>
-     *   <li>{@code chat.outputLanguage}：输出语言硬收尾，每轮都垫。用户打的字不翻译，
+     *   <li>{@link ChatIntent#prompt()}：按钮意图的动作指令（本轮必须调哪个工具），只有按钮直发的一轮才垫。</li>
+     *   <li>{@link ChatWords#outputLanguage()}：输出语言硬收尾，每轮都垫。用户打的字不翻译，
      *       聊天输入随时是另一门语言，且近因权重最高，语言指令必须排在它后面。</li>
      * </ul>
      * 几句合成一条消息：它随本轮终态落进会话历史，多一条就多占后续上下文。
      */
     // 包私有非 private：输出语言硬收尾那条钉子（ChatTurnRunnerTest）要拿成文验它在末尾
-    String turnTail(AgentLang lang, ChatIntent intent) {
+    String turnTail(ChatIntent intent) {
         StringBuilder tail = new StringBuilder();
         if (intent != null) {
-            tail.append(prompts.get(lang, intent.promptKey())).append('\n');
+            tail.append(intent.prompt()).append('\n');
         }
-        return tail.append(prompts.get(lang, "chat.outputLanguage")).toString();
+        return tail.append(CHAT.outputLanguage()).toString();
     }
 
     /**
      * 用户中断收尾：把已产出的半截当这一轮的答复存档，续聊接得上。
      * 这个问题就到此为止，用户要么接着问、要么点重新生成。
      */
-    private TurnResult cancelTurn(long userId, String sessionId, List<Message> working, String partial,
-                                  AgentLang lang, String prefix) {
-        working.add(new AssistantMessage(cancelledAnswer(prompts, lang, partial)));
+    private TurnResult cancelTurn(long userId, String sessionId, List<Message> working, String partial, String prefix) {
+        working.add(new AssistantMessage(cancelledAnswer(partial)));
         boolean pending = childRuns.settle(sessionId, userId, new ChatContextStore.State(working, null, prefix));
         log.info("[Workbench] 用户中断 session={} 已产出={}字", sessionId, partial.length());
         return new TurnResult(true, pending, null);

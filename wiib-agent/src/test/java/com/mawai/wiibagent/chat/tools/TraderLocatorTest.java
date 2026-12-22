@@ -2,7 +2,6 @@ package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
 
@@ -25,13 +24,13 @@ class TraderLocatorTest {
         AiTrader alpha = new AiTrader();
         alpha.setId(7L);
         alpha.setName("Alpha");
-        when(chat.onlyThis(alpha, AgentLang.ZH)).thenReturn("只能查 Alpha");
-        when(chat.noTrader(AgentLang.ZH)).thenReturn("还没有");
-        TraderLocator fixed = TraderLocator.fixed(alpha, chat, AgentLang.ZH);
+        when(chat.onlyThis(alpha)).thenReturn("只能查 Alpha");
+        when(chat.noTrader()).thenReturn("还没有");
+        TraderLocator fixed = TraderLocator.fixed(alpha, chat);
 
         assertThat(fixed.locate(null, CTX).trader()).isSameAs(alpha);
         assertThat(fixed.locate(" alpha ", CTX).trader()).isSameAs(alpha);
         assertThat(fixed.locate("Beta", CTX).reply()).isEqualTo("只能查 Alpha");
-        assertThat(TraderLocator.fixed(null, chat, AgentLang.ZH).locate("Beta", CTX).reply()).isEqualTo("还没有");
+        assertThat(TraderLocator.fixed(null, chat).locate("Beta", CTX).reply()).isEqualTo("还没有");
     }
 }

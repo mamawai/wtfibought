@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.promptgen;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
@@ -21,7 +21,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.promptgen.PromptGenWords.PROMPT_GEN;
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.prompt.TraderPromptWords.TRADER_PROMPT;
 
 /**
  * 生成器每轮现拼的平台事实（平台模板、默认指令、harness 硬限制、风险档位、现有指令），
@@ -50,7 +52,6 @@ public class PromptGenFacts {
     static final String MODE_KEY = "mode";
 
     private final TraderPromptAssembler assembler;
-    private final PromptCatalog prompts;
 
     /** 采访者与写稿人的系统提示词 */
     public record Prompts(String agent, String writer) {
@@ -74,59 +75,54 @@ public class PromptGenFacts {
     }
 
     /** @param trader 可空：还没建 trader 就按平台默认规格 */
-    public Prompts prompts(AiTrader trader, boolean drafted, AgentLang lang, AgentLang outputLang) {
-        String facts = facts(trader, lang);
-        String agent = prompts.get(lang, "promptgen.agent", Map.of(
-                "facts", facts,
-                "required", String.join(", ", required(trader, drafted)),
-                "maxAsks", PromptGenToolkit.MAX_ASKS));
-        String writer = prompts.get(lang, "promptgen.writer", Map.of(
-                "facts", facts,
-                "bodyLang", prompts.get(lang, "promptgen.langName." + outputLang.code()),
-                "notesLang", prompts.get(lang, "promptgen.langName." + lang.code()),
-                "mark", NOTES_MARK,
-                "maxChars", TraderService.MAX_CUSTOM_PROMPT));
+    public Prompts prompts(AiTrader trader, boolean drafted, AgentLang outputLang) {
+        String facts = facts(trader);
+        String agent = PROMPT_GEN.agent(String.join(", ", required(trader, drafted)), PromptGenToolkit.MAX_ASKS, facts);
+        String writer = PROMPT_GEN.writer(facts, NOTES_MARK, langName(outputLang), langName(LangScope.current()),
+                TraderService.MAX_CUSTOM_PROMPT);
         return new Prompts(agent, writer);
     }
 
-    private String facts(AiTrader trader, AgentLang lang) {
+    private static String langName(AgentLang lang) {
+        return switch (lang) {
+            case ZH -> PROMPT_GEN.langNameZh();
+            case EN -> PROMPT_GEN.langNameEn();
+        };
+    }
+
+    private String facts(AiTrader trader) {
         // 没建 trader 时的默认值与 /prompt-template 预览接口同一套
         String symbols = trader == null ? "BTCUSDT" : trader.getSymbols();
         String interval = trader == null ? WakeIntervals.DEFAULT : trader.getIntervalCode();
         WakeWindow window = trader == null ? null : WakeWindow.of(trader);
         TraderRiskConfig risk = TraderRiskConfig.of(trader == null ? new AiTrader() : trader);
         String existing = trader == null ? null : trader.getCustomPrompt();
-        return prompts.get(lang, "promptgen.facts", Map.of(
-                "trader", prompts.get(lang, trader == null ? "promptgen.noTrader" : "promptgen.hasTrader"),
-                "template", assembler.templatePreview(lang, interval, symbols, risk,
-                        window == null ? null : window.text()),
-                "defaultInstructions", assembler.defaultInstructions(lang),
-                "harness", prompts.get(lang, "promptgen.harness", Map.of(
-                        "maxSymbols", TraderService.MAX_SYMBOLS,
-                        "maxCalls", TraderWakeupRunner.MAX_MODEL_CALLS,
-                        "maxChars", TraderService.MAX_CUSTOM_PROMPT,
-                        // Set.of 每次启动迭代顺序不同，排一下让提示词文本稳定
-                        "playTypes", TradeGuard.PLAY_TYPES.stream().sorted().collect(Collectors.joining(", ")))),
-                "risk", riskBlock(risk, interval, lang),
-                "existing", existing == null || existing.isBlank()
-                        ? prompts.get(lang, "promptgen.noExisting")
-                        : prompts.get(lang, "promptgen.existing", Map.of("text", existing))));
+        // Set.of 每次启动迭代顺序不同，排一下让提示词文本稳定
+        String playTypes = TradeGuard.PLAY_TYPES.stream().sorted().collect(Collectors.joining(", "));
+        return PROMPT_GEN.facts(trader == null ? PROMPT_GEN.noTrader() : PROMPT_GEN.hasTrader(),
+                assembler.templatePreview(interval, symbols, risk, window == null ? null : window.text()),
+                TRADER_PROMPT.defaultInstructions(),
+                PROMPT_GEN.harness(TraderService.MAX_SYMBOLS, TraderWakeupRunner.MAX_MODEL_CALLS, playTypes,
+                        TraderService.MAX_CUSTOM_PROMPT),
+                riskBlock(risk, interval),
+                existing == null || existing.isBlank() ? PROMPT_GEN.noExisting() : PROMPT_GEN.existing(existing));
     }
 
-    private String riskBlock(TraderRiskConfig risk, String interval, AgentLang lang) {
+    private String riskBlock(TraderRiskConfig risk, String interval) {
         BigDecimal noise = noiseStopPct(interval);
         String rows = riskTable(risk, noise).stream()
-                .map(row -> prompts.get(lang, "promptgen.riskRow", Map.of(
-                        "style", prompts.get(lang, "promptgen.style." + row.style()),
-                        "risk", plain(row.riskPct()),
-                        "levMax", risk.leverageMax(),
-                        "marginMax", plain(risk.marginPctMax()),
-                        "stopAtFull", plain(row.stopAtFull()),
-                        "noise", plain(noise),
-                        "shareAtNoise", plain(row.shareAtNoise()))))
+                .map(row -> PROMPT_GEN.riskRow(styleName(row.style()), plain(row.riskPct()), risk.leverageMax(),
+                        plain(risk.marginPctMax()), plain(row.stopAtFull()), plain(noise), plain(row.shareAtNoise())))
                 .collect(Collectors.joining("\n"));
-        return prompts.get(lang, "promptgen.risk", Map.of(
-                "rows", rows, "interval", interval, "noise", plain(noise), "marginMax", plain(risk.marginPctMax())));
+        return PROMPT_GEN.risk(rows, interval, plain(noise), plain(risk.marginPctMax()));
+    }
+
+    private static String styleName(String style) {
+        return switch (style) {
+            case "conservative" -> PROMPT_GEN.styleConservative();
+            case "balanced" -> PROMPT_GEN.styleBalanced();
+            default -> PROMPT_GEN.styleAggressive();
+        };
     }
 
     /**

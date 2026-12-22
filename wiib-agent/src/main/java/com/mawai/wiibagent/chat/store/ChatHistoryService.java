@@ -3,7 +3,6 @@ package com.mawai.wiibagent.chat.store;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibcommon.entity.WorkbenchChatMessage;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ContextUsage;
 import com.mawai.wiibagent.llm.SearchEvent;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
@@ -33,8 +32,6 @@ public class ChatHistoryService {
     private static final int TITLE_MAX = 40;
 
     private final WorkbenchChatMessageMapper messageMapper;
-    /** 只为认出补答行与续跑指令：它们的正文是词表文案，判定见 {@link ChatRowKind} */
-    private final PromptCatalog prompts;
     /** 会话列表的标题兜底文案（跟当次请求的界面语言） */
     private final MessageCatalog messages;
 
@@ -154,7 +151,7 @@ public class ChatHistoryService {
                 .stream()
                 .map(row -> new ChatMessage(row.getId(), row.getRole(), row.getContent(),
                         toEpochMillis(row.getCreatedAt()), metaOf(row),
-                        ChatRowKind.of(row.getRole(), row.getContent(), prompts), sourcesOf(row), stepsOf(row)))
+                        ChatRowKind.of(row.getRole(), row.getContent()), sourcesOf(row), stepsOf(row)))
                 .toList();
     }
 

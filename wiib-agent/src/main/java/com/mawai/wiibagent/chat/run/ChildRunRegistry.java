@@ -1,11 +1,11 @@
 package com.mawai.wiibagent.chat.run;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ContextUsage;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
+import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.handover.InFlight;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -31,6 +31,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
+import static com.mawai.wiibagent.chat.run.ChildRunWords.CHILD_RUN;
+
 /**
  * 子运行注册表：会话里有哪些子运行在跑、报告回来往哪儿放、谁来唤醒。
  * <p>
@@ -50,7 +52,7 @@ import java.util.function.Function;
 public class ChildRunRegistry implements InFlight {
 
     /** 派发请求 */
-    public record Spec(String sessionId, long userId, ChildRun.Kind kind, String label, String brief, AgentLang lang) {
+    public record Spec(String sessionId, long userId, ChildRun.Kind kind, String label, String brief) {
     }
 
     /** 派发结果：起了就有 run；拒了就有拒因（原样回给模型） */
@@ -78,12 +80,11 @@ public class ChildRunRegistry implements InFlight {
     }
 
     /** 子运行跑在上面；主体阻塞在模型与工具的 IO 上 */
-    private static final ExecutorService EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    private static final ExecutorService EXECUTOR = Executors.newThreadPerTaskExecutor(LangScope.THREADS);
 
     private final ChatContextStore contextStore;
     private final WorkbenchRunRegistry runRegistry;
     private final WorkbenchPrefService prefs;
-    private final PromptCatalog prompts;
     /** 全站同时在跑的子运行上限：行情配额按出口 IP 算，子运行不占对话名额，得另有一道闸 */
     private final Semaphore globalSlots;
     private final long timeoutSeconds;
@@ -95,14 +96,13 @@ public class ChildRunRegistry implements InFlight {
     private boolean cut;
 
     public ChildRunRegistry(ChatContextStore contextStore, WorkbenchRunRegistry runRegistry,
-                            WorkbenchPrefService prefs, PromptCatalog prompts,
+                            WorkbenchPrefService prefs,
                             @Value("${agent.workbench.max-concurrent-children:20}") int maxConcurrentChildren,
                             @Value("${agent.workbench.child-timeout-seconds:300}") long timeoutSeconds,
                             @Value("${agent.workbench.child-report-max-chars:4000}") int reportMaxChars) {
         this.contextStore = contextStore;
         this.runRegistry = runRegistry;
         this.prefs = prefs;
-        this.prompts = prompts;
         this.globalSlots = new Semaphore(maxConcurrentChildren);
         this.timeoutSeconds = timeoutSeconds;
         this.reportMaxChars = reportMaxChars;
@@ -116,32 +116,33 @@ public class ChildRunRegistry implements InFlight {
      */
     public Spawn spawn(Spec spec, Function<ChildRun, String> body) {
         Objects.requireNonNull(spec.sessionId(), "子运行必须挂在会话上");
+        AgentLang lang = LangScope.current();
         WorkbenchPrefService.Prefs userPrefs = prefs.of(spec.userId());
         if (spec.kind() == ChildRun.Kind.DELEGATE && !userPrefs.subAgentsEnabled()) {
-            return new Spawn(null, prompts.get(spec.lang(), "chat.childRun.refused.disabled"));
+            return new Spawn(null, CHILD_RUN.refusedDisabled());
         }
         ChildRun run;
         // 数在跑的和登记一气做完：同一批 tool_call 并发派几个，不然都数到旧值一起过闸
         synchronized (this) {
             if (cut) {
-                return new Spawn(null, prompts.get(spec.lang(), "chat.childRun.refused.updating"));
+                return new Spawn(null, CHILD_RUN.refusedUpdating());
             }
             if (runningOf(spec.userId()) >= userPrefs.subAgentLimit()) {
-                return new Spawn(null, prompts.get(spec.lang(), "chat.childRun.refused.limit",
-                        Map.of("limit", userPrefs.subAgentLimit())));
+                return new Spawn(null, CHILD_RUN.refusedLimit(userPrefs.subAgentLimit()));
             }
             if (!globalSlots.tryAcquire()) {
-                return new Spawn(null, prompts.get(spec.lang(), "chat.childRun.refused.busy"));
+                return new Spawn(null, CHILD_RUN.refusedBusy());
             }
             run = new ChildRun(String.valueOf(seq.incrementAndGet()), spec.sessionId(), spec.userId(),
-                    spec.kind(), spec.label(), spec.brief(), spec.lang());
+                    spec.kind(), spec.label(), spec.brief());
             sessions.computeIfAbsent(spec.sessionId(), k -> new Session()).runs.add(run);
         }
         log.info("[ChildRun] 派发 #{} session={} kind={} label={}", run.id(), run.sessionId(), run.kind(), run.label());
         runRegistry.publishChildStart(run.sessionId(), run);
         CompletableFuture.supplyAsync(() -> body.apply(run), EXECUTOR)
                 .orTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .whenComplete((text, err) -> finish(run, text, err));
+                // 超时的由计时线程来收尾，那上面没有语言
+                .whenComplete((text, err) -> LangScope.run(lang, () -> finish(run, text, err)));
         return new Spawn(run, null);
     }
 
@@ -289,10 +290,9 @@ public class ChildRunRegistry implements InFlight {
         if (cause instanceof TimeoutException) {
             run.cancel().complete(null);    // 主体还在跑的话让它停下来
         }
-        String body = failed ? failureText(run, cause) : clip(text);
-        String status = prompts.get(run.lang(), failed ? "chat.childRun.status.failed" : "chat.childRun.status.done");
-        Message report = new UserMessage(prompts.get(run.lang(), "chat.childRun.tag",
-                Map.of("id", run.id(), "label", run.label(), "status", status)) + "\n" + body);
+        String body = failed ? failureText(cause) : clip(text);
+        String status = failed ? CHILD_RUN.statusFailed() : CHILD_RUN.statusDone();
+        Message report = new UserMessage(CHILD_RUN.tag(run.id(), run.label(), status) + "\n" + body);
         if (deliver(session, run, report, failed ? body : null)) {
             if (failed) {
                 log.warn("[ChildRun] #{} 失败 session={} label={}", run.id(), run.sessionId(), run.label(), cause);
@@ -331,10 +331,8 @@ public class ChildRunRegistry implements InFlight {
         }
     }
 
-    private String failureText(ChildRun run, Throwable cause) {
-        return cause instanceof TimeoutException
-                ? prompts.get(run.lang(), "chat.childRun.timeout")
-                : LlmErrorMessages.classify(cause, prompts, run.lang());
+    private String failureText(Throwable cause) {
+        return cause instanceof TimeoutException ? CHILD_RUN.timeout() : LlmErrorMessages.classify(cause);
     }
 
     private String clip(String text) {

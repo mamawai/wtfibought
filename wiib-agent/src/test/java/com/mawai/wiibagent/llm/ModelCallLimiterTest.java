@@ -28,9 +28,9 @@ import static org.mockito.Mockito.when;
  */
 class ModelCallLimiterTest {
 
-    /** 占位回执文案生产上按语言取词表传入（llm.callLimit.notExecuted）；这里只验"传进去的原样落到回执上" */
+    /** 占位回执文案生产上取 {@link LlmWords#callLimitNotExecuted} 传入；这里只验"传进去的原样落到回执上" */
     private static final String NOT_EXECUTED = "未执行：本轮模型调用已达上限，工具被跳过。";
-    /** 预算收尾提示（llm.callLimit.lastCall）同理 */
+    /** 预算收尾提示（{@link LlmWords#callLimitLastCall}）同理 */
     private static final String LAST_CALL = "（系统提示：预算已用完）";
 
     private static AssistantMessage replyWith(String... toolCallIds) {

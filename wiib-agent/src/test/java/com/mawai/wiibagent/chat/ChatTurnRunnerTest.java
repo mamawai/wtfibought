@@ -7,6 +7,8 @@ import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRun;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.i18n.InLang;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.SearchEvent;
 import com.mawai.wiibagent.analysis.DeepAnalysisService;
@@ -40,6 +42,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +56,7 @@ import static org.mockito.Mockito.when;
  * 一轮对话的编排。跑的是<b>生产叶子</b>（真 {@link ChatAgentFactory} + 打桩的 ChatModel），
  * 不是手搭的假 agent——要钉的正是"runner 与真叶子接在一起"这件事。
  */
+@InLang(AgentLang.ZH)
 class ChatTurnRunnerTest {
 
     private static final String SESSION = "wb-1-runner";
@@ -64,7 +68,7 @@ class ChatTurnRunnerTest {
     private final ApprovalRegistry registry = new ApprovalRegistry();
     private final ChatContextStore contextStore = ChatTestEndpoints.contextStore();
     private final ChildRunRegistry childRuns = ChatTestEndpoints.childRuns(contextStore);
-    private final NewsToolkit newsToolkit = ChatTestEndpoints.newsToolkit();
+    private final NewsToolkit newsToolkit = mock(NewsToolkit.class);
     private final TraderChatService traderChatService = mock(TraderChatService.class);
     /** userId=1 名下唯一的 trader */
     private final AiTrader mine = new AiTrader();
@@ -122,15 +126,13 @@ class ChatTurnRunnerTest {
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class),
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), traderChatService,
                 ChatTestEndpoints.oneTrader(1L, mine, traderChatService), mock(WorkbenchRunRegistry.class), childRuns,
-                registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                LIMIT)
-                .leavesFor(llmConfig, AgentLang.ZH);
+                registry, ChatTestEndpoints.TOOLS, LIMIT)
+                .leavesFor(llmConfig);
     }
 
     /** 整理器用默认的：这几跑的历史够不着整理线，整理那件事归 {@link ChatTurnContextTest} */
     private ChatTurnRunner runner() {
-        return new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, runRegistry,
-                ChatTestEndpoints.compactor());
+        return new ChatTurnRunner(contextStore, childRuns, runRegistry, ChatTestEndpoints.compactor());
     }
 
     private void turn(String message) {
@@ -190,12 +192,12 @@ class ChatTurnRunnerTest {
     @Test
     void 主agent直接调trader只读工具且只读自己那份() {
         String overview = "{\"hasTrader\":true,\"status\":\"RUNNING\"}";
-        when(traderChatService.overview(mine, AgentLang.ZH)).thenReturn(overview);
+        when(traderChatService.overview(mine)).thenReturn(overview);
         mainCallsThenAnswers("trader_overview", "{}", "你的 trader 正在运行");
 
         turn("我的 trader 怎么样");
 
-        verify(traderChatService).overview(mine, AgentLang.ZH);
+        verify(traderChatService).overview(mine);
         // 工具回执进了主 agent 的上下文，第二次调用才写得出答案
         assertThat(toolResponses()).containsExactly(overview);
         assertThat(answer.toString()).isEqualTo("你的 trader 正在运行");
@@ -204,7 +206,7 @@ class ChatTurnRunnerTest {
     /** 前端的过程条目靠它：模型每批 tool_call 连名带参推出去，主 agent 自己的不带 runId */
     @Test
     void 主agent每批工具调用连名带参推给前端() {
-        when(traderChatService.decisions(mine, 3, "TRADE", AgentLang.ZH)).thenReturn("[]");
+        when(traderChatService.decisions(mine, 3, "TRADE")).thenReturn("[]");
         mainCallsThenAnswers("trader_decisions", "{\"limit\":3,\"kind\":\"TRADE\"}", "最近三笔都是顺势单");
 
         turn("它最近做了什么");
@@ -220,16 +222,17 @@ class ChatTurnRunnerTest {
         assertThat(answer.toString()).isEqualTo("最近三笔都是顺势单");
     }
 
-    /** 新闻是主 agent 的工具不是预取：语言烤在叶子里，模型没法挑新闻用哪门语言 */
+    /** 新闻是主 agent 的工具不是预取：用哪门语言取跟着这一轮走，不是工具参数，模型没法挑 */
     @Test
     void news工具挂在主agent上且按叶子语言取快讯() {
-        when(newsToolkit.newsSearch(AgentLang.ZH, null, null, null)).thenReturn("BlockBeats 快讯原文若干");
+        when(newsToolkit.newsSearch(null, null, null))
+                .thenAnswer(_ -> "BlockBeats 快讯原文若干，取的是 " + LangScope.current());
         mainCallsThenAnswers("news_search", "{}", "这是答案");
 
         turn("最近有什么新闻");
 
-        verify(newsToolkit).newsSearch(AgentLang.ZH, null, null, null);
-        assertThat(toolResponses()).singleElement().asString().contains("BlockBeats 快讯原文若干");
+        verify(newsToolkit).newsSearch(null, null, null);
+        assertThat(toolResponses()).singleElement().asString().contains("BlockBeats 快讯原文若干，取的是 ZH");
         assertThat(answer.toString()).isEqualTo("这是答案");
     }
 
@@ -258,9 +261,7 @@ class ChatTurnRunnerTest {
 
         Message last = mainLastInput();
         assertThat(last).isInstanceOf(UserMessage.class);
-        assertThat(last.getText()).isEqualTo(
-                ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, ChatIntent.BEHAVIOR.promptKey()) + "\n"
-                        + ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.outputLanguage"));
+        assertThat(last.getText()).isEqualTo(CHAT.intentBehavior() + "\n" + CHAT.outputLanguage());
     }
 
     /**
@@ -288,7 +289,7 @@ class ChatTurnRunnerTest {
      */
     @Test
     void 中断时循环里排进的报告也落库() {
-        when(newsToolkit.newsSearch(AgentLang.ZH, null, null, null)).thenReturn("快讯");
+        when(newsToolkit.newsSearch(null, null, null)).thenReturn("快讯");
         CompletableFuture<Void> cancel = new CompletableFuture<>();
         AtomicInteger calls = new AtomicInteger();
         when(deep.stream(any(Prompt.class))).thenAnswer(inv -> {
@@ -296,7 +297,7 @@ class ChatTurnRunnerTest {
             if (calls.getAndIncrement() == 0) {
                 // 第一次调用期间子运行跑完：报告进收件箱，第二次调用前被排进上下文
                 ChildRunRegistry.Spawn spawn = childRuns.spawn(new ChildRunRegistry.Spec(SESSION, 1L,
-                        ChildRun.Kind.DELEGATE, "调研", "任务书", AgentLang.ZH), run -> "报告正文");
+                        ChildRun.Kind.DELEGATE, "调研", "任务书"), run -> "报告正文");
                 while (spawn.run().status() == ChildRun.Status.RUNNING) {
                     Thread.sleep(10);
                 }
@@ -330,8 +331,7 @@ class ChatTurnRunnerTest {
         turn("你好呀");
 
         assertThat(mainLastInput()).isInstanceOf(UserMessage.class);
-        assertThat(mainLastInput().getText())
-                .isEqualTo(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.outputLanguage"));
+        assertThat(mainLastInput().getText()).isEqualTo(CHAT.outputLanguage());
     }
 
     /**
@@ -342,19 +342,19 @@ class ChatTurnRunnerTest {
     void 输出语言硬收尾恒在整轮输入末尾() {
         ChatTurnRunner runner = runner();
         for (AgentLang lang : AgentLang.values()) {
-            String tail = ChatTestEndpoints.PROMPTS.get(lang, "chat.outputLanguage");
-            assertThat(runner.turnTail(lang, null)).as("%s 普通轮", lang.code()).isEqualTo(tail);
-            // 按钮意图那句垫在前面，语言指令照样是最后一句
-            assertThat(runner.turnTail(lang, ChatIntent.BEHAVIOR))
-                    .as("%s 按钮意图轮", lang.code()).endsWith(tail)
-                    .contains(ChatTestEndpoints.PROMPTS.get(lang, ChatIntent.BEHAVIOR.promptKey()));
-            // 另一门语言的那条一个字都不许混进来
-            for (AgentLang other : AgentLang.values()) {
-                if (other != lang) {
-                    assertThat(runner.turnTail(lang, ChatIntent.BEHAVIOR))
-                            .doesNotContain(ChatTestEndpoints.PROMPTS.get(other, "chat.outputLanguage"));
+            LangScope.run(lang, () -> {
+                String tail = CHAT.outputLanguage();
+                assertThat(runner.turnTail(null)).as("%s 普通轮", lang.code()).isEqualTo(tail);
+                // 按钮意图那句垫在前面，语言指令照样是最后一句
+                String withIntent = runner.turnTail(ChatIntent.BEHAVIOR);
+                assertThat(withIntent).as("%s 按钮意图轮", lang.code()).endsWith(tail).contains(CHAT.intentBehavior());
+                // 另一门语言的那条一个字都不许混进来
+                for (AgentLang other : AgentLang.values()) {
+                    if (other != lang) {
+                        assertThat(withIntent).doesNotContain(LangScope.call(other, CHAT::outputLanguage));
+                    }
                 }
-            }
+            });
         }
     }
 

@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.DecisionText;
@@ -8,7 +7,6 @@ import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderView;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -25,6 +23,10 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
+import static com.mawai.wiibagent.learning.ReminderWords.REMINDER;
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
+import static com.mawai.wiibagent.trader.wakeup.WakeFlowWords.FLOW;
+
 /**
  * 一轮唤醒怎么走，和每一段的开场白怎么写。
  * <p>
@@ -38,7 +40,6 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 class WakeFlows {
 
-    private final PromptCatalog prompts;
     private final WakeObservation wakeObservation;
     private final TriggerText triggerText;
     /** 【近期走势】块：整盘轮跟在快照后面，单币轮跟在这个币的行情后面 */
@@ -63,7 +64,7 @@ class WakeFlows {
      * @param overview  单币轮的账户概况；整盘轮是空串
      * @param busyNote  整盘轮里的一句：此刻另有单币轮在处理哪几个币；没有是空串
      */
-    record Brief(AiTrader trader, WakeScope scope, AgentLang lang, long wakeTime, List<WakeTrigger> triggers,
+    record Brief(AiTrader trader, WakeScope scope, long wakeTime, List<WakeTrigger> triggers,
                  List<WakeObservation.RecentWake> recent, WakeObservation.Pack pack, String calendar, String ownerNote,
                  Map<String, JsonNode> quotes, String overview, String busyNote) {
 
@@ -110,21 +111,19 @@ class WakeFlows {
             if (stage == Stage.FINISH || stage == Stage.DECISION && !lastReplyUsedTools) {
                 return Optional.empty();
             }
-            AgentLang lang = b.lang();
             if (budgetExhausted) {
-                String skipped = stage == Stage.VIEWS && searching() ? prompts.get(lang, "trader.wake.searchSkipped") + '\n' : "";
+                String skipped = stage == Stage.VIEWS && searching() ? FLOW.searchSkipped() + '\n' : "";
                 stage = Stage.FINISH;
-                String mark = prompts.get(lang, "trader.mark.conclusion");
+                String mark = MARK.conclusion();
                 // 单币轮的收尾只写那个币
                 String closing = b.scope().single()
-                        ? prompts.get(lang, "trader.wake.single.exhausted", Map.of("symbol", b.scope().symbol(),
-                                "mark", mark, "unchanged", prompts.get(lang, "trader.mark.unchanged")))
-                        : prompts.get(lang, "trader.wake.exhausted", Map.of("mark", mark));
+                        ? FLOW.singleExhausted(mark, b.scope().symbol(), MARK.unchanged())
+                        : FLOW.exhausted(mark);
                 return Optional.of(new UserMessage(skipped + closing));
             }
             if (stage == Stage.VIEWS && searching()) {
                 stage = Stage.SEARCH;
-                return Optional.of(new UserMessage(prompts.get(lang, "trader.wake.searchQuestion")));
+                return Optional.of(new UserMessage(FLOW.searchQuestion()));
             }
             stage = Stage.DECISION;
             return Optional.of(new UserMessage(decision(account.get())));
@@ -155,34 +154,31 @@ class WakeFlows {
 
         /** 交易决策段：重拉的账户和行情（计划对账仍只在唤醒开头做）、经验提醒、这一段的问题 */
         private String decision(String account) {
-            AgentLang lang = b.lang();
             long now = nowMs.getAsLong();
-            StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.tradingHeader", Map.of("time", SGT.shortFormat(now))))
+            StringBuilder sb = new StringBuilder(FLOW.tradingHeader(SGT.shortFormat(now)))
                     .append('\n').append(account).append('\n');
             if (b.scope().single()) {
                 String symbol = b.scope().symbol();
                 sb.append(wakeObservation.coinQuotes(symbol,
-                        wakeObservation.quotes(Set.copyOf(List.of(symbol, WakeObservation.BENCHMARK))), now, lang));
+                        wakeObservation.quotes(Set.copyOf(List.of(symbol, WakeObservation.BENCHMARK))), now));
             } else {
                 String snapshot = wakeObservation.snapshot(wakeObservation.quotes(WakeObservation.board(b.scope().tradable())),
-                        b.scope().tradable(), now, lang);
+                        b.scope().tradable(), now);
                 if (!snapshot.isEmpty()) {
-                    sb.append(prompts.get(lang, "trader.wake.snapshotHeader")).append('\n').append(snapshot);
+                    sb.append(FLOW.snapshotHeader()).append('\n').append(snapshot);
                 }
             }
             sb.append(experience());
-            String mark = prompts.get(lang, "trader.mark.conclusion");
+            String mark = MARK.conclusion();
             if (!b.scope().single()) {
-                return sb.append(prompts.get(lang, "trader.wake.routineScope")).append('\n')
-                        .append(prompts.get(lang, "trader.wake.tradingQuestion", Map.of("mark", mark))).toString();
+                return sb.append(FLOW.routineScope()).append('\n').append(FLOW.tradingQuestion(mark)).toString();
             }
             String symbol = b.scope().symbol();
-            sb.append(prompts.get(lang, "trader.wake.single.decide", Map.of("symbol", symbol))).append('\n');
+            sb.append(FLOW.singleDecide(symbol)).append('\n');
             if (webSearch) {
-                sb.append(prompts.get(lang, "trader.wake.single.search", Map.of("symbol", symbol))).append('\n');
+                sb.append(FLOW.singleSearch(symbol)).append('\n');
             }
-            return sb.append(prompts.get(lang, "trader.wake.single.closing", Map.of("symbol", symbol,
-                    "mark", mark, "unchanged", prompts.get(lang, "trader.mark.unchanged")))).toString();
+            return sb.append(FLOW.singleClosing(symbol, mark, MARK.unchanged())).toString();
         }
 
         /**
@@ -193,8 +189,7 @@ class WakeFlows {
             if (!b.trader().getReviewEnabled()) {
                 return "";
             }
-            AgentLang lang = b.lang();
-            Map<String, DecisionText.View> views = decisionText.roundViews(partOne.toString(), lang);
+            Map<String, DecisionText.View> views = decisionText.roundViews(partOne.toString());
             Map<String, TraderReminders.Regime> regimes = new LinkedHashMap<>();
             List<String> unread = new ArrayList<>();
             for (String symbol : b.scope().symbols().stream().sorted().toList()) {
@@ -208,13 +203,12 @@ class WakeFlows {
                     regimes.put(symbol, regime);
                 }
             }
-            String text = reminders.forWake(b.trader(), regimes, lang);
+            String text = reminders.forWake(b.trader(), regimes);
             if (text == null) {
                 return "";
             }
-            String unreadLine = unread.isEmpty() ? "" : prompts.get(lang, "trader.wake.viewsUnread", Map.of(
-                    "symbols", String.join(prompts.get(lang, "reminder.symbolSep"), unread),
-                    "mark", prompts.get(lang, "trader.mark.views"))) + "\n";
+            String unreadLine = unread.isEmpty() ? ""
+                    : FLOW.viewsUnread(MARK.views(), String.join(REMINDER.symbolSep(), unread)) + "\n";
             return "\n" + unreadLine + text + "\n\n";
         }
     }
@@ -238,23 +232,21 @@ class WakeFlows {
      * 联网的多交代这一轮分三段、权益回落警报叫醒的多问一句、这一段的问题（末尾写看法块）、委托人留言
      */
     private String bookOpening(Brief b, boolean searching) {
-        AgentLang lang = b.lang();
         long intervalMs = WakeIntervals.MS.get(b.trader().getIntervalCode());
         // 手动唤醒的 wakeTime 是按下按钮那一刻，"已收盘的那根"和休眠提示要按对齐边界说；例行轮本来就对齐
         String facts = facts(b.trader(), WakeIntervals.align(b.wakeTime(), intervalMs), intervalMs,
                 wakeObservation.symbolsSummary(b.trader(), WakeObservation.board(b.scope().tradable()), b.scope().tradable(),
-                        b.pack().lastSeen(), b.wakeTime(), lang),
-                wakeObservation.trajectory(b.recent(), lang),
-                wakeObservation.snapshot(b.quotes(), b.scope().tradable(), nowMs.getAsLong(), lang),
-                recentPriceAction.board(b.scope().tradable(), b.wakeTime(), nowMs.getAsLong(), lang), b.calendar(), lang);
-        return bookHead(b.trader(), b.triggers(), b.wakeTime(), lastRealWake(b.recent()), lang)
+                        b.pack().lastSeen(), b.wakeTime()),
+                wakeObservation.trajectory(b.recent()),
+                wakeObservation.snapshot(b.quotes(), b.scope().tradable(), nowMs.getAsLong()),
+                recentPriceAction.board(b.scope().tradable(), b.wakeTime(), nowMs.getAsLong()), b.calendar());
+        return bookHead(b.trader(), b.triggers(), b.wakeTime(), lastRealWake(b.recent()))
                 + b.bookObservation()
                 + facts
-                + (searching ? prompts.get(lang, "trader.wake.routineScope") + '\n'
-                        + prompts.get(lang, "trader.wake.routineFlow") + '\n' : "")
-                + triggerText.bookQuestions(b.triggers(), lang)
-                + prompts.get(lang, searching ? "trader.wake.factsQuestion" : "trader.wake.stageQuestion",
-                        Map.of("mark", prompts.get(lang, "trader.mark.conclusion"), "views", viewsFormat(b)))
+                + (searching ? FLOW.routineScope() + '\n' + FLOW.routineFlow() + '\n' : "")
+                + triggerText.bookQuestions(b.triggers())
+                + (searching ? FLOW.factsQuestion(MARK.conclusion(), viewsFormat(b))
+                        : FLOW.stageQuestion(MARK.conclusion(), viewsFormat(b)))
                 + b.ownerNote();
     }
 
@@ -263,31 +255,27 @@ class WakeFlows {
      * → 这一轮分两段 → 每种触发各自的问题 → 四种共用的那一句 → 这一段末尾写这个币的看法块
      */
     private String singleOpening(Brief b) {
-        AgentLang lang = b.lang();
         AiTrader trader = b.trader();
         String symbol = b.scope().symbol();
-        return triggerText.head(trader, b.triggers(), b.wakeTime(), b.pack().lastSeen().get(symbol), symbol, lang)
-                + prompts.get(lang, "trader.wake.triggerNotice", Map.of("interval", trader.getIntervalCode())) + '\n'
-                + prompts.get(lang, "trader.wake.single.scope", Map.of("symbol", symbol)) + '\n'
+        return triggerText.head(trader, b.triggers(), b.wakeTime(), b.pack().lastSeen().get(symbol), symbol)
+                + FLOW.triggerNotice(trader.getIntervalCode()) + '\n'
+                + FLOW.singleScope(symbol) + '\n'
                 + b.pack().text()
-                + wakeObservation.coinFacts(trader, symbol, b.pack().lastSeen(), b.wakeTime(), b.quotes(), nowMs.getAsLong(), lang)
-                + recentPriceAction.single(symbol, b.wakeTime(), nowMs.getAsLong(), lang)
+                + wakeObservation.coinFacts(trader, symbol, b.pack().lastSeen(), b.wakeTime(), b.quotes(), nowMs.getAsLong())
+                + recentPriceAction.single(symbol, b.wakeTime(), nowMs.getAsLong())
                 + b.overview()
-                + '\n' + prompts.get(lang, "trader.wake.single.flow") + '\n'
-                + triggerText.questions(b.triggers(), lang)
-                + prompts.get(lang, "trader.wake.single.wokenNote") + '\n'
-                + prompts.get(lang, "trader.wake.single.views", Map.of("symbol", symbol,
-                        "mark", prompts.get(lang, "trader.mark.conclusion"), "views", viewsFormat(b)));
+                + '\n' + FLOW.singleFlow() + '\n'
+                + triggerText.questions(b.triggers())
+                + FLOW.singleWokenNote() + '\n'
+                + FLOW.singleViews(MARK.conclusion(), symbol, viewsFormat(b));
     }
 
     /** 看法块的样子：标记一行，这一轮管的币各一段，第一个币写全看法行的写法，其余照它 */
     private String viewsFormat(Brief b) {
-        AgentLang lang = b.lang();
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.mark.views"));
+        StringBuilder sb = new StringBuilder(MARK.views());
         List<String> symbols = b.scope().symbols().stream().sorted().toList();
         for (int i = 0; i < symbols.size(); i++) {
-            sb.append('\n').append(prompts.get(lang, i == 0 ? "trader.wake.views.line" : "trader.wake.views.lineMore",
-                    Map.of("symbol", symbols.get(i))));
+            sb.append('\n').append(i == 0 ? FLOW.viewsLine(symbols.get(i)) : FLOW.viewsLineMore(symbols.get(i)));
         }
         return sb.toString();
     }
@@ -305,14 +293,13 @@ class WakeFlows {
     /**
      * 整盘轮开场白的头：例行和手动轮是"新一根 K 线已收盘"；被触发叫醒的是那几件事各一句、上次唤醒那行，加一句当前 K 线未收盘
      */
-    private String bookHead(AiTrader trader, List<WakeTrigger> triggers, long wakeTime, Long lastWakeTime, AgentLang lang) {
+    private String bookHead(AiTrader trader, List<WakeTrigger> triggers, long wakeTime, Long lastWakeTime) {
         if (triggers.isEmpty()) {
-            return prompts.get(lang, "trader.wake.routineHeader", Map.of(
-                    "interval", trader.getIntervalCode(),
-                    "time", SGT.shortFormat(WakeIntervals.align(wakeTime, WakeIntervals.MS.get(trader.getIntervalCode())))));
+            return FLOW.routineHeader(trader.getIntervalCode(),
+                    SGT.shortFormat(WakeIntervals.align(wakeTime, WakeIntervals.MS.get(trader.getIntervalCode()))));
         }
-        return triggerText.head(trader, triggers, wakeTime, lastWakeTime, null, lang)
-                + prompts.get(lang, "trader.wake.triggerNotice", Map.of("interval", trader.getIntervalCode())) + '\n';
+        return triggerText.head(trader, triggers, wakeTime, lastWakeTime, null)
+                + FLOW.triggerNotice(trader.getIntervalCode()) + '\n';
     }
 
     /**
@@ -321,14 +308,14 @@ class WakeFlows {
      * @param calendar 财经日历块（{@link EconCalendarAssembler}），null=整块缺席
      */
     private String facts(AiTrader trader, long boundaryTime, long intervalMs, String symbols, String trajectory,
-                         String snapshot, String moves, String calendar, AgentLang lang) {
+                         String snapshot, String moves, String calendar) {
         return symbols
                 + trajectory
-                + (snapshot.isEmpty() ? "" : "\n" + prompts.get(lang, "trader.wake.snapshotHeader") + "\n" + snapshot)
+                + (snapshot.isEmpty() ? "" : "\n" + FLOW.snapshotHeader() + "\n" + snapshot)
                 + moves
                 + (calendar == null ? "" : "\n" + calendar)
                 // 休眠提示放快照之后（事实区）、问题之前：不让"要睡了"成为模型读到的第一件事
-                + sleepNotice(prompts, lang, WakeWindow.of(trader), boundaryTime, intervalMs, nowMs.getAsLong());
+                + sleepNotice(WakeWindow.of(trader), boundaryTime, intervalMs, nowMs.getAsLong());
     }
 
     /**
@@ -338,18 +325,14 @@ class WakeFlows {
      * 措辞不说"本轮是末次"：手动唤醒也走这条开场白（boundary 是当前边界），"到 X 那根为止"对两种轮次都成立；
      * 小时数从 now 算，手动轮晚于边界几十分钟也不会说错。不是末次或全天 → 空串。
      */
-    static String sleepNotice(PromptCatalog prompts, AgentLang lang, WakeWindow window,
-                              long boundaryTime, long intervalMs, long now) {
+    static String sleepNotice(WakeWindow window, long boundaryTime, long intervalMs, long now) {
         if (window == null || !window.isLastBoundary(boundaryTime, intervalMs)) {
             return "";
         }
         // 末次唤醒⇒下一天同一时刻仍在时段内，一天之内必有下一根，不会 -1
         long next = window.nextBoundaryFrom(boundaryTime + intervalMs, intervalMs);
         double hours = (next - now) / 3_600_000.0;
-        return "\n" + prompts.get(lang, "trader.wake.sleepNotice", Map.of(
-                "window", window.text(),
-                "lastBar", SGT.shortFormat(boundaryTime),
-                "next", SGT.shortFormat(next),
-                "hours", String.format(Locale.ROOT, "%.1f", hours))) + "\n";
+        return "\n" + FLOW.sleepNotice(window.text(), SGT.shortFormat(boundaryTime), SGT.shortFormat(next),
+                String.format(Locale.ROOT, "%.1f", hours)) + "\n";
     }
 }

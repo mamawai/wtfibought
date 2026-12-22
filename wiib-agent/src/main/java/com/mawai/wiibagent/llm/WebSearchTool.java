@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.llm;
 
+import com.mawai.wiibagent.i18n.Text;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -34,8 +35,14 @@ public class WebSearchTool {
         this.searcher = LlmClient.builder().model(model).systemPrompt(instruction).webSearch(true).build();
     }
 
-    // 描述在词表 tool.web_search（见 LocalizedToolCallbacks）
     @Tool(name = NAME)
+    @Text(zh = """
+            联网搜索：单独发一次请求给搜索模型，按 query 搜网页，返回根据搜索结果写成的答复（answer）和它用到的来源（sources：标题与链接）。
+            没有收到搜索事件时返回 available=false；这不证明没有相关事件。有来源也不代表回答中的每项说法已核实。""",
+          en = """
+            Search the web for the query in a separate request to the search model. Returns an answer written from the search results (answer) and the
+            sources it drew on (sources: title and url). Returns available=false when no search event was received;
+            this does not prove there was no relevant event. Sources do not verify every claim in the answer.""")
     public String webSearch(@ToolParam(description = "What to search for: a search query or a question") String query) {
         ChatResponse response = searcher.execute(List.of(new UserMessage(query)));
         List<SearchEvent> events = response.getResult().getMetadata().getOrDefault(SearchEvent.KEY, List.of());

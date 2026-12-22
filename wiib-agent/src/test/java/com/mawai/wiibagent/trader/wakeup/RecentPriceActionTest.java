@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.trader.wakeup.MovesWords.MOVES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -24,6 +26,7 @@ import static org.mockito.Mockito.when;
  * 近期走势块的数：窗口截到唤醒时刻之前最后一根已收盘的 5m，三段走势、急拉急砸、位置都按本地 5m 算，1h ATR 取开仓同一个算法；
  * 那一段缺一根、缺 ATR、分母是 0 的格写占位，取数失败整块不出现
  */
+@InLang(AgentLang.ZH)
 class RecentPriceActionTest {
 
     /** 一个整点（新加坡时间 07-28 01:00）；唤醒在它后面 2 分钟，最后一根已收盘的 5m 是它前一根 */
@@ -35,9 +38,8 @@ class RecentPriceActionTest {
 
     private final KlineHistoryStore store = mock(KlineHistoryStore.class);
     private final EntryContext entryContext = mock(EntryContext.class);
-    private final PromptCatalog prompts = new PromptCatalog();
     private final VolatilitySentinel sentinel = mock(VolatilitySentinel.class);
-    private final RecentPriceAction action = new RecentPriceAction(store, entryContext, prompts, sentinel);
+    private final RecentPriceAction action = new RecentPriceAction(store, entryContext, sentinel);
 
     {
         // BTC 波动警报现在的基准线 0.6%；别的币没有
@@ -98,14 +100,14 @@ class RecentPriceActionTest {
         when(store.load("BTCUSDT", "5m", FROM, BOUNDARY)).thenReturn(bars());
         when(entryContext.atr14("BTCUSDT", "1h", NOW)).thenReturn(new BigDecimal("1.6"));
 
-        assertThat(action.single("BTCUSDT", BOUNDARY + 120_000L, NOW, AgentLang.ZH)).isEqualTo("\n"
-                + prompts.get(AgentLang.ZH, "trader.wake.moves.header") + "\n"
+        assertThat(action.single("BTCUSDT", BOUNDARY + 120_000L, NOW)).isEqualTo("\n"
+                + MOVES.header() + "\n"
                 + "- BTCUSDT 走势：6h 净涨跌 +3.20%、高低幅 3.50%、路径效率 0.56 ｜ 24h 净涨跌 +3.20%、高低幅 4.02%、路径效率 0.76"
                 + " ｜ 72h 净涨跌 +3.20%、高低幅 4.55%、路径效率 0.52\n"
                 + "  急拉急砸：近 24h 单根 5m 实体达到 0.6% 的 5 根；其中已过 30 分钟的 4 根里，随后 30 分钟内回吐一半以上的 1 根、没回吐到一半的 3 根\n"
                 + "  位置：最后一根已收盘 5m 的收盘价 103.2（新加坡时间 07-28 01:00 收盘）在近 12h / 24h / 72h 高低区间的 91% / 93% / 93%；"
                 + "1h ATR14 1.6（这个收盘价的 1.55%）；最近 1h / 3h 涨跌 +0.1 / +0.8 倍 ATR（+0.19% / +1.18%）\n");
-        String en = action.single("BTCUSDT", BOUNDARY + 120_000L, NOW, AgentLang.EN);
+        String en = en(() -> action.single("BTCUSDT", BOUNDARY + 120_000L, NOW));
         PromptI18nAssertions.assertNoCjk("英文近期走势", en);
         assertThat(en).contains("- BTCUSDT moves: 6h net +3.20%, range 3.50%, path efficiency 0.56 | ")
                 .contains("  spikes: over the last 24h, 5 single 5m candles with a body of at least 0.6%; "
@@ -124,8 +126,8 @@ class RecentPriceActionTest {
         gap.remove(700);
         when(store.load(eq("BTCUSDT"), anyString(), anyLong(), anyLong())).thenReturn(gap);
 
-        assertThat(action.board(List.of("AAVEUSDT"), BOUNDARY, NOW, AgentLang.ZH)).isEqualTo("\n"
-                + prompts.get(AgentLang.ZH, "trader.wake.moves.header") + "\n"
+        assertThat(action.board(List.of("AAVEUSDT"), BOUNDARY, NOW)).isEqualTo("\n"
+                + MOVES.header() + "\n"
                 + "- BTCUSDT（大盘参考，不可交易） 走势：6h 净涨跌 +3.20%、高低幅 3.50%、路径效率 0.56"
                 + " ｜ 24h 净涨跌 —、高低幅 —、路径效率 — ｜ 72h 净涨跌 —、高低幅 —、路径效率 —\n"
                 + "  急拉急砸：近 24h 单根 5m 实体达到 0.6% 的 — 根；其中已过 30 分钟的 — 根里，随后 30 分钟内回吐一半以上的 — 根、没回吐到一半的 — 根\n"
@@ -148,8 +150,8 @@ class RecentPriceActionTest {
         when(entryContext.atr14("BTCUSDT", "1h", NOW)).thenReturn(new BigDecimal("1.6"));
         when(entryContext.atr14("AAVEUSDT", "1h", NOW)).thenReturn(new BigDecimal("0.5"));
 
-        assertThat(action.board(List.of("AAVEUSDT"), BOUNDARY, NOW, AgentLang.ZH)).isEqualTo("\n"
-                + prompts.get(AgentLang.ZH, "trader.wake.moves.header") + "\n"
+        assertThat(action.board(List.of("AAVEUSDT"), BOUNDARY, NOW)).isEqualTo("\n"
+                + MOVES.header() + "\n"
                 + "- BTCUSDT（大盘参考，不可交易） 走势：6h 净涨跌 +0.00%、高低幅 0.00%、路径效率 — ｜ 24h 净涨跌 +0.00%、高低幅 0.00%、路径效率 —"
                 + " ｜ 72h 净涨跌 +0.00%、高低幅 0.00%、路径效率 —\n"
                 + "  急拉急砸：近 24h 单根 5m 实体达到 0.6% 的 0 根；其中已过 30 分钟的 0 根里，随后 30 分钟内回吐一半以上的 0 根、没回吐到一半的 0 根\n"
@@ -166,6 +168,6 @@ class RecentPriceActionTest {
     void 取数失败整块不出现() {
         when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenThrow(new IllegalStateException("db down"));
 
-        assertThat(action.board(List.of("ETHUSDT"), BOUNDARY, NOW, AgentLang.ZH)).isEmpty();
+        assertThat(action.board(List.of("ETHUSDT"), BOUNDARY, NOW)).isEmpty();
     }
 }

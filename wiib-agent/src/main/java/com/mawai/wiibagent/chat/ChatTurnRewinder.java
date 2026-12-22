@@ -4,7 +4,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
 import com.mawai.wiibagent.chat.store.ChatRowKind;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
+
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 
 /**
  * 重新生成前的上下文回退：把模型侧会话上下文退回"最后一问已在、回答未出"的状态。
@@ -26,7 +28,6 @@ public class ChatTurnRewinder {
 
     private final ChatHistoryService chatHistoryService;
     private final ChatContextStore contextStore;
-    private final PromptCatalog prompts;
 
     /**
      * 回退的产物：要重问的原文、那条等着被顶替的旧答案行、回退前的上下文
@@ -94,12 +95,12 @@ public class ChatTurnRewinder {
      */
     private int cutAt(List<Message> context, String question) {
         for (int i = context.size() - 1; i >= 0; i--) {
-            Optional<AgentLang> lang = ChatTurnStreamer.turnLang(context.get(i), prompts);
+            Optional<AgentLang> lang = ChatTurnStreamer.turnLang(context.get(i));
             if (lang.isPresent()) {
                 // 核对的是 enriched 的尾巴（拼法见 ChatTurnStreamer.Turn.run），对不上就是本轮提问已被压进摘要，
                 // 命中的是更早留下的那问——照它切会把中间好几轮一起抹掉
                 return context.get(i).getText()
-                        .endsWith(prompts.get(lang.get(), "chat.turn.questionPrefix") + question) ? i : -1;
+                        .endsWith(LangScope.call(lang.get(), CHAT::turnQuestionPrefix) + question) ? i : -1;
             }
         }
         return -1;

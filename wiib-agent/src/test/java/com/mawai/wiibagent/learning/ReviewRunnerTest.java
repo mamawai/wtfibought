@@ -7,7 +7,7 @@ import com.mawai.wiibagent.agy.AgyLaunch;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.agy.FakeAgy;
 import com.mawai.wiibagent.agy.RealAgy;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.SseChatModel;
@@ -47,8 +47,12 @@ import tools.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
+import static com.mawai.wiibagent.i18n.Langs.speaks;
+import static com.mawai.wiibagent.i18n.Langs.zh;
+import static com.mawai.wiibagent.learning.ReviewWords.REVIEW;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +60,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -80,12 +85,11 @@ class ReviewRunnerTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderDecision.class);
     }
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final ReviewMaterialAssembler assembler = mock(ReviewMaterialAssembler.class);
     private final TraderModelFactory modelFactory = mock(TraderModelFactory.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final TraderReminders reminders = mock(TraderReminders.class);
-    private final UserLangResolver langResolver = mock(UserLangResolver.class);
+    private final UserLangResolver langResolver = speaks(AgentLang.ZH, 1L);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final TraderShadowStore shadowStore = mock(TraderShadowStore.class);
 
@@ -95,11 +99,11 @@ class ReviewRunnerTest {
 
     /** 同一套依赖建一个 runner，只有 agy 是谁不一样：假的，或者真跑时真的 */
     private ReviewRunner runnerOn(AgyRunner agyRunner) {
-        return new ReviewRunner(assembler, decisionMapper, prompts, langResolver, new ReviewOutputParser(prompts), reminders,
+        return new ReviewRunner(assembler, decisionMapper, langResolver, new ReviewOutputParser(), reminders,
                 planStore, shadowStore,
                 new DebriefToolkit(decisionMapper, planStore, mock(SimTradeClient.class),
-                        new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
-                new LocalizedToolCallbacks(prompts), new ReviewSession(modelFactory, prompts, new BoundedRuns(), agyRunner),
+                        new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer()),
+                new LocalizedToolCallbacks(), new ReviewSession(modelFactory, new BoundedRuns(), agyRunner),
                 new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
@@ -107,15 +111,14 @@ class ReviewRunnerTest {
     private static final String RENDERED = "【经验提醒】从真做过的单子里整理出来的记忆。\n\n自己的毛病\n- 追晚了：要提前埋伏";
 
     {
-        when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
         // insert 回填 id：改动要记上这次整理
         when(decisionMapper.insert(any(AiTraderDecision.class))).thenAnswer(inv -> {
             ((AiTraderDecision) inv.getArgument(0)).setId(900L);
             return 1;
         });
-        when(reminders.apply(anyLong(), anyInt(), anyLong(), any(), any(), any()))
+        when(reminders.apply(anyLong(), anyInt(), anyLong(), any(), any()))
                 .thenReturn(List.of("- #3 追晚了：这一期还有"));
-        when(reminders.writeMemory(any(), any())).thenReturn(RENDERED);
+        when(reminders.writeMemory(any())).thenReturn(RENDERED);
     }
 
     private AiTrader trader() {
@@ -136,7 +139,7 @@ class ReviewRunnerTest {
     private void stubMaterial() {
         when(assembler.lastReview(7L, 1)).thenReturn(null);
         when(assembler.hasNewMaterial(any(), anyLong())).thenReturn(true);
-        when(assembler.assemble(any(), anyLong(), anyLong(), any())).thenReturn(new ReviewMaterialAssembler.ReviewMaterial(
+        when(assembler.assemble(any(), anyLong(), anyLong())).thenReturn(new ReviewMaterialAssembler.ReviewMaterial(
                 casesBlock,
                 "【影子单】\n[S7] 12-11 16:05 记 ｜ ZECUSDT SHORT …\n",
                 "【看法对账】（代码按这次整理的窗口里的例行轮对的账）\n",
@@ -199,15 +202,15 @@ class ReviewRunnerTest {
         // 过程轨迹落在这一行：系统提示、用户消息、模型原文
         JsonNode trace = MAPPER.readTree(d.getTraceJson());
         assertThat(trace.path("kind").asString()).isEqualTo(AiTraderDecision.KIND_REVIEW);
-        assertThat(trace.path("prompt").path("system").asString()).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.system"));
+        assertThat(trace.path("prompt").path("system").asString()).isEqualTo(zh(REVIEW::system));
         assertThat(trace.path("prompt").path("instruction").asString()).contains("【这一批单子】").contains("【现在的记忆】");
         assertThat(trace.path("calls").get(0).path("text").asString()).isEqualTo(OUTPUT);
         assertThat(trace.path("end").path("status").asString()).isEqualTo(AiTraderDecision.STATUS_OK);
 
-        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, OPS, AgentLang.ZH);
+        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, OPS);
         verify(planStore).markReviewed(List.of(101L), 900L);
         verify(shadowStore).markReviewed(List.of(7L), 900L);
-        verify(reminders).writeMemory(any(), eq(AgentLang.ZH));
+        verify(reminders).writeMemory(any());
         assertThat(d.getReasoning()).isEqualTo("【本期改动】\n- #3 追晚了：这一期还有\n\n" + RENDERED);
         assertThat(d.getMemoryAfter()).isEqualTo(RENDERED);
         @SuppressWarnings({"unchecked", "rawtypes"})
@@ -254,22 +257,22 @@ class ReviewRunnerTest {
         long day = 86_400_000L;
 
         runner.review(trader(), BOUNDARY);
-        verify(assembler).assemble(any(), eq(0L), eq(BOUNDARY - day), eq(AgentLang.ZH));
+        verify(assembler).assemble(any(), eq(0L), eq(BOUNDARY - day));
 
         AiTraderDecision last = new AiTraderDecision();
         last.setWakeTime(BOUNDARY);
         when(assembler.lastReview(7L, 1)).thenReturn(last);
         runner.review(trader(), BOUNDARY + day);
         verify(assembler).hasNewMaterial(any(), eq(BOUNDARY));
-        verify(assembler).assemble(any(), eq(BOUNDARY - day), eq(BOUNDARY), eq(AgentLang.ZH));
+        verify(assembler).assemble(any(), eq(BOUNDARY - day), eq(BOUNDARY));
     }
 
     /** 只写了「本期无更新」：算成功，照样盖编号、写全文；没有改动、也一条提醒都没有时，memory_after 存空串 */
     @Test
     void noUpdatesLineIsAnOkReviewWithNoOps() {
         stubMaterial();
-        when(reminders.apply(anyLong(), anyInt(), anyLong(), any(), any(), any())).thenReturn(List.of());
-        when(reminders.writeMemory(any(), any())).thenReturn(null);
+        when(reminders.apply(anyLong(), anyInt(), anyLong(), any(), any())).thenReturn(List.of());
+        when(reminders.writeMemory(any())).thenReturn(null);
         ChatModel model = modelReturning("这一批没看出新东西。\n【记忆更新】\n本期无更新");
         when(modelFactory.modelFor(any())).thenReturn(model);
 
@@ -278,7 +281,7 @@ class ReviewRunnerTest {
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
-        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, List.of(), AgentLang.ZH);
+        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, List.of());
         verify(planStore).markReviewed(List.of(101L), 900L);
         assertThat(dec.getValue().getReasoning()).isEqualTo("【本期改动】\n本期没有改动。\n\n现在没有任何经验提醒。");
         assertThat(dec.getValue().getMemoryAfter()).isEmpty();
@@ -297,12 +300,12 @@ class ReviewRunnerTest {
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
         assertThat(dec.getValue().getReasoning()).contains("散文");
-        assertThat(dec.getValue().getError()).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.error.noOps"));
+        assertThat(dec.getValue().getError()).isEqualTo(zh(REVIEW::errorNoOps));
         assertThat(dec.getValue().getMemoryAfter()).isNull();
-        verify(reminders, never()).apply(anyLong(), anyInt(), anyLong(), any(), any(), any());
+        verify(reminders, never()).apply(anyLong(), anyInt(), anyLong(), any(), any());
         verify(planStore, never()).markReviewed(any(), anyLong());
         verify(shadowStore, never()).markReviewed(any(), anyLong());
-        verify(reminders, never()).writeMemory(any(), any());
+        verify(reminders, never()).writeMemory(any());
     }
 
     /** 没素材：不调模型、不落行，只看这一天有没有毛病过期 */
@@ -316,7 +319,19 @@ class ReviewRunnerTest {
 
         verify(modelFactory, never()).modelFor(any());
         verify(decisionMapper, never()).insert(any(AiTraderDecision.class));
-        verify(reminders).expire(t, REVIEW_DAY, AgentLang.ZH);
+        verify(reminders).expire(t, REVIEW_DAY);
+    }
+
+    /** 暂停的、关着记忆开关的：只看过期，全文可能要重写，用委托人那门语言 */
+    @Test
+    void expireOnlyRunsInTheOwnersLanguage() {
+        AiTrader t = trader();
+        AtomicReference<AgentLang> lang = new AtomicReference<>();
+        doAnswer(_ -> lang.getAndSet(LangScope.current())).when(reminders).expire(t, REVIEW_DAY);
+
+        runner.expireOnly(t, BOUNDARY);
+
+        assertThat(lang).hasValue(AgentLang.ZH);
     }
 
     /** 手动点的那一刻不在 08:00 上，记的也是窗口右端那一刻的新加坡日期；右端正好是 0 点算前一天 */
@@ -336,7 +351,7 @@ class ReviewRunnerTest {
         stubMaterial();
         ChatModel model = modelReturning(OUTPUT);
         when(modelFactory.modelFor(any())).thenReturn(model);
-        when(reminders.apply(anyLong(), anyInt(), anyLong(), any(), any(), any())).thenThrow(new IllegalStateException("库出错"));
+        when(reminders.apply(anyLong(), anyInt(), anyLong(), any(), any())).thenThrow(new IllegalStateException("库出错"));
 
         runner.review(trader(), BOUNDARY);
 
@@ -344,7 +359,7 @@ class ReviewRunnerTest {
         verify(decisionMapper, times(2)).insert(dec.capture());
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
         verify(planStore, never()).markReviewed(any(), anyLong());
-        verify(reminders, never()).writeMemory(any(), any());
+        verify(reminders, never()).writeMemory(any());
     }
 
     @Test
@@ -359,8 +374,8 @@ class ReviewRunnerTest {
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
         // 公开行只存归类文案，上游原文不落库
         assertThat(dec.getValue().getError()).contains("API key").doesNotContain("上游401");
-        verify(reminders, never()).writeMemory(any(), any());
-        verify(reminders, never()).apply(anyLong(), anyInt(), anyLong(), any(), any(), any());
+        verify(reminders, never()).writeMemory(any());
+        verify(reminders, never()).apply(anyLong(), anyInt(), anyLong(), any(), any());
     }
 
     @Test
@@ -399,7 +414,7 @@ class ReviewRunnerTest {
         JsonNode trace = MAPPER.readTree(dec.getValue().getTraceJson());
         assertThat(trace.path("prompt").path("instruction").asString()).contains("【这一批单子】");
         assertThat(trace.path("calls").size()).isZero();
-        verify(reminders, never()).writeMemory(any(), any());
+        verify(reminders, never()).writeMemory(any());
     }
 
     // ==================== 配了 agy 的 trader：这一次调用由 agy 跑 ====================
@@ -420,7 +435,7 @@ class ReviewRunnerTest {
 
         verify(modelFactory, never()).modelFor(any());
         AgyLaunch launch = agy.launch();
-        String system = prompts.get(AgentLang.ZH, "reviewer.system") + "\n\n" + prompts.get(AgentLang.ZH, "agy.toolNote");
+        String system = zh(() -> REVIEW.system() + "\n\n" + AGY.toolNote());
         assertThat(launch.model()).isEqualTo("gemini-4-neon-high");
         assertThat(launch.workspace().toString().replace('\\', '/')).endsWith("t7/review");
         assertThat(launch.systemPrompt()).isEqualTo(system);
@@ -436,9 +451,9 @@ class ReviewRunnerTest {
         JsonNode trace = MAPPER.readTree(d.getTraceJson());
         assertThat(trace.path("prompt").path("system").asString()).isEqualTo(system);
         assertThat(trace.path("calls").get(0).path("text").asString()).isEqualTo(OUTPUT);
-        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, OPS, AgentLang.ZH);
+        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, OPS);
         verify(planStore).markReviewed(List.of(101L), 900L);
-        verify(reminders).writeMemory(any(), eq(AgentLang.ZH));
+        verify(reminders).writeMemory(any());
     }
 
     /**
@@ -456,7 +471,7 @@ class ReviewRunnerTest {
 
         runner.review(agyTrader("gemini-4-neon-high"), BOUNDARY);
 
-        String more = "\n" + prompts.get(AgentLang.ZH, "agy.moreToCome", Map.of("no", 1, "total", 2));
+        String more = "\n" + zh(() -> AGY.moreToCome(2, 1));
         assertThat(agy.stdin()).hasSize(2);
         assertThat(agy.stdin().get(0)).contains("【委托人的交易指令】").contains(casesBlock)
                 .endsWith("【本期行情】\n- BTCUSDT 81144 → 86579，低到高 8.1%\n\n" + more);
@@ -464,7 +479,7 @@ class ReviewRunnerTest {
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
-        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, OPS, AgentLang.ZH);
+        verify(reminders).apply(7L, 1, 900L, REVIEW_DAY, OPS);
     }
 
     /** agy 没跑成：ERROR 行写它那边的原因，记忆不动，这一批下次还在 */
@@ -478,8 +493,8 @@ class ReviewRunnerTest {
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
-        assertThat(dec.getValue().getError()).isEqualTo(prompts.get(AgentLang.ZH, "agy.error.login"));
-        verify(reminders, never()).apply(anyLong(), anyInt(), anyLong(), any(), any(), any());
+        assertThat(dec.getValue().getError()).isEqualTo(zh(AGY::errorLogin));
+        verify(reminders, never()).apply(anyLong(), anyInt(), anyLong(), any(), any());
         verify(planStore, never()).markReviewed(any(), anyLong());
     }
 
@@ -492,7 +507,7 @@ class ReviewRunnerTest {
     void 真的agy写一篇整理记忆(@TempDir Path workspaces) throws Exception {
         when(assembler.lastReview(7L, 1)).thenReturn(null);
         when(assembler.hasNewMaterial(any(), anyLong())).thenReturn(true);
-        when(assembler.assemble(any(), anyLong(), anyLong(), any())).thenReturn(new ReviewMaterialAssembler.ReviewMaterial(
+        when(assembler.assemble(any(), anyLong(), anyLong())).thenReturn(new ReviewMaterialAssembler.ReviewMaterial(
                 """
                         【这一批单子】
                         - [42] BTCUSDT LONG 12-01 13:10 → 12-01 14:00（持有 50分钟）｜ 入场 100000 止损 99000 目标 103000 出场 99000，止损带走 ｜ 净 -10.4，资金费 0

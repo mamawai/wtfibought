@@ -1,15 +1,13 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
-import com.mawai.wiibcommon.enums.AgentLang;
 import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
-import java.util.Map;
 
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.wakeup.WatchWords.WATCH;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -22,71 +20,65 @@ public final class WatchText {
     }
 
     /** 一条命中：币、类型、价位 / 周期 / 时刻、命中价；盯的是别的币的价格时，后面注明是为哪个币布的 */
-    public static String detail(AiTraderWatch w, BigDecimal price, PromptCatalog prompts, AgentLang lang) {
-        return prompts.get(lang, "trader.wake.watch." + key(w.getKind()), Map.of(
-                "symbol", w.getSymbol(),
-                "level", plain(w.getLevel()),
-                "period", String.valueOf(w.getPeriod()),
-                "at", w.getAtTime() == null ? "" : SGT.format(w.getAtTime()),
-                "price", plain(price))) + forTag(w, prompts, lang);
+    public static String detail(AiTraderWatch w, BigDecimal price) {
+        String symbol = w.getSymbol();
+        String hit = plain(price);
+        String level = plain(w.getLevel());
+        return switch (w.getKind()) {
+            case AiTraderWatch.TOUCH_ABOVE -> WATCH.touchAbove(symbol, hit, level);
+            case AiTraderWatch.TOUCH_BELOW -> WATCH.touchBelow(symbol, hit, level);
+            case AiTraderWatch.CLOSE_ABOVE -> WATCH.closeAbove(symbol, w.getPeriod(), hit, level);
+            case AiTraderWatch.CLOSE_BELOW -> WATCH.closeBelow(symbol, w.getPeriod(), hit, level);
+            default -> WATCH.atTime(symbol, SGT.format(w.getAtTime()), hit);
+        } + forTag(w);
     }
 
     /** 盯的是别的币的价格时的一句注明：为哪个币布的；盯的就是它自己返回空串 */
-    public static String forTag(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
+    public static String forTag(AiTraderWatch w) {
         return w.getForSymbol() == null || w.getForSymbol().equals(w.getSymbol()) ? ""
-                : prompts.get(lang, "trader.wake.watch.forTag", Map.of("symbol", w.getForSymbol()));
+                : WATCH.forTag(w.getForSymbol());
     }
 
     /** 标了证伪线的一句注明：是为哪个币布的那个币看法的证伪线；没标返回空串。命中那一句、承诺块那一条后面接 */
-    public static String falsifyTag(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
+    public static String falsifyTag(AiTraderWatch w) {
         return Boolean.TRUE.equals(w.getFalsifies())
-                ? prompts.get(lang, "trader.wake.watch.falsifyTag", Map.of("symbol", w.getForSymbol())) : "";
+                ? WATCH.falsifyTag(w.getForSymbol()) : "";
     }
 
     /** 一条还在盯的价格类条件本身：触及 X 以上 / 1h 收盘站上 X，承诺块用；AT_TIME 另有写法不走这儿 */
-    public static String armed(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
-        return prompts.get(lang, "trader.wake.armed." + key(w.getKind()), Map.of(
-                "level", plain(w.getLevel()),
-                "period", String.valueOf(w.getPeriod())));
+    public static String armed(AiTraderWatch w) {
+        String level = plain(w.getLevel());
+        return switch (w.getKind()) {
+            case AiTraderWatch.TOUCH_ABOVE -> WATCH.armedTouchAbove(level);
+            case AiTraderWatch.TOUCH_BELOW -> WATCH.armedTouchBelow(level);
+            case AiTraderWatch.CLOSE_ABOVE -> WATCH.armedCloseAbove(w.getPeriod(), level);
+            default -> WATCH.armedCloseBelow(w.getPeriod(), level);
+        };
     }
 
     /** 条件带的预案动作一句话（命中后平台会做什么、做完叫不叫醒）；没带动作返回空串。承诺块用 */
-    public static String action(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
+    public static String action(AiTraderWatch w) {
         if (w.getActionJson() == null) {
             return "";
         }
         JsonNode a = MAPPER.readTree(w.getActionJson());
-        String key = switch (a.path("type").asString()) {
-            case AiTraderWatch.ACTION_MOVE_STOP -> "moveStop";
-            case AiTraderWatch.ACTION_CLOSE -> "close";
-            default -> "cancelOrder";
+        String symbol = a.path("symbol").asString();
+        String side = a.path("side").asString();
+        return switch (a.path("type").asString()) {
+            case AiTraderWatch.ACTION_MOVE_STOP -> WATCH.presetMoveStop(symbol, side, a.path("positionId").asString(),
+                    plain(a.path("stopLossPrice").asDecimal()));
+            case AiTraderWatch.ACTION_CLOSE -> WATCH.presetClose(symbol, side, a.path("positionId").asString(),
+                    plain(a.path("closePercent").asDecimal()));
+            default -> WATCH.presetCancelOrder(symbol, side, a.path("orderId").asString());
         };
-        return prompts.get(lang, "trader.wake.preset." + key, Map.of(
-                "symbol", a.path("symbol").asString(),
-                "side", a.path("side").asString(),
-                "positionId", a.path("positionId").asString(""),
-                "orderId", a.path("orderId").asString(""),
-                "stop", plain(a.path("stopLossPrice").asDecimal(null)),
-                "percent", plain(a.path("closePercent").asDecimal(null))));
     }
 
     /** 命中后念给模型的备注；预案执行过的，后面跟上做成了什么或者为什么没做成 */
-    public static String note(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
+    public static String note(AiTraderWatch w) {
         if (w.getActionOk() == null) {
             return w.getNote();
         }
-        return prompts.get(lang, w.getActionOk() ? "trader.wake.preset.done" : "trader.wake.preset.failed",
-                Map.of("note", w.getNote(), "result", w.getActionResult()));
-    }
-
-    /** 条件类型对应的词表 key 后半截，两种成文共用一份 */
-    private static String key(String kind) {
-        return switch (kind) {
-            case AiTraderWatch.TOUCH_ABOVE -> "touchAbove";
-            case AiTraderWatch.TOUCH_BELOW -> "touchBelow";
-            case AiTraderWatch.CLOSE_ABOVE -> "closeAbove";
-            case AiTraderWatch.CLOSE_BELOW -> "closeBelow";
-            default -> "atTime";
-        };
+        return w.getActionOk() ? WATCH.presetDone(w.getNote(), w.getActionResult())
+                : WATCH.presetFailed(w.getNote(), w.getActionResult());
     }
 }

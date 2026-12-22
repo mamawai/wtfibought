@@ -2,13 +2,11 @@ package com.mawai.wiibagent.trader.trade;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderShadowMapper;
 import com.mawai.wiibcommon.dto.PaperOrderQuery;
 import com.mawai.wiibcommon.dto.PaperOrderRequest;
 import com.mawai.wiibcommon.dto.PaperOrderView;
 import com.mawai.wiibcommon.entity.AiTraderShadow;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.FuturesFeeRates;
 import com.mawai.wiibcommon.market.TradeFilterDefaults;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -21,10 +19,10 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.LongSupplier;
 
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.trade.GuardWords.GUARD;
 
 /**
  * 影子单：trader 认真考虑过但没真做的单子。这里管记、查和把结果抄回来，不碰账户。
@@ -74,66 +72,60 @@ public class TraderShadowStore {
      *
      * @param mark 现在的标记价
      */
-    public static String validate(Spec spec, BigDecimal mark, PromptCatalog prompts, AgentLang lang) {
+    public static String validate(Spec spec, BigDecimal mark) {
         boolean isLong = "LONG".equals(spec.side());
         if (!isLong && !"SHORT".equals(spec.side())) {
-            return prompts.get(lang, "trader.guard.sideInvalid");
+            return GUARD.sideInvalid();
         }
         // 零和负数挡在方向校验之前：做多的止损、做空的目标填 0 也在「对的一侧」
         if (spec.stopPrice() == null || spec.stopPrice().signum() <= 0) {
-            return prompts.get(lang, "trader.guard.stopLossRequired");
+            return GUARD.stopLossRequired();
         }
         if (spec.targetPrice() == null || spec.targetPrice().signum() <= 0) {
-            return prompts.get(lang, "trader.guard.shadowTargetRequired");
+            return GUARD.shadowTargetRequired();
         }
         if (spec.whyNot() == null || spec.whyNot().isBlank()) {
-            return prompts.get(lang, "trader.guard.shadowWhyNotRequired");
+            return GUARD.shadowWhyNotRequired();
         }
         Integer life = spec.lifeHours();
         if (life != null && (life < MIN_LIFE_HOURS || life > MAX_LIFE_HOURS)) {
-            return prompts.get(lang, "trader.guard.shadowLifeRange",
-                    Map.of("min", MIN_LIFE_HOURS, "max", MAX_LIFE_HOURS, "given", life));
+            return GUARD.shadowLifeRange(MIN_LIFE_HOURS, MAX_LIFE_HOURS, life);
         }
         BigDecimal limit = spec.limitPrice();
         // 填了限价的先按限价查（同 sim 建单时那一查），当场成交的由 sim 再按实际成交价查一遍
         BigDecimal entry = limit == null ? mark : limit;
-        String qty = quantityReject(spec, entry, prompts, lang);
+        String qty = quantityReject(spec, entry);
         if (qty != null) return qty;
         if (isLong ? spec.stopPrice().compareTo(entry) >= 0 : spec.stopPrice().compareTo(entry) <= 0) {
-            return prompts.get(lang, "trader.guard.stopLossDirection", Map.of(
-                    "rule", prompts.get(lang, isLong ? "trader.guard.stopLossRuleLong" : "trader.guard.stopLossRuleShort"),
-                    "entry", plain(entry)));
+            return GUARD.stopLossDirection(isLong ? GUARD.stopLossRuleLong() : GUARD.stopLossRuleShort(), plain(entry));
         }
         // 止损离入场价至少是来回手续费的 2 倍，手续费和结算时算 R 的同一套；回执里的最小距离往上取 4 位有效数字
         BigDecimal min = fees(entry, limit != null, spec.stopPrice()).multiply(BigDecimal.TWO);
         BigDecimal distance = entry.subtract(spec.stopPrice()).abs();
         if (distance.compareTo(min) < 0) {
-            return prompts.get(lang, "trader.guard.shadowStopTooClose", Map.of("entry", plain(entry),
-                    "distance", plain(distance), "min", plain(min.round(new MathContext(4, RoundingMode.UP)))));
+            return GUARD.shadowStopTooClose(plain(entry), plain(distance), plain(min.round(new MathContext(4, RoundingMode.UP))));
         }
         if (isLong ? spec.targetPrice().compareTo(entry) <= 0 : spec.targetPrice().compareTo(entry) >= 0) {
-            return prompts.get(lang, "trader.guard.takeProfitDirection", Map.of("rule",
-                    prompts.get(lang, isLong ? "trader.guard.takeProfitRuleLong" : "trader.guard.takeProfitRuleShort")));
+            return GUARD.takeProfitDirection(isLong ? GUARD.takeProfitRuleLong() : GUARD.takeProfitRuleShort());
         }
         return null;
     }
 
     /** 数量和真单一样查：正数、交易所步长、最小名义额（按入场参照价） */
-    private static String quantityReject(Spec spec, BigDecimal entry, PromptCatalog prompts, AgentLang lang) {
+    private static String quantityReject(Spec spec, BigDecimal entry) {
         BigDecimal qty = spec.quantity();
         if (qty == null || qty.signum() <= 0) {
-            return prompts.get(lang, "trader.guard.quantityPositive");
+            return GUARD.quantityPositive();
         }
         TradeFilterDefaults.Filter filter = TradeFilterDefaults.futures(spec.symbol());
         if (filter == null) return null;
         if (qty.compareTo(filter.minQty()) < 0 || qty.remainder(filter.stepSize()).signum() != 0) {
-            return prompts.get(lang, "trader.guard.qtyStep", Map.of("symbol", spec.symbol(),
-                    "step", plain(filter.stepSize()), "min", plain(filter.minQty()), "given", plain(qty)));
+            return GUARD.qtyStep(spec.symbol(), plain(filter.stepSize()), plain(filter.minQty()), plain(qty));
         }
         BigDecimal notional = qty.multiply(entry);
         if (notional.compareTo(filter.minNotional()) < 0) {
-            return prompts.get(lang, "trader.guard.minNotional", Map.of("symbol", spec.symbol(),
-                    "notional", plain(notional.setScale(2, RoundingMode.HALF_UP)), "min", plain(filter.minNotional())));
+            return GUARD.minNotional(spec.symbol(), plain(notional.setScale(2, RoundingMode.HALF_UP)),
+                    plain(filter.minNotional()));
         }
         return null;
     }

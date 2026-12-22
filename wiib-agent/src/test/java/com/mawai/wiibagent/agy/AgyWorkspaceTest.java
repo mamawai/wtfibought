@@ -1,6 +1,8 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
+import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.support.ToolCallbacks;
@@ -15,6 +17,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 工作目录的三个文件：agy 认的格式，逐字段对 */
+@InLang(AgentLang.ZH)
 class AgyWorkspaceTest {
 
     private static final String BASE_URL = "http://127.0.0.1:8082";

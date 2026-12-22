@@ -30,8 +30,7 @@ import java.util.regex.Pattern;
  * <b>缺 key</b>：不回空串（拿到残缺文案却看不出来）。非中文缺就回落中文并记 WARN
  * （翻译没跟上，功能不能停）；中文也缺是编码错误，当场抛。占位符没给值同理。
  * <p>
- * 两份词表共用它：{@code prompts/} 是喂给模型的提示词，{@code messages/} 是给用户看的界面文案。
- * {@code what} 只出现在日志与报错里，用来分清是哪一份出的问题。
+ * 界面文案（{@link MessageCatalog}）装在里面。喂给模型的文案不走词表，写在 wiib-agent 各包的 {@code XxxWords} 接口里。
  */
 @Slf4j
 public final class LangBundle {
@@ -42,7 +41,7 @@ public final class LangBundle {
     /** {{name}} 占位符，与前端 i18next 同款写法；两边留白容忍 */
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([\\w.]+)\\s*}}");
 
-    /** 这份词表的用途名（"提示词"/"界面文案"）：两份词表共用引擎，日志与报错靠它分清是哪份出的问题 */
+    /** 这份词表的用途名（如"界面文案"），写在日志与报错的开头 */
     private final String what;
     private final Map<AgentLang, Map<String, String>> byLang;
 
@@ -66,15 +65,8 @@ public final class LangBundle {
         return render(key, template, vars);
     }
 
-    /**
-     * 取不到返回 null，不抛。只给「缺了有正当回落」的调用方用；正文一律走 {@link #get}。
-     * <p>lang 为 null 视同回落语言，与 {@link AgentLang#of} 对"认不出"的处置一致——
-     * 查词表不该因为语言没给就炸。
-     */
-    public String find(AgentLang lang, String key) {
-        if (lang == null) {
-            lang = FALLBACK;
-        }
+    /** 这门语言没有就回落中文并告警，中文也没有返回 null */
+    private String find(AgentLang lang, String key) {
         String text = byLang.getOrDefault(lang, Map.of()).get(key);
         if (text != null) {
             return text;
@@ -128,7 +120,7 @@ public final class LangBundle {
         return frozen;
     }
 
-    /** 语言码取自父目录名（prompts/zh/trader.yml → zh）；jar 里的 URL 同样是斜杠分段，一套解析走到底 */
+    /** 语言码取自父目录名（messages/zh/trader.yml → zh）；jar 里的 URL 同样是斜杠分段，一套解析走到底 */
     private String langDir(Resource file) {
         String path;
         try {
@@ -158,7 +150,7 @@ public final class LangBundle {
         });
     }
 
-    /** YAML 的嵌套层级压成点分 key（trader: systemTemplate: → trader.systemTemplate），与前端 ns.key 对齐 */
+    /** YAML 的嵌套层级压成点分 key（trader: notFound: → trader.notFound），与前端 ns.key 对齐 */
     private Map<String, String> flatten(Resource file) {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(file);

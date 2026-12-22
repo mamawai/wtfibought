@@ -2,7 +2,7 @@ package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
@@ -41,6 +41,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -55,6 +57,7 @@ import static org.mockito.Mockito.when;
  * 整理记忆的素材组装单测：事实表、影子单、行情、盯盘布防、现在的记忆全是代码算的，数字必须对——模型只许复述，代码错一位就是记忆造假。
  * 这一批单子：计划正好绑着、已归档、委托人没标不算数、还没在整理记忆时看过、平仓不晚于窗口右端
  */
+@InLang(AgentLang.ZH)
 class ReviewMaterialAssemblerTest {
 
     /** 窗口起点：某个整日边界；窗口 = (FROM, TO]，一天 */
@@ -71,7 +74,6 @@ class ReviewMaterialAssemblerTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderReminder.class);
     }
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
@@ -85,9 +87,9 @@ class ReviewMaterialAssemblerTest {
 
     /** 看法对账块另有 TraderViewsTest，这里不看 */
     private final ReviewMaterialAssembler assembler = new ReviewMaterialAssembler(
-            decisionMapper, planStore, simTradeClient, prompts, caseFiles, new CaseFileRenderer(prompts), watchStore,
-            new DecisionText(prompts), new WatchRounds(decisionMapper), mock(TraderViews.class), shadowStore,
-            new TraderReminders(reminderMapper, mock(AiTraderMapper.class), prompts));
+            decisionMapper, planStore, simTradeClient, caseFiles, new CaseFileRenderer(), watchStore,
+            new DecisionText(), new WatchRounds(decisionMapper), mock(TraderViews.class), shadowStore,
+            new TraderReminders(reminderMapper, mock(AiTraderMapper.class)));
 
     private AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -187,20 +189,20 @@ class ReviewMaterialAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(position));
         when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 bar5m(opened, "100", "101", "99", "100"), bar5m(opened + 4 * M5, "100", "106", "97", "105")));
-        String zh = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String zh = assembler.assemble(trader(), FROM, TO).casesBlock();
         assertThat(zh).contains("入场安排", "100 × 3", "98 × 4", "97 × 3", "105 × 2（加仓）",
                 "计划合计 13，实际成交 5", "cancel-reason-1", "cancel-reason-2",
                 "限价 98 止损 96 目标 104(100%)", "限价 97 止损 96 目标 104(100%)", "限价 103 止损 100 目标 110(100%)",
                 // 98 那档第二根才穿过限价位，最低 97 没到止损 96，后面没 K线了；103 那档第一根就穿过，同一根最低 99 打掉止损 100
                 "穿过限价位，从那一根起走到这段 K线末尾还没了结（止损没碰到），到过原目标 0/1 档",
                 "穿过限价位，从那一根起走到止损被打掉为止，到过原目标 0/1 档");
-        String en = assembler.assemble(trader(), FROM, TO, AgentLang.EN).casesBlock();
+        String en = en(() -> assembler.assemble(trader(), FROM, TO)).casesBlock();
         assertThat(en).contains("Entry arrangement", "planned total 13, actually filled 5", "cancel-reason-2",
                 "limit 103 stop 100 target 110(100%)",
                 "from that candle on it ran until the stop was hit; reached 0/1 of the original targets");
         PlanEntry.save(plan, List.of(entries.getFirst()));
         // 只有一档且已成交：不出入场安排那一行（块头的说明里也有这四个字，认行首）
-        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock()).doesNotContain("  入场安排：");
+        assertThat(assembler.assemble(trader(), FROM, TO).casesBlock()).doesNotContain("  入场安排：");
     }
 
     /**
@@ -242,7 +244,7 @@ class ReviewMaterialAssemblerTest {
                 bar5m(closeMs + M5, "95200", "97000", "95000", "96500"),       // 出场之后只有零星几根
                 bar5m(FROM + 20 * H, "96500", "99000", "96000", "98000")));
 
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String cases = assembler.assemble(trader(), FROM, TO).casesBlock();
 
         assertThat(cases).startsWith("【这一批单子】");
         assertThat(cases).contains("- [42] BTCUSDT LONG " + TIME.format(Instant.ofEpochMilli(openMs)) + " → "
@@ -268,24 +270,24 @@ class ReviewMaterialAssemblerTest {
      */
     @Test
     void afterLineSaysHowFarPriceWentEachWay() {
-        CaseFileRenderer renderer = new CaseFileRenderer(prompts);
+        CaseFileRenderer renderer = new CaseFileRenderer();
         CaseFileBuilder.After swept4h = new CaseFileBuilder.After(new BigDecimal("0.41"), new BigDecimal("2.35"), true, false);
         CaseFileBuilder.After swept24h = new CaseFileBuilder.After(new BigDecimal("0.41"), new BigDecimal("6.54"), true, true);
         CaseFileBuilder.After held4h = new CaseFileBuilder.After(new BigDecimal("3.80"), new BigDecimal("0.20"), false, false);
         CaseFileBuilder.After held24h = new CaseFileBuilder.After(new BigDecimal("6.20"), new BigDecimal("0.20"), false, false);
 
-        assertThat(renderer.afterLine(true, swept4h, swept24h, AgentLang.ZH)).isEqualTo(
+        assertThat(renderer.afterLine(true, swept4h, swept24h)).isEqualTo(
                 "  止损之后：4 小时内朝不利方向最远走了 0.41%，朝原方向最远走了 2.35%，回到过入场价，没到过第一档止盈；"
                         + "24 小时内不利方向最远 0.41%，原方向最远 6.54%，回到过入场价，到过第一档止盈。");
-        assertThat(renderer.afterLine(true, held4h, held24h, AgentLang.ZH)).isEqualTo(
+        assertThat(renderer.afterLine(true, held4h, held24h)).isEqualTo(
                 "  止损之后：4 小时内朝不利方向最远走了 3.80%，朝原方向最远走了 0.20%，没回到过入场价，没到过第一档止盈；"
                         + "24 小时内不利方向最远 6.20%，原方向最远 0.20%，没回到过入场价，没到过第一档止盈。");
-        assertThat(renderer.afterLine(true, held4h, held24h, AgentLang.EN)).isEqualTo(
+        assertThat(en(() -> renderer.afterLine(true, held4h, held24h))).isEqualTo(
                 "  After the stop: within 4h price went at most 3.80% against the trade's direction and at most 0.20% in its direction, "
                         + "did not come back to the entry price, did not reach the first take-profit; within 24h at most 6.20% against, "
                         + "0.20% in its direction, did not come back to the entry price, did not reach the first take-profit.");
         assertThat(renderer.afterLine(false, new CaseFileBuilder.After(new BigDecimal("0.00"), new BigDecimal("0.99"), null, null),
-                null, AgentLang.ZH)).isEqualTo(
+                null)).isEqualTo(
                 "  出场之后：4 小时内朝不利方向最远走了 0.00%，朝原方向最远走了 0.99%；24 小时内的 K 线还不全。");
     }
 
@@ -306,7 +308,7 @@ class ReviewMaterialAssemblerTest {
                 bar5m(openMs, "60404.1", "60500", "60300", "60350"),
                 bar5m(closeMs + M5, "60313.7", "60400", "59586.3", "59600")));
 
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String cases = assembler.assemble(trader(), FROM, TO).casesBlock();
 
         assertThat(cases).contains("入场 60404.11 止损 61280").contains("出场 60313.69，");
     }
@@ -327,7 +329,7 @@ class ReviewMaterialAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos));
         when(planStore.listAll(7L, 1)).thenReturn(List.of(boundPlan(45L, null, FROM + H)));
 
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String cases = assembler.assemble(trader(), FROM, TO).casesBlock();
 
         assertThat(cases).contains("  计划：未标类型 ｜ 论点 信号-null ｜ 失效 失效-null ｜ 开仓时判断行情 没写，看法 没写 ｜ 目标依据 没设止盈 ｜ 修订 —");
         assertThat(cases).contains("  价格路径（以最终均价为参照）：最大浮盈 —（—，—）｜ 最大逆向 —（—）｜ 到 +0.5R / +1R 用时 — / — 分 ｜ 首次收回入场价 —\n"
@@ -348,7 +350,7 @@ class ReviewMaterialAssemblerTest {
         plan.setEntryCtxJson("{\"orderType\":\"LIMIT\",\"leverage\":10,\"placedAt\":" + (openMs - 35 * 60_000L) + "}");
         when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
 
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String cases = assembler.assemble(trader(), FROM, TO).casesBlock();
 
         assertThat(cases).contains("｜ LIMIT 10x（挂了 35分钟 才成交）");
     }
@@ -371,7 +373,7 @@ class ReviewMaterialAssemblerTest {
                 bar5m(FROM + 2 * H, "100000", "100500", "99200", "100400"),
                 bar5m(FROM + 2 * H + M5, "100400", "102300", "100300", "102000")));
 
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String cases = assembler.assemble(trader(), FROM, TO).casesBlock();
 
         assertThat(cases).contains("这一批没有单子");
         assertThat(cases).contains("没成交就撤掉的限价档（撤单后 24 小时内的 5m K线）：\n- BTCUSDT LONG 限价 99000 止损 98000 目标 102000(100%)，"
@@ -419,7 +421,7 @@ class ReviewMaterialAssemblerTest {
                 livePlan(5L, "RANGE", FROM + 9 * H), alreadyReviewed, stalePlan, unboundPlan,
                 boundPlan(9L, "RANGE", TO + H)));
 
-        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
+        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO);
 
         String cases = m.casesBlock();
         // 块头下面直接是平仓最早的那笔
@@ -439,7 +441,7 @@ class ReviewMaterialAssemblerTest {
         // 下一篇窗口盖住它平仓，才收
         long nextTo = TO + 86_400_000L;
         assertThat(assembler.hasNewMaterial(trader(), nextTo)).isTrue();
-        assertThat(assembler.assemble(trader(), TO, nextTo, AgentLang.ZH).planIds()).containsExactly(109L);
+        assertThat(assembler.assemble(trader(), TO, nextTo).planIds()).containsExactly(109L);
     }
 
     /** 一篇最多收 20 笔，取平仓最早的；收不下的不盖编号，留给下一篇 */
@@ -457,7 +459,7 @@ class ReviewMaterialAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(closed);
         when(planStore.listAll(7L, 1)).thenReturn(plans);
 
-        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
+        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO);
 
         assertThat(m.planIds()).hasSize(ReviewMaterialAssembler.MAX_BATCH).contains(101L, 120L).doesNotContain(121L, 122L);
         // 收不下的不给事实表，在块末尾列成还没进这一批
@@ -537,7 +539,7 @@ class ReviewMaterialAssemblerTest {
                 boundPlan(7L, "RANGE", FROM - 2 * H), boundPlan(8L, "RANGE", TO + H),
                 livePlan(9L, "PULLBACK", FROM - 31 * H)));
 
-        String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
+        String cases = assembler.assemble(trader(), FROM, TO).casesBlock();
 
         assertThat(cases).endsWith("窗口里持有过、不在这一批的仓位（盈亏和细节等以后整理记忆轮到它们再看）：\n"
                 + "- [7] BTCUSDT SHORT RANGE ｜ " + TIME.format(Instant.ofEpochMilli(FROM - 2 * H)) + " 开仓，均价 61800 ｜ 窗口结束时还拿着\n"
@@ -547,13 +549,13 @@ class ReviewMaterialAssemblerTest {
         assertThat(cases).doesNotContain("60488");
 
         // 本局第一次整理记忆，窗口从头算：窗口右端往前 48 小时之内平的 4 号列出来，更早平的 9 号不列
-        String fromRoundStart = assembler.assemble(trader(), 0, TO, AgentLang.ZH).casesBlock();
+        String fromRoundStart = assembler.assemble(trader(), 0, TO).casesBlock();
         assertThat(fromRoundStart).contains("- [4] BTCUSDT LONG PULLBACK").doesNotContain("- [9] ");
     }
 
     @Test
     void noBatchTradesSaysSo() {
-        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
+        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO);
 
         // 窗口里没有不在这一批的仓位，也要写明没有
         assertThat(m.casesBlock()).startsWith("【这一批单子】").contains("这一批没有单子")
@@ -575,7 +577,7 @@ class ReviewMaterialAssemblerTest {
         stale.setStale(true);
         when(planStore.listAll(7L, 1)).thenReturn(List.of(stale, boundPlan(2L, "PULLBACK", FROM + 3 * H)));
 
-        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
+        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO);
 
         assertThat(m.casesBlock()).contains("  计划：PULLBACK ｜")
                 .doesNotContain("REVERSAL").doesNotContain("-50");
@@ -591,7 +593,7 @@ class ReviewMaterialAssemblerTest {
         when(planStore.listAll(7L, 1)).thenReturn(List.of(boundPlan(1L, "REVERSAL", TO - 9 * 24 * H)));
 
         assertThat(assembler.hasNewMaterial(trader(), TO)).isFalse();
-        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).planIds()).isEmpty();
+        assertThat(assembler.assemble(trader(), FROM, TO).planIds()).isEmpty();
     }
 
     // ==================== 配对与了结方式 ====================
@@ -601,26 +603,26 @@ class ReviewMaterialAssemblerTest {
         // 强平状态直判
         FuturesPositionDTO liq = closedPos("LONG", "100000", "90000", "-500", FROM, FROM + 1);
         liq.setStatus("LIQUIDATED");
-        assertThat(TradePairing.closeManner(prompts, liq, AgentLang.ZH)).isEqualTo("强平");
+        assertThat(TradePairing.closeManner(liq)).isEqualTo("强平");
 
         // 空头止盈 95000 触发后按盘口买回，成交在 95010、没越过止盈价：照样是止盈带走，不拿价去猜
         FuturesPositionDTO tp = closedPos("SHORT", "100000", "95010", "49", FROM, FROM + 1);
         tp.setTakeProfits(List.of(new FuturesTakeProfit("t1", new BigDecimal("95000"), new BigDecimal("0.01"))));
         tp.setClosedBy("TAKE_PROFIT");
-        assertThat(TradePairing.closeManner(prompts, tp, AgentLang.ZH)).isEqualTo("止盈带走");
+        assertThat(TradePairing.closeManner(tp)).isEqualTo("止盈带走");
 
         FuturesPositionDTO sl = closedPos("LONG", "100000", "95400", "-46", FROM, FROM + 1);
         sl.setClosedBy("STOP_LOSS");
-        assertThat(TradePairing.closeManner(prompts, sl, AgentLang.ZH)).isEqualTo("止损带走");
+        assertThat(TradePairing.closeManner(sl)).isEqualTo("止损带走");
 
         // 主动平仓（模型自己调 close_position）是 FILLED
         FuturesPositionDTO manual = closedPos("LONG", "100000", "101000", "10", FROM, FROM + 1);
-        assertThat(TradePairing.closeManner(prompts, manual, AgentLang.ZH)).isEqualTo("主动平仓");
+        assertThat(TradePairing.closeManner(manual)).isEqualTo("主动平仓");
 
         // 没有平仓单：判不出来
         FuturesPositionDTO unknown = closedPos("LONG", "100000", "101000", "10", FROM, FROM + 1);
         unknown.setClosedBy(null);
-        assertThat(TradePairing.closeManner(prompts, unknown, AgentLang.ZH)).isEqualTo(TradePairing.MANNER_UNKNOWN);
+        assertThat(TradePairing.closeManner(unknown)).isEqualTo(TradePairing.MANNER_UNKNOWN);
     }
 
     /** 精确趟：position_id 说了算，时间就近想反着配也翻不了案——配对漂移的根治 */
@@ -682,7 +684,7 @@ class ReviewMaterialAssemblerTest {
                 bar5m(FROM, "61000", "61500", "60800", "61200"),
                 bar5m(FROM + H, "61200", "64000", "61100", "63500")));
 
-        String market = assembler.assemble(t, FROM, TO, AgentLang.ZH).marketBlock();
+        String market = assembler.assemble(t, FROM, TO).marketBlock();
 
         // (64000-60800)/60800 = 5.26%
         assertThat(market).startsWith("【本期行情】");
@@ -694,7 +696,7 @@ class ReviewMaterialAssemblerTest {
     /** 行情块最多回看 48h：本局第一次整理记忆 fromMs=0 也只取最近两天 */
     @Test
     void marketBlockLooksBackAtMost48h() {
-        assembler.assemble(trader(), 0L, TO, AgentLang.ZH);
+        assembler.assemble(trader(), 0L, TO);
 
         verify(historyStore).load(eq("BTCUSDT"), eq("5m"), eq(TO - ReviewMaterialAssembler.MARKET_LOOKBACK_MS), eq(TO));
     }
@@ -733,7 +735,7 @@ class ReviewMaterialAssemblerTest {
         expired.setSpansJson("[{\"state\":\"SEEN\",\"from\":\"2026-07-01\",\"to\":\"2026-07-03\"}]");
         when(reminderMapper.selectList(any())).thenReturn(List.of(market, untaken, mistake, expired));
 
-        String block = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).remindersBlock();
+        String block = assembler.assemble(trader(), FROM, TO).remindersBlock();
 
         assertThat(block).isEqualTo("""
                 【现在的记忆】（每条前面 # 后面是编号，记忆更新里用）
@@ -750,7 +752,7 @@ class ReviewMaterialAssemblerTest {
 
     @Test
     void emptyMemorySaysOnlyAddsPossible() {
-        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).remindersBlock())
+        assertThat(assembler.assemble(trader(), FROM, TO).remindersBlock())
                 .isEqualTo("【现在的记忆】（每条前面 # 后面是编号，记忆更新里用）\n（还没有任何记忆，这一期只能新增）\n");
     }
 
@@ -827,7 +829,7 @@ class ReviewMaterialAssemblerTest {
         ethRound.setReasoning("[本轮结论]\n[ETHUSDT]\n看法：4h 看跌");
         when(decisionMapper.selectList(any())).thenReturn(List.of(round, ethRound));
 
-        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
+        ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO);
 
         assertThat(m.shadowIds()).containsExactly(8L, 11L, 7L);
         assertThat(m.shadowBlock()).startsWith("【影子单】").endsWith("""
@@ -882,11 +884,11 @@ class ReviewMaterialAssemblerTest {
         woke.setCreatedAt(at(writtenAt));
         woke.setActionsJson("[{\"tool\":\"indicators\"},{\"tool\":\"open_position\",\"status\":\"ok\",\"at\":" + openedAt + "},{\"tool\":\"set_watch\",\"rejected\":\"太多\"},"
                 + "{\"tool\":\"close_position\",\"status\":\"error\",\"error\":\"x\"}]");
-        woke.setReasoning("先看结构…\n" + prompts.get(AgentLang.ZH, "trader.mark.conclusion")
+        woke.setReasoning("先看结构…\n" + MARK.conclusion()
                 + "\n总评：顺势\n[BTCUSDT]\n判断：1h 收盘站上 63000，突破确认\n动作：开多 0.01\n等待：无\n[ETHUSDT]\n判断：跟随\n动作：HOLD\n等待：无");
         when(decisionMapper.selectOne(any())).thenReturn(woke);
 
-        String block = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).watchBlock();
+        String block = assembler.assemble(trader(), FROM, TO).watchBlock();
 
         assertThat(block).startsWith("【盯盘布防】")
                 .contains("- 期间布防 2 条（BTCUSDT）；命中 1 条；整理记忆时仍在盯 1 条\n")
@@ -922,7 +924,7 @@ class ReviewMaterialAssemblerTest {
                 case "unknown" -> "结果未知";
                 default -> "未发起";
             };
-            assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).watchBlock())
+            assertThat(assembler.assemble(trader(), FROM, TO).watchBlock())
                     .contains("那轮对该币的交易动作：close_position, open_position（" + label + "）");
         }
     }
@@ -955,12 +957,11 @@ class ReviewMaterialAssemblerTest {
         woke.setActionsJson("[{\"tool\":\"set_stop_loss\",\"args\":{\"positionId\":5},\"status\":\"ok\",\"at\":" + (toldAt - 60_000L) + "},"
                 + "{\"tool\":\"close_position\",\"args\":{\"positionId\":5},\"status\":\"ok\",\"at\":" + (toldAt + 60_000L) + "},"
                 + "{\"tool\":\"open_position\",\"args\":{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"},\"status\":\"ok\",\"at\":" + (toldAt + 90_000L) + "}]");
-        woke.setReasoning(prompts.get(AgentLang.ZH, "trader.mark.conclusion")
-                + "\n[SOLUSDT]\n判断：跟着 BTC 突破\n动作：HOLD\n等待：无");
+        woke.setReasoning(MARK.conclusion() + "\n[SOLUSDT]\n判断：跟着 BTC 突破\n动作：HOLD\n等待：无");
         // 按 wake_time 对不上；按时段找到那时在跑的那一轮
         when(decisionMapper.selectOne(any())).thenReturn(null, woke);
 
-        String block = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).watchBlock();
+        String block = assembler.assemble(trader(), FROM, TO).watchBlock();
 
         assertThat(block)
                 .contains("- 期间布防 1 条（SOLUSDT）；命中 1 条；整理记忆时仍在盯 0 条\n")
@@ -978,7 +979,7 @@ class ReviewMaterialAssemblerTest {
         when(watchStore.inWindow(7L, 1, FROM, TO)).thenReturn(List.of());
         when(watchStore.armed(7L, 1)).thenReturn(List.of());
 
-        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).watchBlock())
+        assertThat(assembler.assemble(trader(), FROM, TO).watchBlock())
                 .contains("- 期间布防 0 条（—）；命中 0 条；整理记忆时仍在盯 0 条\n");
 
         AiTraderWatch hit = watch(33L, AiTraderWatch.TOUCH_ABOVE, FROM + H);
@@ -987,7 +988,7 @@ class ReviewMaterialAssemblerTest {
         hit.setFiredPrice(new BigDecimal("64000"));
         when(watchStore.inWindow(7L, 1, FROM, TO)).thenReturn(List.of(hit));
 
-        assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).watchBlock())
+        assertThat(assembler.assemble(trader(), FROM, TO).watchBlock())
                 .contains("命中：BTCUSDT 标记价 64000 触及 63000 以上 ｜ 布时备注：突破确认 ｜ 命中后还没有哪轮唤醒告诉过它");
     }
 

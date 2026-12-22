@@ -1,5 +1,9 @@
 package com.mawai.wiibagent.chat;
 
+import java.util.function.Supplier;
+
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
+
 /**
  * 功能按钮直发的一轮带的意图。
  * <p>
@@ -9,16 +13,16 @@ package com.mawai.wiibagent.chat;
 public enum ChatIntent {
 
     /** 行为分析按钮：直奔 analyze_my_behavior，见 {@link BehaviorToolkit} */
-    BEHAVIOR("chat.intent.behavior");
+    BEHAVIOR(CHAT::intentBehavior);
 
-    /** 进模型前垫的指令在词表里的 key */
-    private final String promptKey;
+    private final Supplier<String> prompt;
 
-    ChatIntent(String promptKey) {
-        this.promptKey = promptKey;
+    ChatIntent(Supplier<String> prompt) {
+        this.prompt = prompt;
     }
 
-    public String promptKey() {
-        return promptKey;
+    /** 进模型前垫的指令 */
+    public String prompt() {
+        return prompt.get();
     }
 }

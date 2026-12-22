@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.chat.gate;
 
-import com.mawai.wiibagent.chat.ChatTestEndpoints;
-
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,10 +18,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 和工具名/参数(tool_call) 的这一层。工具方法体两样都看不到——那正是
  * "卡片说 BTC、实际能跑 ETH"这个洞的根源。
  */
+@InLang(AgentLang.ZH)
 class ApprovalGateTest {
 
     private final ApprovalRegistry registry = new ApprovalRegistry();
-    private final ApprovalGate gate = new ApprovalGate(registry, ChatTestEndpoints.PROMPTS, AgentLang.ZH);
+    private final ApprovalGate gate = new ApprovalGate(registry);
 
     private static final String SESSION = "wb-1-abc";
 

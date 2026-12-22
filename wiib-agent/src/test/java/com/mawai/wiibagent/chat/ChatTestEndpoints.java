@@ -12,10 +12,8 @@ import com.mawai.wiibagent.chat.run.WorkbenchPrefService;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.tools.SessionTraderLocator;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.ChatEndpoints;
-import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.trader.TraderService;
 import org.springframework.ai.chat.model.ChatModel;
@@ -32,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static com.mawai.wiibagent.i18n.Langs.speaks;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -42,9 +41,7 @@ import static org.mockito.Mockito.when;
 /** 对话测试共用：拼一份最小可用的端点/端点对（指纹要读的字段都填上） */
 public final class ChatTestEndpoints {
 
-    /** 生产词表，全量装载一次给所有用例共用（只读，无状态） */
-    public static final PromptCatalog PROMPTS = new PromptCatalog();
-    public static final LocalizedToolCallbacks TOOLS = new LocalizedToolCallbacks(PROMPTS);
+    public static final LocalizedToolCallbacks TOOLS = new LocalizedToolCallbacks();
 
     private ChatTestEndpoints() {
     }
@@ -86,21 +83,9 @@ public final class ChatTestEndpoints {
         return redis;
     }
 
-    /** 恒中文的语言解析器：默认路径都按中文断言，验切语言的用例自己另造 */
+    /** 对话测试里的用户都是 1 号，选的中文；验切语言的用例自己另造 */
     public static UserLangResolver zhLang() {
-        UserLangResolver resolver = mock(UserLangResolver.class);
-        when(resolver.of(anyLong())).thenReturn(AgentLang.ZH);
-        return resolver;
-    }
-
-    /**
-     * NewsToolkit 的 mock：boundTo 要返回真的工具视图，建主 agent 时才挂得上 news_search；
-     * newsSearch 本身仍是 mock，要喂快讯的用例自己 stub
-     */
-    public static NewsToolkit newsToolkit() {
-        NewsToolkit toolkit = mock(NewsToolkit.class);
-        when(toolkit.boundTo(any())).thenAnswer(inv -> new NewsToolkit.NewsSearchTool(toolkit, inv.getArgument(0)));
-        return toolkit;
+        return speaks(AgentLang.ZH, 1L);
     }
 
     /** 用户偏好的 mock：开关开、上限 limit、硬上限 5 */
@@ -124,12 +109,12 @@ public final class ChatTestEndpoints {
 
     /** 子运行注册表的真实现：没轮在跑时报告落进传进来的 contextStore；SSE 没通道可推；偏好按默认 */
     public static ChildRunRegistry childRuns(ChatContextStore contextStore) {
-        return new ChildRunRegistry(contextStore, new WorkbenchRunRegistry(), prefs(), PROMPTS, 20, 300, 4000);
+        return new ChildRunRegistry(contextStore, new WorkbenchRunRegistry(), prefs(), 20, 300, 4000);
     }
 
     /** 整理器的真实现，线在窗口的 90%：测试里那点历史够不着，等于不整理 */
     public static ContextCompactor compactor() {
-        return new ContextCompactor(PROMPTS, 0.9);
+        return new ContextCompactor(0.9);
     }
 
     /** 这个用户名下只有这一个 trader：查询工具直接用它，不看名字、不弹卡 */

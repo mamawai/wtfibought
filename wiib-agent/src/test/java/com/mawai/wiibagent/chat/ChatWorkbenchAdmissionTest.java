@@ -9,7 +9,8 @@ import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
 import com.mawai.wiibagent.controller.ChatWorkbenchController;
 import com.mawai.wiibagent.handover.PeerRelay;
-import com.mawai.wiibagent.llm.ChatEndpoints;
+import com.mawai.wiibagent.llm.UsageTrackingChatModel;
+import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.handover.Start;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibagent.llm.LlmEndpointService;
@@ -17,6 +18,8 @@ import com.mawai.wiibcommon.exception.BizException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +29,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -51,14 +57,13 @@ class ChatWorkbenchAdmissionTest {
         ChatHistoryService history = mock(ChatHistoryService.class);
         WorkbenchRunRegistry runRegistry = mock(WorkbenchRunRegistry.class);
         ApprovalRegistry approvals = new ApprovalRegistry();
-        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry,
-                approvals, ChatTestEndpoints.PROMPTS);
+        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, approvals);
         ChatContextStore contextStore = mock(ChatContextStore.class);
         return new ChatWorkbenchController(factory, llmConfigService, approvals,
                 mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, mock(ChatTurnRewinder.class),
                 runRegistry, ChatTestEndpoints.childRuns(contextStore), ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
+                ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
     }
 
     private static void chat(ChatWorkbenchController controller, long userId) {
@@ -93,7 +98,7 @@ class ChatWorkbenchAdmissionTest {
     @Test
     void 建不出模型时拒绝并给出配置无效码() {
         when(llmConfigService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
-        when(factory.leavesFor(any(), any())).thenThrow(new IllegalStateException("对话叶子构建失败"));
+        when(factory.leavesFor(any())).thenThrow(new IllegalStateException("对话叶子构建失败"));
         ChatConcurrencyGate gate = ChatTestEndpoints.openGate(1);
 
         assertRejectedWithCode(2202, () -> chat(controller(gate), 1L));
@@ -124,7 +129,7 @@ class ChatWorkbenchAdmissionTest {
     @Test
     void 一轮跑完把名额还回去() throws Exception {
         when(llmConfigService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
-        when(factory.leavesFor(any(), any())).thenReturn(null);   // runner 是 mock，一帧不吐就返回
+        when(factory.leavesFor(any())).thenReturn(null);   // runner 是 mock，一帧不吐就返回
         CountDownLatch released = new CountDownLatch(1);
         ChatConcurrencyGate gate = new ChatConcurrencyGate(ChatTestEndpoints.userSlotRedis(), "", 1) {
             @Override
@@ -139,6 +144,24 @@ class ChatWorkbenchAdmissionTest {
 
         assertThat(released.await(30, TimeUnit.SECONDS)).as("名额被还回来").isTrue();
         assertThat(gate.tryAcquire(1L, ChatConcurrencyGate.Owner.WORKBENCH)).isEqualTo(ChatConcurrencyGate.Acquire.OK);
+    }
+
+    /** streamer 只兜 Exception，穿出来的 Error 由 controller 说句兜底的话、关掉通道，不然前端挂到超时 */
+    @Test
+    void 一轮抛Error时照样收口() {
+        when(llmConfigService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
+        UsageTrackingChatModel model = new UsageTrackingChatModel(ChatTestEndpoints.model());
+        when(factory.leavesFor(any())).thenReturn(
+                new ChatAgentFactory.Leaves("test", model, null, null, AgentLang.ZH, 256_000));
+        ChatWorkbenchController controller = controller(ChatTestEndpoints.openGate(1));
+        when(turnRunner.run(any(), anyLong(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new StackOverflowError());
+
+        try (MockedConstruction<SseEmitter> emitters = mockConstruction(SseEmitter.class)) {
+            chat(controller, 1L);
+
+            verify(emitters.constructed().getFirst(), timeout(5_000)).complete();
+        }
     }
 
 }

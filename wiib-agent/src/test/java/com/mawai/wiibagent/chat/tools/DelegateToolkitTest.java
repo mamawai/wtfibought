@@ -8,6 +8,7 @@ import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.run.WorkbenchPrefService;
 import com.mawai.wiibagent.chat.run.WorkerKind;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.LlmClient;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.llm.ReactLoop;
@@ -44,6 +45,7 @@ import static org.mockito.Mockito.when;
  * delegate 工具：参数错直接回错不派；派了立刻回 running，worker 最后一条正文作为报告回灌；
  * 用户关了开关就被注册表拒掉；worker 每批工具调用带 runId 推给前端。
  */
+@InLang(AgentLang.ZH)
 class DelegateToolkitTest {
 
     private static final String SESSION = "wb-1-delegate";
@@ -60,7 +62,7 @@ class DelegateToolkitTest {
         when(model.call(any(Prompt.class)))
                 .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("调研报告正文")))));
         runRegistry.start(SESSION, (event, data) -> events.add(Map.entry(event, data)), new CompletableFuture<>());
-        childRuns = new ChildRunRegistry(contextStore, runRegistry, prefs, ChatTestEndpoints.PROMPTS, 20, 300, 4000);
+        childRuns = new ChildRunRegistry(contextStore, runRegistry, prefs, 20, 300, 4000);
         // worker 不挂工具：这里验的是派发与回灌，不是预设的工具表（那在 ChatAgentFactoryTest）
         Function<WorkerKind, ChatAgentFactory.Worker> workers = kind -> {
             UsageTrackingChatModel usage = new UsageTrackingChatModel(model);
@@ -68,7 +70,7 @@ class DelegateToolkitTest {
             return new ChatAgentFactory.Worker(ReactLoop.builder().client(client)
                     .limiter(new ModelCallLimiter(3, "未执行", "收尾")).build(), usage);
         };
-        return new DelegateToolkit(childRuns, workers, ChatTestEndpoints.PROMPTS, 1L, AgentLang.ZH);
+        return new DelegateToolkit(childRuns, workers, 1L);
     }
 
     private List<ObjectNode> eventsOf(String type) {

@@ -2,7 +2,6 @@ package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
 import org.springframework.ai.chat.model.ToolContext;
 
 /**
@@ -35,13 +34,13 @@ public interface TraderLocator {
      * 固定用这一个：没点名、或点的就是它，照常查；点了别的名字回"这里只能查它"。
      * trader 为空（还没有、或已经删了）一律回还没有 trader
      */
-    static TraderLocator fixed(AiTrader trader, TraderChatService chat, AgentLang lang) {
+    static TraderLocator fixed(AiTrader trader, TraderChatService chat) {
         return (name, context) -> {
             if (trader == null) {
-                return Located.miss(chat.noTrader(lang));
+                return Located.miss(chat.noTrader());
             }
             return name == null || name.isBlank() || sameName(trader, name)
-                    ? Located.of(trader) : Located.miss(chat.onlyThis(trader, lang));
+                    ? Located.of(trader) : Located.miss(chat.onlyThis(trader));
         };
     }
 }

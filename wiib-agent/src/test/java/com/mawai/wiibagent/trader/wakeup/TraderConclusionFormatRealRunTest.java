@@ -4,7 +4,7 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
@@ -26,6 +26,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -64,23 +66,21 @@ class TraderConclusionFormatRealRunTest {
     private TraderPromptAssembler promptAssembler;
     @Autowired
     private WakeFlows flows;
-    @Autowired
-    private PromptCatalog prompts;
 
     @Test
     void 两段格式两门语言真模型各服从一轮() {
         AiTrader trader = trader();
         long boundary = System.currentTimeMillis() / 3_600_000L * 3_600_000L;
-        DecisionText decisionText = new DecisionText(prompts);
-        for (AgentLang lang : AgentLang.values()) {
-            String system = promptAssembler.assemble(trader, lang);
+        DecisionText decisionText = new DecisionText();
+        for (AgentLang lang : AgentLang.values()) LangScope.run(lang, () -> {
+            String system = promptAssembler.assemble(trader);
             // 账户走开场白的观察包（system 里没有账户 JSON），这里手拼账户段一样的形状
-            String account = accountState(lang, boundary);
-            String observation = "\n" + prompts.get(lang, "trader.wake.accountHeader") + "\n" + account + "\n";
+            String account = accountState(boundary);
+            String observation = "\n" + WAKE.accountHeader() + "\n" + account + "\n";
             Map<String, JsonNode> quotes = Map.of(
                     "BTCUSDT", MAPPER.readTree("{\"markPrice\":\"100000\",\"lastFundingRate\":\"0.0001\"}"),
                     "ETHUSDT", MAPPER.readTree("{\"markPrice\":\"3000\",\"lastFundingRate\":\"0.0001\"}"));
-            WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(trader, WakeScope.book(trader), lang, boundary, List.of(),
+            WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(trader, WakeScope.book(trader), boundary, List.of(),
                     List.of(), new WakeObservation.Pack(observation, Map.of()), null, "", quotes, "", ""), false);
             // 无工具的调用：真实提示词会让模型先调工具求证，这里明说工具不可用、直接收束——
             // 验收对象只是格式的服从，不是 ReAct 回路本身
@@ -92,7 +92,7 @@ class TraderConclusionFormatRealRunTest {
             String views = model.call(new Prompt(List.of(new SystemMessage(system), new UserMessage(partOne))))
                     .getResult().getOutput().getText();
             log.info("[FormatRealRun] {} 第一段：\n{}", lang.code(), views);
-            assertThat(decisionText.roundViews(views, lang)).as("%s 看法块每个可交易币一行看法", lang.code())
+            assertThat(decisionText.roundViews(views)).as("%s 看法块每个可交易币一行看法", lang.code())
                     .containsOnlyKeys(SYMBOLS);
 
             flow.replied(new AssistantMessage(views));
@@ -102,14 +102,14 @@ class TraderConclusionFormatRealRunTest {
                     .getResult().getOutput().getText();
             log.info("[FormatRealRun] {} 交易决策段：\n{}", lang.code(), output);
 
-            String mark = prompts.get(lang, "trader.mark.conclusion");
+            String mark = MARK.conclusion();
             assertThat(output).as("%s 结论块标记", lang.code()).contains(mark);
             List<DecisionText.ConclusionSegment> segments =
-                    new DecisionText(prompts).splitSegments(output.substring(output.lastIndexOf(mark) + mark.length()));
+                    new DecisionText().splitSegments(output.substring(output.lastIndexOf(mark) + mark.length()));
             assertThat(segments.stream().map(DecisionText.ConclusionSegment::symbol))
                     .as("%s 首轮每个可交易币各一段", lang.code())
                     .containsExactlyInAnyOrderElementsOf(SYMBOLS);
-        }
+        });
     }
 
     /** 不落库的假 trader：只为组装提示词与解析端点（BYOK 走 userId=1 的默认端点） */
@@ -125,7 +125,7 @@ class TraderConclusionFormatRealRunTest {
     }
 
     /** 手造账户状态：一笔带计划的 BTC 多仓 + 空仓的 ETH——逼出"持仓段 + 观望段"两种分段 */
-    private String accountState(AgentLang lang, long boundary) {
+    private String accountState(long boundary) {
         FuturesPositionDTO pos = new FuturesPositionDTO();
         pos.setId(42L);
         pos.setSymbol("BTCUSDT");
@@ -146,7 +146,7 @@ class TraderConclusionFormatRealRunTest {
         plan.setStopLossPrice(new BigDecimal("97800"));
         plan.setOpenedWakeTime(boundary - 3 * 3_600_000L);
 
-        return WakeAccountState.accountStateJson(prompts, lang, s -> true, new BigDecimal("10000"),
+        return WakeAccountState.accountStateJson(s -> true, new BigDecimal("10000"),
                 List.of(pos), List.of(), List.of(plan), boundary, Map.of());
     }
 }

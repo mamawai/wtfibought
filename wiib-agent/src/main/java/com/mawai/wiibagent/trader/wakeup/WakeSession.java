@@ -2,7 +2,6 @@ package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.LlmClient;
@@ -25,7 +24,6 @@ import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -44,6 +42,10 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
+import static com.mawai.wiibagent.trader.StatusWords.STATUS;
+import static com.mawai.wiibagent.trader.wakeup.WakeFlowWords.FLOW;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -67,7 +69,6 @@ class WakeSession {
     /** 只为挂 trade_history：它自己过去的单子是怎么走的 */
     private final DebriefToolkit debriefToolkit;
     private final LocalizedToolCallbacks localizedTools;
-    private final PromptCatalog prompts;
     /** 限时跑会话：到点或关停叫停都走同一条收尾路 */
     private final BoundedRuns runs;
     /** 管理员的 trader 配了 agy 时，循环交给它跑 */
@@ -91,7 +92,7 @@ class WakeSession {
      * @param inbox     每次调模型前问一次：这段时间插进来的话
      */
     Outcome run(UsageTrackingChatModel model, boolean webSearch, String systemPrompt, WakeFlows.Flow flow, AiTrader trader,
-                TradeTools tradeTools, AgentLang lang, long deadline, AiTraderDecision decision, TraderLiveHub.Run run,
+                TradeTools tradeTools, long deadline, AiTraderDecision decision, TraderLiveHub.Run run,
                 Supplier<List<Message>> inbox) throws Exception {
         String instruction = flow.opening();
         // 全量工具轨迹（含数据工具）：收集器在本方法手里，超时 cancel 也保得住已发生的记录
@@ -99,15 +100,13 @@ class WakeSession {
         // 不强制 tool_choice：用不用工具由它自己定
         // 开了联网搜索的多挂一个 web_search：搜索单独发一次请求，用量记在同一轮账上
         LlmClient client = LlmClient.builder().model(model).systemPrompt(systemPrompt)
-                .tools(wakeTools(trader, lang, tradeTools, webSearch
-                        ? new WebSearchTool(model, prompts.get(lang, "trader.wake.searchInstruction")) : null))
+                .tools(wakeTools(trader, tradeTools, webSearch ? new WebSearchTool(model, FLOW.searchInstruction()) : null))
                 .build();
         // 被保险丝拦下的调用回的那句占位
-        String notExecuted = prompts.get(lang, "llm.callLimit.notExecuted");
+        String notExecuted = LLM.callLimitNotExecuted();
         ReactLoop loop = ReactLoop.builder().client(client)
                 .streaming(true)      // 模型文本逐字推给现场
-                .limiter(new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, notExecuted,
-                        prompts.get(lang, "llm.callLimit.lastCall")))
+                .limiter(new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, notExecuted, LLM.callLimitLastCall()))
                 .trace(trace)
                 // 数据工具同批并行，批里有动作工具就整批串行
                 .serialTools(TradeTools.SERIAL_TOOLS)
@@ -160,7 +159,7 @@ class WakeSession {
                     return replies.get() >= TraderWakeupRunner.MAX_MODEL_CALLS - 1 ? List.of() : inbox.get();
                 }
             });
-            return new Outcome(finalReasoning(prompts, lang, result.messages(), flow.finalStageOnly()), result.modelCalls());
+            return new Outcome(finalReasoning(result.messages(), flow.finalStageOnly()), result.modelCalls());
         };
         try {
             // 返回或抛出之前已经等会话线程停下（最多 stopWait）：超时那一刻正在跑的交易调用，这时已把自己的结果记完
@@ -189,16 +188,16 @@ class WakeSession {
      * @param inbox     每次调模型前问一次：这段时间插进来的话
      */
     Outcome runOnAgy(boolean webSearch, String systemPrompt, WakeFlows.Flow flow, AiTrader trader, TradeTools tradeTools,
-                     AgentLang lang, long deadline, AiTraderDecision decision, TraderLiveHub.Run run,
+                     long deadline, AiTraderDecision decision, TraderLiveHub.Run run,
                      Supplier<List<Message>> inbox) throws Exception {
         String instruction = flow.opening();
         // 工作目录按 trader 和范围固定：整盘轮至多一轮、每个币的单币轮至多一轮，同一个目录不会同时有两轮
         String workspace = "t" + trader.getId() + "/" + (decision.getSymbol() == null ? "board" : decision.getSymbol());
         AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), workspace, trader.getAgyModel(), systemPrompt,
-                        webSearch, wakeTools(trader, lang, tradeTools, null),
-                        new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(lang, "llm.callLimit.notExecuted"),
-                                prompts.get(lang, "llm.callLimit.lastCall")),
-                        prompts.get(lang, "agy.builtinResult")),
+                        webSearch, wakeTools(trader, tradeTools, null),
+                        new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, LLM.callLimitNotExecuted(),
+                                LLM.callLimitLastCall()),
+                        AGY.builtinResult()),
                 run, () -> inbox.get().stream().map(Message::getText).toList());
         run.prompt(systemPrompt, instruction);
         try {
@@ -224,27 +223,26 @@ class WakeSession {
     }
 
     /**
-     * 唤醒挂的整套工具。工具描述按语言取自词表 {@code tool.<工具名>}（词表没这条就用注解原描述）。
+     * 唤醒挂的整套工具，描述按这一轮的语言取（见 {@link LocalizedToolCallbacks}）。
      * <p>
      * 包私有：单测直接调它，验的才是建循环时真正挂上去的那批工具，而不是测试里另抄一份清单。
      * <p>
-     * 快讯工具的语言在这里烤进实例（英文取译文，缺译文回落中文原文）——取哪门语言的新闻不是模型的选择。
      * 查历史的挂 trade_history，不挂整理记忆用的 round_detail。
      *
      * @param webSearch 联网搜索工具，没开联网搜索时为 null，不挂
      */
-    List<ToolCallback> wakeTools(AiTrader trader, AgentLang lang, TradeTools tradeTools, WebSearchTool webSearch) {
+    List<ToolCallback> wakeTools(AiTrader trader, TradeTools tradeTools, WebSearchTool webSearch) {
         List<Object> toolkits = new ArrayList<>(List.of(tradeTools, tradeTools.shadowTool(), indicatorToolkit, marketToolkit, derivativesToolkit,
                 whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
-                newsToolkit.boundTo(lang), debriefToolkit.tradeHistoryFor(trader, lang)));
+                newsToolkit, debriefToolkit.tradeHistoryFor(trader)));
         if (webSearch != null) {
             toolkits.add(webSearch);
         }
-        return localizedTools.of(lang, toolkits.toArray());
+        return localizedTools.of(toolkits.toArray());
     }
 
     /** 决策正文：只取最后一段的走法，前面几段的过程留在现场；其余走法保留各段说明。 */
-    private static String finalReasoning(PromptCatalog prompts, AgentLang lang, List<Message> messages, boolean finalStageOnly) {
+    private static String finalReasoning(List<Message> messages, boolean finalStageOnly) {
         List<String> parts = new ArrayList<>();
         String last = null;
         for (Message m : messages) {
@@ -262,7 +260,7 @@ class WakeSession {
         if (last != null) {
             parts.add(last);
         }
-        return parts.isEmpty() ? prompts.get(lang, "trader.wake.noReasoning") : String.join("\n\n", parts);
+        return parts.isEmpty() ? STATUS.noReasoning() : String.join("\n\n", parts);
     }
 
     /**

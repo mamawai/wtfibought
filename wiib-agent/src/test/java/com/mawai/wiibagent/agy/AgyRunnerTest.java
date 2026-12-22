@@ -1,7 +1,9 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
+import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.support.ToolCallbacks;
@@ -19,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** agy 带着工具跑一轮：过程怎么记、预算和插话的规矩、收尾 */
+@InLang(AgentLang.ZH)
 class AgyRunnerTest {
 
     static final class Tools {

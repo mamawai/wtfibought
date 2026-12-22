@@ -1,10 +1,8 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.EntryContext;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +19,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+
+import static com.mawai.wiibagent.trader.wakeup.MovesWords.MOVES;
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 
 /**
  * 开场白里的【近期走势】：每个币三行数字，代码按本地已收盘的 5m K 线算，窗口都以唤醒时刻之前最后一根已收盘的 5m 为终点。
@@ -41,20 +42,15 @@ class RecentPriceAction {
     /** 走势的三段，路径效率各按多长一根算：6h 按 5m、24h 按 15m、72h 按 1h */
     private static final List<Span> SPANS = List.of(
             new Span(6 * HOUR_MS, BAR_MS), new Span(24 * HOUR_MS, 15 * 60_000L), new Span(72 * HOUR_MS, HOUR_MS));
-    /** 位置看的三段区间 */
-    private static final List<Long> RANGES = List.of(12 * HOUR_MS, 24 * HOUR_MS, 72 * HOUR_MS);
     /** 急拉急砸看近多久，每根之后看几根 */
     private static final long SPIKE_MS = 24 * HOUR_MS;
     private static final int SPIKE_FOLLOW = 6;
-    /** 最近这几段的涨跌折成几倍 ATR */
-    private static final List<Long> CHANGES = List.of(HOUR_MS, 3 * HOUR_MS);
     /** ATR 写 4 位有效数字 */
     private static final MathContext ATR_DIGITS = new MathContext(4, RoundingMode.HALF_UP);
 
     private final KlineHistoryStore historyStore;
     /** 1h ATR14 从这里取，和 indicators 工具、开仓时记的同一个算法 */
     private final EntryContext entryContext;
-    private final PromptCatalog prompts;
     /** 急拉急砸那一行用这个币波动警报现在的基准阈值 */
     private final VolatilitySentinel volatilitySentinel;
 
@@ -68,25 +64,24 @@ class RecentPriceAction {
      * @param wakeTime 唤醒时刻，窗口截到它之前最后一根已收盘的 5m
      * @param now      取 1h ATR 的此刻
      */
-    String board(Collection<String> tradable, long wakeTime, long now, AgentLang lang) {
+    String board(Collection<String> tradable, long wakeTime, long now) {
         return block(WakeObservation.board(tradable),
-                symbol -> tradable.contains(symbol) ? "" : prompts.get(lang, "trader.wake.referenceTag"), wakeTime, now, lang);
+                symbol -> tradable.contains(symbol) ? "" : WAKE.referenceTag(), wakeTime, now);
     }
 
     /** 单币轮的块：这个币，它不是大盘参考时再加一份大盘参考 */
-    String single(String symbol, long wakeTime, long now, AgentLang lang) {
+    String single(String symbol, long wakeTime, long now) {
         List<String> symbols = WakeObservation.BENCHMARK.equals(symbol) ? List.of(symbol)
                 : List.of(symbol, WakeObservation.BENCHMARK);
-        return block(symbols, s -> s.equals(symbol) ? "" : prompts.get(lang, "trader.wake.moves.benchmarkTag"),
-                wakeTime, now, lang);
+        return block(symbols, s -> s.equals(symbol) ? "" : MOVES.benchmarkTag(), wakeTime, now);
     }
 
     /** 这几个币的块，按给的顺序列，tag 是币码后面的标注；取数失败返回空串 */
-    private String block(List<String> symbols, Function<String, String> tag, long wakeTime, long now, AgentLang lang) {
+    private String block(List<String> symbols, Function<String, String> tag, long wakeTime, long now) {
         try {
-            StringBuilder sb = new StringBuilder("\n").append(prompts.get(lang, "trader.wake.moves.header")).append('\n');
+            StringBuilder sb = new StringBuilder("\n").append(MOVES.header()).append('\n');
             for (String symbol : symbols) {
-                sb.append(rows(symbol, tag.apply(symbol), wakeTime, now, lang));
+                sb.append(rows(symbol, tag.apply(symbol), wakeTime, now));
             }
             return sb.toString();
         } catch (Exception e) {
@@ -96,38 +91,33 @@ class RecentPriceAction {
     }
 
     /** 一个币的三行：走势、急拉急砸（没有波动警报基准阈值的币没有这一行）、位置 */
-    private String rows(String symbol, String tag, long wakeTime, long now, AgentLang lang) {
+    private String rows(String symbol, String tag, long wakeTime, long now) {
         long toBar = WakeIntervals.align(wakeTime, BAR_MS);
         List<KlineBar> bars = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, toBar - LOOKBACK_MS, toBar);
-        String none = prompts.get(lang, "trader.wake.noData");
+        String none = WAKE.noData();
         List<String> spans = new ArrayList<>();
         for (Span span : SPANS) {
             List<KlineBar> w = window(bars, toBar, span.ms());
-            spans.add(prompts.get(lang, "trader.wake.moves.span", Map.of(
-                    "hours", span.ms() / HOUR_MS,
-                    "net", w == null ? none : pct(w.getLast().close().subtract(w.getFirst().open()), w.getFirst().open(), true, none),
-                    "range", w == null ? none : pct(high(w).subtract(low(w)), low(w), false, none),
-                    "efficiency", w == null ? none : efficiency(w, span.candleMs(), none))));
+            spans.add(MOVES.span(span.ms() / HOUR_MS,
+                    w == null ? none : pct(w.getLast().close().subtract(w.getFirst().open()), w.getFirst().open(), true, none),
+                    w == null ? none : pct(high(w).subtract(low(w)), low(w), false, none),
+                    w == null ? none : efficiency(w, span.candleMs(), none)));
         }
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.moves.trend", Map.of(
-                "symbol", symbol, "tag", tag, "spans", String.join(prompts.get(lang, "trader.wake.moves.spanSep"), spans))))
-                .append('\n');
+        StringBuilder sb = new StringBuilder(MOVES.trend(symbol, tag, String.join(MOVES.spanSep(), spans))).append('\n');
         BigDecimal threshold = volatilitySentinel.baseThreshold(symbol);
         if (threshold != null) {
             List<KlineBar> day = window(bars, toBar, SPIKE_MS);
             int[] spikes = day == null ? null : spikes(day, threshold);
-            sb.append(prompts.get(lang, "trader.wake.moves.spikes", Map.of(
-                    "threshold", threshold.toPlainString(),
-                    "n", spikes == null ? none : spikes[0],
-                    "settled", spikes == null ? none : spikes[1],
-                    "back", spikes == null ? none : spikes[2],
-                    "kept", spikes == null ? none : spikes[1] - spikes[2]))).append('\n');
+            sb.append(spikes == null
+                    ? MOVES.spikes(threshold.toPlainString(), none, none, none, none)
+                    : MOVES.spikes(threshold.toPlainString(), String.valueOf(spikes[0]), String.valueOf(spikes[1]),
+                            String.valueOf(spikes[2]), String.valueOf(spikes[1] - spikes[2]))).append('\n');
         }
         Map<Long, BigDecimal> closes = new HashMap<>();
         bars.forEach(b -> closes.put(b.openTime(), b.close()));
         BigDecimal price = closes.get(toBar - BAR_MS);
         BigDecimal atr = entryContext.atr14(symbol, "1h", now);
-        return sb.append(position(bars, closes, price, atr, toBar, none, lang)).append('\n').toString();
+        return sb.append(position(bars, closes, price, atr, toBar, none)).append('\n').toString();
     }
 
     /**
@@ -135,25 +125,28 @@ class RecentPriceAction {
      * 最近 1h / 3h 涨跌是几倍 ATR 和对应的百分比
      */
     private String position(List<KlineBar> bars, Map<Long, BigDecimal> closes, BigDecimal price, BigDecimal atr,
-                            long toBar, String none, AgentLang lang) {
-        Map<String, Object> vars = new HashMap<>();
-        vars.put("price", price == null ? none : Decimals.plain(price));
+                            long toBar, String none) {
+        BigDecimal ref1h = closes.get(toBar - HOUR_MS - BAR_MS);
+        BigDecimal ref3h = closes.get(toBar - 3 * HOUR_MS - BAR_MS);
         // 最后一根已收盘 5m 在窗口终点收盘
-        vars.put("time", SGT.shortFormat(toBar));
-        for (long range : RANGES) {
-            List<KlineBar> w = window(bars, toBar, range);
-            vars.put("p" + range / HOUR_MS, w == null ? none : percentile(price, w, none));
-        }
-        vars.put("atr", atr == null ? none : atr.round(ATR_DIGITS).stripTrailingZeros().toPlainString());
-        vars.put("atrPct", atr == null || price == null ? none : pct(atr, price, false, none));
-        for (long lookback : CHANGES) {
-            BigDecimal ref = closes.get(toBar - lookback - BAR_MS);
-            BigDecimal change = price == null || ref == null ? null : price.subtract(ref);
-            vars.put("c" + lookback / HOUR_MS, change == null ? none : pct(change, ref, true, none));
-            vars.put("m" + lookback / HOUR_MS, change == null || atr == null ? none
-                    : signed(change.divide(atr, 1, RoundingMode.HALF_UP)));
-        }
-        return prompts.get(lang, "trader.wake.moves.position", vars);
+        return MOVES.position(price == null ? none : Decimals.plain(price), SGT.shortFormat(toBar),
+                percentile(price, window(bars, toBar, 12 * HOUR_MS), none), percentile(price, window(bars, toBar, 24 * HOUR_MS), none),
+                percentile(price, window(bars, toBar, 72 * HOUR_MS), none),
+                atr == null ? none : atr.round(ATR_DIGITS).stripTrailingZeros().toPlainString(),
+                atr == null || price == null ? none : pct(atr, price, false, none),
+                changeInAtr(price, ref1h, atr, none), changeInAtr(price, ref3h, atr, none),
+                changePct(price, ref1h, none), changePct(price, ref3h, none));
+    }
+
+    /** 从 ref 到现价的涨跌是几倍 ATR；缺一样写占位 */
+    private static String changeInAtr(BigDecimal price, BigDecimal ref, BigDecimal atr, String none) {
+        return price == null || ref == null || atr == null ? none
+                : signed(price.subtract(ref).divide(atr, 1, RoundingMode.HALF_UP));
+    }
+
+    /** 从 ref 到现价的涨跌百分比；缺一样写占位 */
+    private static String changePct(BigDecimal price, BigDecimal ref, String none) {
+        return price == null || ref == null ? none : pct(price.subtract(ref), ref, true, none);
     }
 
     /** [toBar − ms, toBar) 里的 5m；本地缺一根就算不出，给 null */
@@ -219,8 +212,11 @@ class RecentPriceAction {
         return new int[]{big, settled, back};
     }
 
-    /** 收盘价在这段高低区间里的百分位，0 是最低价、100 是最高价，取整；最高等于最低算不出，写占位 */
+    /** 收盘价在这段高低区间里的百分位，0 是最低价、100 是最高价，取整；那段 5m 不齐（w 为 null）、最高等于最低都算不出，写占位 */
     private static String percentile(BigDecimal price, List<KlineBar> w, String none) {
+        if (w == null) {
+            return none;
+        }
         BigDecimal low = low(w);
         BigDecimal span = high(w).subtract(low);
         return span.signum() == 0 ? none

@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.chat;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibagent.chat.gate.ApprovalRegistry;
 import com.mawai.wiibagent.chat.gate.ChatConcurrencyGate;
@@ -23,6 +22,7 @@ import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
+import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.trader.TraderService;
@@ -46,6 +46,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.mawai.wiibagent.i18n.Langs.zh;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -144,13 +145,12 @@ class ChatWorkbenchHitlTest {
         });
 
         ChatEndpoints llmConfig = ChatTestEndpoints.eps(1L, "gpt-5");   // 叶子指纹含 userId（trader 工具按它认人）
-        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), ChatTestEndpoints.newsToolkit(),
-                mock(EconCalendarToolkit.class), mock(WhaleToolkit.class), mock(DerivativesToolkit.class),
+        ChatAgentFactory factory = new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class),
+                mock(NewsToolkit.class), mock(EconCalendarToolkit.class), mock(WhaleToolkit.class), mock(DerivativesToolkit.class),
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class), deepAnalysisService, mock(BehaviorAnalysisService.class),
                 mock(TraderChatService.class), mock(SessionTraderLocator.class), mock(WorkbenchRunRegistry.class), childRuns,
-                registry, ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS,
-                PRODUCTION_LIMIT)
-                .leavesFor(llmConfig, AgentLang.ZH);
+                registry, ChatTestEndpoints.TOOLS, PRODUCTION_LIMIT);
+        return zh(() -> factory.leavesFor(llmConfig));
     }
 
     /** 叶子改由 chat() 取好传进 run()，这条测试直接调 run()，所以工厂和配置服务都用不上了 */
@@ -167,16 +167,15 @@ class ChatWorkbenchHitlTest {
         contextStore = new ChatContextStore(contextMapper);
         childRuns = ChatTestEndpoints.childRuns(contextStore);
         WorkbenchRunRegistry runRegistry = mock(WorkbenchRunRegistry.class);
-        ChatTurnRunner turnRunner = new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, runRegistry,
-                ChatTestEndpoints.compactor());
+        ChatTurnRunner turnRunner = new ChatTurnRunner(contextStore, childRuns, runRegistry, ChatTestEndpoints.compactor());
         ChatConcurrencyGate gate = new ChatConcurrencyGate(ChatTestEndpoints.userSlotRedis(), "", 10);
         ChatHistoryService history = mock(ChatHistoryService.class);
-        streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, registry, ChatTestEndpoints.PROMPTS);
+        streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, registry);
         return new ChatWorkbenchController(mock(ChatAgentFactory.class), mock(LlmEndpointService.class),
                 registry, mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, mock(ChatTurnRewinder.class),
                 runRegistry, childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
+                ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
     }
 
     /** 跑一轮，返回这一轮发出去的全部 SSE 事件 */
@@ -263,7 +262,7 @@ class ChatWorkbenchHitlTest {
         assertThat(registry.peekPending(SESSION)).isEmpty();   // 没有登记新的待确认
         // 三条一起才钉得住"走的是拒绝分支"：没卡 + 没登记 + 工具也没跑
         //（只断前两条的话，"闸门放行、工具真跑了 3 次深模型"也满足）
-        verify(deepAnalysisService, never()).buildNewsContext(any());
+        verify(deepAnalysisService, never()).buildNewsContext();
     }
 
     /**

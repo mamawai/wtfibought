@@ -10,6 +10,7 @@ import tools.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.mawai.wiibagent.i18n.Langs.zh;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,7 +44,7 @@ class AgyHookControllerTest {
     private final AgyRuns runs = new AgyRuns();
     private final AgyHookController controller = new AgyHookController(runs);
     private final Interjecting listener = new Interjecting();
-    private final AgyRun run = runs.open(List.of(), new ModelCallLimiter(16, "NOT-EXECUTED", "LAST-CALL"), listener);
+    private final AgyRun run = zh(() -> runs.open(List.of(), new ModelCallLimiter(16, "NOT-EXECUTED", "LAST-CALL"), listener));
 
     private ResponseEntity<String> post(String authorization) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", AgyHookController.PATH);

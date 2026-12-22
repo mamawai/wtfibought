@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.chat.tools;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisReport;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
@@ -43,7 +42,7 @@ class BehaviorToolkitTest {
     private final BehaviorAnalysisService service = mock(BehaviorAnalysisService.class);
     private final WorkbenchRunRegistry registry = mock(WorkbenchRunRegistry.class);
     private final BehaviorToolkit toolkit =
-            new BehaviorToolkit(mock(ChatModel.class), service, registry, USER, AgentLang.ZH);
+            new BehaviorToolkit(mock(ChatModel.class), service, registry, USER);
 
     private static BehaviorAnalysisReport report() {
         BehaviorAnalysisReport r = new BehaviorAnalysisReport();
@@ -64,7 +63,7 @@ class BehaviorToolkitTest {
     }
 
     private void succeeds() {
-        when(service.analyze(anyLong(), any(), any(), any())).thenReturn(Result.ok(report()));
+        when(service.analyze(anyLong(), any(), any())).thenReturn(Result.ok(report()));
     }
 
     /** 生产里会话号由 ChatTurnRunner 传给 ReactLoop，循环执行工具时经 ToolContext 交给工具；这里手动摆一个 */
@@ -109,7 +108,7 @@ class BehaviorToolkitTest {
 
     @Test
     void 分析失败_不推卡且回执原样交给模型() {
-        when(service.analyze(anyLong(), any(), any(), any()))
+        when(service.analyze(anyLong(), any(), any()))
                 .thenReturn(Result.fail("当前分析人数已满，请稍后再试"));
 
         JsonNode out = MAPPER.readTree(toolkit.analyzeMyBehavior(ctx(null)));
@@ -126,7 +125,7 @@ class BehaviorToolkitTest {
 
         toolkit.analyzeMyBehavior(ctx(null));
 
-        verify(service).analyze(eq(USER), eq(AgentLang.ZH), any(), any());
+        verify(service).analyze(eq(USER), any(), any());
         // ToolContext 是框架注入的、不进 schema，模型看不见；除它之外不许有任何参数
         assertThat(BehaviorToolkit.class.getDeclaredMethods())
                 .filteredOn(m -> m.getName().equals("analyzeMyBehavior"))
@@ -137,8 +136,8 @@ class BehaviorToolkitTest {
     /** 进度推给对话通道：几十秒静默期里用户只有这几行字可看 */
     @Test
     void 阶段进度经会话通道推出去() {
-        when(service.analyze(anyLong(), any(), any(), any())).thenAnswer(inv -> {
-            java.util.function.Consumer<String> sink = inv.getArgument(3);
+        when(service.analyze(anyLong(), any(), any())).thenAnswer(inv -> {
+            java.util.function.Consumer<String> sink = inv.getArgument(2);
             sink.accept("正在采集你的行为数据 3/10");
             return Result.ok(report());
         });

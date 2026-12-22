@@ -30,7 +30,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 final class PromptGenRun implements ReactLoop.Listener {
 
     private final long userId;
-    private final AgentLang lang;
     private final AgentLang outputLang;
     private final AiTrader trader;
     private final List<Message> messages;
@@ -44,10 +43,9 @@ final class PromptGenRun implements ReactLoop.Listener {
     private boolean asked;
 
     /** @param trader 可空：还没建 trader */
-    PromptGenRun(long userId, AgentLang lang, AgentLang outputLang, AiTrader trader, List<Message> history,
+    PromptGenRun(long userId, AgentLang outputLang, AiTrader trader, List<Message> history,
                  BiConsumer<String, ObjectNode> emitter, CompletableFuture<Void> cancel, PromptGenStore store) {
         this.userId = userId;
-        this.lang = lang;
         this.outputLang = outputLang;
         this.trader = trader;
         this.messages = new ArrayList<>(history);
@@ -58,10 +56,6 @@ final class PromptGenRun implements ReactLoop.Listener {
 
     long userId() {
         return userId;
-    }
-
-    AgentLang lang() {
-        return lang;
     }
 
     AiTrader trader() {

@@ -1,5 +1,8 @@
 package com.mawai.wiibagent.llm;
 
+import com.mawai.wiibagent.i18n.InLang;
+import com.mawai.wiibagent.i18n.LangScope;
+import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -12,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** 限时跑一段活：正常结束、到点、被叫停三种，异常类型分得开，线程确实停下 */
+@InLang(AgentLang.ZH)
 class BoundedRunsTest {
 
     private final BoundedRuns runs = new BoundedRuns();
@@ -49,7 +53,7 @@ class BoundedRunsTest {
         CountDownLatch started = new CountDownLatch(1);
         AtomicReference<Thread> worker = new AtomicReference<>();
         AtomicReference<Throwable> thrown = new AtomicReference<>();
-        Thread caller = Thread.startVirtualThread(() -> {
+        Thread caller = Thread.startVirtualThread(LangScope.carry(() -> {
             try {
                 runs.run("t", stop -> {
                     worker.set(Thread.currentThread());
@@ -61,7 +65,7 @@ class BoundedRunsTest {
             } catch (Throwable e) {
                 thrown.set(e);
             }
-        });
+        }));
         assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
         assertThat(runs.count()).isEqualTo(1);
 

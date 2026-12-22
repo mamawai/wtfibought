@@ -7,6 +7,7 @@ import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisService;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.toolkit.CrossAssetToolkit;
 import com.mawai.wiibagent.toolkit.DerivativesToolkit;
@@ -14,6 +15,7 @@ import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
+import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.chat.tools.SessionTraderLocator;
@@ -32,6 +34,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -50,6 +53,7 @@ import static org.mockito.Mockito.when;
  *       已经吐出来的半截必须留住——它是花钱换的。</li>
  * </ul>
  */
+@InLang(AgentLang.ZH)
 class ChatCancelTest {
 
     private static final String SESSION = "wb-1-cancel";
@@ -72,17 +76,17 @@ class ChatCancelTest {
         ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
         when(chatModelFactory.modelsFor(any())).thenReturn(new ChatModelFactory.Models(deep, light));
         ChatEndpoints eps = ChatTestEndpoints.eps(1L, "gpt-5");
-        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), ChatTestEndpoints.newsToolkit(),
+        return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class), mock(IndicatorToolkit.class), mock(NewsToolkit.class),
                 mock(EconCalendarToolkit.class), mock(WhaleToolkit.class), mock(DerivativesToolkit.class),
                 mock(CrossAssetToolkit.class), mock(FundFlowToolkit.class),
                 mock(DeepAnalysisService.class), mock(BehaviorAnalysisService.class), mock(TraderChatService.class),
                 mock(SessionTraderLocator.class), mock(WorkbenchRunRegistry.class), childRuns, registry,
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, LIMIT)
-                .leavesFor(eps, AgentLang.ZH);
+                ChatTestEndpoints.TOOLS, LIMIT)
+                .leavesFor(eps);
     }
 
     private ChatTurnRunner runner() {
-        return new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, mock(WorkbenchRunRegistry.class),
+        return new ChatTurnRunner(contextStore, childRuns, mock(WorkbenchRunRegistry.class),
                 ChatTestEndpoints.compactor());
     }
 
@@ -123,14 +127,14 @@ class ChatCancelTest {
         assertThat(answer.toString()).isEqualTo("前半截");
         // 半截进上下文并标明中断：续聊接得上，模型也知道这句话没说完
         String tail = savedContext().getLast().getText();
-        assertThat(tail).startsWith("前半截").endsWith(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.cancelledNote"));
+        assertThat(tail).startsWith("前半截").endsWith(CHAT.cancelledNote());
     }
 
     @Test
     void 一个字没出时给的是未作答而不是空串() {
-        assertThat(ChatTurnRunner.cancelledAnswer(ChatTestEndpoints.PROMPTS, AgentLang.ZH, "")).contains("未作答");
-        assertThat(ChatTurnRunner.cancelledAnswer(ChatTestEndpoints.PROMPTS, AgentLang.ZH, "  ")).contains("未作答");
-        assertThat(ChatTurnRunner.cancelledAnswer(ChatTestEndpoints.PROMPTS, AgentLang.ZH, "半截")).isEqualTo("半截\n\n" + ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.cancelledNote"));
+        assertThat(ChatTurnRunner.cancelledAnswer("")).contains("未作答");
+        assertThat(ChatTurnRunner.cancelledAnswer("  ")).contains("未作答");
+        assertThat(ChatTurnRunner.cancelledAnswer("半截")).isEqualTo("半截\n\n" + CHAT.cancelledNote());
     }
 
     /** 点停止后在途的答案流被掐断：取消传到上游（自研协议断连、openai 协议关 SDK 流），token 不再往下烧 */

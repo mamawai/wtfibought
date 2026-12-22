@@ -4,6 +4,8 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.ChatTestEndpoints;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.i18n.InLang;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ContextUsage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -23,6 +25,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
+import static com.mawai.wiibagent.chat.run.ChildRunWords.CHILD_RUN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -38,6 +41,7 @@ import static org.mockito.Mockito.when;
 /**
  * 子运行注册表：报告回灌的两条路（轮挂着进收件箱 / 没挂直接落库标 pending）、三道派发检查、取消不回灌。
  */
+@InLang(AgentLang.ZH)
 class ChildRunRegistryTest {
 
     private static final String SESSION = "wb-1-child";
@@ -49,12 +53,11 @@ class ChildRunRegistryTest {
     }
 
     private ChildRunRegistry registry(WorkbenchPrefService prefs, int global) {
-        return new ChildRunRegistry(contextStore, new WorkbenchRunRegistry(), prefs, ChatTestEndpoints.PROMPTS,
-                global, 5, 20);
+        return new ChildRunRegistry(contextStore, new WorkbenchRunRegistry(), prefs, global, 5, 20);
     }
 
     private static ChildRunRegistry.Spec spec(String sessionId) {
-        return new ChildRunRegistry.Spec(sessionId, 1L, ChildRun.Kind.DELEGATE, "调研", "任务书", AgentLang.ZH);
+        return new ChildRunRegistry.Spec(sessionId, 1L, ChildRun.Kind.DELEGATE, "调研", "任务书");
     }
 
     private static void waitUntil(BooleanSupplier condition) {
@@ -148,7 +151,7 @@ class ChildRunRegistryTest {
 
         ChildRunRegistry.Spawn late = registry.spawn(spec(SESSION), run -> "c");
         assertThat(late.started()).isFalse();
-        assertThat(late.refusal()).isEqualTo(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.childRun.refused.updating"));
+        assertThat(late.refusal()).isEqualTo(CHILD_RUN.refusedUpdating());
     }
 
     private static void await(CountDownLatch latch) {
@@ -292,10 +295,10 @@ class ChildRunRegistryTest {
             }
             return "ok";
         };
-        // 8 条虚拟线程等同一个发令枪，一起冲 spawn
+        // 8 条虚拟线程等同一个发令枪，一起冲 spawn；线程和 ReactLoop 并发跑工具的那种一样，带着这一轮的语言
         CountDownLatch go = new CountDownLatch(1);
         long started;
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (ExecutorService pool = Executors.newThreadPerTaskExecutor(LangScope.THREADS)) {
             List<Future<ChildRunRegistry.Spawn>> spawns = IntStream.range(0, 8)
                     .mapToObj(i -> pool.submit(() -> {
                         go.await();
@@ -322,7 +325,7 @@ class ChildRunRegistryTest {
 
         ChildRunRegistry.Spawn delegate = registry.spawn(spec(SESSION), run -> "x");
         ChildRunRegistry.Spawn deep = registry.spawn(new ChildRunRegistry.Spec(SESSION, 1L,
-                ChildRun.Kind.DEEP_ANALYSIS, "深研判 BTCUSDT", null, AgentLang.ZH), run -> "研判");
+                ChildRun.Kind.DEEP_ANALYSIS, "深研判 BTCUSDT", null), run -> "研判");
 
         assertThat(delegate.started()).isFalse();
         assertThat(delegate.refusal()).contains("关闭");
@@ -334,7 +337,7 @@ class ChildRunRegistryTest {
     void 全局并发满了被拒() {
         ChildRunRegistry registry = registry(5, 1);
         CountDownLatch release = new CountDownLatch(1);
-        registry.spawn(new ChildRunRegistry.Spec("wb-2-a", 2L, ChildRun.Kind.DELEGATE, "a", null, AgentLang.ZH), run -> {
+        registry.spawn(new ChildRunRegistry.Spec("wb-2-a", 2L, ChildRun.Kind.DELEGATE, "a", null), run -> {
             try {
                 release.await();
             } catch (InterruptedException e) {
@@ -383,6 +386,22 @@ class ChildRunRegistryTest {
             assertThat(view.status()).isEqualTo(ChildRun.Status.FAILED);
             assertThat(report).endsWith(view.error());
         });
+    }
+
+    /** 超时由计时线程来收尾，那上面没有语言：报告照样说得清是超时，还在跑的主体也收到停的信号 */
+    @Test
+    void 超时的子运行回灌超时报告() {
+        ChildRunRegistry registry = new ChildRunRegistry(contextStore, new WorkbenchRunRegistry(),
+                ChatTestEndpoints.prefs(), 3, 1, 20);
+
+        ChildRunRegistry.Spawn spawn = registry.spawn(spec(SESSION), run -> {
+            run.cancel().join();     // 没人叫停就一直跑着
+            return "迟到的报告";
+        });
+
+        assertThat(savedMessages()).singleElement().satisfies(m -> assertThat(m.getText())
+                .startsWith("【后台任务#" + spawn.run().id()).contains("失败").endsWith(CHILD_RUN.timeout()));
+        assertThat(spawn.run().cancel()).isDone();
     }
 
     @Test

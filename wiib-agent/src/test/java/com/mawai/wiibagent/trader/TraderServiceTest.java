@@ -16,8 +16,7 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.agy.AgyCli;
-import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.i18n.UserLangResolver;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.learning.ReviewScheduler;
 import com.mawai.wiibagent.llm.LlmEndpointService;
@@ -43,7 +42,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.i18n.Langs.speaks;
+import static com.mawai.wiibagent.trader.StatusWords.STATUS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,6 +54,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -80,7 +84,6 @@ class TraderServiceTest {
     private final TraderShadowStore shadows = mock(TraderShadowStore.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
 
-    private final UserLangResolver langResolver = mock(UserLangResolver.class);
     private final TraderScheduler scheduler = mock(TraderScheduler.class);
     private final ReviewScheduler reviewScheduler = mock(ReviewScheduler.class);
     private final TraderLiveHub hub = mock(TraderLiveHub.class);
@@ -88,10 +91,15 @@ class TraderServiceTest {
     /** 创建用的事务：看它收到 commit 还是 rollback */
     private final PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
 
-    private final TraderService service = new TraderService(
-            traderMapper, decisionMapper, modelFactory, endpointService, agyCli,
-            simTradeClient, binanceProperties, planStore, watchStore, views, shadows, scheduler, reviewScheduler, hub,
-            new PromptCatalog(), langResolver, new MessageCatalog(), reminders, new TransactionTemplate(txManager));
+    private final TraderService service = service(AgentLang.ZH);
+
+    /** @param lang 委托人（1 号）选的语言 */
+    private TraderService service(AgentLang lang) {
+        return new TraderService(
+                traderMapper, decisionMapper, modelFactory, endpointService, agyCli,
+                simTradeClient, binanceProperties, planStore, watchStore, views, shadows, scheduler, reviewScheduler, hub,
+                speaks(lang, 1L), new MessageCatalog(), reminders, new TransactionTemplate(txManager));
+    }
 
     {
         // 重置、删除要占 trader 的唤醒位和整理记忆位，默认都占得到
@@ -924,16 +932,28 @@ class TraderServiceTest {
         t.setId(7L);
         t.setUserId(1L);
         when(traderMapper.selectById(7L)).thenReturn(t);
-        when(langResolver.of(1L)).thenReturn(AgentLang.EN);
         // 没爆仓，改到一行
         when(traderMapper.update(any(), any())).thenReturn(1);
 
-        assertThat(service.pause(1L, 7L)).isNull();
+        assertThat(service(AgentLang.EN).pause(1L, 7L)).isNull();
 
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> captor = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
         verify(traderMapper).update(isNull(), captor.capture());
         assertThat(captor.getValue().getParamNameValuePairs().values())
-                .contains(new PromptCatalog().get(AgentLang.EN, "trader.pause.manual"));
+                .contains(en(STATUS::pausedManually));
+    }
+
+    /** 详情页谁都能看，撤单原因照样用委托人那门语言 */
+    @Test
+    void overlayEntriesRunsInTheOwnersLanguage() {
+        AiTrader t = named(7L, "小虎");
+        t.setSimUserId(99L);
+        AtomicReference<AgentLang> lang = new AtomicReference<>();
+        doAnswer(_ -> lang.getAndSet(LangScope.current())).when(planStore).overlayEntries(any(), any(), anyLong());
+
+        service.overlayEntries(t, List.of(), List.of());
+
+        assertThat(lang).hasValue(AgentLang.ZH);
     }
 
     // ---- token 合计（竞技场详情页那格仪表） ----

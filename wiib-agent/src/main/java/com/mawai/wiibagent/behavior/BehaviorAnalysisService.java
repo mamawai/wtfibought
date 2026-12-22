@@ -2,19 +2,20 @@ package com.mawai.wiibagent.behavior;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.util.JsonUtils;
 import com.mawai.wiibcommon.util.Result;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.stereotype.Service;
 
-import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+
+import static com.mawai.wiibagent.behavior.BehaviorWords.BEHAVIOR;
 
 /**
  * 行为分析的准入层：缓存、失败负缓存、并发闸门都在这儿，真跑在 {@link BehaviorAnalysisWorkflow}。
@@ -32,7 +33,6 @@ import java.util.function.Consumer;
 public class BehaviorAnalysisService {
 
     private final BehaviorAnalysisWorkflow workflow;
-    private final PromptCatalog prompts;
 
     /** 缓存按语言分格：报告正文是模型用某门语言写的，换了语言那份就不能再用 */
     private record CacheKey(long userId, AgentLang lang) {
@@ -56,9 +56,8 @@ public class BehaviorAnalysisService {
      * @param model      这个用户 BYOK 的深模型（对话轨叶子上绑的那个）
      * @param onProgress 阶段文案，推给对话的 SSE 通道
      */
-    public Result<BehaviorAnalysisReport> analyze(long userId, AgentLang lang, ChatModel model,
-                                                  Consumer<String> onProgress) {
-        CacheKey key = new CacheKey(userId, lang);
+    public Result<BehaviorAnalysisReport> analyze(long userId, ChatModel model, Consumer<String> onProgress) {
+        CacheKey key = new CacheKey(userId, LangScope.current());
 
         BehaviorAnalysisReport cached = reportCache.getIfPresent(key);
         if (cached != null) {
@@ -71,7 +70,7 @@ public class BehaviorAnalysisService {
 
         if (!behaviorSemaphore.tryAcquire()) {
             // 瞬时负载不是故障：不进负缓存，下一秒就可能有空位
-            return Result.fail(prompts.get(lang, "behavior.error.busy"));
+            return Result.fail(BEHAVIOR.errorBusy());
         }
         try {
             Result<BehaviorAnalysisReport> result = doAnalyze(key, model, onProgress);
@@ -89,16 +88,14 @@ public class BehaviorAnalysisService {
     private Result<BehaviorAnalysisReport> doAnalyze(CacheKey key, ChatModel model,
                                                      Consumer<String> onProgress) {
         long userId = key.userId();
-        AgentLang lang = key.lang();
-        log.info("用户{}请求行为分析，语言{}", userId, lang.code());
+        log.info("用户{}请求行为分析，语言{}", userId, key.lang().code());
 
         String text;
         try {
-            text = workflow.run(model, userId, lang, onProgress);
+            text = workflow.run(model, userId, onProgress);
         } catch (Exception e) {
             log.error("行为分析执行失败 userId={}", userId, e);
-            return Result.fail(prompts.get(lang, "behavior.error.runFailed",
-                    Map.of("msg", String.valueOf(e.getMessage()))));
+            return Result.fail(BEHAVIOR.errorRunFailed(String.valueOf(e.getMessage())));
         }
         log.info("用户{} 行为分析模型返回, responseLength={}", userId, text.length());
 
@@ -107,12 +104,12 @@ public class BehaviorAnalysisService {
             report = JsonUtils.MAPPER.readValue(JsonUtils.extractJson(text), BehaviorAnalysisReport.class);
         } catch (Exception e) {
             log.error("行为分析报告解析失败 userId={}", userId, e);
-            return Result.fail(prompts.get(lang, "behavior.error.parseFailed"));
+            return Result.fail(BEHAVIOR.errorParseFailed());
         }
 
         if (!report.isValid()) {
             log.error("行为分析关键字段缺失 userId={}", userId);
-            return Result.fail(prompts.get(lang, "behavior.error.incomplete"));
+            return Result.fail(BEHAVIOR.errorIncomplete());
         }
 
         log.info("用户{} 行为分析完成", userId);

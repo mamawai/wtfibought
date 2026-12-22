@@ -8,6 +8,7 @@ import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRun;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.AnthropicChatModel;
 import com.mawai.wiibagent.llm.ContextUsage;
 import com.mawai.wiibagent.llm.SearchEvent;
@@ -17,6 +18,7 @@ import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
+import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.chat.tools.SessionTraderLocator;
@@ -42,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,6 +61,7 @@ import static org.mockito.Mockito.when;
  * 一轮里上下文怎么进出：用量每次调完模型推给前端、结束时随上下文一起存；
  * 提示词或工具变了历史按文本重建；用量到线开轮先整理；上下文读不出来就不跑。
  */
+@InLang(AgentLang.ZH)
 class ChatTurnContextTest {
 
     private static final String SESSION = "wb-1-context";
@@ -86,9 +90,7 @@ class ChatTurnContextTest {
 
     /** 上下文里一条轮起始提问，形状与 ChatTurnStreamer 拼的 enriched 一致 */
     private static Message turnStart(String question) {
-        return new UserMessage(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.turn.timeMark",
-                Map.of("time", "2026-10-28 09:00")) + "\n"
-                + ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.turn.questionPrefix") + question);
+        return new UserMessage(CHAT.turnTimeMark("2026-10-28 09:00") + "\n" + CHAT.turnQuestionPrefix() + question);
     }
 
     /** 上一轮：提问 → 调行情 → 回执 → 最终回答 */
@@ -108,13 +110,13 @@ class ChatTurnContextTest {
         ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
         when(chatModelFactory.modelsFor(any())).thenReturn(new ChatModelFactory.Models(deep, deep));
         return new ChatAgentFactory(chatModelFactory, mock(MarketToolkit.class),
-                mock(IndicatorToolkit.class), ChatTestEndpoints.newsToolkit(), mock(EconCalendarToolkit.class),
+                mock(IndicatorToolkit.class), mock(NewsToolkit.class), mock(EconCalendarToolkit.class),
                 mock(WhaleToolkit.class), mock(DerivativesToolkit.class), mock(CrossAssetToolkit.class),
                 mock(FundFlowToolkit.class), mock(DeepAnalysisService.class),
                 mock(BehaviorAnalysisService.class), mock(TraderChatService.class), mock(SessionTraderLocator.class),
                 runRegistry, childRuns,
-                new ApprovalRegistry(), ChatTestEndpoints.PROMPTS, ChatTestEndpoints.TOOLS, 8)
-                .leavesFor(ChatTestEndpoints.eps(1L, "gpt-5"), AgentLang.ZH);
+                new ApprovalRegistry(), ChatTestEndpoints.TOOLS, 8)
+                .leavesFor(ChatTestEndpoints.eps(1L, "gpt-5"));
     }
 
     /** 库里存着的上下文，前缀指纹与当前叶子一致 */
@@ -136,8 +138,7 @@ class ChatTurnContextTest {
             }
             return true;
         }, new CompletableFuture<>());
-        return new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, runRegistry,
-                new ContextCompactor(ChatTestEndpoints.PROMPTS, 0.9))
+        return new ChatTurnRunner(contextStore, childRuns, runRegistry, new ContextCompactor(0.9))
                 .run(leaves, 1L, SESSION, "看看行情", null, s -> { }, s -> { }, cancel);
     }
 
@@ -205,9 +206,8 @@ class ChatTurnContextTest {
 
         // 第一次是整理：原历史 + 整理指令
         assertThat(streamed).hasSize(2);
-        assertThat(streamed.getFirst().getInstructions().getLast().getText())
-                .isEqualTo(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.compact.instruction"));
-        assertThat(progress).containsExactly(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.compact.progress"));
+        assertThat(streamed.getFirst().getInstructions().getLast().getText()).isEqualTo(CHAT.compactInstruction());
+        assertThat(progress).containsExactly(CHAT.compactProgress());
         // 作答那次，系统提示词之后：摘要、上一问、上一答、本轮提问、收尾指令
         List<Message> seen = streamed.getLast().getInstructions();
         assertThat(seen).hasSize(6);
@@ -281,8 +281,7 @@ class ChatTurnContextTest {
 
         verify(deep, never()).stream(any(Prompt.class));
         verify(contextStore, never()).save(any(), anyLong(), any());
-        childRuns.spawn(new ChildRunRegistry.Spec(SESSION, 1L, ChildRun.Kind.DELEGATE, "调研", "任务书",
-                AgentLang.ZH), run -> "报告正文");
+        childRuns.spawn(new ChildRunRegistry.Spec(SESSION, 1L, ChildRun.Kind.DELEGATE, "调研", "任务书"), run -> "报告正文");
         verify(contextStore, timeout(5_000)).save(eq(SESSION), eq(1L), any());
     }
 }

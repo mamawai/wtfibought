@@ -1,8 +1,8 @@
 package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.chat.ChatTestEndpoints;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +28,7 @@ import static org.mockito.Mockito.verify;
  * 再按推没推出去分叉话术——工具本身没有执行能力，动作语义（钳制/准入/互斥）
  * 全在 {@code TraderActionServiceTest}，从这里够不着。
  */
+@InLang(AgentLang.ZH)
 class TraderActionToolkitTest {
 
     private static final String SESSION = "wb-42-x";
@@ -37,7 +38,7 @@ class TraderActionToolkitTest {
     /** 推出去的每一张卡的 data（form + prefill） */
     private final List<JsonNode> pushed = new ArrayList<>();
     private final WorkbenchRunRegistry runRegistry = spy(new WorkbenchRunRegistry());
-    private final TraderActionToolkit toolkit = new TraderActionToolkit(runRegistry, 42L, ChatTestEndpoints.PROMPTS, AgentLang.ZH);
+    private final TraderActionToolkit toolkit = new TraderActionToolkit(runRegistry, 42L);
 
     /** 常态：这一轮有 SSE 通道 */
     @BeforeEach

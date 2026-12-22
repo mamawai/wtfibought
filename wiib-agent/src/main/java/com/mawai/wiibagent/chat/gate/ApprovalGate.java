@@ -1,8 +1,6 @@
 package com.mawai.wiibagent.chat.gate;
 
 import com.mawai.wiibcommon.constant.QuantConstants;
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ReactLoop;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -11,11 +9,11 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.chat.gate.HitlWords.HITL;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -42,24 +40,9 @@ public class ApprovalGate implements ReactLoop.ToolGate {
     static final Set<String> GUARDED_TOOLS = Set.of(DEEP_ANALYSIS_TOOL);
 
     private final ApprovalRegistry registry;
-    private final PromptCatalog prompts;
-    /** 确认卡与回执的语言：闸门是建叶子时挂上去的，语言跟着叶子走（见 ChatAgentFactory.leafKey） */
-    private final AgentLang lang;
 
-    public ApprovalGate(ApprovalRegistry registry, PromptCatalog prompts, AgentLang lang) {
+    public ApprovalGate(ApprovalRegistry registry) {
         this.registry = registry;
-        this.prompts = prompts;
-        this.lang = lang;
-    }
-
-    /** 确认卡与回执上的操作名 */
-    private String label() {
-        return prompts.get(lang, "chat.hitl.label");
-    }
-
-    /** 卡片上给用户看的代价说明——用户要为"贵在哪"点头，笼统说一句"这很贵"等于没说 */
-    private String reason() {
-        return prompts.get(lang, "chat.hitl.reason");
     }
 
     /**
@@ -76,8 +59,7 @@ public class ApprovalGate implements ReactLoop.ToolGate {
             // 不登记 pending、不弹卡，所以同批别的调用也回这句，不能回"有贵操作待确认"
             log.info("[HITL] 一批 {} 个贵操作，整批不执行 session={}", guarded.size(), sessionId);
             Set<String> all = reply.getToolCalls().stream().map(AssistantMessage.ToolCall::id).collect(Collectors.toSet());
-            return Optional.of(pairedReply(reply, all,
-                    prompts.get(lang, "chat.hitl.oneAtATime", Map.of("label", label()))));
+            return Optional.of(pairedReply(reply, all, HITL.oneAtATime(HITL.label())));
         }
         AssistantMessage.ToolCall call = guarded.getFirst();
         String symbol = normalizedSymbol(call);
@@ -88,8 +70,7 @@ public class ApprovalGate implements ReactLoop.ToolGate {
         if (rejected.isPresent() && sameRequest(rejected.get(), call.name(), symbol)) {
             log.info("[HITL] 用户已拒绝，回执告知模型 session={} tool={} symbol={}",
                     sessionId, call.name(), symbol);
-            return Optional.of(pairedReply(reply, Set.of(call.id()),
-                    prompts.get(lang, "chat.hitl.rejectedReply", Map.of("label", label()))));
+            return Optional.of(pairedReply(reply, Set.of(call.id()), HITL.rejectedReply(HITL.label())));
         }
 
         if (registry.consumeApproval(sessionId, call.name(), symbol)) {
@@ -100,12 +81,11 @@ public class ApprovalGate implements ReactLoop.ToolGate {
         // 又要弹卡 = 上一条授权已经用不上了（模型改口换了 symbol）。留着它，
         // TTL 内模型若又调回原来那件事会被直接放行，用户以为自己没点过头
         registry.discardApprovals(sessionId);
-        registry.requestApproval(sessionId, call.name(), symbol, reason());
+        registry.requestApproval(sessionId, call.name(), symbol, HITL.reason());
         log.info("[HITL] 未授权，登记待确认 session={} tool={} symbol={}", sessionId, call.name(), symbol);
         ObjectNode out = MAPPER.createObjectNode();
         out.put("status", "PENDING_APPROVAL");
-        out.put("message", prompts.get(lang, "chat.hitl.pendingMessage",
-                Map.of("label", label(), "reason", reason())));
+        out.put("message", HITL.pendingMessage(HITL.label(), HITL.reason()));
         return Optional.of(pairedReply(reply, Set.of(call.id()), MAPPER.writeValueAsString(out)));
     }
 
@@ -170,7 +150,7 @@ public class ApprovalGate implements ReactLoop.ToolGate {
         List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
         for (AssistantMessage.ToolCall c : reply.getToolCalls()) {
             responses.add(new ToolResponseMessage.ToolResponse(c.id(), c.name(),
-                    guardedCallIds.contains(c.id()) ? body : prompts.get(lang, "chat.hitl.notExecuted")));
+                    guardedCallIds.contains(c.id()) ? body : HITL.notExecuted()));
         }
         return ToolResponseMessage.builder().responses(responses).build();
     }

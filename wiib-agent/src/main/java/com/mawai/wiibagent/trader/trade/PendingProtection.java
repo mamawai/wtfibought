@@ -1,14 +1,13 @@
 package com.mawai.wiibagent.trader.trade;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibcommon.dto.FuturesOrderProtectionRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
+
+import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
 
 /** 同组还挂着的档，以及逐张改保护单的回执。 */
 public final class PendingProtection {
@@ -50,8 +49,8 @@ public final class PendingProtection {
     }
 
     /** 修订史和预案结果里跟在后面的一句：同组挂单改了几档、保留几档、没改成几档；没有挂单给空串 */
-    public static String summary(List<Change> changes, PromptCatalog prompts, AgentLang lang) {
-        return changes.isEmpty() ? "" : prompts.get(lang, "trader.revise.syncedEntries", Map.of(
-                "updated", count(changes, UPDATED), "retained", count(changes, RETAINED), "failed", count(changes, FAILED)));
+    public static String summary(List<Change> changes) {
+        return changes.isEmpty() ? "" : PLAN.reviseSyncedEntries(count(changes, UPDATED), count(changes, RETAINED),
+                count(changes, FAILED));
     }
 }

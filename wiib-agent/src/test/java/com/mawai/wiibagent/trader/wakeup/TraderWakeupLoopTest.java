@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.entity.FuturesPosition;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
@@ -49,7 +50,6 @@ import com.mawai.wiibagent.llm.ResponsesChatModel;
 import com.mawai.wiibagent.llm.SseChatModel;
 import com.sun.net.httpserver.HttpServer;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.DecisionText;
@@ -64,7 +64,6 @@ import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
-import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -110,6 +109,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
+import static com.mawai.wiibagent.i18n.Langs.speaks;
+import static com.mawai.wiibagent.i18n.Langs.zh;
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
+import static com.mawai.wiibagent.trader.StatusWords.STATUS;
+import static com.mawai.wiibagent.trader.wakeup.WakeFlowWords.FLOW;
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -117,8 +124,6 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
@@ -170,14 +175,13 @@ class TraderWakeupLoopTest {
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
 
-    /** 语言解析走真实词表的中文侧：本类钉的是唤醒回路行为，不是文案 */
-    private final UserLangResolver langResolver = mock(UserLangResolver.class);
+    /** 委托人（3 号；配了 agy 的是 1 号）选的是中文，三个唤醒入口按它定语言：本类钉的是唤醒回路行为，不是文案 */
+    private final UserLangResolver langResolver = speaks(AgentLang.ZH, 3L, 1L);
 
-    private final PromptCatalog prompts = new PromptCatalog();
-    private final TraderPlanStore planStore = spy(new TraderPlanStore(planMapper, prompts,
+    private final TraderPlanStore planStore = spy(new TraderPlanStore(planMapper,
             new org.springframework.transaction.support.TransactionTemplate(mock(org.springframework.transaction.PlatformTransactionManager.class)),
             simTradeClient));
-    private final DecisionText decisionText = new DecisionText(prompts);
+    private final DecisionText decisionText = new DecisionText();
     private final TraderLiveHub hub = new TraderLiveHub();
 
     private final AiTraderWatchMapper watchMapper = mock(AiTraderWatchMapper.class);
@@ -186,13 +190,13 @@ class TraderWakeupLoopTest {
 
     /** 与 runner 共用同一份 decisionMapper：selectList 打桩、insert 断言都还落在原处 */
     private final WakeObservation wakeObservation =
-            new WakeObservation(decisionMapper, decisionText, prompts, mock(PositionPath.class),
+            new WakeObservation(decisionMapper, decisionText, mock(PositionPath.class),
                     mock(CrossAssetService.class), binanceRestClient);
     /** 经验提醒怎么挑另有 WakeFlowsTest：这里默认一条都没有 */
-    private final WakeFlows flows = new WakeFlows(prompts, wakeObservation, new TriggerText(prompts),
-            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), prompts,
+    private final WakeFlows flows = new WakeFlows(wakeObservation, new TriggerText(),
+            new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class),
                     mock(VolatilitySentinel.class)), decisionText, mock(TraderReminders.class));
-    private final TraderPromptAssembler promptAssembler = new TraderPromptAssembler(traderMapper, prompts);
+    private final TraderPromptAssembler promptAssembler = new TraderPromptAssembler(traderMapper);
     private final UnreportedEvents unreported = new UnreportedEvents(traderMapper);
     private final AccountGates gates = new AccountGates();
     /** 看法落库和对账另有 TraderViewsTest：这里只看唤醒回路有没有把决策行交给它 */
@@ -211,13 +215,13 @@ class TraderWakeupLoopTest {
             mock(CrossAssetToolkit.class), mock(EconCalendarToolkit.class), mock(FundFlowToolkit.class),
             mock(PriceReachToolkit.class),
             new DebriefToolkit(decisionMapper, planStore, simTradeClient,
-                    new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
-            new LocalizedToolCallbacks(prompts), prompts, runs, agy.runner(runs));
+                    new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer()),
+            new LocalizedToolCallbacks(), runs, agy.runner(runs));
 
     private final TraderWakeupRunner runner = new TraderWakeupRunner(
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
             traderMapper, decisionMapper, planStore, watchStore, langResolver,
-            prompts, new MessageCatalog(), briefing, flows, session, new TriggerText(prompts), gates, unreported, hub,
+            new MessageCatalog(), briefing, flows, session, new TriggerText(), gates, unreported, hub,
             mock(EntryContext.class), mock(BinanceProperties.class), mock(PresetExecutor.class), views,
             mock(TraderShadowStore.class));
 
@@ -235,6 +239,12 @@ class TraderWakeupLoopTest {
         runner.wakeTriggered(t, triggers, round(t, "BTCUSDT"));
     }
 
+    /** 绕过入口直接跑一轮整盘的，预算自己给；语言平时由入口定，这里自己定 */
+    private void doWake(AiTrader t, long budgetSeconds) {
+        LangScope.run(AgentLang.ZH, () -> runner.doWake(t, round(t, null), 1785171600000L, budgetSeconds,
+                TraderWakeupRunner.baseDecision(t, 1785171600000L), List.of()));
+    }
+
     /** 在跑的一轮：symbol 为 null 是整盘轮；没有别的轮同时在跑 */
     private static WakeRound round(AiTrader t, String symbol) {
         return new WakeRound(WakeScope.of(t, symbol), Set::of);
@@ -248,7 +258,6 @@ class TraderWakeupLoopTest {
         runner.nowMs = () -> 1785171600000L + 1_000L;
         flows.nowMs = runner.nowMs;
         briefing.nowMs = runner.nowMs;
-        when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
         // 权益从余额明细里读，各用例只桩明细
         when(simTradeClient.getEquity(anyLong())).thenCallRealMethod();
         // 库是 mock 的：未报事件那一列写进去什么，下一次就读到什么
@@ -393,14 +402,14 @@ class TraderWakeupLoopTest {
         }
 
         // 核查事实 → 要不要搜 → 交易
-        String searchStage = prompts.get(AgentLang.ZH, "trader.wake.searchQuestion");
+        String searchStage = zh(FLOW::searchQuestion);
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
         verify(model, times(3)).stream(sent.capture());
         List<Message> history = sent.getAllValues().getLast().getInstructions();
         assertThat(history.stream().filter(UserMessage.class::isInstance).map(Message::getText).toList())
                 .hasSize(3).filteredOn(text -> text.equals(searchStage)).hasSize(1);
         assertThat(sent.getAllValues().getLast().getUserMessage().getText())
-                .contains(prompts.get(AgentLang.ZH, "trader.wake.routineScope"));
+                .contains(zh(FLOW::routineScope));
         verify(model, never()).call(any(Prompt.class));
         ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(saved.capture());
@@ -436,13 +445,12 @@ class TraderWakeupLoopTest {
 
         ArgumentCaptor<Prompt> sent = ArgumentCaptor.forClass(Prompt.class);
         verify(model, times(3)).stream(sent.capture());
-        String search = prompts.get(AgentLang.ZH, "trader.wake.single.search", Map.of("symbol", "BTCUSDT"));
+        String search = zh(() -> FLOW.singleSearch("BTCUSDT"));
         assertThat(userText(sent.getAllValues().getFirst())).doesNotContain(search);
         assertThat(sent.getAllValues().getLast().getUserMessage().getText())
                 .startsWith("交易决策段。")
                 .contains(search)
-                .endsWith(prompts.get(AgentLang.ZH, "trader.wake.single.closing", Map.of("symbol", "BTCUSDT",
-                        "mark", prompts.get(AgentLang.ZH, "trader.mark.conclusion"), "unchanged", prompts.get(AgentLang.ZH, "trader.mark.unchanged"))));
+                .endsWith(zh(() -> FLOW.singleClosing("BTCUSDT", MARK.conclusion(), MARK.unchanged())));
         verify(simTradeClient, times(1)).openPosition(eq(99L), any());
         ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(saved.capture());
@@ -532,14 +540,14 @@ class TraderWakeupLoopTest {
                 .contains("\"positionId\":349", "\"unrealizedPnl\":123", "100615");
         ArgumentCaptor<Prompt> search = ArgumentCaptor.forClass(Prompt.class);
         verify(model).call(search.capture());
-        assertThat(search.getValue().getSystemMessage().getText()).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchInstruction"));
+        assertThat(search.getValue().getSystemMessage().getText()).isEqualTo(zh(FLOW::searchInstruction));
         ArgumentCaptor<AiTraderDecision> saved = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(saved.capture());
         JsonNode actions = MAPPER.readTree(saved.getValue().getActionsJson());
         assertThat(actions).hasSize(1);
         assertThat(actions.get(0).path("tool").asString()).isEqualTo("web_search");
         assertThat(saved.getValue().getTraceJson()).contains("https://example.com/notice", "暂时无法确认");
-        verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
+        verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L));
     }
 
     /** 预算在哪一段、哪一次调用上用完：几个数都跟着上限走 */
@@ -579,7 +587,7 @@ class TraderWakeupLoopTest {
         JsonNode stages = MAPPER.readTree(saved.getValue().getTraceJson()).get("stages");
         assertThat(stages).hasSize(completedStages + (completedStages < 2 || toolAtBoundary ? 1 : 0));
         if (completedStages == 0) {
-            assertThat(stages.toString()).contains(prompts.get(AgentLang.ZH, "trader.wake.searchSkipped"));
+            assertThat(stages.toString()).contains(zh(FLOW::searchSkipped));
         }
         verify(simTradeClient, never()).openPosition(anyLong(), any());
     }
@@ -927,7 +935,7 @@ class TraderWakeupLoopTest {
                 ArgumentCaptor.forClass((Class) com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
         verify(traderMapper).update(any(), u.capture());
         assertThat(u.getValue().getParamNameValuePairs().values())
-                .contains(AiTrader.STATUS_PAUSED, prompts.get(AgentLang.ZH, "trader.error.keyInvalid"));
+                .contains(AiTrader.STATUS_PAUSED, zh(STATUS::keyInvalid));
     }
 
     @Test
@@ -943,7 +951,7 @@ class TraderWakeupLoopTest {
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
         // 公开行只存归类文案，上游原文不落库
         assertThat(dec.getValue().getError())
-                .isEqualTo(prompts.get(AgentLang.ZH, "llm.error.unknown", Map.of("type", "IllegalStateException")));
+                .isEqualTo(zh(() -> LLM.errorUnknown("IllegalStateException")));
         verify(traderMapper).update(any(), any()); // 连败暂停走列级更新
     }
 
@@ -960,7 +968,7 @@ class TraderWakeupLoopTest {
         assertThat(dec.getValue().getReasoning()).contains("爆仓终局");
         verify(traderMapper).update(any(), any()); // LIQUIDATED 列级更新
         // 爆仓后不会再有下一轮来对账：这一轮就把计划对一遍，了结的单子才归得了档、进得了整理记忆
-        verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L), eq(AgentLang.ZH));
+        verify(planStore).reconcile(eq(7L), eq(1), anyLong(), any(), any(), any(), eq(1785171600000L));
     }
 
     /** 权益要在动作落地后记录：本轮的开平仓立刻体现在净值曲线上，不许滞后一根K线。 */
@@ -1577,15 +1585,13 @@ class TraderWakeupLoopTest {
         long pressed = boundary + 37 * 60_000L;
         flows.nowMs = () -> pressed;
 
-        String opening = flows.choose(brief(trader(), null, List.of(), pressed), false).opening();
-
-        assertThat(opening).contains("已收盘（" + SGT.shortFormat(boundary) + "）");
+        assertThat(opening(trader(), null, List.of(), pressed)).contains("已收盘（" + SGT.shortFormat(boundary) + "）");
     }
 
-    /** 开场白要的素材：观察包、日历、留言、报价、账户概况都给空 */
-    private static WakeFlows.Brief brief(AiTrader t, String symbol, List<WakeTrigger> triggers, long wakeTime) {
-        return new WakeFlows.Brief(t, WakeScope.of(t, symbol), AgentLang.ZH, wakeTime, triggers, List.of(),
-                new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "");
+    /** 不走入口、直接要一篇开场白，语言在这里定；素材里观察包、日历、留言、报价、账户概况都给空 */
+    private String opening(AiTrader t, String symbol, List<WakeTrigger> triggers, long wakeTime) {
+        return zh(() -> flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, symbol), wakeTime, triggers, List.of(),
+                new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", ""), false).opening());
     }
 
     /** 持仓事件开场白：首行报事件本身（币/方向/量/价），提醒未收盘，但不说"止损单仍在保护你"——仓位可能已经没了 */
@@ -1596,7 +1602,7 @@ class TraderWakeupLoopTest {
 
         AiTrader t = trader();
         t.setSymbols("BTCUSDT,ETHUSDT");
-        String opening = flows.choose(brief(t, "ETHUSDT", List.of(new EventTrigger(e)), e.at()), false).opening();
+        String opening = opening(t, "ETHUSDT", List.of(new EventTrigger(e)), e.at());
 
         assertThat(opening).contains("持仓事件（")
                 .contains("ETHUSDT SHORT 止损单已触发，平掉 0.5 @2377")
@@ -1616,7 +1622,7 @@ class TraderWakeupLoopTest {
         EventTrigger event = new EventTrigger(new TradeEvent(TradeEvent.LIMIT_FILLED, 99L, 9L, 100L, "BTCUSDT", "LONG",
                 new BigDecimal("0.5"), new BigDecimal("63000"), null, base + 660_000L));
 
-        String opening = flows.choose(brief(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L), false).opening();
+        String opening = opening(trader(), "BTCUSDT", List.of(alert, event), base + 700_000L);
 
         assertThat(opening).contains("接连发生了 2 件事");
         assertThat(opening.indexOf("- 行情波动警报")).isLessThan(opening.indexOf("- 持仓事件（"));
@@ -1970,12 +1976,12 @@ class TraderWakeupLoopTest {
         plan.setSide("LONG");
         doReturn(new TraderPlanStore.Reconcile(List.of(), List.of(new TraderPlanStore.Cancelled(plan))),
                 new TraderPlanStore.Reconcile(List.of(), List.of()))
-                .when(planStore).reconcile(anyLong(), anyInt(), anyLong(), any(), any(), any(), anyLong(), any());
+                .when(planStore).reconcile(anyLong(), anyInt(), anyLong(), any(), any(), any(), anyLong());
         ChatModel failing = modelFailing();
         ChatModel ok = modelCheckingThenSummary();
         when(modelFactory.roundModel(any())).thenReturn(new TraderModelFactory.RoundModel(failing, false),
                 new TraderModelFactory.RoundModel(ok, false));
-        String line = prompts.get(AgentLang.ZH, "trader.wake.eventCancelled", Map.of("symbol", "BTCUSDT", "side", "LONG"));
+        String line = zh(() -> WAKE.eventCancelled("BTCUSDT", "LONG"));
 
         wake(trader(), 1785171600000L);
         assertThat(stored.getUnreportedEvents()).contains("BTCUSDT").contains("计划归档");
@@ -2069,10 +2075,8 @@ class TraderWakeupLoopTest {
         ChatModel model = modelCallingThenSummary("close_position",
                 "{\"positionId\":349,\"quantity\":0.1,\"reason\":\"到目标位\"}");
         modelIs(model);
-        AiTrader trader = trader();
 
-        runner.doWake(trader, round(trader, null),1785171600000L, 2, TraderWakeupRunner.baseDecision(trader, 1785171600000L),
-                List.of(), AgentLang.ZH);
+        doWake(trader(), 2);
 
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
@@ -2102,12 +2106,10 @@ class TraderWakeupLoopTest {
         ChatModel model = modelCallingThenSummary("close_position",
                 "{\"positionId\":349,\"quantity\":0.1,\"reason\":\"到目标位\"}");
         modelIs(model);
-        AiTrader trader = trader();
         session.stopWait = Duration.ofMillis(200);
 
         try {
-            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> runner.doWake(trader, round(trader, null),1785171600000L, 2,
-                    TraderWakeupRunner.baseDecision(trader, 1785171600000L), List.of(), AgentLang.ZH));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> doWake(trader(), 2));
         } finally {
             release.countDown();
         }
@@ -2143,10 +2145,8 @@ class TraderWakeupLoopTest {
         CountDownLatch secondCall = new CountDownLatch(1);
         ChatModel model = modelClosingThenHanging(secondCall);
         modelIs(model);
-        AiTrader trader = trader();
 
-        Thread wake = Thread.startVirtualThread(() -> runner.doWake(trader, round(trader, null), 1785171600000L, 600,
-                TraderWakeupRunner.baseDecision(trader, 1785171600000L), List.of(), AgentLang.ZH));
+        Thread wake = Thread.startVirtualThread(() -> doWake(trader(), 600));
         assertThat(secondCall.await(5, TimeUnit.SECONDS)).isTrue();
 
         runs.cut();
@@ -2155,7 +2155,7 @@ class TraderWakeupLoopTest {
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
-        assertThat(dec.getValue().getError()).isEqualTo(prompts.get(AgentLang.ZH, "trader.error.wakeInterrupted"));
+        assertThat(dec.getValue().getError()).isEqualTo(zh(STATUS::wakeInterrupted));
         JsonNode action = MAPPER.readTree(dec.getValue().getActionsJson()).get(0);
         assertThat(action.path("tool").asString()).isEqualTo("close_position");
         assertThat(action.path("status").asString()).isEqualTo("ok");
@@ -2180,7 +2180,6 @@ class TraderWakeupLoopTest {
             return frameOf(new AssistantMessage("持仓符合计划，本轮 HOLD。"));
         });
         modelIs(model);
-        AiTrader trader = trader();
         org.springframework.beans.factory.support.DefaultListableBeanFactory beans =
                 new org.springframework.beans.factory.support.DefaultListableBeanFactory();
         beans.registerSingleton("runs", runs);
@@ -2190,8 +2189,7 @@ class TraderWakeupLoopTest {
                 _ -> {
                 }, "", "");
 
-        Thread wake = Thread.startVirtualThread(() -> runner.doWake(trader, round(trader, null), 1785171600000L, 600,
-                TraderWakeupRunner.baseDecision(trader, 1785171600000L), List.of(), AgentLang.ZH));
+        Thread wake = Thread.startVirtualThread(() -> doWake(trader(), 600));
         assertThat(firstCall.await(5, TimeUnit.SECONDS)).isTrue();
 
         handover.stop();
@@ -2455,7 +2453,7 @@ class TraderWakeupLoopTest {
         assertThat(launch.builtinTools()).isEmpty();
         assertThat(launch.run().toolDefinitions()).extracting(d -> d.name())
                 .contains("get_account", "open_position", "klines").doesNotContain("web_search");
-        assertThat(launch.systemPrompt()).contains(prompts.get(AgentLang.ZH, "agy.toolNote"));
+        assertThat(launch.systemPrompt()).contains(zh(AGY::toolNote));
         assertThat(agy.stdin()).hasSize(2);
         assertThat(agy.stdin().getFirst()).contains("行情快照");
         assertThat(agy.stdin().getLast()).startsWith("交易决策段。");
@@ -2497,8 +2495,8 @@ class TraderWakeupLoopTest {
         switch (flow) {
             case "SEARCH" -> {
                 assertThat(agy.launch().builtinTools()).containsExactly("search_web");
-                assertThat(agy.stdin().get(1)).isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.searchQuestion"));
-                assertThat(agy.stdin().get(2)).contains(prompts.get(AgentLang.ZH, "trader.wake.routineScope"));
+                assertThat(agy.stdin().get(1)).isEqualTo(zh(FLOW::searchQuestion));
+                assertThat(agy.stdin().get(2)).contains(zh(FLOW::routineScope));
             }
             case "COIN" -> assertThat(agy.launch().workspace().toString().replace('\\', '/')).endsWith("t7/BTCUSDT");
             default -> {
@@ -2525,9 +2523,10 @@ class TraderWakeupLoopTest {
 
         wake(agyTrader(false), 1785171600000L);
 
-        assertThat(agy.toolResults().get(limit - 3)).doesNotContain(prompts.get(AgentLang.ZH, "llm.callLimit.lastCall"));
-        assertThat(agy.toolResults().get(limit - 2)).endsWith(prompts.get(AgentLang.ZH, "llm.callLimit.lastCall"));
-        assertThat(agy.toolResults().get(limit - 1)).isEqualTo(prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"));
+        String lastCall = zh(LLM::callLimitLastCall);
+        assertThat(agy.toolResults().get(limit - 3)).doesNotContain(lastCall);
+        assertThat(agy.toolResults().get(limit - 2)).endsWith(lastCall);
+        assertThat(agy.toolResults().get(limit - 1)).isEqualTo(zh(LLM::callLimitNotExecuted));
         assertThat(agy.stdin().getLast()).contains("预算已用完");
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_OK);
@@ -2586,14 +2585,12 @@ class TraderWakeupLoopTest {
             return filledReceipt();
         });
         agy.turn(t -> t.model("").toolInBackground("close_position", "{\"positionId\":349,\"quantity\":0.1,\"reason\":\"到目标位\"}").hang());
-        AiTrader trader = agyTrader(false);
 
-        runner.doWake(trader, round(trader, null), 1785171600000L, 2, TraderWakeupRunner.baseDecision(trader, 1785171600000L),
-                List.of(), AgentLang.ZH);
+        doWake(agyTrader(false), 2);
 
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
-        assertThat(saved.getError()).isEqualTo(prompts.get(AgentLang.ZH, "trader.error.wakeTimeout", Map.of("seconds", 2L)));
+        assertThat(saved.getError()).isEqualTo(zh(() -> STATUS.wakeTimeout(2L)));
         JsonNode action = MAPPER.readTree(saved.getActionsJson()).get(0);
         assertThat(action.path("tool").asString()).isEqualTo("close_position");
         assertThat(action.path("status").asString()).isEqualTo("ok");
@@ -2607,7 +2604,7 @@ class TraderWakeupLoopTest {
 
         wake(agyTrader(false), 1785171600000L);
 
-        String reason = prompts.get(AgentLang.ZH, "agy.error.login");
+        String reason = zh(AGY::errorLogin);
         assertThat(savedDecision().getError()).isEqualTo(reason);
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> u = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
@@ -2625,7 +2622,7 @@ class TraderWakeupLoopTest {
 
         AiTraderDecision saved = savedDecision();
         assertThat(saved.getStatus()).isEqualTo(AiTraderDecision.STATUS_ERROR);
-        assertThat(saved.getError()).isEqualTo(prompts.get(AgentLang.ZH, "agy.error.failed", Map.of("reason", "resource exhausted")));
+        assertThat(saved.getError()).isEqualTo(zh(() -> AGY.errorFailed("resource exhausted")));
         verify(modelFactory, never()).roundModel(any());
         verify(traderMapper).addFailure(anyLong());
         verify(traderMapper, never()).update(any(), any());

@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.chat;
 
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.AnthropicChatModel;
 import com.mawai.wiibagent.llm.LlmClient;
 import org.junit.jupiter.api.Test;
@@ -22,23 +23,23 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntFunction;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** 整理线怎么判、整理请求长什么样、产物长什么样、失败和中断了怎么办 */
+@InLang(AgentLang.ZH)
 class ContextCompactorTest {
 
-    private final ContextCompactor compactor = new ContextCompactor(ChatTestEndpoints.PROMPTS, 0.9);
+    private final ContextCompactor compactor = new ContextCompactor(0.9);
     private final ChatModel model = mock(ChatModel.class);
     /** 整理时发给模型的请求 */
     private final List<Prompt> requests = new ArrayList<>();
 
     private static Message turnStart(String question) {
-        return new UserMessage(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.turn.timeMark",
-                Map.of("time", "2026-10-28 09:00")) + "\n"
-                + ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.turn.questionPrefix") + question);
+        return new UserMessage(CHAT.turnTimeMark("2026-10-28 09:00") + "\n" + CHAT.turnQuestionPrefix() + question);
     }
 
     private static AssistantMessage toolCall() {
@@ -53,10 +54,6 @@ class ContextCompactorTest {
 
     private static ChatResponse frame(AssistantMessage message) {
         return new ChatResponse(List.of(new Generation(message)));
-    }
-
-    private static String preamble() {
-        return ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.compact.preamble");
     }
 
     private ChatAgentFactory.Leaves leaves(int contextWindow) {
@@ -109,7 +106,7 @@ class ContextCompactorTest {
         AssistantMessage answer = AssistantMessage.builder().content("上一答")
                 .properties(Map.of(AnthropicChatModel.BLOCKS_KEY, "[{\"type\":\"thinking\"}]")).build();
         Message report = new UserMessage("【后台任务#1 深研判 已完成】\n研判结论");
-        Message wake = new UserMessage(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.wake.instruction"));
+        Message wake = new UserMessage(CHAT.wakeInstruction());
         List<Message> history = List.of(turnStart("更早的问"), new AssistantMessage("更早的答"),
                 turnStart("上一问"), toolCall(), toolResult("{}"), answer, report, wake, new AssistantMessage("补充回答"));
 
@@ -118,9 +115,8 @@ class ContextCompactorTest {
         List<Message> sent = requests.getFirst().getInstructions();
         assertThat(sent.getFirst().getText()).isEqualTo("你是助手");
         assertThat(sent.subList(1, sent.size() - 1)).containsExactlyElementsOf(history);
-        assertThat(sent.getLast().getText())
-                .isEqualTo(ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.compact.instruction"));
-        assertThat(compacted).extracting(Message::getText).containsExactly(preamble() + "\n\n摘要正文",
+        assertThat(sent.getLast().getText()).isEqualTo(CHAT.compactInstruction());
+        assertThat(compacted).extracting(Message::getText).containsExactly(CHAT.compactPreamble() + "\n\n摘要正文",
                 history.get(2).getText(), "上一答", report.getText(), wake.getText(), "补充回答");
         assertThat(compacted.get(2).getMetadata()).doesNotContainKey(AnthropicChatModel.BLOCKS_KEY);
     }

@@ -3,11 +3,11 @@ package com.mawai.wiibagent.trader.prompt;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -33,6 +34,7 @@ import static org.mockito.Mockito.when;
  * 论点战绩统计单测：数字必须对——模型只许复述，代码错一位就是给指令生成器喂假账。
  * 配对走 TradePairing.pairAll 同一套算法，这里重点验 stale 的"配对后过滤"语义。
  */
+@InLang(AgentLang.ZH)
 class PlayStatsAssemblerTest {
 
     private static final long T0 = 1785110400000L;
@@ -43,7 +45,7 @@ class PlayStatsAssemblerTest {
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
 
     private final PlayStatsAssembler assembler =
-            new PlayStatsAssembler(simTradeClient, planStore, new PromptCatalog(), new CaseFileBuilder(historyStore));
+            new PlayStatsAssembler(simTradeClient, planStore, new CaseFileBuilder(historyStore));
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -51,6 +53,11 @@ class PlayStatsAssemblerTest {
         t.setRoundNo(1);
         t.setSimUserId(99L);
         return t;
+    }
+
+    /** 同一批单子，用英文再出一遍 */
+    private String english() {
+        return en(() -> assembler.assemble(trader()));
     }
 
     private static LocalDateTime at(long ms) {
@@ -109,8 +116,8 @@ class PlayStatsAssemblerTest {
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).contains("按入场方式：分档 5笔 0胜5负 合计-50.00 USDT");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("ladder 5 trades, 0W 5L, total -50.00 USDT");
+        assertThat(assembler.assemble(trader())).contains("按入场方式：分档 5笔 0胜5负 合计-50.00 USDT");
+        assertThat(english()).contains("ladder 5 trades, 0W 5L, total -50.00 USDT");
     }
 
     /** 按标签聚合：达样本线的给胜负与盈亏合计，不足的只列笔数 */
@@ -134,7 +141,7 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        String out = assembler.assemble(trader(), AgentLang.ZH);
+        String out = assembler.assemble(trader());
 
         assertThat(out).contains("最近8笔");
         assertThat(out).contains("PULLBACK：6笔 4胜2负 盈亏合计+120.50 USDT");
@@ -171,7 +178,7 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        String out = assembler.assemble(trader(), AgentLang.ZH);
+        String out = assembler.assemble(trader());
 
         assertThat(out).contains("PULLBACK：8笔 4胜4负 盈亏合计+72.00 USDT");
         assertThat(out).contains("按入场方式：限价 5笔 3胜2负 合计+105.00 USDT ｜ 市价 2笔（样本不足）；另 1 笔未记录入场方式");
@@ -197,7 +204,7 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        String out = assembler.assemble(trader(), AgentLang.ZH);
+        String out = assembler.assemble(trader());
 
         assertThat(out).contains("PULLBACK：7笔 4胜3负 盈亏合计+125.00 USDT");
         assertThat(out).contains("按币：BTCUSDT 5笔 2胜3负 合计-75.00 USDT ｜ ETHUSDT 2笔（样本不足）\n");
@@ -239,10 +246,10 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
+        assertThat(assembler.assemble(trader()))
                 .contains("止盈到达（止盈档按首批下单时设的，加仓时改的不算）：设了止盈 8 笔，持仓期间到过第一档 2 笔；没到的 6 笔里，途中到过 +0.5R 的 2 笔\n")
                 .contains("最近 10 笔：做多 10笔 4胜6负 合计+55.00 USDT\n");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("Last 10 trades: long 10 trades, 4W 6L, total +55.00 USDT\n");
+        assertThat(english()).contains("Last 10 trades: long 10 trades, 4W 6L, total +55.00 USDT\n");
     }
 
     /**
@@ -280,11 +287,11 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
+        assertThat(assembler.assemble(trader()))
                 .contains("按方向：做多 5笔 3胜2负 合计+35.00 USDT ｜ 做空 1笔（样本不足）\n")
                 .contains("一样的不算走了）：做多 4h 3/5、24h 2/4 ｜ 做空 4h 1/1、24h 0/1\n")
                 .contains("最近 6 笔：做多 5笔 3胜2负 合计+35.00 USDT ｜ 做空 1笔（样本不足）\n");
-        assertThat(assembler.assemble(trader(), AgentLang.EN))
+        assertThat(english())
                 .contains("By side: long 5 trades, 3W 2L, total +35.00 USDT | short 1 trades (insufficient sample)\n")
                 .contains("unchanged does not count as moved): long 4h 3/5, 24h 2/4 | short 4h 1/1, 24h 0/1\n");
     }
@@ -312,9 +319,9 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
+        assertThat(assembler.assemble(trader()))
                 .contains("按开仓时的行情判断：单边 1笔（样本不足） ｜ 震荡 5笔 2胜3负 合计+5.00 USDT ｜ 没写 1笔（样本不足）\n");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("By market state at entry: trending 1 trades "
+        assertThat(english()).contains("By market state at entry: trending 1 trades "
                 + "(insufficient sample) | ranging 5 trades, 2W 3L, total +5.00 USDT | not written 1 trades (insufficient sample)\n");
     }
 
@@ -367,10 +374,10 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).contains("按进场位置（开仓前 12 根 5m 里逆着这一单方向的极值，"
+        assertThat(assembler.assemble(trader())).contains("按进场位置（开仓前 12 根 5m 里逆着这一单方向的极值，"
                 + "到首批成交价的距离是首开时 1h ATR 的几倍）：不到 1 倍 1笔（样本不足） ｜ 1～1.5 倍 1笔（样本不足） ｜ "
                 + "1.5 倍以上 1笔（样本不足）；另 2 笔算不出\n");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains(": under 1x 1 trades (insufficient sample) | "
+        assertThat(english()).contains(": under 1x 1 trades (insufficient sample) | "
                 + "1x to 1.5x 1 trades (insufficient sample) | 1.5x and over 1 trades (insufficient sample); "
                 + "cannot be worked out for 2 more\n");
     }
@@ -439,9 +446,9 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).contains("亏损离场之后（平仓满 24 小时、首批设了止盈的亏损单 3 笔）："
+        assertThat(assembler.assemble(trader())).contains("亏损离场之后（平仓满 24 小时、首批设了止盈的亏损单 3 笔）："
                 + "出场后 4 小时内价格到过第一档止盈 1 笔，24 小时内到过 2 笔；另 1 笔出场后 K 线不齐、算不出\n");
-        assertThat(assembler.assemble(trader(), AgentLang.EN)).contains("After losing exits (3 losing trades closed at least "
+        assertThat(english()).contains("After losing exits (3 losing trades closed at least "
                 + "24h ago whose initial entry set a take-profit): price reached the first take-profit rung within 4h of the "
                 + "exit in 1, within 24h in 2; cannot be worked out for 1 more whose candles after the exit are incomplete\n");
     }
@@ -452,7 +459,7 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos("10", T0), pos("-5", T0 + 7200_000L)));
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan("PULLBACK", T0, false), plan("PULLBACK", T0 + 7200_000L, false)));
 
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
+        assertThat(assembler.assemble(trader()))
                 .contains("最近 2 笔：做多 2笔（样本不足）\n")
                 .doesNotContain("止盈到达");
     }
@@ -478,7 +485,7 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        String out = assembler.assemble(trader(), AgentLang.ZH);
+        String out = assembler.assemble(trader());
 
         // stale 那笔整体消失（标签不出现、-100 不进任何合计），正常五笔的账一分不乱
         assertThat(out).doesNotContain("REVERSAL");
@@ -514,7 +521,7 @@ class PlayStatsAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(positions);
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(plans);
 
-        String out = assembler.assemble(trader(), AgentLang.ZH);
+        String out = assembler.assemble(trader());
 
         assertThat(out).contains("PULLBACK：5笔 5胜0负 盈亏合计+50.00 USDT");
         assertThat(out).contains("REVERSAL：1笔");
@@ -524,11 +531,11 @@ class PlayStatsAssemblerTest {
     @Test
     void returnsNullWhenNoPairedTrades() {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of());
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).isNull();
+        assertThat(assembler.assemble(trader())).isNull();
 
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos("10", T0)));
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of());
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).isNull();
+        assertThat(assembler.assemble(trader())).isNull();
     }
 
     /** sim 抖一下不许把指令生成器带崩：统计块缺席即可 */
@@ -536,6 +543,6 @@ class PlayStatsAssemblerTest {
     void returnsNullOnSimFailure() {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt()))
                 .thenThrow(new IllegalStateException("sim down"));
-        assertThat(assembler.assemble(trader(), AgentLang.ZH)).isNull();
+        assertThat(assembler.assemble(trader())).isNull();
     }
 }

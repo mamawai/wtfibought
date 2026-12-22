@@ -15,7 +15,6 @@ import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.i18n.RequestLang;
 import com.mawai.wiibagent.agy.AgyCli;
 import com.mawai.wiibagent.agy.AgyOwner;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.learning.ReviewScheduler;
 import com.mawai.wiibagent.learning.TraderReminders;
@@ -51,6 +50,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+
+import static com.mawai.wiibagent.trader.StatusWords.STATUS;
 
 /**
  * trader 生命周期：创建（选端点→连通性校验→入库→开sim子账户注资）→ 启停 → 重置开新局。
@@ -99,7 +100,6 @@ public class TraderService {
     private final ReviewScheduler reviewScheduler;
     private final TraderLiveHub hub;
     /** 暂停原因落库即公开展示，跟 trader 委托人的语言写入——与 TraderWakeupRunner 那几种同一口径 */
-    private final PromptCatalog prompts;
     private final UserLangResolver langResolver;
     /** 校验回执是当场给用户看的话，跟当次请求的界面语言，与上面那份落库文案不是一个来源 */
     private final MessageCatalog messages;
@@ -338,7 +338,7 @@ public class TraderService {
                 .eq(AiTrader::getId, t.getId())
                 .ne(AiTrader::getStatus, AiTrader.STATUS_LIQUIDATED)
                 .set(AiTrader::getStatus, AiTrader.STATUS_PAUSED)
-                .set(AiTrader::getPausedReason, prompts.get(langResolver.of(userId), "trader.pause.manual"))
+                .set(AiTrader::getPausedReason, langResolver.callAs(userId, STATUS::pausedManually))
                 .set(AiTrader::getUpdatedAt, LocalDateTime.now()));
         return updated == 0 ? messages.get("trader.liquidatedRound") : null;
     }
@@ -662,9 +662,8 @@ public class TraderService {
 
     /** 把计划各档盖上 sim 订单的最新状态，只改传进来的这几份，不写库；pending 是刚查到的挂单，撤单原因用委托人的语言 */
     public void overlayEntries(AiTrader t, List<AiTraderPlan> plans, List<FuturesOrderResponse> pending) {
-        planStore.overlayEntries(plans,
-                pending.stream().map(FuturesOrderResponse::getOrderId).collect(Collectors.toSet()),
-                t.getSimUserId(), langResolver.of(t.getUserId()));
+        langResolver.runAs(t.getUserId(), () -> planStore.overlayEntries(plans,
+                pending.stream().map(FuturesOrderResponse::getOrderId).collect(Collectors.toSet()), t.getSimUserId()));
     }
 
     /**

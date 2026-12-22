@@ -1,6 +1,6 @@
 # AI Trader interface wording: config validation, action-panel receipts, wake/memory-update blocking reasons.
-# This is a different catalog from prompts/<lang>/trader.yml: that one holds the prompts fed to the
-# model (following the owner's user.lang), this one holds what the user reads (following X-Lang).
+# Only what the user reads lives here (following X-Lang). The prompts fed to the model are in the XxxWords
+# interfaces of the trader package (following the owner's user.lang).
 trader:
   limitReached: At most {{max}} AI Traders per account
   notFound: No such trader

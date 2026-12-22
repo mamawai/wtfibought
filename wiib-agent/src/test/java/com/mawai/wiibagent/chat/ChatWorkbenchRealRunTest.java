@@ -2,6 +2,7 @@ package com.mawai.wiibagent.chat;
 
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.trader.TraderChatService;
@@ -40,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "agent.analysis.enabled=false"
 })
 @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
+@InLang(AgentLang.ZH)
 class ChatWorkbenchRealRunTest {
 
     private static final Logger log = LoggerFactory.getLogger(ChatWorkbenchRealRunTest.class);
@@ -82,7 +84,7 @@ class ChatWorkbenchRealRunTest {
     void 新闻提问全链路真跑() {
         ChatEndpoints llmConfig = endpointService.chatEndpoints(ADMIN_USER_ID);
         assertThat(llmConfig).as("先用管理员账号在 AI 页「模型配置」加一条 BYOK 端点再跑").isNotNull();
-        ChatAgentFactory.Leaves leaves = chatAgentFactory.leavesFor(llmConfig, AgentLang.ZH);
+        ChatAgentFactory.Leaves leaves = chatAgentFactory.leavesFor(llmConfig);
 
         String answer = ask(leaves, "最近有什么重要的加密货币新闻？");
 
@@ -107,15 +109,15 @@ class ChatWorkbenchRealRunTest {
         assertThat(mine).as("这一跑要有一个真 trader 才有意义").isNotEmpty();
         AiTrader trader = mine.getFirst();
         // 期望值取自库里那份真数据，不在测试里另造一份：造了就变成"自己写的自己验"
-        String equityBefore = equityDigits(traderChatService.overview(trader, AgentLang.ZH));
-        ChatAgentFactory.Leaves leaves = chatAgentFactory.leavesFor(llmConfig, AgentLang.ZH);
+        String equityBefore = equityDigits(traderChatService.overview(trader));
+        ChatAgentFactory.Leaves leaves = chatAgentFactory.leavesFor(llmConfig);
 
         String answer = ask(leaves, "我的 AI 交易员「" + trader.getName() + "」最近表现如何？");
 
         // 库里那个权益数字出现在回答里，才算 trader_overview 真被调了、数据真进了回答。
         // 不锚 status：库里存 RUNNING、模型多半写"运行中"，锚它是在考措辞不是考链路。
         // 前后各读一次取并集：权益随唤醒（5m 一次）落库刷新，单值会偶发红
-        String equityAfter = equityDigits(traderChatService.overview(trader, AgentLang.ZH));
+        String equityAfter = equityDigits(traderChatService.overview(trader));
         assertThat(answer.replace(",", ""))
                 .as("主 agent 没有拿到 trader 数据（看日志里有没有调 trader_overview）")
                 .containsAnyOf(equityBefore, equityAfter);

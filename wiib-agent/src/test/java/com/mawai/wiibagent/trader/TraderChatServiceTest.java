@@ -5,7 +5,7 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -17,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.List;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,6 +33,7 @@ import static org.mockito.Mockito.when;
  * 查询拿的是已经定位好的 trader，定位规则（谁的、哪一个）归 {@code SessionTraderLocatorTest}；
  * 动作（留言/唤醒/立即整理记忆）的准入与语义归 {@link TraderActionServiceTest}。
  */
+@InLang(AgentLang.ZH)
 class TraderChatServiceTest {
 
     private static final long ME = 1L;
@@ -44,11 +46,11 @@ class TraderChatServiceTest {
     private final TradeRecordService tradeRecordService = mock(TradeRecordService.class);
     private final TraderActionService actionService = mock(TraderActionService.class);
     /** stale 过滤走真实实现：chat 面的剔段/剔轮断言要打在真逻辑上 */
-    private final DecisionText decisionText = new DecisionText(new PromptCatalog());
+    private final DecisionText decisionText = new DecisionText();
 
     private final TraderChatService service =
             new TraderChatService(traderService, modelFactory, planStore, simTradeClient, tradeRecordService,
-                    actionService, decisionText, new PromptCatalog());
+                    actionService, decisionText);
 
     /** 唤醒三项：overview 从动作服务取上次/下次唤醒与拦因 */
     private static TraderActionService.WakeState wake(Long lastWakeAt, Long nextWakeAt, String blockedReason) {
@@ -84,11 +86,11 @@ class TraderChatServiceTest {
         when(actionService.wakeState(any(), any())).thenReturn(wake(null, null, null));
 
         JsonNode out = parse(switch (which) {
-            case "overview" -> service.overview(running(), AgentLang.ZH);
-            case "positions" -> service.positions(running(), AgentLang.ZH);
-            case "decisions" -> service.decisions(running(), null, null, AgentLang.ZH);
-            case "trades" -> service.trades(running(), null, AgentLang.ZH);
-            default -> service.plans(running(), AgentLang.ZH);
+            case "overview" -> service.overview(running());
+            case "positions" -> service.positions(running());
+            case "decisions" -> service.decisions(running(), null, null);
+            case "trades" -> service.trades(running(), null);
+            default -> service.plans(running());
         });
 
         assertThat(out.path("hasTrader").asBoolean(false)).isTrue();
@@ -109,7 +111,7 @@ class TraderChatServiceTest {
         endpoint.setModel("gpt-5");
         when(modelFactory.endpointFor(any())).thenReturn(endpoint);
 
-        JsonNode rows = parse(service.list(ME, AgentLang.ZH)).get("traders");
+        JsonNode rows = parse(service.list(ME)).get("traders");
 
         assertThat(rows).hasSize(2);
         assertThat(rows.get(0).path("name").asString(null)).isEqualTo("测试员");
@@ -118,7 +120,7 @@ class TraderChatServiceTest {
         assertThat(rows.get(0).path("symbols").asString(null)).isEqualTo("BTCUSDT");
         assertThat(rows.get(0).path("model").asString(null)).isEqualTo("gpt-5");
         assertThat(rows.get(1).path("status").asString(null)).isEqualTo(AiTrader.STATUS_PAUSED);
-        assertThat(parse(service.list(OTHERS, AgentLang.ZH)).path("hasTrader").asBoolean(true)).isFalse();
+        assertThat(parse(service.list(OTHERS)).path("hasTrader").asBoolean(true)).isFalse();
     }
 
     /** 点名点不中的回执：对话里把名下名单一并给回去；指令生成器里说清只能查哪一个 */
@@ -127,8 +129,8 @@ class TraderChatServiceTest {
         AiTrader beta = running();
         beta.setName("Beta");
 
-        JsonNode out = parse(service.unknownName("Gamma", List.of(running(), beta), AgentLang.ZH));
-        JsonNode only = parse(service.onlyThis(running(), AgentLang.ZH));
+        JsonNode out = parse(service.unknownName("Gamma", List.of(running(), beta)));
+        JsonNode only = parse(service.onlyThis(running()));
 
         assertThat(out.path("error").asString(null)).contains("Gamma");
         assertThat(out.get("traders")).extracting(JsonNode::asString).containsExactly("测试员", "Beta");
@@ -142,7 +144,7 @@ class TraderChatServiceTest {
         paused.setStatus(AiTrader.STATUS_PAUSED);
         when(actionService.wakeState(paused, AgentLang.EN)).thenReturn(wake(1_000L, 2_000L, "paused"));
 
-        JsonNode out = parse(service.overview(paused, AgentLang.EN));
+        JsonNode out = parse(en(() -> service.overview(paused)));
 
         assertThat(out.path("lastWakeAt").isString()).isTrue();
         assertThat(out.has("nextWakeAt")).isFalse();   // MAPPER 不序列化 null 字段
@@ -152,9 +154,9 @@ class TraderChatServiceTest {
     /** kind 过滤落到查询层，大小写不敏感；空=全部；不认识的值回说明而不是空名单 */
     @Test
     void decisions按kind过滤() {
-        service.decisions(running(), 3, "review", AgentLang.ZH);
-        service.decisions(running(), null, null, AgentLang.ZH);
-        JsonNode unknown = parse(service.decisions(running(), null, "RETRO", AgentLang.ZH));
+        service.decisions(running(), 3, "review");
+        service.decisions(running(), null, null);
+        JsonNode unknown = parse(service.decisions(running(), null, "RETRO"));
 
         verify(traderService).decisions(7L, 3, null, null, null, null, List.of("REVIEW"));
         verify(traderService).decisions(7L, TraderChatService.DEFAULT_DECISIONS, null, null, null, null, null);
@@ -178,7 +180,7 @@ class TraderChatServiceTest {
                 trade(2L, "12.5", kept, close),
                 trade(3L, "-4", null, null)));
 
-        JsonNode out = parse(service.trades(running(), null, AgentLang.ZH));
+        JsonNode out = parse(service.trades(running(), null));
 
         assertThat(out.path("count").asInt()).isEqualTo(2);
         assertThat(out.path("wins").asInt()).isEqualTo(1);
@@ -202,7 +204,7 @@ class TraderChatServiceTest {
                 AiTraderDecision.KIND_PRESET, "BTCUSDT 跌破 95：已市价平掉", null);
         when(tradeRecordService.closedTrades(any())).thenReturn(List.of(trade(2L, "12.5", null, preset)));
 
-        JsonNode first = parse(service.trades(running(), null, AgentLang.ZH)).get("trades").get(0);
+        JsonNode first = parse(service.trades(running(), null)).get("trades").get(0);
 
         assertThat(first.path("closedByPreset").asBoolean()).isTrue();
         assertThat(first.path("closeReason").asString(null)).isEqualTo("BTCUSDT 跌破 95：已市价平掉");
@@ -258,7 +260,7 @@ class TraderChatServiceTest {
         when(traderService.decisions(eq(7L), anyInt(), any(), any(), any(), any(), any()))
                 .thenReturn(List.of(segmented, unsegmentedClose, solOnly));
 
-        JsonNode out = parse(service.decisions(running(), null, null, AgentLang.ZH)).get("decisions");
+        JsonNode out = parse(service.decisions(running(), null, null)).get("decisions");
 
         assertThat(out).hasSize(2);
         String reasoning = out.get(0).path("reasoning").asString(null);
@@ -288,7 +290,7 @@ class TraderChatServiceTest {
         single.setCreatedAt(DbTime.localOf(1_785_000_900_000L));
         when(traderService.decisions(eq(7L), anyInt(), any(), any(), any(), any(), any())).thenReturn(List.of(single));
 
-        JsonNode out = parse(service.decisions(running(), null, null, AgentLang.ZH)).get("decisions");
+        JsonNode out = parse(service.decisions(running(), null, null)).get("decisions");
 
         assertThat(out.get(0).path("reasoning").asString(null)).doesNotContain("跟着那笔多单");
         assertThat(out.get(0).path("symbol").asString(null)).isEqualTo("BTCUSDT");
@@ -305,7 +307,7 @@ class TraderChatServiceTest {
                         + "{\"tool\":\"set_stop_loss\",\"args\":{\"positionId\":1},\"status\":\"not_attempted\"}]");
         when(traderService.decisions(eq(7L), anyInt(), any(), any(), any(), any(), any())).thenReturn(List.of(d));
 
-        JsonNode out = parse(service.decisions(running(), null, null, AgentLang.ZH)).get("decisions");
+        JsonNode out = parse(service.decisions(running(), null, null)).get("decisions");
 
         assertThat(out.get(0).get("tools")).extracting(JsonNode::asString).containsExactly(
                 "klines", "close_position", "open_position(rejected)", "set_stop_loss(not_attempted)");
@@ -349,7 +351,7 @@ class TraderChatServiceTest {
         kept.setOpenedWakeTime(2000L);
         when(planStore.recentClosed(7L, 1, 5)).thenReturn(List.of(ignored, kept));
 
-        JsonNode closed = parse(service.plans(running(), AgentLang.ZH)).get("recentClosedPlans");
+        JsonNode closed = parse(service.plans(running())).get("recentClosedPlans");
 
         assertThat(closed).hasSize(1);
         assertThat(closed.get(0).path("symbol").asString(null)).isEqualTo("ETHUSDT");

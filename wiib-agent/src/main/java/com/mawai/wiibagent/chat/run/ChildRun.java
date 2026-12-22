@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.chat.run;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import tools.jackson.databind.node.ObjectNode;
@@ -38,7 +37,6 @@ public final class ChildRun {
     private final String label;
     /** 任务书，delegate 才有 */
     private final String brief;
-    private final AgentLang lang;
     private final long startedAt = System.currentTimeMillis();
     private volatile Status status = Status.RUNNING;
     private Long endedAt;
@@ -51,14 +49,13 @@ public final class ChildRun {
     /** 取消信号：/cancel、重新生成、删会话、超时都完成它；子运行的循环靠它停 */
     private final CompletableFuture<Void> cancel = new CompletableFuture<>();
 
-    public ChildRun(String id, String sessionId, long userId, Kind kind, String label, String brief, AgentLang lang) {
+    public ChildRun(String id, String sessionId, long userId, Kind kind, String label, String brief) {
         this.id = id;
         this.sessionId = sessionId;
         this.userId = userId;
         this.kind = kind;
         this.label = label;
         this.brief = brief;
-        this.lang = lang;
     }
 
     public String id() {
@@ -83,10 +80,6 @@ public final class ChildRun {
 
     public String brief() {
         return brief;
-    }
-
-    public AgentLang lang() {
-        return lang;
     }
 
     public long startedAt() {

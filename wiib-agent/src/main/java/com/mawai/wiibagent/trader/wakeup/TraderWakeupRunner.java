@@ -3,12 +3,11 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibagent.agy.AgyFailure;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.LlmErrorMessages;
@@ -43,6 +42,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
+import static com.mawai.wiibagent.trader.StatusWords.STATUS;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -88,8 +88,8 @@ public class TraderWakeupRunner {
     private final AiTraderDecisionMapper decisionMapper;
     private final TraderPlanStore planStore;
     private final TraderWatchStore watchStore;
+    /** 三个入口都先按委托人定语言，一轮用到底：系统提示、开场白、落库的 error 文案必须是同一门，混着来模型立刻跟着混 */
     private final UserLangResolver userLangResolver;
-    private final PromptCatalog prompts;
     /** sim 拒因按错误码成文（见 SimTradeClient.describe），同样跟 trader 委托人的语言 */
     private final MessageCatalog messages;
     /** 一轮开头的备料 */
@@ -133,7 +133,8 @@ public class TraderWakeupRunner {
 
     /** 例行唤醒：K 线收盘，整盘轮 */
     public void wake(AiTrader trader, long boundaryTime, WakeRound round) {
-        wake(trader, boundaryTime, boundaryTime, AiTraderDecision.KIND_TRADE, round);
+        userLangResolver.runAs(trader.getUserId(),
+                () -> wake(trader, boundaryTime, boundaryTime, AiTraderDecision.KIND_TRADE, round));
     }
 
     /**
@@ -141,26 +142,24 @@ public class TraderWakeupRunner {
      * 预算仍按对齐边界算，wakeTime 是按下按钮那一刻——与警报同款，回注查询才带得上同一根K线上的例行决策
      */
     public void wakeManual(AiTrader trader, long boundaryTime, WakeRound round) {
-        wake(trader, boundaryTime, nowMs.getAsLong(), AiTraderDecision.KIND_MANUAL, round);
+        userLangResolver.runAs(trader.getUserId(),
+                () -> wake(trader, boundaryTime, nowMs.getAsLong(), AiTraderDecision.KIND_MANUAL, round));
     }
 
     private void wake(AiTrader trader, long boundaryTime, long wakeTime, String kind, WakeRound round) {
         long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
         long budgetSeconds = wakeBudgetSeconds(boundaryTime, intervalMs, nowMs.getAsLong());
-        // 语言查一次用到底：系统提示、开场白、落库的 error 文案必须是同一门，混着来模型立刻跟着混
-        AgentLang lang = userLangResolver.of(trader.getUserId());
         AiTraderDecision decision = baseDecision(trader, wakeTime);
         decision.setKind(kind);
         if (budgetSeconds < MIN_WAKE_SECONDS) {
             // 事件迟到太多：与其用残余时间仓促决策，不如放弃等下一根新鲜K线（不算失败不计连败）
             decision.setStatus(AiTraderDecision.STATUS_SKIPPED);
-            decision.setError(prompts.get(lang, "trader.error.lateTrigger",
-                    Map.of("seconds", MIN_WAKE_SECONDS)));
+            decision.setError(STATUS.lateTrigger(MIN_WAKE_SECONDS));
             decisionMapper.insert(decision);
             log.warn("[Trader] 触发过晚放弃 traderId={} boundary={} budget={}s", trader.getId(), boundaryTime, budgetSeconds);
             return;
         }
-        doWake(trader, round, wakeTime, budgetSeconds, decision, List.of(), lang);
+        doWake(trader, round, wakeTime, budgetSeconds, decision, List.of());
     }
 
     /**
@@ -174,12 +173,12 @@ public class TraderWakeupRunner {
         AiTraderDecision decision = baseDecision(trader, wakeTime);
         decision.setKind(TRIGGER_KIND_PRIORITY.stream()
                 .filter(k -> triggers.stream().anyMatch(t -> k.equals(t.kind()))).findFirst().orElseThrow());
-        doWake(trader, round, wakeTime, triggeredBudgetSeconds(WakeIntervals.MS.get(trader.getIntervalCode())),
-                decision, triggers, userLangResolver.of(trader.getUserId()));
+        userLangResolver.runAs(trader.getUserId(), () -> doWake(trader, round, wakeTime,
+                triggeredBudgetSeconds(WakeIntervals.MS.get(trader.getIntervalCode())), decision, triggers));
     }
 
     void doWake(AiTrader trader, WakeRound round, long wakeTime, long budgetSeconds,
-                AiTraderDecision decision, List<WakeTrigger> triggers, AgentLang lang) {
+                AiTraderDecision decision, List<WakeTrigger> triggers) {
         long start = System.currentTimeMillis();
         // 本轮截止时刻：备料、下单护栏、超时计时都在这一份预算里
         long deadline = start + budgetSeconds * 1000;
@@ -194,17 +193,17 @@ public class TraderWakeupRunner {
             BigDecimal equity = simTradeClient.getEquity(trader.getSimUserId());
             decision.setEquity(equity);
             // 爆仓后不会再有下一轮来对账：先把计划对一遍再判出局，了结的单子才归得了档、进得了整理记忆
-            WakeBriefing.Ledger ledger = briefing.reconcile(trader, wakeTime, lang);
+            WakeBriefing.Ledger ledger = briefing.reconcile(trader, wakeTime);
             if (equity.compareTo(BUST_OUT_FLOOR) < 0) {
-                markBustOut(trader, decision, lang);
+                markBustOut(trader, decision);
                 return;
             }
 
             run = hub.begin(trader, decision.getKind(), round.scope().symbol(), decision.getWakeTime(), budgetSeconds, equity,
                     ledger.positions().size(), ledger.pendingOrders().size());
             WakeBriefing.Prepared prepared = briefing.prepare(trader, round.scope(), wakeTime, ledger, equity, triggers,
-                    round.busyElsewhere(), lang);
-            decision.setReasoning(runSession(trader, round, ledger, prepared, taken, deadline, decision, lang, run));
+                    round.busyElsewhere());
+            decision.setReasoning(runSession(trader, round, ledger, prepared, taken, deadline, decision, run));
             decision.setStatus(AiTraderDecision.STATUS_OK);
             refreshEquity(trader, decision);
             decision.setLatencyMs((int) (System.currentTimeMillis() - start));
@@ -224,18 +223,18 @@ public class TraderWakeupRunner {
             boolean cut = e instanceof BoundedRuns.CutException;
             String msg;
             if (cut) {
-                msg = prompts.get(lang, "trader.error.wakeInterrupted");
+                msg = STATUS.wakeInterrupted();
             } else if (e instanceof TimeoutException) {
-                msg = prompts.get(lang, "trader.error.wakeTimeout", Map.of("seconds", budgetSeconds));
+                msg = STATUS.wakeTimeout(budgetSeconds);
             } else if (e instanceof SimTradeClient.SimBizException) {
-                msg = SimTradeClient.describe(e, messages, lang);
+                msg = SimTradeClient.describe(e, messages, LangScope.current());
             } else if (AgyFailure.in(e) instanceof AgyFailure agy) {
                 // agy 没跑成：不退回端点，照唤醒失败算
-                msg = agy.describe(prompts, lang);
+                msg = agy.describe();
                 pauseNow = agy.needsOwner() ? msg : null;
             } else {
-                msg = LlmErrorMessages.classify(e, prompts, lang);
-                pauseNow = LlmErrorMessages.unauthorized(e) ? prompts.get(lang, "trader.error.keyInvalid") : null;
+                msg = LlmErrorMessages.classify(e);
+                pauseNow = LlmErrorMessages.unauthorized(e) ? STATUS.keyInvalid() : null;
             }
             if (cut) {
                 log.info("[Trader] 服务关停，这一轮提前收尾 traderId={} wakeTime={}", trader.getId(), wakeTime);
@@ -247,7 +246,7 @@ public class TraderWakeupRunner {
             }
             // 这一轮没跑成，交给它的权益回落警报记一行，下一次整盘轮的开场白补报
             unreported.add(trader.getId(), taken.stream().filter(EquityDropTrigger.class::isInstance)
-                    .map(t -> new UnreportedEvents.Line(null, triggerText.missedEquityDrop((EquityDropTrigger) t, lang))).toList());
+                    .map(t -> new UnreportedEvents.Line(null, triggerText.missedEquityDrop((EquityDropTrigger) t))).toList());
             decision.setStatus(AiTraderDecision.STATUS_ERROR);
             decision.setError(msg.length() > 500 ? msg.substring(0, 500) : msg);
             refreshEquity(trader, decision);
@@ -261,7 +260,7 @@ public class TraderWakeupRunner {
                 run.end(decision.getId());
             }
             if (!cut) {
-                recordFailure(trader, msg, lang, pauseNow);
+                recordFailure(trader, msg, pauseNow);
             }
         }
     }
@@ -270,7 +269,7 @@ public class TraderWakeupRunner {
      * 选走法、建交易工具、跑会话，返回决策正文。动作轨迹和用量由会话记到 decision 上
      */
     private String runSession(AiTrader trader, WakeRound round, WakeBriefing.Ledger ledger, WakeBriefing.Prepared prepared,
-                              List<WakeTrigger> taken, long deadline, AiTraderDecision decision, AgentLang lang,
+                              List<WakeTrigger> taken, long deadline, AiTraderDecision decision,
                               TraderLiveHub.Run run) throws Exception {
         WakeFlows.Brief brief = prepared.brief();
         // 配了 agy 的由 agy 跑循环，不建模型，联网只看委托人的开关
@@ -279,25 +278,25 @@ public class TraderWakeupRunner {
         TraderModelFactory.RoundModel picked = onAgy ? null : modelFactory.roundModel(trader);
         boolean webSearch = onAgy ? TraderModelFactory.webSearchEnabled(trader, null) : picked.webSearch();
         // system 提示词：平台模板 + 自定义指令 + 固定收尾格式 + 输出语言
-        String prompt = promptAssembler.assemble(trader, lang);
+        String prompt = promptAssembler.assemble(trader);
         // 这一轮怎么走在这里定一次，开场白、后面几段、能不能开仓、正文取哪几段都问它
         WakeFlows.Flow flow = flows.choose(brief, webSearch);
-        TradeTools tradeTools = tradeToolsFor(trader, brief.scope(), brief.wakeTime(), deadline, lang, flow);
+        TradeTools tradeTools = tradeToolsFor(trader, brief.scope(), brief.wakeTime(), deadline, flow);
         // 开场白里给过的账户算这一轮看到过，之后动手前拿现状和它比
         tradeTools.seeOpening(ledger.positions(), ledger.pendingOrders(), prepared.armed(), ledger.lastActionNo());
         Supplier<List<Message>> inbox = () -> {
             WakeRound.Arrivals arrivals = round.take();
             taken.addAll(arrivals.triggers());
-            return interject(trader, arrivals, tradeTools, prepared.watchHits(), lang);
+            return interject(trader, arrivals, tradeTools, prepared.watchHits());
         };
         WakeSession.Outcome outcome = onAgy
-                ? session.runOnAgy(webSearch, prompt, flow, trader, tradeTools, lang, deadline, decision, run, inbox)
+                ? session.runOnAgy(webSearch, prompt, flow, trader, tradeTools, deadline, decision, run, inbox)
                 // 用量统计装饰器每轮新建
-                : session.run(new UsageTrackingChatModel(picked.model()), webSearch, prompt, flow, trader, tradeTools, lang,
+                : session.run(new UsageTrackingChatModel(picked.model()), webSearch, prompt, flow, trader, tradeTools,
                         deadline, decision, run, inbox);
         if (outcome.modelCalls() >= MAX_MODEL_CALLS) {
             // 保险丝收束不算失败（已有动作真实生效），但必须留痕——否则时间线上像正常决策
-            decision.setError(prompts.get(lang, "trader.error.callLimit", Map.of("limit", MAX_MODEL_CALLS)));
+            decision.setError(STATUS.callLimit(MAX_MODEL_CALLS));
         }
         return outcome.reasoning();
     }
@@ -307,17 +306,16 @@ public class TraderWakeupRunner {
      * 盯盘命中在开场白里已经报过的不再说一遍，没报过的连同插进去的时刻记进 told，这一轮成功了才算告诉过
      */
     private List<Message> interject(AiTrader trader, WakeRound.Arrivals arrivals, TradeTools tradeTools,
-                                    Map<Long, Long> told, AgentLang lang) {
+                                    Map<Long, Long> told) {
         List<Message> out = new ArrayList<>();
         if (arrivals.routineBoundary() != null) {
-            out.add(new UserMessage(triggerText.routineDue(trader, arrivals.routineBoundary(), lang)));
+            out.add(new UserMessage(triggerText.routineDue(trader, arrivals.routineBoundary())));
         }
         for (WakeTrigger t : arrivals.triggers()) {
             if (t instanceof WatchTrigger hit && told.putIfAbsent(hit.watch().getId(), nowMs.getAsLong()) != null) {
                 continue;
             }
-            out.add(new UserMessage(triggerText.interjection(t, t.symbol() == null ? null : stateOf(trader, tradeTools, t.symbol()),
-                    lang)));
+            out.add(new UserMessage(triggerText.interjection(t, t.symbol() == null ? null : stateOf(trader, tradeTools, t.symbol()))));
         }
         return out;
     }
@@ -353,7 +351,7 @@ public class TraderWakeupRunner {
 
     /** 交易工具：绑定该 trader 的 sim 子账户、可交易币与风险规格，每次唤醒 new 一个；单币轮的只认自己那个币 */
     private TradeTools tradeToolsFor(AiTrader trader, WakeScope scope, long wakeTime, long deadline,
-                                     AgentLang lang, WakeFlows.Flow flow) {
+                                     WakeFlows.Flow flow) {
         return new TradeTools(
                 simTradeClient,
                 trader.getSimUserId(),
@@ -363,8 +361,7 @@ public class TraderWakeupRunner {
                 planStore,
                 watchStore,
                 new TradeTools.WakeCtx(trader.getId(), trader.getRoundNo(), trader.getIntervalCode(), wakeTime,
-                        deadline, TraderRiskConfig.of(trader), lang, scope.symbol()),
-                prompts,
+                        deadline, TraderRiskConfig.of(trader), scope.symbol()),
                 messages,
                 entryContext,
                 flow::openingAllowed,
@@ -390,20 +387,20 @@ public class TraderWakeupRunner {
     /**
      * 唤醒开头的权益体检判出局
      */
-    private void markBustOut(AiTrader trader, AiTraderDecision decision, AgentLang lang) {
+    private void markBustOut(AiTrader trader, AiTraderDecision decision) {
         decision.setStatus(AiTraderDecision.STATUS_OK);
-        decision.setReasoning(prompts.get(lang, "trader.error.liquidatedReasoning"));
+        decision.setReasoning(STATUS.liquidatedReasoning());
         decisionMapper.insert(decision);
         traderMapper.update(null, new LambdaUpdateWrapper<AiTrader>()
                 .eq(AiTrader::getId, trader.getId())
                 .set(AiTrader::getStatus, AiTrader.STATUS_LIQUIDATED)
-                .set(AiTrader::getPausedReason, prompts.get(lang, "trader.error.liquidatedReason"))
+                .set(AiTrader::getPausedReason, STATUS.liquidatedReason())
                 .set(AiTrader::getUpdatedAt, LocalDateTime.now()));
         log.info("[Trader] 爆仓终局 traderId={} round={}", trader.getId(), trader.getRoundNo());
     }
 
     /** @param pauseNow 当场暂停时写的原因；不是永久错误为 null，照常攒连败 */
-    private void recordFailure(AiTrader trader, String lastError, AgentLang lang, String pauseNow) {
+    private void recordFailure(AiTrader trader, String lastError, String pauseNow) {
         int failures = traderMapper.addFailure(trader.getId());
         String reason;
         // key 无效、agy 登录失效或模型名不认是永久错误：再攒够连败也只是原样重炸几轮，白烧调度还让用户多等几个周期。
@@ -413,8 +410,7 @@ public class TraderWakeupRunner {
             log.warn("[Trader] 永久错误自动暂停 traderId={} reason={}", trader.getId(), pauseNow);
         } else if (failures >= MAX_CONSECUTIVE_FAILURES) {
             // 原因嵌在暂停提示那一句里显示在 trader 卡片上，留 150 字够说清是什么错
-            reason = prompts.get(lang, "trader.error.consecutiveFailures", Map.of("n", failures, "error",
-                    lastError.length() > 150 ? lastError.substring(0, 150) : lastError));
+            reason = STATUS.consecutiveFailures(failures, lastError.length() > 150 ? lastError.substring(0, 150) : lastError);
             log.warn("[Trader] 连败自动暂停 traderId={} failures={}", trader.getId(), failures);
         } else {
             return;

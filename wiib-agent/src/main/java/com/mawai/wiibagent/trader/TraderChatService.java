@@ -6,8 +6,7 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.TradeActions;
@@ -21,9 +20,9 @@ import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.TraderQueryWords.TRADER_QUERY;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -59,16 +58,14 @@ public class TraderChatService {
     private final TraderActionService actionService;
     /** stale 教材过滤的共用入口（与整理记忆的素材/唤醒回注同一套识别逻辑） */
     private final DecisionText decisionText;
-    /** 返回 JSON 里的说明字段（chat.traderQuery.*）按 lang 取：这些字段是喂给 chat 模型看的 */
-    private final PromptCatalog prompts;
 
     // ===== 查询（纯读库） =====
 
     /** 名下全部 trader 的简表：名字、状态、本局收益率、心跳、币种、模型 */
-    public String list(long userId, AgentLang lang) {
+    public String list(long userId) {
         List<AiTrader> mine = traderService.listMine(userId);
         if (mine.isEmpty()) {
-            return noTrader(lang);
+            return noTrader();
         }
         ArrayNode arr = MAPPER.createArrayNode();
         for (AiTrader t : mine) {
@@ -84,16 +81,16 @@ public class TraderChatService {
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
                 .set("traders", arr)
-                .put("listNote", prompts.get(lang, "chat.traderQuery.listNote")));
+                .put("listNote", TRADER_QUERY.listNote()));
     }
 
     /**
      * 概况：状态/权益/轮次/配置 + 上次/下次唤醒与拦因 + 经验提醒全文（"它学到了什么"的唯一载体，必须给全）。
      * 唤醒三项与动作面板同源，表单卡上给用户看的就是它们。
      */
-    public String overview(AiTrader t, AgentLang lang) {
+    public String overview(AiTrader t) {
         UserLlmEndpoint endpoint = modelFactory.endpointFor(t);   // 模型名从端点库现解析，ai_trader 已没有 model 列；用 agy 跑的是 agy_model
-        TraderActionService.WakeState wake = actionService.wakeState(t, lang);
+        TraderActionService.WakeState wake = actionService.wakeState(t, LangScope.current());
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
                 .put("trader", t.getName())
@@ -113,17 +110,16 @@ public class TraderChatService {
                 // 联网搜索真开着没有：委托人的开关和端点两道都过才算（用 agy 跑的只看委托人的开关），跟唤醒时判的是同一处
                 .put("webSearchEnabled", TraderModelFactory.webSearchEnabled(t, endpoint))
                 .put("wakeWindow", t.getWakeWindow() == null
-                        ? prompts.get(lang, "chat.traderQuery.wakeWindowAllDay")
-                        : prompts.get(lang, "chat.traderQuery.wakeWindowNote", Map.of("window", t.getWakeWindow())))
+                        ? TRADER_QUERY.wakeWindowAllDay()
+                        : TRADER_QUERY.wakeWindowNote(t.getWakeWindow()))
                 .put("lastWakeAt", time(wake.lastWakeAt()))
                 // 例行唤醒只在 RUNNING 下发生，暂停/强平的不给下次时刻
                 .put("nextWakeAt", AiTrader.STATUS_RUNNING.equals(t.getStatus()) ? time(wake.nextWakeAt()) : null)
                 .put("wakeBlockedReason", wake.blockedReason())
-                .put("leverageRange", prompts.get(lang, "chat.traderQuery.leverage",
-                        Map.of("min", t.getLeverageMin(), "max", t.getLeverageMax())))
+                .put("leverageRange", TRADER_QUERY.leverage(t.getLeverageMin(), t.getLeverageMax()))
                 .put("marginPctMax", plain(t.getMarginPctMax()) + "%")
                 .put("memory", t.getMemory())
-                .put("memoryNote", prompts.get(lang, "chat.traderQuery.memoryNote"))
+                .put("memoryNote", TRADER_QUERY.memoryNote())
                 .put("customPrompt", t.getCustomPrompt())
                 .put("pendingOwnerNote", t.getOwnerNote())
                 // 剩余轮次一并给：模型答"我刚留的话还剩几次"只能靠库里这个数，卡片本身不进对话历史
@@ -131,7 +127,7 @@ public class TraderChatService {
     }
 
     /** 当前持仓：口径与唤醒时注入给 trader 的账户状态一致，免得两处说法对不上。 */
-    public String positions(AiTrader t, AgentLang lang) {
+    public String positions(AiTrader t) {
         ArrayNode arr = MAPPER.createArrayNode();
         for (FuturesPositionDTO p : simTradeClient.getAllPositions(t.getSimUserId())) {
             ObjectNode row = MAPPER.createObjectNode()
@@ -167,14 +163,14 @@ public class TraderChatService {
      *
      * @param kind 只取这一类（TRADE/ALERT/MANUAL/REVIEW，不分大小写），空=全部。问整理记忆只拉 REVIEW，不用连带交易轮的全文
      */
-    public String decisions(AiTrader t, Integer limit, String kind, AgentLang lang) {
+    public String decisions(AiTrader t, Integer limit, String kind) {
         int n = limit == null ? DEFAULT_DECISIONS : Math.clamp(limit, 1, MAX_DECISIONS);
         String kindFilter = kind == null || kind.isBlank() ? null : kind.trim().toUpperCase(Locale.ROOT);
         if (kindFilter != null && !AiTraderDecision.ALL_KINDS.contains(kindFilter)) {
             // 错参数不能变成空名单：模型会据此答用户"还没整理过记忆"
             return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                     .put("hasTrader", true)
-                    .put("error", prompts.get(lang, "chat.traderQuery.unknownKind", Map.of("kind", kind))));
+                    .put("error", TRADER_QUERY.unknownKind(kind)));
         }
         // stale 教材过滤（口径3：chat 跟随忽略）：新格式剔段、错误格式落在 stale 生命期内整轮剔，与整理记忆的素材同一套识别
         List<AiTraderPlan> allPlans = planStore.listAll(t.getId(), t.getRoundNo());
@@ -209,11 +205,11 @@ public class TraderChatService {
                 .put("trader", t.getName())
                 .put("roundNo", t.getRoundNo())
                 .set("decisions", arr)
-                .put("kindNote", prompts.get(lang, "chat.traderQuery.kindNote")));
+                .put("kindNote", TRADER_QUERY.kindNote()));
     }
 
     /** 交易计划：存活的全给，另附最近归档的几条——"上一笔为什么平了"只看 LIVE 是答不了的。 */
-    public String plans(AiTrader t, AgentLang lang) {
+    public String plans(AiTrader t) {
         ArrayNode live = MAPPER.createArrayNode();
         planStore.list(t.getId(), t.getRoundNo()).forEach(p -> live.add(planJson(p)));
         ArrayNode closed = MAPPER.createArrayNode();
@@ -226,7 +222,7 @@ public class TraderChatService {
                 .put("trader", t.getName())
                 .set("livePlans", live)
                 .set("recentClosedPlans", closed)
-                .put("planNote", prompts.get(lang, "chat.traderQuery.planNote")));
+                .put("planNote", TRADER_QUERY.planNote()));
     }
 
     /**
@@ -234,7 +230,7 @@ public class TraderChatService {
      * 看这个，plans 没有盈亏、overview 只有总权益。
      * 委托人标记忽略（stale）的那笔不进对话教材（口径3），与 plans 同口径。count/wins/totalClosedPnl 只算返回的这几笔。
      */
-    public String trades(AiTrader t, Integer limit, AgentLang lang) {
+    public String trades(AiTrader t, Integer limit) {
         int n = limit == null ? DEFAULT_TRADES : Math.clamp(limit, 1, MAX_TRADES);
         ArrayNode arr = MAPPER.createArrayNode();
         int wins = 0;
@@ -291,37 +287,37 @@ public class TraderChatService {
                 .put("wins", wins)
                 .put("totalClosedPnl", total)
                 .set("trades", arr)
-                .put("tradeNote", prompts.get(lang, "chat.traderQuery.tradeNote")));
+                .put("tradeNote", TRADER_QUERY.tradeNote()));
     }
 
     // ===== 定不到 trader 时的回执 =====
 
-    public String noTrader(AgentLang lang) {
+    public String noTrader() {
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", false)
-                .put("message", prompts.get(lang, "chat.traderQuery.noTrader")));
+                .put("message", TRADER_QUERY.noTrader()));
     }
 
     /** 点的名字名下没有：把名单一并给回去 */
-    public String unknownName(String name, List<AiTrader> mine, AgentLang lang) {
+    public String unknownName(String name, List<AiTrader> mine) {
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
-                .put("error", prompts.get(lang, "chat.traderQuery.unknownName", Map.of("name", name)))
+                .put("error", TRADER_QUERY.unknownName(name))
                 .set("traders", MAPPER.valueToTree(mine.stream().map(AiTrader::getName).toList())));
     }
 
     /** 选择卡上没选（超时或点了停止）：这一轮随即结束 */
-    public String notPicked(AgentLang lang) {
+    public String notPicked() {
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
-                .put("error", prompts.get(lang, "chat.traderQuery.notPicked")));
+                .put("error", TRADER_QUERY.notPicked()));
     }
 
     /** 指令生成器里点了别的名字：这段对话只能查它为之写的那一个 */
-    public String onlyThis(AiTrader t, AgentLang lang) {
+    public String onlyThis(AiTrader t) {
         return MAPPER.writeValueAsString(MAPPER.createObjectNode()
                 .put("hasTrader", true)
-                .put("error", prompts.get(lang, "chat.traderQuery.onlyThis", Map.of("name", t.getName()))));
+                .put("error", TRADER_QUERY.onlyThis(t.getName())));
     }
 
     // ===== 内部 =====

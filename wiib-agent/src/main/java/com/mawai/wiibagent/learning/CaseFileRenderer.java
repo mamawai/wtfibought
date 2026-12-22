@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.learning;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
@@ -10,9 +9,7 @@ import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -23,17 +20,18 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
+import static com.mawai.wiibagent.learning.CaseWords.CASE;
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.TradeWords.TRADE;
+import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、出场之后、1h 收盘、计划（论点标签与论点、失效、开仓时写的行情判断与目标依据、修订史）、入场上下文。
- * 数由 {@link CaseFileBuilder} 算好，这里只管写成行；行模板在 {@link PromptCatalog} 的 {@code reviewer.label.case*}。
+ * 数由 {@link CaseFileBuilder} 算好，这里只管写成行；行模板在 {@link CaseWords}。
  */
 @Component
-@RequiredArgsConstructor
 public class CaseFileRenderer {
 
     /** 一笔交易的 1h 收盘最多列几根 */
@@ -42,31 +40,21 @@ public class CaseFileRenderer {
     private static final DateTimeFormatter HM_FMT =
             DateTimeFormatter.ofPattern("HH:mm").withZone(SGT.ZONE);
 
-    private final PromptCatalog prompts;
-
-    /** 事实表的读法：目标、入场安排、路径行、出场之后那一行各是什么意思 */
-    public String guide(AgentLang lang) {
-        return prompts.get(lang, "reviewer.label.caseGuide");
-    }
-
     /** 一笔的事实表，每行末尾带换行 */
-    public String render(CaseFileBuilder.TradeCase c, AgentLang lang) {
+    public String render(CaseFileBuilder.TradeCase c) {
         AiTraderPlan plan = c.plan();
         CaseFileBuilder.Path p = c.path();
-        String none = prompts.get(lang, "reviewer.label.none");
-        StringBuilder sb = new StringBuilder(tradeLine(c.pos(), plan, lang)).append('\n');
-        sb.append(entriesLine(plan, lang));
-        sb.append(prompts.get(lang, "reviewer.label.casePath", Map.of(
-                "mfe", or(p.mfePrice(), none),
-                "mfeAt", p.mfeAt() == null ? none : HM_FMT.format(Instant.ofEpochMilli(p.mfeAt())),
-                "mfeR", p.mfeR() == null ? none : signedR(p.mfeR()),
-                "mae", or(p.maePrice(), none),
-                "maeR", p.maeR() == null ? none : signedR(p.maeR().negate()),
-                "tHalf", p.minToHalfR() == null ? none : String.valueOf(p.minToHalfR()),
-                "t1", p.minTo1R() == null ? none : String.valueOf(p.minTo1R()),
-                "firstBack", p.firstBackAt() == null ? none : HM_FMT.format(Instant.ofEpochMilli(p.firstBackAt()))))).append('\n');
+        String none = CASE.none();
+        StringBuilder sb = new StringBuilder(tradeLine(c.pos(), plan)).append('\n');
+        sb.append(entriesLine(plan));
+        sb.append(CASE.path(or(p.mfePrice(), none), p.mfeAt() == null ? none : HM_FMT.format(Instant.ofEpochMilli(p.mfeAt())),
+                p.mfeR() == null ? none : signedR(p.mfeR()), or(p.maePrice(), none),
+                p.maeR() == null ? none : signedR(p.maeR().negate()),
+                p.minToHalfR() == null ? none : String.valueOf(p.minToHalfR()),
+                p.minTo1R() == null ? none : String.valueOf(p.minTo1R()),
+                p.firstBackAt() == null ? none : HM_FMT.format(Instant.ofEpochMilli(p.firstBackAt())))).append('\n');
         sb.append(afterLine(TradePairing.MANNER_STOP_LOSS.equals(TradePairing.closeMannerKey(c.pos())),
-                p.after4h(), p.after24h(), lang)).append('\n');
+                p.after4h(), p.after24h())).append('\n');
         if (!p.hourly().isEmpty()) {
             List<KlineBar> hourly = p.hourly().size() > MAX_HOURLY
                     ? p.hourly().subList(p.hourly().size() - MAX_HOURLY, p.hourly().size()) : p.hourly();
@@ -77,46 +65,37 @@ public class CaseFileRenderer {
                 }
                 closes.append(price(b.close()));
             }
-            sb.append(prompts.get(lang, "reviewer.label.caseHourly", Map.of("closes", closes.toString()))).append('\n');
+            sb.append(CASE.hourly(closes.toString())).append('\n');
         }
         if (plan == null) {
-            sb.append(prompts.get(lang, "reviewer.label.caseNoPlan")).append('\n');
+            sb.append(CASE.noPlan()).append('\n');
         } else {
-            sb.append(prompts.get(lang, "reviewer.label.casePlan", Map.of(
-                    "play", plan.getPlayType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : plan.getPlayType(),
-                    "signals", nullSafe(plan.getSignalsUsed()),
-                    "invalidation", nullSafe(plan.getInvalidationCondition()),
-                    "state", marketState(plan.getMarketState(), lang),
-                    "view", written(plan.getMarketView(), lang),
-                    "basis", TargetRung.of(plan).isEmpty() ? prompts.get(lang, "reviewer.label.caseNoTarget")
-                            : written(plan.getTargetBasis(), lang),
-                    "revisions", revisions(plan.getRevisionsJson(), lang, none)))).append('\n');
+            sb.append(CASE.plan(plan.getPlayType() == null ? CASE.untyped() : plan.getPlayType(),
+                    nullSafe(plan.getSignalsUsed()), nullSafe(plan.getInvalidationCondition()),
+                    TradeGuard.marketName(plan.getMarketState()), written(plan.getMarketView()),
+                    TargetRung.of(plan).isEmpty() ? CASE.noTarget() : written(plan.getTargetBasis()),
+                    revisions(plan.getRevisionsJson(), none))).append('\n');
         }
         if (c.entryCtx() != null) {
-            sb.append(ctxLine(c.entryCtx(), c.pos(), lang)).append('\n');
+            sb.append(ctxLine(c.entryCtx(), c.pos())).append('\n');
         }
         return sb.toString();
     }
 
-    /** 开仓时行情判断的叫法（单边、震荡、说不准），老计划没写的写"没写" */
-    String marketState(String state, AgentLang lang) {
-        return prompts.get(lang, "trader.label.marketState." + TradeGuard.marketKey(state));
-    }
-
     /** 开仓时写下的一段话，老计划没写的写"没写" */
-    private String written(String text, AgentLang lang) {
-        return text == null ? prompts.get(lang, "trader.label.marketState.none") : text;
+    private String written(String text) {
+        return text == null ? TRADE.marketStateNone() : text;
     }
 
     /** 止盈档的写法；没设止盈写"无" */
-    String targets(List<TargetRung> rungs, AgentLang lang) {
-        return rungs.isEmpty() ? prompts.get(lang, "reviewer.label.none") : TargetRung.text(rungs);
+    String targets(List<TargetRung> rungs) {
+        return rungs.isEmpty() ? CASE.none() : TargetRung.text(rungs);
     }
 
     /** "到过原目标 1/2 档"；没设止盈写另一句 */
-    String targetsAfter(List<TargetRung> targets, Integer reached, AgentLang lang) {
-        return targets.isEmpty() ? prompts.get(lang, "reviewer.label.caseNoTarget")
-                : prompts.get(lang, "reviewer.label.caseTargetsAfter", Map.of("hit", reached, "total", targets.size()));
+    String targetsAfter(List<TargetRung> targets, Integer reached) {
+        return targets.isEmpty() ? CASE.noTarget()
+                : CASE.targetsAfter(reached, targets.size());
     }
 
     /**
@@ -125,44 +104,36 @@ public class CaseFileRenderer {
      *
      * @param stopped 止损带走的
      */
-    String afterLine(boolean stopped, CaseFileBuilder.After h4, CaseFileBuilder.After h24, AgentLang lang) {
-        return prompts.get(lang, stopped ? "reviewer.label.caseAfter.stop" : "reviewer.label.caseAfter.exit", Map.of(
-                "h4", afterWindow(h4, "h4", 4, lang), "h24", afterWindow(h24, "h24", 24, lang)));
+    String afterLine(boolean stopped, CaseFileBuilder.After h4, CaseFileBuilder.After h24) {
+        String first = afterWindow(h4, 4);
+        String second = afterWindow(h24, 24);
+        return stopped ? CASE.afterStop(first, second) : CASE.afterExit(first, second);
     }
 
-    /** 出场之后一段的那一句；key 是这一段的句式 */
-    private String afterWindow(CaseFileBuilder.After a, String key, int hours, AgentLang lang) {
+    /** 出场之后一段的那一句，4 小时和 24 小时各有句式 */
+    private String afterWindow(CaseFileBuilder.After a, int hours) {
         if (a == null) {
-            return prompts.get(lang, "reviewer.label.caseAfter.gap", Map.of("hours", hours));
+            return CASE.afterGap(hours);
         }
-        String marks = (a.backToEntry() == null ? ""
-                : prompts.get(lang, a.backToEntry() ? "reviewer.label.caseAfter.back" : "reviewer.label.caseAfter.notBack"))
-                + (a.firstTarget() == null ? ""
-                : prompts.get(lang, a.firstTarget() ? "reviewer.label.caseAfter.target" : "reviewer.label.caseAfter.notTarget"));
-        return prompts.get(lang, "reviewer.label.caseAfter." + key, Map.of(
-                "adverse", a.adversePct().toPlainString(), "favourable", a.favourablePct().toPlainString(), "marks", marks));
+        String marks = (a.backToEntry() == null ? "" : a.backToEntry() ? CASE.afterBack() : CASE.afterNotBack())
+                + (a.firstTarget() == null ? "" : a.firstTarget() ? CASE.afterTarget() : CASE.afterNotTarget());
+        String adverse = a.adversePct().toPlainString();
+        String favourable = a.favourablePct().toPlainString();
+        return hours == 4 ? CASE.after4h(adverse, favourable, marks) : CASE.after24h(adverse, favourable, marks);
     }
 
     /** 一笔的交易行：仓位编号 / 币 / 方向 / 开平时刻 / 持有 / 入场 止损 目标 出场 / 了结方式 / 净额 / 资金费 */
-    private String tradeLine(FuturesPositionDTO pos, AiTraderPlan plan, AgentLang lang) {
-        String none = prompts.get(lang, "reviewer.label.none");
-        return prompts.get(lang, "reviewer.label.caseTrade", Map.ofEntries(
-                Map.entry("id", pos.getId()),
-                Map.entry("symbol", pos.getSymbol()),
-                Map.entry("side", pos.getSide()),
-                Map.entry("opened", SGT.shortFormat(DbTime.msOf(pos.getCreatedAt()))),
-                Map.entry("closed", SGT.shortFormat(DbTime.msOf(pos.getUpdatedAt()))),
-                Map.entry("held", humanize(prompts, DbTime.msOf(pos.getUpdatedAt()) - DbTime.msOf(pos.getCreatedAt()), lang)),
-                Map.entry("entry", price(pos.getEntryPrice())),
-                Map.entry("stop", plan == null ? none : price(plan.getStopLossPrice())),
-                Map.entry("target", targets(TargetRung.of(plan), lang)),
-                Map.entry("exit", price(pos.getClosedPrice())),
-                Map.entry("manner", TradePairing.closeManner(prompts, pos, lang)),
-                Map.entry("pnl", signed(pos.getClosedPnl())),
-                Map.entry("funding", pos.getFundingFeeTotal() == null ? none : signed(pos.getFundingFeeTotal()))));
+    private String tradeLine(FuturesPositionDTO pos, AiTraderPlan plan) {
+        String none = CASE.none();
+        return CASE.trade(pos.getId(), pos.getSymbol(), pos.getSide(), SGT.shortFormat(DbTime.msOf(pos.getCreatedAt())),
+                SGT.shortFormat(DbTime.msOf(pos.getUpdatedAt())),
+                humanize(DbTime.msOf(pos.getUpdatedAt()) - DbTime.msOf(pos.getCreatedAt())), price(pos.getEntryPrice()),
+                plan == null ? none : price(plan.getStopLossPrice()), targets(TargetRung.of(plan)), price(pos.getClosedPrice()),
+                TradePairing.closeManner(pos), signed(pos.getClosedPnl()),
+                pos.getFundingFeeTotal() == null ? none : signed(pos.getFundingFeeTotal()));
     }
 
-    private String entriesLine(AiTraderPlan plan, AgentLang lang) {
+    private String entriesLine(AiTraderPlan plan) {
         List<PlanEntry> entries = PlanEntry.read(plan);
         if (entries.isEmpty() || entries.size() == 1 && "FILLED".equals(entries.getFirst().getStatus())) return "";
         List<String> rows = new ArrayList<>();
@@ -172,48 +143,36 @@ public class CaseFileRenderer {
             String state = switch (entry.getStatus()) {
                 case "FILLED" -> {
                     filled = filled.add(entry.getQuantity());
-                    yield prompts.get(lang, "reviewer.label.entryFilled", Map.of("price", price(entry.getFilledPrice()),
-                            "time", SGT.shortFormat(entry.getClosedAt())));
+                    yield CASE.entryFilled(price(entry.getFilledPrice()), SGT.shortFormat(entry.getClosedAt()));
                 }
-                case "CANCELLED" -> prompts.get(lang, "reviewer.label.entryCancelled",
-                        Map.of("time", SGT.shortFormat(entry.getClosedAt()), "reason",
-                                entry.getReason() == null ? prompts.get(lang, "trader.cancelReason.unknown") : entry.getReason()));
-                case "UNKNOWN" -> prompts.get(lang, "reviewer.label.entryUnknown");
-                default -> prompts.get(lang, "reviewer.label.entryPending");
+                case "CANCELLED" -> CASE.entryCancelled(SGT.shortFormat(entry.getClosedAt()),
+                        entry.getReason() == null ? PLAN.cancelledUnknown() : entry.getReason());
+                case "UNKNOWN" -> CASE.entryUnknown();
+                default -> CASE.entryPending();
             };
-            rows.add(prompts.get(lang, "reviewer.label.entryRow", Map.of(
-                    "price", entry.getLimitPrice() == null ? prompts.get(lang, "reviewer.label.entryMarket") : price(entry.getLimitPrice()),
-                    "qty", plain(entry.getQuantity()), "add", entry.isAdd() ? prompts.get(lang, "reviewer.label.entryAdd") : "", "state", state)));
+            rows.add(CASE.entryRow(entry.getLimitPrice() == null ? CASE.entryMarket() : price(entry.getLimitPrice()),
+                    plain(entry.getQuantity()), entry.isAdd() ? CASE.entryAdd() : "", state));
         }
-        return prompts.get(lang, "reviewer.label.caseEntries", Map.of("entries", String.join(" / ", rows),
-                "planned", plain(planned), "filled", plain(filled))) + "\n";
+        return CASE.entries(String.join(" / ", rows), plain(planned), plain(filled)) + "\n";
     }
 
     /**
      * 入场上下文一行；限价单记了下单时刻的，带上挂了多久才成交。
      * 加仓会把上下文换成加仓那一单的，它的下单时刻晚于仓位开仓，这时不带
      */
-    private String ctxLine(JsonNode ctx, FuturesPositionDTO pos, AgentLang lang) {
-        String none = prompts.get(lang, "reviewer.label.none");
+    private String ctxLine(JsonNode ctx, FuturesPositionDTO pos) {
+        String none = CASE.none();
         long pendingMs = DbTime.msOf(pos.getCreatedAt()) - ctx.path("placedAt").asLong();
         String pending = "LIMIT".equals(ctx.path("orderType").asString(null)) && ctx.has("placedAt") && pendingMs >= 0
-                ? prompts.get(lang, "reviewer.label.casePending", Map.of("held", humanize(prompts, pendingMs, lang)))
+                ? CASE.pending(humanize(pendingMs))
                 : "";
-        return prompts.get(lang, "reviewer.label.caseCtx", Map.ofEntries(
-                Map.entry("pending", pending),
-                Map.entry("atr", text(ctx, "atr1h", none)),
-                Map.entry("stopAtr", text(ctx, "stopAtr", none)),
-                Map.entry("stopPct", text(ctx, "stopPct", none)),
-                Map.entry("eventMin", text(ctx, "eventMin", none)),
-                Map.entry("eventTitle", text(ctx, "eventTitle", "")),
-                Map.entry("hour", text(ctx, "hourBj", none)),
-                Map.entry("funding", text(ctx, "funding", none)),
-                Map.entry("orderType", text(ctx, "orderType", none)),
-                Map.entry("leverage", text(ctx, "leverage", none))));
+        return CASE.ctx(text(ctx, "atr1h", none), text(ctx, "stopAtr", none), text(ctx, "stopPct", none),
+                text(ctx, "eventMin", none), text(ctx, "eventTitle", ""), text(ctx, "hourBj", none), text(ctx, "funding", none),
+                text(ctx, "orderType", none), text(ctx, "leverage", none), pending);
     }
 
     /** 修订史一行：类型 变化（理由），理由截 60 字 */
-    private String revisions(String json, AgentLang lang, String none) {
+    private String revisions(String json, String none) {
         if (json == null || json.isBlank()) {
             return none;
         }
@@ -221,24 +180,22 @@ public class CaseFileRenderer {
         List<String> parts = new ArrayList<>();
         for (JsonNode r : arr) {
             String reason = r.path("reason").asString("");
-            parts.add(prompts.get(lang, "reviewer.label.caseRevision", Map.of(
-                    "type", r.path("type").asString(""),
-                    "change", r.path("change").asString(""),
-                    "reason", reason.length() > 60 ? reason.substring(0, 60) + "…" : reason)));
+            parts.add(CASE.revision(r.path("type").asString(""), r.path("change").asString(""),
+                    reason.length() > 60 ? reason.substring(0, 60) + "…" : reason));
         }
         return parts.isEmpty() ? none : String.join("；", parts);
     }
 
     /** 时长写成几分钟、几小时、几天：不到 2 小时写分钟，不到 2 天写小时 */
-    static String humanize(PromptCatalog prompts, long ms, AgentLang lang) {
+    static String humanize(long ms) {
         long min = Math.max(0, ms / 60_000);
         if (min < 120) {
-            return prompts.get(lang, "reviewer.label.duration.minutes", Map.of("n", min));
+            return CASE.minutes(min);
         }
         long hours = min / 60;
         return hours < 48
-                ? prompts.get(lang, "reviewer.label.duration.hours", Map.of("n", hours))
-                : prompts.get(lang, "reviewer.label.duration.days", Map.of("n", hours / 24));
+                ? CASE.hours(hours)
+                : CASE.days(hours / 24);
     }
 
     // ==================== 数字写法 ====================

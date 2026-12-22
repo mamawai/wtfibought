@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.promptgen;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.LlmClient;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -31,9 +31,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 题数上限（缺必问项时不挡）、一轮一题、必问项与已推题卡挡写稿、空稿不存、NOTES 切分、超长重写一次后截断 */
+@InLang(AgentLang.ZH)
 class PromptGenToolkitTest {
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final ChatModel model = mock(ChatModel.class);
     private final PromptGenStore store = mock(PromptGenStore.class);
     private final List<String> events = new ArrayList<>();
@@ -99,7 +99,7 @@ class PromptGenToolkitTest {
         when(model.stream(any(Prompt.class))).thenReturn(Flux.just(frame("\n=====NOTES=====\n只有说明")));
         PromptGenRun run = run(requiredAnswered());
 
-        JsonNode result = MAPPER.readTree(new PromptGenToolkit(run, writer(), mock(PlayStatsAssembler.class), prompts)
+        JsonNode result = MAPPER.readTree(new PromptGenToolkit(run, writer(), mock(PlayStatsAssembler.class))
                 .writeDraft("要点", false));
 
         assertThat(result.has("no")).isFalse();
@@ -112,7 +112,7 @@ class PromptGenToolkitTest {
                 frame("\n=====NOTES=====\n"), frame("第一版")));
         PromptGenRun run = run(requiredAnswered());
 
-        JsonNode result = MAPPER.readTree(new PromptGenToolkit(run, writer(), mock(PlayStatsAssembler.class), prompts)
+        JsonNode result = MAPPER.readTree(new PromptGenToolkit(run, writer(), mock(PlayStatsAssembler.class))
                 .writeDraft("要点", true));
 
         assertThat(result.path("no").asInt()).isEqualTo(4);
@@ -161,12 +161,12 @@ class PromptGenToolkitTest {
     }
 
     private PromptGenRun run(List<Message> history) {
-        return new PromptGenRun(1L, AgentLang.ZH, AgentLang.ZH, null, history,
+        return new PromptGenRun(1L, AgentLang.ZH, null, history,
                 (event, data) -> events.add(event + " " + data), new CompletableFuture<>(), store);
     }
 
     private PromptGenToolkit toolkit(List<Message> history) {
-        return new PromptGenToolkit(run(history), writer(), mock(PlayStatsAssembler.class), prompts);
+        return new PromptGenToolkit(run(history), writer(), mock(PlayStatsAssembler.class));
     }
 
     private LlmClient writer() {

@@ -10,6 +10,7 @@ import com.mawai.wiibagent.chat.gate.ChatConcurrencyGate;
 import com.mawai.wiibagent.chat.gate.TraderPickRegistry;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
@@ -45,6 +46,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.i18n.Langs.zh;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -81,18 +85,17 @@ class ChatRegenerateTest {
     /** kind 按正文现认，与 ChatHistoryService.messages() 同一条路径 */
     private static ChatHistoryService.ChatMessage msg(long id, String role, String content) {
         return new ChatHistoryService.ChatMessage(id, role, content, 1_700_000_000_000L, null,
-                ChatRowKind.of(role, content, ChatTestEndpoints.PROMPTS), null, null);
+                ChatRowKind.of(role, content), null, null);
     }
 
-    /** 上下文里一条轮起始提问，形状与 run() 拼的 enriched 一致（标记按语言取词表，同生产） */
+    /** 上下文里一条轮起始提问，形状与 run() 拼的 enriched 一致（标记随语言变，同生产） */
     private static Message turnStart(String question) {
         return turnStart(AgentLang.ZH, question);
     }
 
     private static Message turnStart(AgentLang lang, String question) {
-        return new UserMessage(ChatTestEndpoints.PROMPTS.get(lang, "chat.turn.timeMark",
-                Map.of("time", "2026-08-18 14:32")) + "\n"
-                + ChatTestEndpoints.PROMPTS.get(lang, "chat.turn.questionPrefix") + question);
+        return LangScope.call(lang, () -> new UserMessage(
+                CHAT.turnTimeMark("2026-08-18 14:32") + "\n" + CHAT.turnQuestionPrefix() + question));
     }
 
     private record Harness(ChatWorkbenchController controller, ChatHistoryService history,
@@ -118,23 +121,23 @@ class ChatRegenerateTest {
         LlmEndpointService endpointService = mock(LlmEndpointService.class);
         when(endpointService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
 
-        // 叶子只需要账本是真的：turnRunner 被替身顶了，图用不上
+        // 叶子只需要账本是真的：turnRunner 被替身顶了，图用不上。
+        // 语言和真工厂一样取建它那一刻的：controller 没先按用户定好语言，这里当场抛
         UsageTrackingChatModel model = new UsageTrackingChatModel(mock(ChatModel.class));
         ChatAgentFactory agentFactory = mock(ChatAgentFactory.class);
-        when(agentFactory.leavesFor(any(), any()))
-                .thenReturn(new ChatAgentFactory.Leaves("端点 · gpt-5", model, null, null, AgentLang.ZH, 256_000));
+        when(agentFactory.leavesFor(any())).thenAnswer(_ ->
+                new ChatAgentFactory.Leaves("端点 · gpt-5", model, null, null, LangScope.current(), 256_000));
 
         ChatConcurrencyGate gate = ChatTestEndpoints.openGate(10);
         WorkbenchRunRegistry runRegistry = mock(WorkbenchRunRegistry.class);
         ApprovalRegistry approvals = new ApprovalRegistry();
-        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry,
-                approvals, ChatTestEndpoints.PROMPTS);
-        ChatTurnRewinder rewinder = new ChatTurnRewinder(history, contextStore, ChatTestEndpoints.PROMPTS);
+        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, approvals);
+        ChatTurnRewinder rewinder = new ChatTurnRewinder(history, contextStore);
         ChatWorkbenchController controller = new ChatWorkbenchController(agentFactory, endpointService,
                 approvals, mock(TraderPickRegistry.class), mock(TraderService.class),
                 history, contextStore, streamer, rewinder, runRegistry,
                 ChatTestEndpoints.childRuns(contextStore), ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
+                ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
         return new Harness(controller, history, contextStore, turnRunner, gate);
     }
 
@@ -194,8 +197,7 @@ class ChatRegenerateTest {
         ArgumentCaptor<String> enriched = ArgumentCaptor.captor();
         verify(h.turnRunner(), timeout(5_000))
                 .run(any(), anyLong(), eq(SESSION), enriched.capture(), any(), any(), any(), any());
-        assertThat(enriched.getValue()).endsWith(
-                ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.turn.questionPrefix") + "BTC 怎么样");
+        assertThat(enriched.getValue()).endsWith(zh(CHAT::turnQuestionPrefix) + "BTC 怎么样");
         // 提问行已经在库里，再落一遍历史里就成了连问两遍
         verify(h.history(), never()).append(any(), anyLong(), eq("user"), any());
         // 新答案落库之后旧答案才被顶掉；提问行一直留着（前端气泡不闪、时间戳不变）
@@ -301,16 +303,14 @@ class ChatRegenerateTest {
         ReactLoop main = ReactLoop.builder().client(client).streaming(true)
                 .limiter(new ModelCallLimiter(8, "未执行", "收尾")).build();
         ChatAgentFactory agentFactory = mock(ChatAgentFactory.class);
-        when(agentFactory.leavesFor(any(), any()))
+        when(agentFactory.leavesFor(any()))
                 .thenReturn(new ChatAgentFactory.Leaves("端点 · gpt-5", deep, main, client, AgentLang.ZH, 256_000));
         LlmEndpointService endpointService = mock(LlmEndpointService.class);
         when(endpointService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
         ChildRunRegistry childRuns = ChatTestEndpoints.childRuns(contextStore);
-        ChatTurnRunner turnRunner = new ChatTurnRunner(contextStore, childRuns, ChatTestEndpoints.PROMPTS, runRegistry,
-                ChatTestEndpoints.compactor());
+        ChatTurnRunner turnRunner = new ChatTurnRunner(contextStore, childRuns, runRegistry, ChatTestEndpoints.compactor());
         ApprovalRegistry approvals = new ApprovalRegistry();
-        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, approvals,
-                ChatTestEndpoints.PROMPTS);
+        ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, runRegistry, approvals);
         // 名额是这一轮最后才还的：等到它还了，这一轮就收完尾了
         CountDownLatch released = new CountDownLatch(1);
         ChatConcurrencyGate gate = new ChatConcurrencyGate(ChatTestEndpoints.userSlotRedis(), "", 10) {
@@ -323,9 +323,9 @@ class ChatRegenerateTest {
         gate.open(Start.COLD);
         ChatWorkbenchController controller = new ChatWorkbenchController(agentFactory, endpointService,
                 approvals, mock(TraderPickRegistry.class), mock(TraderService.class),
-                history, contextStore, streamer, new ChatTurnRewinder(history, contextStore, ChatTestEndpoints.PROMPTS),
+                history, contextStore, streamer, new ChatTurnRewinder(history, contextStore),
                 runRegistry, childRuns, ChatTestEndpoints.prefs(), gate, new MessageCatalog(),
-                ChatTestEndpoints.PROMPTS, ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
+                ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
         ChatWorkbenchController.SessionRequest request = new ChatWorkbenchController.SessionRequest();
         request.setSessionId(SESSION);
 
@@ -393,8 +393,7 @@ class ChatRegenerateTest {
         // 补答行对应的提问不在会话末尾，中间夹着别的问答，回退会误伤那些轮次
         Harness h = harness(
                 List.of(msg(1, "user", "BTC 怎么样"), msg(2, "user", "ETH 呢"), msg(3, "assistant", "ETH 的答案"),
-                        msg(4, "assistant", ChatTestEndpoints.PROMPTS.get(AgentLang.ZH, "chat.deferred.prefix")
-                                + "BTC 怎么样」】\n\n补上的答案")),
+                        msg(4, "assistant", zh(CHAT::deferredPrefix) + "BTC 怎么样」】\n\n补上的答案")),
                 List.of(turnStart("ETH 呢"), new AssistantMessage("ETH 的答案")));
 
         assertRejected(h);
@@ -405,8 +404,7 @@ class ChatRegenerateTest {
         // 补答标头跟着用户语言走。只认中文那一份的话，英文用户的补答行会冒出重新生成按钮
         Harness h = harness(
                 List.of(msg(1, "user", "how is BTC"), msg(2, "user", "and ETH"), msg(3, "assistant", "ETH answer"),
-                        msg(4, "assistant", ChatTestEndpoints.PROMPTS.get(AgentLang.EN, "chat.deferred.prefix")
-                                + "how is BTC\"]\n\nthe deferred answer")),
+                        msg(4, "assistant", en(CHAT::deferredPrefix) + "how is BTC\"]\n\nthe deferred answer")),
                 List.of(turnStart("and ETH"), new AssistantMessage("ETH answer")));
 
         assertRejected(h);

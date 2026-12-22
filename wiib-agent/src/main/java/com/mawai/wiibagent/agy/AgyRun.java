@@ -1,8 +1,10 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.llm.ToolCallTraceHook;
+import com.mawai.wiibcommon.enums.AgentLang;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -47,6 +49,8 @@ public final class AgyRun {
     private static final ToolContext NO_CONTEXT = new ToolContext(Map.of());
 
     private final String token;
+    /** 这一轮用哪门语言，开轮时记下：agy 的请求从 HTTP 线程打进来，那上面没有 */
+    private final AgentLang lang = LangScope.current();
     private final Map<String, ToolCallback> tools = new LinkedHashMap<>();
     /** 模型调用预算：上限、到上限后回的未执行占位、只剩最后一次时贴的提示 */
     private final ModelCallLimiter limiter;
@@ -81,7 +85,7 @@ public final class AgyRun {
 
     /** agy 要调模型了（钩子每次调模型前打过来）：计数加一，返回这时要插进对话的话 */
     public List<String> beforeModelCall() {
-        return listener.beforeModelCall(modelCalls.incrementAndGet());
+        return LangScope.call(lang, () -> listener.beforeModelCall(modelCalls.incrementAndGet()));
     }
 
     public int modelCalls() {
@@ -109,24 +113,28 @@ public final class AgyRun {
             return Optional.empty();
         }
         try {
-            String callId = "agy-" + callSeq.incrementAndGet();
-            trace.record(name, callId, arguments);
-            listener.toolCalled(callId, name, arguments);
-            int calls = modelCalls.get();
-            if (calls >= limiter.limit()) {
-                listener.toolSkipped(callId, name, limiter.notExecuted());
-                return Optional.of(limiter.notExecuted());
-            }
-            String result = ReactLoop.callTool(tools, name, callId, arguments, NO_CONTEXT);
-            // 哪一个是这次回复的最后一个工具调用这里看不出来，所以这一批的每条回执都贴
-            if (calls == limiter.limit() - 1) {
-                result = limiter.withLastCallNotice(result);
-            }
-            listener.toolResult(callId, name, result);
-            return Optional.of(result);
+            return Optional.of(LangScope.call(lang, () -> execute(name, arguments)));
         } finally {
             exit();
         }
+    }
+
+    private String execute(String name, String arguments) {
+        String callId = "agy-" + callSeq.incrementAndGet();
+        trace.record(name, callId, arguments);
+        listener.toolCalled(callId, name, arguments);
+        int calls = modelCalls.get();
+        if (calls >= limiter.limit()) {
+            listener.toolSkipped(callId, name, limiter.notExecuted());
+            return limiter.notExecuted();
+        }
+        String result = ReactLoop.callTool(tools, name, callId, arguments, NO_CONTEXT);
+        // 哪一个是这次回复的最后一个工具调用这里看不出来，所以这一批的每条回执都贴
+        if (calls == limiter.limit() - 1) {
+            result = limiter.withLastCallNotice(result);
+        }
+        listener.toolResult(callId, name, result);
+        return result;
     }
 
     /** 收尾：之后来的调用不再执行；等在途的做完，最多等 wait */

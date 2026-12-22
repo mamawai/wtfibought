@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.toolkit.Decimals;
@@ -21,9 +20,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.function.LongSupplier;
 
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -49,7 +48,6 @@ public class TradeEventListener extends RedisStreamReader {
     /** 没叫醒它的事件记在这里，下一轮开场白报 */
     private final UnreportedEvents unreported;
     private final UserLangResolver userLangResolver;
-    private final PromptCatalog prompts;
 
     /** 墙钟注入点 */
     LongSupplier nowMs = System::currentTimeMillis;
@@ -57,7 +55,7 @@ public class TradeEventListener extends RedisStreamReader {
     public TradeEventListener(StringRedisTemplate redisTemplate, RedisConnectionFactory connectionFactory,
                               AiTraderMapper traderMapper, ApplicationEventPublisher events,
                               SimTradeClient simTradeClient, UnreportedEvents unreported,
-                              UserLangResolver userLangResolver, PromptCatalog prompts) {
+                              UserLangResolver userLangResolver) {
         super(redisTemplate, connectionFactory, TradeEvent.STREAM, "agent", ReadOffset.from("0"), "agent",
                 Duration.ofSeconds(2), "TradeEvent");
         this.traderMapper = traderMapper;
@@ -65,7 +63,6 @@ public class TradeEventListener extends RedisStreamReader {
         this.simTradeClient = simTradeClient;
         this.unreported = unreported;
         this.userLangResolver = userLangResolver;
-        this.prompts = prompts;
     }
 
     /** 一条记录：字段 json 读回 TradeEvent 再处理；坏消息和处理失败只丢这一条 */
@@ -108,10 +105,8 @@ public class TradeEventListener extends RedisStreamReader {
         if (!stillOpen) {
             return;
         }
-        unreported.add(trader.getId(), List.of(new UnreportedEvents.Line(event.symbol(),
-                prompts.get(userLangResolver.of(trader.getUserId()), "trader.wake.eventTakeProfit", Map.of(
-                        "symbol", event.symbol(), "side", event.side(),
-                        "time", SGT.shortFormat(event.at()),
-                        "qty", Decimals.plain(event.quantity()), "price", Decimals.plain(event.price()))) + '\n')));
+        String line = userLangResolver.callAs(trader.getUserId(), () -> WAKE.eventTakeProfit(event.symbol(), event.side(),
+                SGT.shortFormat(event.at()), Decimals.plain(event.quantity()), Decimals.plain(event.price())));
+        unreported.add(trader.getId(), List.of(new UnreportedEvents.Line(event.symbol(), line + '\n')));
     }
 }

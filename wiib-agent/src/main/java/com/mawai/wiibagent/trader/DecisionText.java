@@ -4,10 +4,9 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.TradeActions;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -24,21 +23,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 决策正文的读法：结论块怎么定位、按币怎么分段、第一段的看法块怎么读、被委托人标记"不算数"（stale）的交易怎么从正文里剔掉。
  * 唤醒回注、对话回看、整理记忆的素材三处共用——各剔一套，被否掉的那笔交易会从某个口子漏回去继续教坏模型。
  * <p>
- * 结论标记在 {@link PromptCatalog} 的 {@code trader.mark.*}。
+ * 结论标记在 {@link MarkWords}。
  * <b>读旧决策时两门语言的标记都认</b>：库里的决策是当时那门语言写的，用户切过语言后只认当前这套，
  * 整条时间线会被判成"没给等待条件"，观望对账直接空转。
  */
 @Component
-@RequiredArgsConstructor
 public class DecisionText {
-
-    private final PromptCatalog prompts;
 
     /** 命中的结论块（或第一段的看法块）：块正文 + 它是用哪门语言写的（小节标签得按同一门认） */
     public record Conclusion(AgentLang lang, int index, int markLength) {
@@ -52,18 +49,13 @@ public class DecisionText {
      * 决策行按写入时的语言落库，中途切语言不能丢历史；两套标记字面不同，多认一套不误伤。
      */
     public Conclusion locateConclusion(String reasoning, AgentLang lang) {
-        return locate(reasoning, lang, "trader.mark.conclusion");
-    }
-
-    /** 按 markKey 那个标记找最后一块：先认这门语言的，认不到再试别的语言 */
-    private Conclusion locate(String text, AgentLang lang, String markKey) {
-        Conclusion hit = match(text, lang, markKey);
+        Conclusion hit = match(reasoning, lang, LangScope.call(lang, MARK::conclusion));
         if (hit != null) {
             return hit;
         }
         for (AgentLang other : AgentLang.values()) {
             if (other != lang) {
-                hit = match(text, other, markKey);
+                hit = match(reasoning, other, LangScope.call(other, MARK::conclusion));
                 if (hit != null) {
                     return hit;
                 }
@@ -72,8 +64,8 @@ public class DecisionText {
         return null;
     }
 
-    private Conclusion match(String text, AgentLang lang, String markKey) {
-        String mark = prompts.get(lang, markKey);
+    /** mark 这个标记起的最后一块，lang 是标记的那门语言；没有给 null */
+    private static Conclusion match(String text, AgentLang lang, String mark) {
         int idx = text.lastIndexOf(mark);
         return idx < 0 ? null : new Conclusion(lang, idx, mark.length());
     }
@@ -132,7 +124,7 @@ public class DecisionText {
             text = text.substring(0, text.length() - 1);
         }
         for (AgentLang lang : AgentLang.values()) {
-            if (text.equalsIgnoreCase(prompts.get(lang, "trader.mark.unchanged"))) {
+            if (text.equalsIgnoreCase(LangScope.call(lang, MARK::unchanged))) {
                 return true;
             }
         }
@@ -170,25 +162,33 @@ public class DecisionText {
      */
     public View view(String segmentBody) {
         for (AgentLang lang : AgentLang.values()) {
-            Matcher line = Pattern.compile("(?m)^\\s*" + Pattern.quote(prompts.get(lang, "trader.mark.view")) + "\\s*[:：]\\s*(.+?)\\s*$")
-                    .matcher(segmentBody);
-            if (!line.find()) {
-                continue;
+            View v = LangScope.call(lang, () -> viewLine(segmentBody));
+            if (v != null) {
+                return v.dir4h() == null && v.dir24h() == null && v.regime() == null ? null : v;
             }
-            String text = line.group(1);
-            View v = new View(word(text, H4, "trader.mark.viewDir.", DIRS, lang), word(text, H24, "trader.mark.viewDir.", DIRS, lang),
-                    word(text, Pattern.quote(prompts.get(lang, "trader.mark.viewMarket")), "trader.mark.viewRegime.", REGIMES, lang));
-            return v.dir4h() == null && v.dir24h() == null && v.regime() == null ? null : v;
         }
         return null;
     }
 
+    /** 按当前语言的标记读看法行，一项都认不出的三项全空；没有这门语言的看法行给 null */
+    private static View viewLine(String segmentBody) {
+        Matcher line = Pattern.compile("(?m)^\\s*" + Pattern.quote(MARK.view()) + "\\s*[:：]\\s*(.+?)\\s*$").matcher(segmentBody);
+        if (!line.find()) {
+            return null;
+        }
+        String text = line.group(1);
+        Map<String, String> dirs = Map.of(MARK.viewDirUp(), AiTraderView.UP, MARK.viewDirDown(), AiTraderView.DOWN);
+        Map<String, String> regimes = Map.of(MARK.viewRegimeTrending(), AiTraderView.TRENDING,
+                MARK.viewRegimeRanging(), AiTraderView.RANGING);
+        return new View(word(text, H4, dirs), word(text, H24, dirs), word(text, Pattern.quote(MARK.viewMarket()), regimes));
+    }
+
     /**
-     * 这一轮第一段末尾的看法块（{@code trader.mark.views} 起、按 [SYMBOL] 分段、每段一行看法）里各币的看法，
+     * 这一轮第一段末尾的看法块（{@code MARK.views()} 起、按 [SYMBOL] 分段、每段一行看法）里各币的看法，
      * 看法块标记只认这一轮的语言，有几块取最后一块。没写看法块给空表；段里认不出看法行的币不在里面
      */
-    public Map<String, View> roundViews(String text, AgentLang lang) {
-        Conclusion block = match(text, lang, "trader.mark.views");
+    public Map<String, View> roundViews(String text) {
+        Conclusion block = match(text, LangScope.current(), MARK.views());
         Map<String, View> out = new HashMap<>();
         if (block == null) {
             return out;
@@ -202,21 +202,17 @@ public class DecisionText {
         return out;
     }
 
-    /** 方向词、行情类型词在词表里的 key 尾巴 → 落库的值 */
-    private static final Map<String, String> DIRS = Map.of(
-            "up", AiTraderView.UP, "down", AiTraderView.DOWN, "unsure", AiTraderView.UNSURE);
-    private static final Map<String, String> REGIMES = Map.of(
-            "trending", AiTraderView.TRENDING, "ranging", AiTraderView.RANGING, "unsure", AiTraderView.UNSURE);
-
     /**
      * prefix（4h、24h、「行情」）后面紧跟着的那个词，认出来给落库的值；没有给 null。
      * 方向的「不确定」和行情类型的「说不准」写在哪一项里都认
+     *
+     * @param codes 这一项认的词 → 落库的值
      */
-    private String word(String text, String prefix, String keyPrefix, Map<String, String> codes, AgentLang lang) {
+    private static String word(String text, String prefix, Map<String, String> codes) {
         Map<String, String> byWord = new HashMap<>();
-        codes.forEach((key, code) -> byWord.put(prompts.get(lang, keyPrefix + key).toLowerCase(Locale.ROOT), code));
-        for (String unsure : List.of("trader.mark.viewDir.unsure", "trader.mark.viewRegime.unsure")) {
-            byWord.put(prompts.get(lang, unsure).toLowerCase(Locale.ROOT), AiTraderView.UNSURE);
+        codes.forEach((word, code) -> byWord.put(word.toLowerCase(Locale.ROOT), code));
+        for (String unsure : List.of(MARK.viewDirUnsure(), MARK.viewRegimeUnsure())) {
+            byWord.put(unsure.toLowerCase(Locale.ROOT), AiTraderView.UNSURE);
         }
         String words = byWord.keySet().stream().sorted(Comparator.comparing(String::length).reversed())
                 .map(Pattern::quote).collect(Collectors.joining("|"));

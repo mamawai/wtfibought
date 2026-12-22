@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.toolkit;
 
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibquant.mapper.EconCalendarMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,8 +32,29 @@ public class EconCalendarToolkit {
 
     private final EconCalendarMapper mapper;
 
-    // 描述在词表 tool.econ_calendar（见 LocalizedToolCallbacks）
     @Tool(name = "econ_calendar")
+    @Text(zh = """
+            美国财经日历：库里 TradingView High 级的美国宏观事件，只有美国，没有别的国家。
+            不传 indicator：过去 3 天已公布（带实际值）和未来 7 天即将公布的事件。
+            传 indicator（按事件标题关键字匹配，不分大小写）：标题含它的最近 12 条事件，新在前，含下一次已排期的。
+            关键字宽会混进几条序列（"Inflation Rate" 同时命中 YoY / MoM / Core），只要一条序列就传完整标题，如 "Inflation Rate YoY"。
+            标题是 TradingView 的英文叫法：CPI 叫 "Inflation Rate YoY/MoM"（核心加 Core），非农 "Non Farm Payrolls"，
+            PCE "Core PCE Price Index MoM"，美联储决议 "Fed Interest Rate Decision"，纪要 "FOMC Minutes"，失业率 "Unemployment Rate"。
+            字段：time（新加坡时间 UTC+8）、title、actual、forecast、previous。
+            有 forecast/previous 的是数值型事件：时间已过而没有 actual 就是还没公布；两个都没有的是讲话、会议类。""",
+          en = """
+            US macro economic calendar: TradingView high-impact US events only, no other countries.
+            Without indicator: events published in the last 3 days (with actual values) and scheduled in the
+            next 7 days. With indicator (keyword matched against event titles, case-insensitive): the latest
+            12 events whose title contains it, newest first, including the next scheduled one. A broad keyword
+            mixes several series ("Inflation Rate" hits YoY / MoM / Core); for one series pass the full title,
+            e.g. "Inflation Rate YoY".
+            Titles follow TradingView naming: CPI is "Inflation Rate YoY/MoM" (core: "Core Inflation Rate"),
+            NFP "Non Farm Payrolls", PCE "Core PCE Price Index MoM", Fed decision "Fed Interest Rate Decision",
+            minutes "FOMC Minutes", unemployment "Unemployment Rate".
+            Fields: time (UTC+8), title, actual, forecast, previous. An event with forecast/previous is
+            numeric: past time and no actual means not published yet; neither forecast nor previous means
+            a speech or meeting.""")
     public String econCalendar(
             @ToolParam(required = false, description = """
                     Keyword matched against event titles, e.g. "Inflation Rate YoY", "Non Farm Payrolls",

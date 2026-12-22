@@ -2,8 +2,6 @@ package com.mawai.wiibagent.trader.prompt;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.wakeup.TraderWakeupRunner;
@@ -12,17 +10,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
+import static com.mawai.wiibagent.trader.prompt.TraderPromptWords.TRADER_PROMPT;
 
 /**
  * trader 系统提示词组装：平台模板 + 用户自定义段 + 固定收尾格式 + 输出语言。
  * 每次唤醒现读现拼——用户改完 customPrompt，下一根 K 线自然生效，热更新零机制。
  * <p>
- * 文本全在 {@link PromptCatalog} 的 {@code trader.*}，按用户的 {@link AgentLang} 取；骨架
- * （条件分支、循环、插值、换行框）留在这里。<b>用户自己写的字不翻译</b>——customPrompt 与
- * ownerNote 原样注入。
+ * 文本全在 {@link TraderPromptWords}，骨架（条件分支、循环、换行框）留在这里。
+ * <b>用户自己写的字不翻译</b>——customPrompt 与 ownerNote 原样注入。
  * <p>
  * 分层：
  * ① 平台模板只讲事实——环境、开场白里有什么、工具、规格、护栏会拒什么、计划系统、成本、收尾格式；
@@ -42,41 +41,33 @@ public class TraderPromptAssembler {
 
     /** 只为留言而来：注入的同一处就得把轮次减掉，见 {@link #consumeOwnerNote} */
     private final AiTraderMapper traderMapper;
-    private final PromptCatalog prompts;
 
-    public String assemble(AiTrader trader, AgentLang lang) {
+    public String assemble(AiTrader trader) {
         StringBuilder sb = new StringBuilder();
         WakeWindow window = WakeWindow.of(trader);
         // 平台模板只讲事实，永远注入
-        sb.append(platformTemplate(lang, trader.getIntervalCode(), trader.getSymbols(),
+        sb.append(platformTemplate(trader.getIntervalCode(), trader.getSymbols(),
                 TraderRiskConfig.of(trader), window == null ? null : window.text()));
         // 由 agy 跑的：工具在它那里的名字带前缀，联网搜索是它自带的那个，紧跟模板交代一句
         if (trader.getAgyModel() != null) {
-            sb.append("\n\n").append(prompts.get(lang, "agy.toolNote")).append('\n')
-                    .append(prompts.get(lang, "agy.searchNote")).append('\n');
+            sb.append("\n\n").append(AGY.toolNote()).append('\n').append(AGY.searchNote()).append('\n');
         }
 
-        // 委托人的交易指令段无条件出：模板正文和开场白都指向它。有字就原样注入不过词表，
+        // 委托人的交易指令段无条件出：模板正文和开场白都指向它。有字就原样注入，
         // 紧跟一句 ownerWritten 交代"这段是委托人亲笔、可能是另一门语言、照意思做但输出语言不变"，位置在他的字之前；
         // 没字就填占位句
-        sb.append('\n').append(prompts.get(lang, "trader.label.customPrompt")).append('\n');
+        sb.append('\n').append(TRADER_PROMPT.customPrompt()).append('\n');
         if (trader.getCustomPrompt() != null && !trader.getCustomPrompt().isBlank()) {
-            sb.append(prompts.get(lang, "trader.label.ownerWritten")).append('\n')
-                    .append(trader.getCustomPrompt()).append('\n');
+            sb.append(TRADER_PROMPT.ownerWritten()).append('\n').append(trader.getCustomPrompt()).append('\n');
         } else {
-            sb.append(prompts.get(lang, "trader.label.customPromptEmpty")).append('\n');
+            sb.append(TRADER_PROMPT.customPromptEmpty()).append('\n');
         }
 
         // 固定收尾格式：系统强制，委托人指令改不掉；排在委托人指令之后压近因
-        sb.append('\n').append(closingFormat(lang, trader.getSymbols())).append('\n');
+        sb.append('\n').append(closingFormat(trader.getSymbols())).append('\n');
         // 输出语言硬收尾：整篇最末一行，排在委托人指令之后（模板正文里说过一次，这里再说一次）
-        sb.append('\n').append(prompts.get(lang, "trader.label.outputLanguage")).append('\n');
+        sb.append('\n').append(TRADER_PROMPT.outputLanguage()).append('\n');
         return sb.toString();
-    }
-
-    /** 平台默认交易指令：新建 trader 时预填进指令框的那段，按委托人语言取 */
-    public String defaultInstructions(AgentLang lang) {
-        return prompts.get(lang, "trader.label.defaultInstructions");
     }
 
     /**
@@ -85,7 +76,7 @@ public class TraderPromptAssembler {
      * 骨架按 trader 真实币种生成：首币写全三行，其余只列段头——模型照着填，不用自己猜币码。
      * 预览接口也用它，MyTrader 页看到的与真喂的一致
      */
-    public String closingFormat(AgentLang lang, String symbols) {
+    public String closingFormat(String symbols) {
         StringBuilder skeleton = new StringBuilder();
         for (String s : symbols.split(",")) {
             String symbol = s.strip();
@@ -95,13 +86,9 @@ public class TraderPromptAssembler {
             if (!skeleton.isEmpty()) {
                 skeleton.append('\n');
             }
-            skeleton.append(prompts.get(lang,
-                    skeleton.isEmpty() ? "trader.label.closingSection" : "trader.label.closingSectionMore",
-                    Map.of("symbol", symbol)));
+            skeleton.append(skeleton.isEmpty() ? TRADER_PROMPT.closingSection(symbol) : TRADER_PROMPT.closingSectionMore(symbol));
         }
-        return prompts.get(lang, "trader.label.closingFormat", Map.of(
-                "mark", prompts.get(lang, "trader.mark.conclusion"),
-                "skeleton", skeleton.toString()));
+        return TRADER_PROMPT.closingFormat(MARK.conclusion(), skeleton.toString());
     }
 
     /**
@@ -109,22 +96,20 @@ public class TraderPromptAssembler {
      * 段头报剩余次数 + 亲笔提示 + 正文原样 + footer（举证责任倒置、结论里必须单起一行对账、反重放）。
      * 无待读留言返回空串。<b>注入即消费</b>：返回非空就已经递减一轮，见 {@link #consumeOwnerNote}。
      */
-    public String ownerNoteBlock(AiTrader trader, AgentLang lang) {
+    public String ownerNoteBlock(AiTrader trader) {
         String note = trader.getOwnerNote();
         if (note == null || note.isBlank()) {
             return "";
         }
         // 正文和轮次是一起写的：有正文时轮次至少是 1
         int left = trader.getOwnerNoteRounds() - 1;
-        String roundsText = left == 0 ? prompts.get(lang, "trader.label.ownerNoteOnce")
-                : prompts.get(lang, "trader.label.ownerNoteMore", Map.of("left", left));
+        String roundsText = left == 0 ? TRADER_PROMPT.ownerNoteOnce() : TRADER_PROMPT.ownerNoteMore(left);
         // 明说还剩几次：持续叮嘱，不是"现在就执行一次"；footer 里的反重放防"平 ETH"念三次平三次。
         // 收尾标记走 {{mark}} 与系统提示词同源
-        String block = "\n" + prompts.get(lang, "trader.label.ownerNote", Map.of("rounds", roundsText))
-                + "\n" + prompts.get(lang, "trader.label.ownerWritten")
+        String block = "\n" + TRADER_PROMPT.ownerNote(roundsText)
+                + "\n" + TRADER_PROMPT.ownerWritten()
                 + "\n" + note
-                + "\n" + prompts.get(lang, "trader.label.ownerNoteFooter",
-                        Map.of("mark", prompts.get(lang, "trader.mark.conclusion")));
+                + "\n" + TRADER_PROMPT.ownerNoteFooter(MARK.conclusion());
         consumeOwnerNote(trader, note, left);
         return block;
     }
@@ -159,10 +144,8 @@ public class TraderPromptAssembler {
     }
 
     /** 给委托人看的平台提示词：模板 + 收尾格式块。MyTrader 预览与指令生成器共用 */
-    public String templatePreview(AgentLang lang, String intervalCode, String symbols,
-                                  TraderRiskConfig risk, String wakeWindowText) {
-        return platformTemplate(lang, intervalCode, symbols, risk, wakeWindowText)
-                + "\n\n" + closingFormat(lang, symbols);
+    public String templatePreview(String intervalCode, String symbols, TraderRiskConfig risk, String wakeWindowText) {
+        return platformTemplate(intervalCode, symbols, risk, wakeWindowText) + "\n\n" + closingFormat(symbols);
     }
 
     /**
@@ -171,39 +154,29 @@ public class TraderPromptAssembler {
      *
      * @param wakeWindowText 唤醒时段"HH:mm-HH:mm"，null=全天——节奏行按它说真话，模板与事实不许打架
      */
-    public String platformTemplate(AgentLang lang, String intervalCode, String symbols,
-                                   TraderRiskConfig risk, String wakeWindowText) {
-        // 超过 10 对，Map.of 装不下
-        return prompts.get(lang, "trader.template", Map.ofEntries(
-                Map.entry("rhythm", rhythmText(lang, intervalCode, wakeWindowText)),
-                Map.entry("symbols", symbols),
-                // 纪律 4 只留一行指针指向文末收尾块，标记同源
-                Map.entry("mark", prompts.get(lang, "trader.mark.conclusion")),
+    public String platformTemplate(String intervalCode, String symbols, TraderRiskConfig risk, String wakeWindowText) {
+        return TRADER_PROMPT.template(symbols, rhythmText(intervalCode, wakeWindowText),
                 // 第一段末尾看法块的标记，和代码读它用的同一条
-                Map.entry("viewsMark", prompts.get(lang, "trader.mark.views")),
+                MARK.views(),
                 // 单轮模型调用上限：模型知道预算才会主动并行取数
-                Map.entry("maxCalls", TraderWakeupRunner.MAX_MODEL_CALLS),
-                Map.entry("leverageMin", risk.leverageMin()),
-                Map.entry("leverageMax", risk.leverageMax()),
-                Map.entry("marginPctMax", plain(risk.marginPctMax())),
-                Map.entry("positionRule", positionRule(lang, risk)),
-                Map.entry("hedgeRule", hedgeRule(lang, risk))));
+                TraderWakeupRunner.MAX_MODEL_CALLS,
+                risk.leverageMin(), risk.leverageMax(), plain(risk.marginPctMax()), positionRule(risk), hedgeRule(risk),
+                // 纪律 4 只留一行指针指向文末收尾块，标记同源
+                MARK.conclusion());
     }
 
     /** 节奏行按时段说真话：全天=每根K线醒一次；有时段就把"只在时段内醒、时段外例行与警报都停、手动例外"写进同一句 */
-    private String rhythmText(AgentLang lang, String intervalCode, String wakeWindowText) {
+    private String rhythmText(String intervalCode, String wakeWindowText) {
         return wakeWindowText == null
-                ? prompts.get(lang, "trader.rhythm.allDay", Map.of("interval", intervalCode))
-                : prompts.get(lang, "trader.rhythm.window",
-                        Map.of("window", wakeWindowText, "interval", intervalCode));
+                ? TRADER_PROMPT.rhythmAllDay(intervalCode)
+                : TRADER_PROMPT.rhythmWindow(wakeWindowText, intervalCode);
     }
 
-    private String positionRule(AgentLang lang, TraderRiskConfig risk) {
-        return prompts.get(lang, risk.allowMultiPosition()
-                ? "trader.positionRule.multi" : "trader.positionRule.single");
+    private String positionRule(TraderRiskConfig risk) {
+        return risk.allowMultiPosition() ? TRADER_PROMPT.positionRuleMulti() : TRADER_PROMPT.positionRuleSingle();
     }
 
-    private String hedgeRule(AgentLang lang, TraderRiskConfig risk) {
-        return prompts.get(lang, risk.allowHedge() ? "trader.hedgeRule.allow" : "trader.hedgeRule.deny");
+    private String hedgeRule(TraderRiskConfig risk) {
+        return risk.allowHedge() ? TRADER_PROMPT.hedgeRuleAllow() : TRADER_PROMPT.hedgeRuleDeny();
     }
 }

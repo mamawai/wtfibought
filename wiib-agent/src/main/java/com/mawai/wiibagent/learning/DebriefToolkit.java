@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
@@ -13,7 +14,6 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.tool.annotation.Tool;
@@ -57,9 +57,9 @@ public class DebriefToolkit {
         return new RoundDetailTool(this, trader);
     }
 
-    /** 建循环时取一份绑着交易员和语言的历史单子挂上去，交易员唤醒用 */
-    public TradeHistoryTool tradeHistoryFor(AiTrader trader, AgentLang lang) {
-        return new TradeHistoryTool(this, trader, lang);
+    /** 建循环时取一份绑着交易员的历史单子挂上去，交易员唤醒用 */
+    public TradeHistoryTool tradeHistoryFor(AiTrader trader) {
+        return new TradeHistoryTool(this, trader);
     }
 
     /** 交易员在建循环时定下，不做成工具参数 */
@@ -69,8 +69,22 @@ public class DebriefToolkit {
         private final DebriefToolkit toolkit;
         private final AiTrader trader;
 
-        // 描述在词表 tool.round_detail（见 LocalizedToolCallbacks）
         @Tool(name = "round_detail")
+        @Text(zh = """
+                查这个交易员某一轮当时用过的工具和看到的开场白，decisionId 是那一轮的决策编号（素材里「决策 #」后面的数字）。总览里不带那一轮写的字，要看给 call。
+                回包都带：这一轮的唤醒时刻、类型、状态；只处理一个币的轮带 onlySymbol；记了耗时的轮带实际跑的时段 ranFrom、ranTo。
+                什么都不带：这一轮每次模型调用写了多少字（textChars）、调了哪些工具、入参、回执（回执只带开头 300 字）。整块结论在最后一次写了字的调用里。
+                给 call（总览里的调用序号）：那一次调用写的字（含别的币的结论段）和它的工具回执全文（存下来的最多 2000 字）。
+                给 opening=true：这一轮醒来时看到的整篇开场白（账户、持仓、计划、承诺、上一轮结论、财经日历），和后面每一段开头给它的那段话。
+                行情快照、盘口、资金流这类"当时是多少"，只有那一轮自己调过工具才看得到。没存过程的轮（旧记录、预案执行）只有正文和动作。""",
+              en = """
+                Look up the tools one of this trader's rounds used and the opening message it saw; decisionId is that round's decision id (the number after "decision #" in the material). The overview does not carry what the round wrote; give call to see it.
+                Every reply carries the round's wake-up time, kind and status; a round that handled only one symbol carries onlySymbol; a round with a recorded duration carries when it actually ran, ranFrom and ranTo.
+                With nothing else: for each model call of the round, how many characters it wrote (textChars), the tools it called, their arguments and results (results carry the first 300 characters only). The whole conclusion block is in the last call that wrote text.
+                With call (the call number from the overview): what that call wrote (other symbols' conclusion segments included) and its tool results in full (as stored, at most 2000 characters each).
+                With opening=true: the whole opening message the round woke up to (account, positions, plans, commitments, previous conclusion, economic calendar), and the message that started each later stage.
+                Point-in-time readings such as market snapshots, order book or fund flows are visible only if that round called the tool itself.
+                Rounds with no stored trace (old records, preset executions) only have the text and the actions.""")
         public String roundDetail(
                 @ToolParam(description = "Decision id of the round: the number after \"decision #\" in the material")
                 long decisionId,
@@ -82,20 +96,41 @@ public class DebriefToolkit {
         }
     }
 
-    /** 交易员和语言在建循环时定下，不做成工具参数 */
+    /** 交易员在建循环时定下，不做成工具参数 */
     @RequiredArgsConstructor
     public static class TradeHistoryTool {
 
         private final DebriefToolkit toolkit;
         private final AiTrader trader;
-        private final AgentLang lang;
 
-        // 描述在词表 tool.trade_history
         @Tool(name = "trade_history")
+        @Text(zh = """
+                本局已了结的单子。不给 positionId：清单，新的在前，最多 50 笔，每笔有仓位编号、币、方向、单子类型、
+                开仓时写的行情判断（marketState）、开平时刻（新加坡时间）、
+                了结方式（closeManner：stopLoss/takeProfit/manual/liquidated）、净盈亏，以及持仓期间的路径：
+                maxFavorableR 最大浮盈几 R、maxAdverseR 最大逆向几 R（R＝最终均价到计划止损的距离），
+                targets 首批下单时设了几档止盈（加仓时改的不算），targetsHit 按最大浮盈价到过其中几档。
+                不适用的那一项不出现：没配上计划的单子这几项都没有，另外没写行情判断的老单子、一直没到过入场价有利一侧的、
+                首批没设止盈的，各自对应那一项没有。
+                给 positionId：那一笔的事实表（factSheet：交易行、入场安排、价格路径、出场之后（止损带走的叫止损之后）、1h 收盘、计划和入场上下文，各占一行；
+                开仓时写的行情看法全文在计划那一行）。""",
+              en = """
+                The closed trades of this game. Without positionId: the list, newest first, at most 50, each with position id, symbol,
+                side, setup type, the market state (marketState) written at entry, open and close times
+                (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated), net P&L, and the path while it was
+                held: maxFavorableR = the largest open profit in R, maxAdverseR = the largest move against the position in R
+                (R = distance from the final average entry to the plan's stop),
+                targets = how many take-profit rungs the initial entry set (rungs changed by a later add do not count),
+                targetsHit = how many of them the best price reached.
+                An item that does not apply is absent: all of these for a trade with no plan paired, and otherwise each one for an
+                older trade that wrote no market state, a trade never on the favourable side of entry, an initial entry with no
+                take-profit.
+                With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, after the exit (after the stop, for a trade taken by its stop), 1h closes, plan and
+                entry context, one row each; the full market view written at entry is in the plan row).""")
         public String tradeHistory(
                 @ToolParam(required = false, description = "Position id of a closed trade; give it to get that trade's fact sheet instead of the list")
                 Long positionId) {
-            return toolkit.tradeHistory(trader, lang, positionId);
+            return toolkit.tradeHistory(trader, positionId);
         }
     }
 
@@ -199,7 +234,7 @@ public class DebriefToolkit {
      * 每笔带开仓时写的行情判断，和持仓期间的路径事实（{@link CaseFileBuilder#held}，平仓后不变，有缓存），不适用的那一项回包里不出现。
      * 给仓位编号：那一笔的事实表（开仓时写的行情看法全文在里面）
      */
-    String tradeHistory(AiTrader t, AgentLang lang, Long positionId) {
+    String tradeHistory(AiTrader t, Long positionId) {
         List<FuturesPositionDTO> closed = simTradeClient.getClosedPositions(t.getSimUserId(), PlayStatsAssembler.FETCH_LIMIT);
         Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(closed,
                 planStore.listAll(t.getId(), t.getRoundNo()));
@@ -236,7 +271,7 @@ public class DebriefToolkit {
             return unavailable("no closed trade with position id " + positionId);
         }
         ObjectNode out = MAPPER.createObjectNode().put("positionId", positionId)
-                .put("factSheet", caseRenderer.render(caseFiles.build(pos, planByPos.get(pos)), lang));
+                .put("factSheet", caseRenderer.render(caseFiles.build(pos, planByPos.get(pos))));
         return MAPPER.writeValueAsString(out);
     }
 

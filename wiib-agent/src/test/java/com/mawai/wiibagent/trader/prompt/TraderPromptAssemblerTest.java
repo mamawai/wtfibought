@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.trader.prompt.TraderPromptWords.TRADER_PROMPT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -21,6 +23,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+@InLang(AgentLang.ZH)
 class TraderPromptAssemblerTest {
 
     /** 留言焚毁走 Lambda 条件构造器，要查 TableInfo；不预热的话本类单独跑会炸 */
@@ -30,8 +33,7 @@ class TraderPromptAssemblerTest {
     }
 
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
-    private final PromptCatalog prompts = new PromptCatalog();
-    private final TraderPromptAssembler assembler = new TraderPromptAssembler(traderMapper, prompts);
+    private final TraderPromptAssembler assembler = new TraderPromptAssembler(traderMapper);
 
     private AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -55,7 +57,7 @@ class TraderPromptAssemblerTest {
         t.setOwnerNote("今晚有 CPI 数据，仓位放轻一点");
         t.setOwnerNoteRounds(1);
 
-        String block = assembler.ownerNoteBlock(t, AgentLang.ZH);
+        String block = assembler.ownerNoteBlock(t);
 
         assertThat(block).contains("今晚有 CPI 数据，仓位放轻一点").contains("委托人的留言");
         verify(traderMapper).update(isNull(), any(LambdaUpdateWrapper.class));   // 注了就一定减了
@@ -70,7 +72,7 @@ class TraderPromptAssemblerTest {
         t.setOwnerNote("今晚有 CPI 数据");
         t.setOwnerNoteRounds(3);
 
-        String prompt = assembler.assemble(t, AgentLang.ZH);
+        String prompt = assembler.assemble(t);
 
         assertThat(prompt).doesNotContain("今晚有 CPI 数据").doesNotContain("————— 委托人的留言");
         verify(traderMapper, never()).update(any(), any());
@@ -83,11 +85,11 @@ class TraderPromptAssemblerTest {
         AiTrader t = trader();
         t.setId(1L);
         t.setWakeWindow("21:00-08:30");
-        assertThat(assembler.assemble(t, AgentLang.ZH))
+        assertThat(assembler.assemble(t))
                 .contains("心跳：每天 21:00-08:30（新加坡时间，两端含）内每根 1h K线收盘例行唤醒你一次");
 
         t.setWakeWindow(null);
-        assertThat(assembler.assemble(t, AgentLang.ZH)).contains("心跳：每根 1h K线收盘例行唤醒你一次");
+        assertThat(assembler.assemble(t)).contains("心跳：每根 1h K线收盘例行唤醒你一次");
     }
 
     /** 单轮留言消费完再取一次：不该复活，也不该再写一次库 */
@@ -97,9 +99,9 @@ class TraderPromptAssemblerTest {
         t.setId(7L);
         t.setOwnerNote("今晚有 CPI 数据");
         t.setOwnerNoteRounds(1);
-        assembler.ownerNoteBlock(t, AgentLang.ZH);
+        assembler.ownerNoteBlock(t);
 
-        String second = assembler.ownerNoteBlock(t, AgentLang.ZH);
+        String second = assembler.ownerNoteBlock(t);
 
         assertThat(second).isEmpty();
         verify(traderMapper, times(1)).update(isNull(), any(LambdaUpdateWrapper.class));
@@ -116,7 +118,7 @@ class TraderPromptAssemblerTest {
         t.setOwnerNote("今晚有 CPI 数据");
         t.setOwnerNoteRounds(3);
 
-        String first = assembler.ownerNoteBlock(t, AgentLang.ZH);
+        String first = assembler.ownerNoteBlock(t);
 
         assertThat(first).contains("今晚有 CPI 数据").contains("本次之后还会出现 2 次");
         assertThat(t.getOwnerNote()).isNotNull();
@@ -131,7 +133,7 @@ class TraderPromptAssemblerTest {
         t.setOwnerNote("今晚有 CPI 数据");
         t.setOwnerNoteRounds(1);
 
-        String block = assembler.ownerNoteBlock(t, AgentLang.ZH);
+        String block = assembler.ownerNoteBlock(t);
 
         assertThat(block).contains("只在本次唤醒出现").doesNotContain("还会出现");
         assertThat(t.getOwnerNote()).isNull();
@@ -149,7 +151,7 @@ class TraderPromptAssemblerTest {
         t.setOwnerNote("ETH 提前止盈");
         t.setOwnerNoteRounds(1);
 
-        String block = assembler.ownerNoteBlock(t, AgentLang.ZH);
+        String block = assembler.ownerNoteBlock(t);
 
         assertThat(block)
                 .contains("ETH 提前止盈")
@@ -165,7 +167,7 @@ class TraderPromptAssemblerTest {
         en.setId(8L);
         en.setOwnerNote("take profit on ETH now");
         en.setOwnerNoteRounds(1);
-        assertThat(assembler.ownerNoteBlock(en, AgentLang.EN))
+        assertThat(en(() -> assembler.ownerNoteBlock(en)))
                 .contains("Acting needs no reason")
                 .contains("an objection citing no number counts as no objection")
                 .contains("Owner's message: acted")
@@ -177,7 +179,7 @@ class TraderPromptAssemblerTest {
     /** 没留言就别去动库：每轮唤醒都白写一次 UPDATE 是纯浪费 */
     @Test
     void 没有留言时不写库() {
-        String block = assembler.ownerNoteBlock(trader(), AgentLang.ZH);
+        String block = assembler.ownerNoteBlock(trader());
 
         assertThat(block).isEmpty();
         verify(traderMapper, never()).update(any(), any());
@@ -190,7 +192,7 @@ class TraderPromptAssemblerTest {
         t.setId(7L);
         t.setOwnerNote("   ");
 
-        String block = assembler.ownerNoteBlock(t, AgentLang.ZH);
+        String block = assembler.ownerNoteBlock(t);
 
         assertThat(block).isEmpty();
         verify(traderMapper, never()).update(any(), any());
@@ -204,7 +206,7 @@ class TraderPromptAssemblerTest {
     void 收尾格式系统强制且按币种生成骨架() {
         AiTrader t = trader();
 
-        String prompt = assembler.assemble(t, AgentLang.ZH);
+        String prompt = assembler.assemble(t);
 
         assertThat(prompt)
                 .contains("固定收尾格式（系统强制")
@@ -220,13 +222,13 @@ class TraderPromptAssemblerTest {
         // 单币种只出一段，不留空段头
         AiTrader single = trader();
         single.setSymbols("BTCUSDT");
-        String one = assembler.closingFormat(AgentLang.ZH, single.getSymbols());
+        String one = assembler.closingFormat(single.getSymbols());
         assertThat(one).contains("[BTCUSDT]").doesNotContain("[ETHUSDT]").doesNotContain("[]");
     }
 
     @Test
     void containsHardRulesAndCustomPrompt() {
-        String prompt = assembler.assemble(trader(), AgentLang.ZH);
+        String prompt = assembler.assemble(trader());
 
         assertThat(prompt)
                 .contains("3~20 倍")        // 默认杠杆区间
@@ -242,7 +244,7 @@ class TraderPromptAssemblerTest {
      */
     @Test
     void templateCarriesNoTradingOpinion() {
-        String prompt = assembler.assemble(trader(), AgentLang.ZH);
+        String prompt = assembler.assemble(trader());
 
         assertThat(prompt)
                 .contains("操盘一个账户：真实行情，Binance 合约规则。这个账户的权益在竞技场公开排名。")
@@ -265,7 +267,7 @@ class TraderPromptAssemblerTest {
      */
     @Test
     void templateMentionsGuardRejections() {
-        String prompt = assembler.assemble(trader(), AgentLang.ZH);
+        String prompt = assembler.assemble(trader());
 
         assertThat(prompt)
                 .contains("write_plan")
@@ -279,7 +281,7 @@ class TraderPromptAssemblerTest {
         assertThat(exchange).isPositive().isLessThan(platform);
         assertThat(prompt.indexOf("- 同一个币用不同的杠杆")).isBetween(exchange, platform);
         assertThat(prompt.indexOf("- 开仓不带止损价")).isGreaterThan(platform);
-        String en = assembler.assemble(trader(), AgentLang.EN);
+        String en = en(() -> assembler.assemble(trader()));
         assertThat(en).contains("a marketState").contains("no targetBasis");
         assertThat(en.indexOf("- Two different leverages on one symbol"))
                 .isBetween(en.indexOf("Exchange rules ("), en.indexOf("Platform rules ("));
@@ -294,7 +296,7 @@ class TraderPromptAssemblerTest {
         custom.setLeverageMax(100);
         custom.setMarginPctMax(new BigDecimal("10"));
 
-        String p = assembler.assemble(custom, AgentLang.ZH);
+        String p = assembler.assemble(custom);
         assertThat(p).contains("50~100 倍").contains("不是上限：低于 50 倍同样被拒").contains("最多占当前权益的 10%，没有下限");
     }
 
@@ -304,7 +306,7 @@ class TraderPromptAssemblerTest {
         AiTrader t = trader();
         t.setAllowMultiPosition(false);
 
-        assertThat(assembler.assemble(t, AgentLang.ZH)).contains("挂单同样占坑");
+        assertThat(assembler.assemble(t)).contains("挂单同样占坑");
     }
 
     /** 没写指令：段头照出、填占位句——模板正文"以文末委托人的交易指令为准"永远有落点；有字时才带"委托人亲笔"那句 */
@@ -313,23 +315,23 @@ class TraderPromptAssemblerTest {
         AiTrader t = trader();
         t.setCustomPrompt(null);
 
-        String p = assembler.assemble(t, AgentLang.ZH);
+        String p = assembler.assemble(t);
         assertThat(p).contains("————— 委托人的交易指令").contains("委托人没写指令")
                 .doesNotContain("下面这段是你的委托人亲笔写的");
         assertThat(p.indexOf("委托人没写指令")).isGreaterThan(p.indexOf("————— 委托人的交易指令"));
 
         t.setCustomPrompt("  ");
-        assertThat(assembler.assemble(t, AgentLang.ZH)).contains("委托人没写指令");
-        assertThat(assembler.assemble(trader(), AgentLang.ZH))
+        assertThat(assembler.assemble(t)).contains("委托人没写指令");
+        assertThat(assembler.assemble(trader()))
                 .doesNotContain("委托人没写指令").contains("下面这段是你的委托人亲笔写的").contains("只做突破，不抄底。");
     }
 
     /** 平台默认指令按语言取，两门都是四段、段名独占一行 */
     @Test
     void defaultInstructionsPerLanguage() {
-        assertThat(assembler.defaultInstructions(AgentLang.ZH))
+        assertThat(TRADER_PROMPT.defaultInstructions())
                 .contains("【目标】\n").contains("【交给你定】\n").contains("【边界】\n").contains("【偏好】\n");
-        assertThat(assembler.defaultInstructions(AgentLang.EN))
+        assertThat(en(TRADER_PROMPT::defaultInstructions))
                 .contains("[Goal]\n").contains("[Your call]\n").contains("[Limits]\n").contains("[Preferences]\n")
                 .doesNotContain("【");
     }
@@ -337,7 +339,7 @@ class TraderPromptAssemblerTest {
     /** 模板说明事实块读法与收尾，每一轮分几段走留给那一轮的消息；具体交易判断仍由模型决定 */
     @Test
     void openingInventoryAndConclusionPointerWithoutFraming() {
-        String p = assembler.assemble(trader(), AgentLang.ZH);
+        String p = assembler.assemble(trader());
 
         assertThat(p)
                 .contains("各段往返共享上下文")
@@ -355,7 +357,7 @@ class TraderPromptAssemblerTest {
     /** 成本意识要有数字：没有数字的手续费纪律等于没有纪律 */
     @Test
     void feeNumbersRendered() {
-        String p = assembler.assemble(trader(), AgentLang.ZH);
+        String p = assembler.assemble(trader());
 
         assertThat(p).contains("0.05%").contains("0.10%");
     }
@@ -363,7 +365,7 @@ class TraderPromptAssemblerTest {
     /** 用户风格指令的优先级必须明示：风格冲突听委托人的，仓位规格与硬性规则不可覆盖 */
     @Test
     void customPromptPriorityDeclared() {
-        String p = assembler.assemble(trader(), AgentLang.ZH);
+        String p = assembler.assemble(trader());
 
         assertThat(p).contains("听委托人的").contains("不在可覆盖范围").contains("只做突破，不抄底。");
     }
@@ -374,7 +376,7 @@ class TraderPromptAssemblerTest {
         AiTrader t = trader();
         t.setMemory("【经验提醒】反转单要等确认");
 
-        String prompt = assembler.assemble(t, AgentLang.ZH);
+        String prompt = assembler.assemble(t);
 
         assertThat(prompt)
                 .doesNotContain("\"equity\"")

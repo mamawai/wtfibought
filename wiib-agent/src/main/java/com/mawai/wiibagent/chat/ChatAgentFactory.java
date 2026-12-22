@@ -13,8 +13,8 @@ import com.mawai.wiibagent.chat.tools.DelegateToolkit;
 import com.mawai.wiibagent.chat.tools.SessionTraderLocator;
 import com.mawai.wiibagent.chat.tools.TraderActionToolkit;
 import com.mawai.wiibagent.chat.tools.TraderQueryToolkit;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.analysis.DeepAnalysisService;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisService;
@@ -41,6 +41,9 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
+
 /**
  * 对话链路的叶子工厂：按用户的 BYOK 配置建出主 agent（一个 {@link ReactLoop}，全部对话工具挂在它身上），
  * 以及主 agent 派后台子 agent 时按预设现建的 worker（{@link #newWorker}）。
@@ -49,8 +52,8 @@ import java.util.Map;
  * <p>
  * 模型是建叶子时绑死的（工具方法体里拿不到用户身份），所以叶子按配置指纹缓存，见 {@link #leavesFor}。
  * <p>
- * 语言与模型一样是建叶子时烤死的：系统提示词与工具描述按 {@link AgentLang} 取好烤进叶子里，
- * 所以语言也在缓存键里，见 {@link #leafKey}。
+ * 语言与模型一样是建叶子时烤死的：系统提示词与工具描述按那时的语言取好烤进叶子里，
+ * 所以语言也在缓存键里，见 {@link #leafKey}；用这套叶子跑一轮时也按它的语言跑，见 {@link ChatTurnStreamer#run}。
  */
 @Slf4j
 @Component
@@ -66,7 +69,7 @@ public class ChatAgentFactory {
      * @param mainClient 主 agent 调模型的客户端。整理上下文用它发：系统提示词、工具、思考配置与平时一模一样，
      *                   请求前缀和上一轮相同，整段历史命中提示缓存（见 {@link ContextCompactor}）
      * @param lang       这套叶子按哪门语言建的。它在缓存键里（见 {@link #leafKey}），拿到的叶子
-     *                   必与请求语言一致；带出来供编排层（过程文案）直接用
+     *                   必与请求语言一致；带出来，用它跑的那一轮就按这门语言跑
      * @param contextWindow 主模型端点配的上下文窗口（token），也在缓存键里
      */
     public record Leaves(String modelLabel, UsageTrackingChatModel deep, ReactLoop main, LlmClient mainClient,
@@ -97,7 +100,6 @@ public class ChatAgentFactory {
     /** 后台子运行（深研判、delegate）从这里派，报告经它回灌会话 */
     private final ChildRunRegistry childRuns;
     private final ApprovalRegistry approvalRegistry;
-    private final PromptCatalog prompts;
     private final LocalizedToolCallbacks localizedTools;
     /** 主 agent 与每个 worker 各自一轮 ReAct 的模型调用上限：到数即收尾，防死转烧钱 */
     private final int runModelCallLimit;
@@ -135,7 +137,6 @@ public class ChatAgentFactory {
                             WorkbenchRunRegistry runRegistry,
                             ChildRunRegistry childRuns,
                             ApprovalRegistry approvalRegistry,
-                            PromptCatalog prompts,
                             LocalizedToolCallbacks localizedTools,
                             @Value("${agent.workbench.run-model-call-limit:8}") int runModelCallLimit) {
         this.chatModelFactory = chatModelFactory;
@@ -154,7 +155,6 @@ public class ChatAgentFactory {
         this.runRegistry = runRegistry;
         this.childRuns = childRuns;
         this.approvalRegistry = approvalRegistry;
-        this.prompts = prompts;
         this.localizedTools = localizedTools;
         this.runModelCallLimit = runModelCallLimit;
     }
@@ -168,20 +168,20 @@ public class ChatAgentFactory {
      * <b>先查后建，不用 computeIfAbsent</b>：它会在整个 mapping 函数执行期间攥着互斥锁，
      * 于是任何一个用户首次建叶子期间，<b>其余所有用户的 /chat 请求全堵在这把锁上</b>。
      */
-    public Leaves leavesFor(ChatEndpoints eps, AgentLang lang) {
-        String fp = leafKey(eps, lang);
+    public Leaves leavesFor(ChatEndpoints eps) {
+        String fp = leafKey(eps);
         Leaves hit = cache.get(fp);
         if (hit != null) {
             return hit;
         }
         // 锁外建好叶子
-        Leaves built = build(eps, lang);
+        Leaves built = build(eps);
         // 并发下可能有人先放好了，用先到的那份：叶子无会话状态，多建一份只是一次 GC
         Leaves prev = cache.putIfAbsent(fp, built);
         if (prev != null) {
             return prev;
         }
-        log.info("对话工作台叶子已构建 model={} lang={} 缓存数={}", eps.deep().getModel(), lang.code(), cache.size());
+        log.info("对话工作台叶子已构建 model={} lang={} 缓存数={}", eps.deep().getModel(), built.lang().code(), cache.size());
         return built;
     }
 
@@ -193,38 +193,38 @@ public class ChatAgentFactory {
      * 这几样只加在这一层，不进 {@link ChatModelFactory#fingerprint}：模型实例与它们无关，
      * 切语言、改窗口、改端点名都不重建 SDK 客户端与连接池。
      */
-    static String leafKey(ChatEndpoints eps, AgentLang lang) {
+    static String leafKey(ChatEndpoints eps) {
         // 指纹是十六进制串，用冒号接后面几样不会与它的任何取值相撞；端点名是用户随手填的，只能接在最后
-        return ChatModelFactory.fingerprint(eps) + ':' + lang.code() + ':' + eps.deep().getContextWindow()
+        return ChatModelFactory.fingerprint(eps) + ':' + LangScope.current().code() + ':' + eps.deep().getContextWindow()
                 + ':' + eps.deep().getName();
     }
 
     /** 给被授权搜索的 agent 挂工具：端点开了搜索，就每次调用捎上服务端搜索许可 */
-    private void toolsWithSearch(LlmClient.Builder client, UserLlmEndpoint endpoint, AgentLang lang, Object... toolkits) {
-        client.tools(localizedTools.of(lang, toolkits)).webSearch(LlmEndpointService.searches(endpoint));
+    private void toolsWithSearch(LlmClient.Builder client, UserLlmEndpoint endpoint, Object... toolkits) {
+        client.tools(localizedTools.of(toolkits)).webSearch(LlmEndpointService.searches(endpoint));
     }
 
-    private Leaves build(ChatEndpoints eps, AgentLang lang) {
+    private Leaves build(ChatEndpoints eps) {
         ChatModelFactory.Models models = chatModelFactory.modelsFor(eps);
         // 用量装饰器进行包装
         UsageTrackingChatModel deep = new UsageTrackingChatModel(models.deep());
         // worker 跑在浅模型上：它的搜索看浅模型那条端点
         UserLlmEndpoint light = eps.lightOrDeep();
-        LlmClient client = mainClient(deep, models.deep(), eps.userId(), lang, eps.deep(),
-                kind -> newWorker(kind, lang, light, models.light()));
-        return new Leaves(modelLabel(eps.deep()), deep, mainLoop(client, lang), client, lang,
+        LlmClient client = mainClient(deep, models.deep(), eps.userId(), eps.deep(),
+                kind -> newWorker(kind, light, models.light()));
+        return new Leaves(modelLabel(eps.deep()), deep, mainLoop(client), client, LangScope.current(),
                 eps.deep().getContextWindow());
     }
 
     /**
-     * 主 agent 系统提示词按端点搜索能力拼装：新闻条款二选一（{@code chat.newsRule.search} 承诺联网补充 /
-     * {@code chat.newsRule.noSearch} 如实说没有检索能力），其余原则两版共有。
+     * 主 agent 系统提示词按端点搜索能力拼装：新闻条款二选一（{@link ChatWords#newsRuleSearch} 承诺联网补充 /
+     * {@link ChatWords#newsRuleNoSearch} 如实说没有检索能力），其余原则两版共有。
      * 提示词不许承诺端点给不了的能力——文案跟着能力走，能力跟着端点走。
      */
     // 包私有非 private：ChatAgentFactoryTest 要直接断言两版文案
-    String mainInstruction(AgentLang lang, boolean webSearch) {
-        String newsRule = prompts.get(lang, webSearch ? "chat.newsRule.search" : "chat.newsRule.noSearch");
-        return prompts.get(lang, "chat.main", Map.of("newsRule", newsRule));
+    String mainInstruction(boolean webSearch) {
+        String newsRule = webSearch ? CHAT.newsRuleSearch() : CHAT.newsRuleNoSearch();
+        return CHAT.main(newsRule);
     }
 
     /** 端点名 · 模型名：站内展示模型的统一口径（见 LlmEndpointSelect / ReplayPanel）；没起名就只报模型 */
@@ -251,38 +251,36 @@ public class ChatAgentFactory {
      *                 端点身份进前缀指纹
      * @param workers  delegate 按预设现建 worker 的办法
      */
-    private LlmClient mainClient(ChatModel deep, ChatModel deepBase, long userId, AgentLang lang,
+    private LlmClient mainClient(ChatModel deep, ChatModel deepBase, long userId,
                                  UserLlmEndpoint endpoint, java.util.function.Function<WorkerKind, Worker> workers) {
         LlmClient.Builder client = LlmClient.builder()
                 .model(deep)
-                .systemPrompt(mainInstruction(lang, LlmEndpointService.searches(endpoint)))
+                .systemPrompt(mainInstruction(LlmEndpointService.searches(endpoint)))
                 .origin(origin(endpoint));
-        toolsWithSearch(client, endpoint, lang,
+        toolsWithSearch(client, endpoint,
                 // 行情 ×4 / K线与指标 ×3 / 衍生品序列 / 新闻 / 财经日历 / 大户持仓 / 跨资产快照 / 资金流 / 深研判 / trader 只读 ×6 / trader 动作表单 ×3 / 行为分析 / 派子 agent
                 marketToolkit,
                 indicatorToolkit,
                 derivativesToolkit,
-                newsToolkit.boundTo(lang),
+                newsToolkit,
                 econCalendarToolkit,
                 whaleToolkit,
                 crossAssetToolkit,
                 fundFlowToolkit,
-                new DeepAnalysisToolkit(deepBase, deepAnalysisService, childRuns, prompts, userId, lang),
-                new TraderQueryToolkit(traderChatService, userId, lang, traderLocator.of(userId, lang)),
-                new TraderActionToolkit(runRegistry, userId, prompts, lang),
-                new BehaviorToolkit(deep, behaviorAnalysisService, runRegistry, userId, lang),
-                new DelegateToolkit(childRuns, workers, prompts, userId, lang));
+                new DeepAnalysisToolkit(deepBase, deepAnalysisService, childRuns, userId),
+                new TraderQueryToolkit(traderChatService, userId, traderLocator.of(userId)),
+                new TraderActionToolkit(runRegistry, userId),
+                new BehaviorToolkit(deep, behaviorAnalysisService, runRegistry, userId),
+                new DelegateToolkit(childRuns, workers, userId));
         return client.build();
     }
 
     /** 主 agent：流式作答，挂保险丝与 HITL 闸门 */
-    private ReactLoop mainLoop(LlmClient client, AgentLang lang) {
+    private ReactLoop mainLoop(LlmClient client) {
         return ReactLoop.builder().client(client)
                 .streaming(true)    // 答案要逐字推给前端
-                .limiter(new ModelCallLimiter(runModelCallLimit,
-                        prompts.get(lang, "llm.callLimit.notExecuted"),
-                        prompts.get(lang, "llm.callLimit.lastCall")))
-                .gate(new ApprovalGate(approvalRegistry, prompts, lang))
+                .limiter(new ModelCallLimiter(runModelCallLimit, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()))
+                .gate(new ApprovalGate(approvalRegistry))
                 .build();
     }
 
@@ -293,19 +291,17 @@ public class ChatAgentFactory {
      * @param light 浅模型那条端点：researcher 的搜索按它给（见 {@link #toolsWithSearch}）
      */
     // 包私有非 private：ChatAgentFactoryTest 要直接验两个预设的工具表与许可
-    Worker newWorker(WorkerKind kind, AgentLang lang, UserLlmEndpoint light, ChatModel lightBase) {
+    Worker newWorker(WorkerKind kind, UserLlmEndpoint light, ChatModel lightBase) {
         UsageTrackingChatModel model = new UsageTrackingChatModel(lightBase);
         LlmClient.Builder client = LlmClient.builder()
                 .model(model)
-                .systemPrompt(prompts.get(lang, kind.promptKey()));
+                .systemPrompt(kind.prompt());
         switch (kind) {
-            case RESEARCHER -> toolsWithSearch(client, light, lang, newsToolkit.boundTo(lang));
-            case ANALYST -> client.tools(localizedTools.of(lang, marketToolkit, indicatorToolkit));
+            case RESEARCHER -> toolsWithSearch(client, light, newsToolkit);
+            case ANALYST -> client.tools(localizedTools.of(marketToolkit, indicatorToolkit));
         }
         ReactLoop loop = ReactLoop.builder().client(client.build())
-                .limiter(new ModelCallLimiter(runModelCallLimit,
-                        prompts.get(lang, "llm.callLimit.notExecuted"),
-                        prompts.get(lang, "llm.callLimit.lastCall")))
+                .limiter(new ModelCallLimiter(runModelCallLimit, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()))
                 .build();
         return new Worker(loop, model);
     }

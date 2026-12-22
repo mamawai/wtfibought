@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
@@ -51,6 +50,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static com.mawai.wiibagent.i18n.Langs.speaks;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -81,36 +81,34 @@ class ReviewLoopTest {
         }
     }
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final TraderModelFactory modelFactory = mock(TraderModelFactory.class);
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final AiTraderReminderMapper reminderMapper = mock(AiTraderReminderMapper.class);
-    private final UserLangResolver langResolver = mock(UserLangResolver.class);
+    private final UserLangResolver langResolver = speaks(AgentLang.ZH, 1L);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     /** 这一局的影子单；不设就是一张都没有 */
     private final TraderShadowStore shadowStore = mock(TraderShadowStore.class);
-    private final TraderReminders reminders = new TraderReminders(reminderMapper, traderMapper, prompts);
+    private final TraderReminders reminders = new TraderReminders(reminderMapper, traderMapper);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
     /** 这一局没写过看法：看法对账块是空的 */
     private final TraderViews views = new TraderViews(mock(AiTraderViewMapper.class), mock(AiTraderDecisionMapper.class),
-            new DecisionText(prompts), historyStore, watchStore, prompts);
+            new DecisionText(), historyStore, watchStore);
 
     private final ReviewRunner runner = new ReviewRunner(
-            new ReviewMaterialAssembler(decisionMapper, planStore, simTradeClient, prompts,
-                    new CaseFileBuilder(historyStore), new CaseFileRenderer(prompts), watchStore, new DecisionText(prompts),
+            new ReviewMaterialAssembler(decisionMapper, planStore, simTradeClient,
+                    new CaseFileBuilder(historyStore), new CaseFileRenderer(), watchStore, new DecisionText(),
                     new WatchRounds(decisionMapper), views, shadowStore, reminders),
-            decisionMapper, prompts, langResolver, new ReviewOutputParser(prompts), reminders, planStore, shadowStore,
+            decisionMapper, langResolver, new ReviewOutputParser(), reminders, planStore, shadowStore,
             new DebriefToolkit(decisionMapper, planStore, simTradeClient, new CaseFileBuilder(historyStore),
-                    new CaseFileRenderer(prompts)),
-            new LocalizedToolCallbacks(prompts),
-            new ReviewSession(modelFactory, prompts, new BoundedRuns(), mock(AgyRunner.class)),
+                    new CaseFileRenderer()),
+            new LocalizedToolCallbacks(),
+            new ReviewSession(modelFactory, new BoundedRuns(), mock(AgyRunner.class)),
             new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
     {
-        when(langResolver.of(anyLong())).thenReturn(AgentLang.ZH);
         when(decisionMapper.insert(any(AiTraderDecision.class))).thenAnswer(inv -> {
             ((AiTraderDecision) inv.getArgument(0)).setId(900L);
             return 1;

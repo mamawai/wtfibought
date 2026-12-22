@@ -60,7 +60,7 @@ class ChatWorkbenchStreamTest {
             return ChatTurnRunner.TurnResult.COMPLETED;
         }).when(turnRunner).run(any(), anyLong(), any(), any(), any(), any(), any(), any());
         ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, historyService,
-                mock(WorkbenchRunRegistry.class), new ApprovalRegistry(), ChatTestEndpoints.PROMPTS);
+                mock(WorkbenchRunRegistry.class), new ApprovalRegistry());
 
         RecordingEmitter emitter = new RecordingEmitter();
         SseChannel channel = new SseChannel(emitter);

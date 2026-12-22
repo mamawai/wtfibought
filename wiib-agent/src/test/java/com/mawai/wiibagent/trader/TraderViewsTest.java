@@ -2,7 +2,7 @@ package com.mawai.wiibagent.trader;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import com.mawai.wiibagent.toolkit.SGT;
@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.trader.ViewWords.VIEW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,6 +40,7 @@ import static org.mockito.Mockito.when;
 /**
  * 看法：结论段里的看法行怎么记，对账怎么算（口径同尺子），唤醒回注、委托人页、整理记忆三处怎么读
  */
+@InLang(AgentLang.ZH)
 class TraderViewsTest {
 
     /** 一个整点 */
@@ -49,12 +52,11 @@ class TraderViewsTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderView.class);
     }
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderViewMapper mapper = mock(AiTraderViewMapper.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final KlineHistoryStore store = mock(KlineHistoryStore.class);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
-    private final TraderViews views = new TraderViews(mapper, decisionMapper, new DecisionText(prompts), store, watchStore, prompts);
+    private final TraderViews views = new TraderViews(mapper, decisionMapper, new DecisionText(), store, watchStore);
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -152,7 +154,7 @@ class TraderViewsTest {
      */
     @Test
     void roundViewsReadTheLastViewsBlock() {
-        DecisionText text = new DecisionText(prompts);
+        DecisionText text = new DecisionText();
 
         assertThat(text.roundViews("""
                 先写一块草稿：
@@ -167,13 +169,13 @@ class TraderViewsTest {
                 看法：4h 不确定，24h 看涨，行情 震荡
                 [SOLUSDT]
                 还没想好
-                """, AgentLang.ZH)).containsOnly(
+                """)).containsOnly(
                 Map.entry("BTCUSDT", new DecisionText.View("DOWN", "UNSURE", "TRENDING")),
                 Map.entry("ETHUSDT", new DecisionText.View("UNSURE", "UP", "RANGING")));
         String en = "[ROUND VIEWS]\n[BTCUSDT]\nView: 4h bullish, 24h bullish, market trending";
-        assertThat(text.roundViews(en, AgentLang.EN))
+        assertThat(en(() -> text.roundViews(en)))
                 .containsOnly(Map.entry("BTCUSDT", new DecisionText.View("UP", "UP", "TRENDING")));
-        assertThat(text.roundViews(en, AgentLang.ZH)).isEmpty();
+        assertThat(text.roundViews(en)).isEmpty();
     }
 
     /**
@@ -196,7 +198,7 @@ class TraderViewsTest {
                 bar(wake - 30 * HOUR, "100"), bar(wake - 300_000L, "104")));
         when(watchStore.firedFalsifiers(7L, 2)).thenReturn(List.of(falsifier(wake - 50 * HOUR), falsifier(wake - 12 * HOUR)));
 
-        Map<String, String> facts = views.facts(trader(), List.of("BTCUSDT", "ETHUSDT", "SOLUSDT"), wake, AgentLang.ZH);
+        Map<String, String> facts = views.facts(trader(), List.of("BTCUSDT", "ETHUSDT", "SOLUSDT"), wake);
 
         assertThat(facts).containsOnlyKeys("BTCUSDT");
         assertThat(facts.get("BTCUSDT")).isEqualTo("  看法对账（代码按已收盘的 5m 算）：\n"
@@ -273,10 +275,10 @@ class TraderViewsTest {
                 bar(T, "100"), bar(T + HOUR, "101"), bar(T + 2 * HOUR, "99"),
                 bar(T + 4 * HOUR, "98"), bar(T + 5 * HOUR, "102"), bar(T + 6 * HOUR, "97"))));
 
-        String block = views.reviewBlock(trader(), T - HOUR, T + 3 * HOUR, AgentLang.ZH);
+        String block = views.reviewBlock(trader(), T - HOUR, T + 3 * HOUR);
 
-        assertThat(block).isEqualTo(prompts.get(AgentLang.ZH, "reviewer.label.viewHeader", Map.of("n", 5)) + "\n"
-                + prompts.get(AgentLang.ZH, "reviewer.label.viewRuns") + "\n"
+        assertThat(block).isEqualTo(VIEW.reviewHeader(5) + "\n"
+                + VIEW.reviewRuns() + "\n"
                 + "- BTCUSDT " + SGT.shortFormat(T) + " → " + SGT.shortFormat(T + HOUR) + " 看跌 2 次：这段价格 +1.00%\n"
                 + "- BTCUSDT " + SGT.shortFormat(T + 2 * HOUR) + " → " + SGT.shortFormat(T + 2 * HOUR) + " 看涨 1 次：这段价格 +0.00%\n"
                 + "- ETHUSDT " + SGT.shortFormat(T + HOUR) + " → " + SGT.shortFormat(T + 2 * HOUR) + " 不确定 2 次：这段价格 —\n");
@@ -285,6 +287,6 @@ class TraderViewsTest {
         assertThat(summary.longest()).isEqualTo(new TraderViews.Streak("BTCUSDT", "DOWN", T, T + HOUR, 2));
 
         when(mapper.selectList(any())).thenReturn(List.of());
-        assertThat(views.reviewBlock(trader(), T - HOUR, T + 3 * HOUR, AgentLang.ZH)).isEmpty();
+        assertThat(views.reviewBlock(trader(), T - HOUR, T + 3 * HOUR)).isEmpty();
     }
 }

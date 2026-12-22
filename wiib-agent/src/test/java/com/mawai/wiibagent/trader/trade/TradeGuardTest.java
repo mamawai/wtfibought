@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.trade;
 
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibcommon.dto.FuturesBracket;
 import org.junit.jupiter.api.Test;
 
@@ -12,19 +12,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static com.mawai.wiibagent.trader.trade.TradeGuard.validateOpen;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 开仓硬护栏：盯委托人设的仓位规格（杠杆区间/保证金区间/单仓/双开）与加仓的豁免边界。 */
+@InLang(AgentLang.ZH)
 class TradeGuardTest {
-
-    private static final PromptCatalog PROMPTS = new PromptCatalog();
-
-    /** 本类只钉护栏判定，拒因文案固定按中文取（双语覆盖归 PromptI18nTest） */
-    private static String validateOpen(TradeGuard.OpenReq req, BigDecimal equity, BigDecimal mark,
-                                       Set<String> whitelist, TraderRiskConfig cfg,
-                                       List<TradeGuard.PosSnap> snaps) {
-        return TradeGuard.validateOpen(req, equity, mark, whitelist, cfg, snaps, PROMPTS, AgentLang.ZH);
-    }
 
     private static final Set<String> WL = Set.of("BTCUSDT");
     private static final BigDecimal EQUITY = new BigDecimal("10000");
@@ -142,8 +135,8 @@ class TradeGuardTest {
     void bracketCapIsExclusiveAndReportsAllowedNotional() {
         var brackets = List.of(new FuturesBracket(1, BigDecimal.ZERO, new BigDecimal("1000"), 20, BigDecimal.ZERO, BigDecimal.ZERO),
                 new FuturesBracket(2, new BigDecimal("1000"), new BigDecimal("2000"), 10, BigDecimal.ZERO, BigDecimal.ZERO));
-        assertThat(TradeGuard.validateBracket(new BigDecimal("999"), 20, brackets, PROMPTS, AgentLang.ZH)).isNull();
-        assertThat(TradeGuard.validateBracket(new BigDecimal("1000"), 20, brackets, PROMPTS, AgentLang.ZH)).contains("1000");
+        assertThat(TradeGuard.validateBracket(new BigDecimal("999"), 20, brackets)).isNull();
+        assertThat(TradeGuard.validateBracket(new BigDecimal("1000"), 20, brackets)).contains("1000");
     }
 
     @Test

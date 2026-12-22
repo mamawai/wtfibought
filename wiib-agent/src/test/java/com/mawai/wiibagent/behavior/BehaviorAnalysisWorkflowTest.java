@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.behavior;
 
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibquant.external.sim.SimInternalClient;
 import com.openai.errors.OpenAIInvalidDataException;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -37,11 +38,12 @@ import static org.mockito.Mockito.when;
  * <p>最值钱的一条是"7 个端点一个都不能少"——ReAct 版本给不了这个保证：模型漏调一个工具没人知道，
  * 报告照出，只是那一维凭空编。
  */
+@InLang(AgentLang.ZH)
 class BehaviorAnalysisWorkflowTest {
 
     private static final long USER = 7L;
 
-    /** 与 BehaviorDataCollector.ENDPOINTS 一一对应，顺序即 prompt 段序 */
+    /** 与 {@link BehaviorDataCollector.Endpoint} 一一对应，顺序即 prompt 段序 */
     private static final List<String> ENDPOINTS = List.of(
             "user-profile", "portfolio-summary", "asset-snapshots", "crypto-stats", "bstock-stats",
             "futures-stats", "prediction-stats");
@@ -53,7 +55,7 @@ class BehaviorAnalysisWorkflowTest {
     private final SimInternalClient simClient = mock(SimInternalClient.class);
     private final ChatModel chatModel = mock(ChatModel.class);
     private final BehaviorAnalysisWorkflow workflow =
-            new BehaviorAnalysisWorkflow(new BehaviorDataCollector(simClient), new PromptCatalog());
+            new BehaviorAnalysisWorkflow(new BehaviorDataCollector(simClient));
 
     private static final String MODEL_REPLY = "{\"overview\":{}}";
 
@@ -92,7 +94,7 @@ class BehaviorAnalysisWorkflowTest {
 
     @Test
     void 七个端点一个都不能少_且各自的数据都进了prompt() {
-        workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
+        workflow.run(chatModel, USER, _ -> { });
 
         for (String endpoint : ENDPOINTS) {
             verify(simClient).getJson(path(endpoint));
@@ -108,7 +110,7 @@ class BehaviorAnalysisWorkflowTest {
 
     @Test
     void 只调一次LLM() {
-        workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
+        workflow.run(chatModel, USER, _ -> { });
 
         // 精确 1 次：多调一次、或退回循环，都会红
         verify(chatModel, times(1)).call(any(Prompt.class));
@@ -120,7 +122,7 @@ class BehaviorAnalysisWorkflowTest {
         String errorJson = "{\"error\":\"sim internal api 调用失败: Connection refused\"}";
         when(simClient.getJson(path("crypto-stats"))).thenReturn(errorJson);
 
-        String text = workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
+        String text = workflow.run(chatModel, USER, _ -> { });
 
         String prompt = textOf(capturedPrompt(), UserMessage.class);
         // 挂掉那段原样带进去：让模型知道这块没数据，而不是整份报告作废
@@ -137,7 +139,7 @@ class BehaviorAnalysisWorkflowTest {
                         new IOException("stream was reset: CANCEL")))
                 .thenReturn(responseOf(MODEL_REPLY));
 
-        assertThat(workflow.run(chatModel, USER, AgentLang.ZH, _ -> { })).isEqualTo(MODEL_REPLY);
+        assertThat(workflow.run(chatModel, USER, _ -> { })).isEqualTo(MODEL_REPLY);
         verify(chatModel, times(2)).call(any(Prompt.class));
     }
 
@@ -150,7 +152,7 @@ class BehaviorAnalysisWorkflowTest {
     void 每采完一段推一次进度_最后补一条生成中() {
         List<String> steps = Collections.synchronizedList(new ArrayList<>());
 
-        workflow.run(chatModel, USER, AgentLang.ZH, steps::add);
+        workflow.run(chatModel, USER, steps::add);
 
         assertThat(steps).hasSize(ENDPOINTS.size() + 1);
         assertThat(steps.subList(0, ENDPOINTS.size()))
@@ -163,7 +165,7 @@ class BehaviorAnalysisWorkflowTest {
     void 英文用户的进度文案里不许有一个中文字() {
         List<String> steps = Collections.synchronizedList(new ArrayList<>());
 
-        workflow.run(chatModel, USER, AgentLang.EN, steps::add);
+        en(() -> workflow.run(chatModel, USER, steps::add));
 
         assertThat(steps).hasSize(ENDPOINTS.size() + 1);
         assertThat(steps).allMatch(s -> !hasChinese(s), "英文进度里混进了中文");
@@ -173,7 +175,7 @@ class BehaviorAnalysisWorkflowTest {
     /** 输出结构全靠系统提示里的 JSON Schema，掉了就只剩一段自由发挥的文本 */
     @Test
     void 系统指令带着输出schema一起下发() {
-        workflow.run(chatModel, USER, AgentLang.ZH, _ -> { });
+        workflow.run(chatModel, USER, _ -> { });
 
         String system = textOf(capturedPrompt(), SystemMessage.class);
         assertThat(system).contains("用户行为分析师")
@@ -188,7 +190,7 @@ class BehaviorAnalysisWorkflowTest {
      */
     @Test
     void 英文用户的提示词里不许有一个中文字() {
-        workflow.run(chatModel, USER, AgentLang.EN, _ -> { });
+        en(() -> workflow.run(chatModel, USER, _ -> { }));
 
         Prompt prompt = capturedPrompt();
         String system = textOf(prompt, SystemMessage.class);

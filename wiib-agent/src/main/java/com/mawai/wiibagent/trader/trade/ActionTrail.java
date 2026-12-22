@@ -1,8 +1,7 @@
 package com.mawai.wiibagent.trader.trade;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ReactLoop;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
@@ -12,8 +11,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
+import static com.mawai.wiibagent.trader.trade.RejectWords.REJECT;
 import static com.mawai.wiibagent.trader.trade.TradeActions.ERROR;
 import static com.mawai.wiibagent.trader.trade.TradeActions.OK;
 import static com.mawai.wiibagent.trader.trade.TradeActions.REJECTED;
@@ -30,8 +29,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 final class ActionTrail {
 
     private final long simUserId;
-    private final TradeTools.WakeCtx ctx;
-    private final PromptCatalog prompts;
     /** sim 那侧的拒因按错误码在这儿成文（余额不足/止损价非法等） */
     private final MessageCatalog messages;
     private final List<ObjectNode> actions = new ArrayList<>();
@@ -88,7 +85,7 @@ final class ActionTrail {
 
     /** 本轮预算已耗尽，不再动手 */
     String expired(String tool, ObjectNode args) {
-        return rejected(tool, args, prompts.get(ctx.lang(), "trader.reject.expired"));
+        return rejected(tool, args, REJECT.expired());
     }
 
     /** 结果未知：绝不能当普通失败回——模型看见 ERROR 会重下一单，那就是双仓。 */
@@ -99,7 +96,7 @@ final class ActionTrail {
         }
         record(action(tool, args).put("status", UNKNOWN).put("error", cause));
         log.warn("[TradeTools] {} 结果未知 simUserId={} msg={}", tool, simUserId, cause);
-        return prompts.get(ctx.lang(), "trader.reject.unknown", Map.of("cause", cause));
+        return REJECT.unknown(cause);
     }
 
     String fail(String tool, ObjectNode args, Exception e) {
@@ -113,14 +110,14 @@ final class ActionTrail {
     }
 
     String simReason(Exception e) {
-        return simReason(e, messages, ctx.lang());
+        return simReason(e, messages);
     }
 
     /** sim 那侧的拒因成文 */
-    static String simReason(Exception e, MessageCatalog messages, AgentLang lang) {
+    static String simReason(Exception e, MessageCatalog messages) {
         // sim 拒因按码查词表跟 trader 委托人的语言：这句既进模型上下文又进公开时间线，
         // 跟不上语言的话英文 trader 会读到一句中文（模型立刻跟着混）
-        String msg = SimTradeClient.describe(e, messages, lang);
+        String msg = SimTradeClient.describe(e, messages, LangScope.current());
         // 上游异常可能拖着整段响应体（曾见全市场premiumIndex数组进拒因），截断防烧token防撑爆轨迹
         return msg.length() > 300 ? msg.substring(0, 300) + "…" : msg;
     }

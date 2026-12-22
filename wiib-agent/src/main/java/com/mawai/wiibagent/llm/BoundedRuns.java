@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.llm;
 
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibcommon.handover.InFlight;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -56,7 +57,7 @@ public class BoundedRuns implements InFlight {
         CompletableFuture<Void> stop = new CompletableFuture<>();
         FutureTask<T> task = new FutureTask<>(() -> work.run(stop));
         Running me = new Running(task, stop);
-        Thread thread = Thread.ofVirtual().name(label).start(task);
+        Thread thread = Thread.ofVirtual().name(label).start(LangScope.carry(task));
         running.add(me);
         try {
             // 叫停之后才开跑的，当场停

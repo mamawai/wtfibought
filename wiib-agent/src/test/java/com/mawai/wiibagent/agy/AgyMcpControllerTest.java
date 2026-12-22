@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.List;
 
+import static com.mawai.wiibagent.i18n.Langs.zh;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -61,7 +62,7 @@ class AgyMcpControllerTest {
     private final AgyMcpController controller = new AgyMcpController(runs);
 
     private AgyRun open(Object tool) {
-        return runs.open(List.of(ToolCallbacks.from(tool)), BUDGET, QUIET);
+        return zh(() -> runs.open(List.of(ToolCallbacks.from(tool)), BUDGET, QUIET));
     }
 
     /** authorization 为 null 就不带这个头 */

@@ -3,7 +3,7 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -39,6 +39,7 @@ import static org.mockito.Mockito.when;
  * 行情经验的新增、改写、删除；trader 每轮只看它判断出的那几种行情的行情经验，毛病每轮都看；全文不分行情全列。
  * 库是 mock 的：每次落改动前按那一刻库里的样子给行，断言看写进库的值
  */
+@InLang(AgentLang.ZH)
 class TraderRemindersTest {
 
     @BeforeAll
@@ -47,10 +48,9 @@ class TraderRemindersTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTrader.class);
     }
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderReminderMapper mapper = mock(AiTraderReminderMapper.class);
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
-    private final TraderReminders reminders = new TraderReminders(mapper, traderMapper, prompts);
+    private final TraderReminders reminders = new TraderReminders(mapper, traderMapper);
 
     private static AiTraderReminder market(long id, String kind, String regime, String text) {
         AiTraderReminder r = new AiTraderReminder();
@@ -84,7 +84,7 @@ class TraderRemindersTest {
     }
 
     private List<String> apply(String day, TraderReminders.Op... ops) {
-        return reminders.apply(7L, 1, 900L, LocalDate.parse(day), List.of(ops), AgentLang.ZH);
+        return reminders.apply(7L, 1, 900L, LocalDate.parse(day), List.of(ops));
     }
 
     /** 按先后写进库的 n 次 update */
@@ -166,7 +166,7 @@ class TraderRemindersTest {
         AiTrader t = trader();
         // 那一列里是别的字：没有过期的也重写
         t.setMemory("别处写进来的字");
-        reminders.expire(t, LocalDate.parse("2026-12-10"), AgentLang.ZH);
+        reminders.expire(t, LocalDate.parse("2026-12-10"));
         verify(mapper, never()).update(isNull(), any());
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> written = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
@@ -175,13 +175,13 @@ class TraderRemindersTest {
         // 那一列已经是现在的全文：不写
         t.setMemory(written.getValue().getParamNameValuePairs().values().stream()
                 .filter(String.class::isInstance).map(String.class::cast).findFirst().orElseThrow());
-        reminders.expire(t, LocalDate.parse("2026-12-10"), AgentLang.ZH);
+        reminders.expire(t, LocalDate.parse("2026-12-10"));
         verify(traderMapper).update(isNull(), any());
 
         // 过期：标出来，全文里没有它了，重写
         when(mapper.selectList(any())).thenReturn(List.of(active),
                 List.of(mistake(3L, AiTraderReminder.STATUS_EXPIRED, "[" + SEEN_01_03 + "]")));
-        reminders.expire(t, LocalDate.parse("2026-12-11"), AgentLang.ZH);
+        reminders.expire(t, LocalDate.parse("2026-12-11"));
         LambdaUpdateWrapper<AiTraderReminder> expired = updates(1).getFirst();
         assertThat(expired.getParamNameValuePairs()).containsValue(AiTraderReminder.STATUS_EXPIRED);
         assertThat(expired.getSqlSet()).doesNotContain("updated_review_id");
@@ -263,7 +263,7 @@ class TraderRemindersTest {
         regimes.put("ETHUSDT", RANGE);
         regimes.put("ZECUSDT", DOWN);
 
-        assertThat(reminders.forWake(trader(), regimes, AgentLang.ZH)).isEqualTo("""
+        assertThat(reminders.forWake(trader(), regimes)).isEqualTo("""
                 【经验提醒】这些是从你真做过的单子里整理出来的记忆，只是参考。先看盘，自己判断现在是什么行情，再看哪条用得上。
 
                 行情经验
@@ -287,7 +287,7 @@ class TraderRemindersTest {
         when(mapper.selectList(any())).thenReturn(List.of(
                 market(1L, AiTraderReminder.KIND_MARKET, "DOWN", "下跌行情里：……"),
                 mistake(6L, AiTraderReminder.STATUS_EXPIRED, "[{\"state\":\"SEEN\",\"from\":\"2026-11-01\",\"to\":\"2026-11-02\"}]")));
-        assertThat(reminders.forWake(trader(), Map.of("ETHUSDT", UP), AgentLang.ZH)).isNull();
+        assertThat(reminders.forWake(trader(), Map.of("ETHUSDT", UP))).isNull();
     }
 
     /** 全文：在用的全列、不分行情挑，按下跌、上涨、震荡排；写回 ai_trader.memory */
@@ -318,7 +318,7 @@ class TraderRemindersTest {
 
                 下跌行情：
                 - 想做没做、后来到了目标：12-02 ZECUSDT 做空。""";
-        assertThat(reminders.writeMemory(trader(), AgentLang.ZH)).isEqualTo(all);
+        assertThat(reminders.writeMemory(trader())).isEqualTo(all);
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> up = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);
         verify(traderMapper).update(isNull(), up.capture());

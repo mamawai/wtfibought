@@ -1,11 +1,10 @@
 package com.mawai.wiibagent.agy;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.Getter;
 
 import java.util.Locale;
-import java.util.Map;
+
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
 
 /**
  * agy 这一轮没跑成。几种长相（实测）：
@@ -68,15 +67,15 @@ public class AgyFailure extends RuntimeException {
      * 给人看的一句话（落库、公开展示，按 trader 委托人的语言）。认不出的那些只带一句短原因：
      * agy 自己给的原因，没有就是退出码，再没有就是正文是空的；stderr 的原文只进日志
      */
-    public String describe(PromptCatalog prompts, AgentLang lang) {
+    public String describe() {
         if (loginInvalid()) {
-            return prompts.get(lang, "agy.error.login");
+            return AGY.errorLogin();
         }
         if (unknownModel()) {
-            return prompts.get(lang, "agy.error.model");
+            return AGY.errorModel();
         }
         String reason = error != null && !error.isBlank() ? (error.length() > 120 ? error.substring(0, 120) : error)
                 : exitCode != null ? "exit " + exitCode : "empty reply";
-        return prompts.get(lang, "agy.error.failed", Map.of("reason", reason));
+        return AGY.errorFailed(reason);
     }
 }

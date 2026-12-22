@@ -3,13 +3,13 @@ package com.mawai.wiibagent.analysis;
 import com.mawai.wiibcommon.entity.QuantDeepAnalysis;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.util.JsonUtils;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibquant.market.domain.FeatureSnapshot;
 import com.mawai.wiibquant.market.service.MarketAssembly;
 import com.mawai.wiibquant.market.service.MarketDataService;
 import com.mawai.wiibquant.market.service.NewsCache;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer.LocalizedFlash;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.SseChatModel;
 import com.mawai.wiibagent.mapper.QuantDeepAnalysisMapper;
 import lombok.RequiredArgsConstructor;
@@ -27,8 +27,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
+import static com.mawai.wiibagent.analysis.DeepAnalysisWords.DEEP_ANALYSIS;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -49,16 +49,16 @@ public class DeepAnalysisService {
     private final NewsCache newsCache;
     private final NewsFlashLocalizer localizer;
     private final QuantDeepAnalysisMapper mapper;
-    private final PromptCatalog prompts;
 
     /**
      * 新闻上下文：缓存的重要快讯拼成文本喂辩论（不再 LLM 浓缩）；无则给一句"没有新闻上下文"。
      * <p>源是 BlockBeats 中文快讯，按语言取一份：英文取采集轨补译的译文，缺译文回落中文原文。
      */
-    public String buildNewsContext(AgentLang lang) {
+    public String buildNewsContext() {
+        AgentLang lang = LangScope.current();
         List<LocalizedFlash> flashes = localizer.localize(newsCache.getFlashes(), lang);
         if (flashes.isEmpty()) {
-            return prompts.get(lang, "chat.deepAnalysis.noNews");
+            return DEEP_ANALYSIS.noNews();
         }
         StringBuilder sb = new StringBuilder();
         for (LocalizedFlash f : flashes) {
@@ -86,47 +86,37 @@ public class DeepAnalysisService {
     }
 
     /** Bull 辩手：严格做多立场；失败给占位论据不阻断。 */
-    public String bullArgue(ChatModel model, String symbol, String newsContext, AgentLang lang) {
-        return argue(model, symbol, newsContext, true, lang);
+    public String bullArgue(ChatModel model, String symbol, String newsContext) {
+        return argue(model, symbol, newsContext, true);
     }
 
     /** Bear 辩手：严格做空/观望立场；失败给占位论据不阻断。 */
-    public String bearArgue(ChatModel model, String symbol, String newsContext, AgentLang lang) {
-        return argue(model, symbol, newsContext, false, lang);
+    public String bearArgue(ChatModel model, String symbol, String newsContext) {
+        return argue(model, symbol, newsContext, false);
     }
 
-    private String argue(ChatModel model, String symbol, String newsContext, boolean bull, AgentLang lang) {
+    private String argue(ChatModel model, String symbol, String newsContext, boolean bull) {
         String side = bull ? "Bull" : "Bear";
         try {
-            String stance = prompts.get(lang,
-                    bull ? "chat.deepAnalysis.bullStance" : "chat.deepAnalysis.bearStance");
-            String prompt = prompts.get(lang, "chat.deepAnalysis.arguePrompt", Map.of(
-                    "stance", stance, "data", buildDataContext(symbol, newsContext, lang)));
+            String stance = bull ? DEEP_ANALYSIS.bullStance() : DEEP_ANALYSIS.bearStance();
+            String prompt = DEEP_ANALYSIS.arguePrompt(stance, buildDataContext(symbol, newsContext));
             String argument = call(model, prompt);
             if (argument == null || argument.isBlank()) {
                 log.warn("[Deep] {}辩手空响应 symbol={}", side, symbol);
-                return argueFailed(lang, side);
+                return DEEP_ANALYSIS.argueFailed(side);
             }
             return argument;
         } catch (Exception e) {
             log.warn("[Deep] {}辩手失败 symbol={} msg={}", side, symbol, e.getMessage());
-            return argueFailed(lang, side);
+            return DEEP_ANALYSIS.argueFailed(side);
         }
-    }
-
-    private String argueFailed(AgentLang lang, String side) {
-        return prompts.get(lang, "chat.deepAnalysis.argueFailed", Map.of("side", side));
     }
 
     /** Judge 裁决：综合数据+双方论据产研判；调用失败、空响应、解析不了都直接抛 */
     public QuantDeepAnalysis judge(ChatModel model, String symbol, long closeTime,
-                                   String newsContext, String bullArgument, String bearArgument,
-                                   AgentLang lang) {
-        String prompt = prompts.get(lang, "chat.deepAnalysis.judgePrompt", Map.of(
-                "data", buildDataContext(symbol, newsContext, lang),
-                "bull", bullArgument,
-                "bear", bearArgument,
-                "format", JUDGE_CONVERTER.getFormat()));
+                                   String newsContext, String bullArgument, String bearArgument) {
+        String prompt = DEEP_ANALYSIS.judgePrompt(buildDataContext(symbol, newsContext), bullArgument, bearArgument,
+                JUDGE_CONVERTER.getFormat());
         String response = call(model, prompt);
         if (response == null || response.isBlank()) {
             throw new IllegalStateException("Judge 空响应 symbol=" + symbol);
@@ -140,19 +130,17 @@ public class DeepAnalysisService {
     }
 
     /** 数据上下文：实时微结构 + 期权IV + 新闻；重对象来自共享组装（60s 缓存）。 */
-    private String buildDataContext(String symbol, String newsContext, AgentLang lang) {
+    private String buildDataContext(String symbol, String newsContext) {
         MarketAssembly a = marketDataService.assemble(symbol);
         if (!a.available()) {
-            return prompts.get(lang, "chat.deepAnalysis.dataUnavailable", Map.of("news", newsContext));
+            return DEEP_ANALYSIS.dataUnavailable(newsContext);
         }
         FeatureSnapshot s = a.snapshot();
         // 和 market_snapshot 工具同一份原始读数（MarketReadings），后面接恐贪指数（没取到就不接）
         String micro = MAPPER.writeValueAsString(a.featureOutput().get("readings"))
                 + (s.fearGreedIndex() == null ? "" : " fearGreed=" + s.fearGreedIndex());
-        String iv = s.toIvSummary(prompts.get(lang, "chat.deepAnalysis.noIv"));
-        return prompts.get(lang, "chat.deepAnalysis.dataContext", Map.of(
-                "symbol", s.symbol(), "price", s.lastPrice(),
-                "micro", micro, "iv", iv, "news", newsContext));
+        String iv = s.toIvSummary(DEEP_ANALYSIS.noIv());
+        return DEEP_ANALYSIS.dataContext(s.symbol(), s.lastPrice(), micro, iv, newsContext);
     }
 
     private QuantDeepAnalysis toEntity(String symbol, long closeTime,

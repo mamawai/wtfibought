@@ -1,12 +1,12 @@
 package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibcommon.entity.QuantDeepAnalysis;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.analysis.DeepAnalysisService;
 import com.mawai.wiibagent.chat.gate.ApprovalGate;
 import com.mawai.wiibagent.chat.run.ChildRun;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibagent.llm.UsageTrackingChatModel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ChatModel;
@@ -15,11 +15,12 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static com.mawai.wiibagent.analysis.DeepAnalysisWords.DEEP_ANALYSIS;
+import static com.mawai.wiibagent.chat.run.ChildRunWords.CHILD_RUN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -40,30 +41,49 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 public class DeepAnalysisToolkit {
 
     /** Bull∥Bear 并行用。不能用 supplyAsync 默认的 commonPool：容器里就一两个线程，被两路 LLM 占满会拖死 Redis 建连 */
-    private static final ExecutorService DEBATE_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    private static final ExecutorService DEBATE_EXECUTOR = Executors.newThreadPerTaskExecutor(LangScope.THREADS);
 
     /** 裸深模型，不是主轮那个记账的装饰器 */
     private final ChatModel base;
     private final DeepAnalysisService deepAnalysisService;
     private final ChildRunRegistry childRuns;
-    private final PromptCatalog prompts;
     /** 子运行按用户计上限，归属建叶子时烤死 */
     private final long userId;
-    /** 辩论/裁决的提示词与推给用户的阶段进度都按它取；工具是建叶子时造的，语言跟着叶子走 */
-    private final AgentLang lang;
 
     public DeepAnalysisToolkit(ChatModel model, DeepAnalysisService deepAnalysisService, ChildRunRegistry childRuns,
-                               PromptCatalog prompts, long userId, AgentLang lang) {
+                               long userId) {
         this.base = model;
         this.deepAnalysisService = deepAnalysisService;
         this.childRuns = childRuns;
-        this.prompts = prompts;
         this.userId = userId;
-        this.lang = lang;
     }
 
-    // 描述在词表 tool.run_deep_analysis（见 LocalizedToolCallbacks）
+    // 一次调用＝3 次深模型调用，说明里要把"贵"和"要用户点头"说死。
+    // 中文侧就是英文说明 + 中文触发词，不译成中文：说明是给模型读的，触发词要匹配用户实际会说的话，两者本就该分开取语言。
+    // 误触发一次烧 3 次深模型调用，"仅在用户明说时才调"这条约束不拿译文去换
     @Tool(name = "run_deep_analysis")
+    @Text(zh = """
+            Run a full deep market analysis (Bull vs Bear adversarial debate + Judge verdict) for a symbol.
+            ONLY call when the user EXPLICITLY asks with words like "深度研判"/"全面分析"; for ordinary
+            trend/outlook questions answer from your tools directly - never call this uninvited.
+            EXPENSIVE: costs 3 deep-model LLM calls. Requires user approval per session.
+            If the result status is PENDING_APPROVAL, tell the user approval is needed and why - the UI
+            will show a confirmation card; after they approve, call this tool again to execute.
+            Once approved it runs in the background: status RUNNING means it has started. Answer what you
+            can now and tell the user the verdict follows; do not call it again or wait for it - you will
+            be woken with the report (narrative, bull/range/bear scenario distribution, invalidation
+            condition, noDirection flag) when it is done.""",
+          en = """
+            Run a full deep market analysis (Bull vs Bear adversarial debate + Judge verdict) for a symbol.
+            ONLY call when the user EXPLICITLY asks with words like "deep dive"/"full analysis"; for ordinary
+            trend/outlook questions answer from your tools directly - never call this uninvited.
+            EXPENSIVE: costs 3 deep-model LLM calls. Requires user approval per session.
+            If the result status is PENDING_APPROVAL, tell the user approval is needed and why - the UI
+            will show a confirmation card; after they approve, call this tool again to execute.
+            Once approved it runs in the background: status RUNNING means it has started. Answer what you
+            can now and tell the user the verdict follows; do not call it again or wait for it - you will
+            be woken with the report (narrative, bull/range/bear scenario distribution, invalidation
+            condition, noDirection flag) when it is done.""")
     public String runDeepAnalysis(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                                   ToolContext context) {
         // 归一化必须与闸门同一套：闸门按它算授权键、也按它写确认卡的 symbol。
@@ -72,7 +92,7 @@ public class DeepAnalysisToolkit {
         String sessionId = ToolRunContext.sessionId(context);
         ChildRunRegistry.Spawn spawn = childRuns.spawn(
                 new ChildRunRegistry.Spec(sessionId, userId, ChildRun.Kind.DEEP_ANALYSIS,
-                        prompts.get(lang, "chat.deepAnalysis.label", Map.of("symbol", normalized)), null, lang),
+                        DEEP_ANALYSIS.label(normalized), null),
                 run -> execute(run, normalized));
         ObjectNode out = MAPPER.createObjectNode();
         if (!spawn.started()) {
@@ -83,7 +103,7 @@ public class DeepAnalysisToolkit {
         log.info("[DeepTool] 深研判转后台 session={} symbol={} run=#{}", sessionId, normalized, spawn.run().id());
         out.put("status", "RUNNING");
         out.put("runId", spawn.run().id());
-        out.put("message", prompts.get(lang, "chat.childRun.started"));
+        out.put("message", CHILD_RUN.started());
         return MAPPER.writeValueAsString(out);
     }
 
@@ -94,17 +114,17 @@ public class DeepAnalysisToolkit {
     String execute(ChildRun run, String symbol) {
         long closeTime = System.currentTimeMillis();
         UsageTrackingChatModel model = new UsageTrackingChatModel(base);   // 这一次研判自己的账
-        childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.start", Map.of("symbol", symbol)));
-        String newsContext = deepAnalysisService.buildNewsContext(lang);
+        childRuns.phase(run, DEEP_ANALYSIS.progressStart(symbol));
+        String newsContext = deepAnalysisService.buildNewsContext();
         // Bull∥Bear 虚拟线程并行（对话场景无图结构，服务级并行等价）
         CompletableFuture<String> bullF = CompletableFuture.supplyAsync(() -> {
-            String r = deepAnalysisService.bullArgue(model, symbol, newsContext, lang);
-            childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.bullDone"));
+            String r = deepAnalysisService.bullArgue(model, symbol, newsContext);
+            childRuns.phase(run, DEEP_ANALYSIS.progressBullDone());
             return r;
         }, DEBATE_EXECUTOR);
         CompletableFuture<String> bearF = CompletableFuture.supplyAsync(() -> {
-            String r = deepAnalysisService.bearArgue(model, symbol, newsContext, lang);
-            childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.bearDone"));
+            String r = deepAnalysisService.bearArgue(model, symbol, newsContext);
+            childRuns.phase(run, DEEP_ANALYSIS.progressBearDone());
             return r;
         }, DEBATE_EXECUTOR);
         String bull = bullF.join();
@@ -114,16 +134,16 @@ public class DeepAnalysisToolkit {
             log.info("[DeepTool] #{} 已取消，不裁决 symbol={} usage={}", run.id(), symbol, model.snapshot());
             return null;
         }
-        childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.judging"));
+        childRuns.phase(run, DEEP_ANALYSIS.progressJudging());
         QuantDeepAnalysis analysis;
         try {
-            analysis = deepAnalysisService.judge(model, symbol, closeTime, newsContext, bull, bear, lang);
+            analysis = deepAnalysisService.judge(model, symbol, closeTime, newsContext, bull, bear);
         } finally {
             // 裁决失败也记一笔用量
             log.info("[DeepTool] #{} 研判跑完 symbol={} usage={}", run.id(), symbol, model.snapshot());
         }
         deepAnalysisService.persist(analysis);
-        childRuns.phase(run, prompts.get(lang, "chat.deepAnalysis.progress.judged"));
+        childRuns.phase(run, DEEP_ANALYSIS.progressJudged());
 
         ObjectNode out = MAPPER.createObjectNode();
         out.put("status", "OK");

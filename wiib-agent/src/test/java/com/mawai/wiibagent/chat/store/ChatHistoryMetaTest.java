@@ -1,7 +1,5 @@
 package com.mawai.wiibagent.chat.store;
 
-import com.mawai.wiibagent.chat.ChatTestEndpoints;
-
 import com.mawai.wiibcommon.entity.WorkbenchChatMessage;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibagent.llm.ContextUsage;
@@ -45,7 +43,7 @@ class ChatHistoryMetaTest {
     @Test
     void 带读数的追加把各列都写下去() {
         WorkbenchChatMessageMapper mapper = mock(WorkbenchChatMessageMapper.class);
-        ChatHistoryService service = new ChatHistoryService(mapper, ChatTestEndpoints.PROMPTS, new MessageCatalog());
+        ChatHistoryService service = new ChatHistoryService(mapper, new MessageCatalog());
 
         ArrayNode steps = MAPPER.createArrayNode();
         steps.addObject().put("type", "tool_calls").putArray("calls").addObject().put("id", "c1").put("name", "klines");
@@ -91,7 +89,7 @@ class ChatHistoryMetaTest {
         WorkbenchChatMessageMapper mapper = mock(WorkbenchChatMessageMapper.class);
         when(mapper.selectList(any())).thenReturn(List.of(user, legacy, fresh));
 
-        List<ChatHistoryService.ChatMessage> messages = new ChatHistoryService(mapper, ChatTestEndpoints.PROMPTS, new MessageCatalog()).messages(SESSION);
+        List<ChatHistoryService.ChatMessage> messages = new ChatHistoryService(mapper, new MessageCatalog()).messages(SESSION);
 
         assertThat(messages).hasSize(3);
         assertThat(messages.get(0).id()).isEqualTo(1L);

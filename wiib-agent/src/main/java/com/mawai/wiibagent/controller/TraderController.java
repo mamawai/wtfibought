@@ -15,7 +15,6 @@ import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.entity.UserLedger;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
@@ -59,6 +58,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.trader.prompt.TraderPromptWords.TRADER_PROMPT;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -155,17 +155,21 @@ public class TraderController {
         String interval = req.intervalCode() == null || req.intervalCode().isBlank() ? WakeIntervals.DEFAULT : req.intervalCode();
         String symbols = req.symbols() == null || req.symbols().isBlank() ? "BTCUSDT" : req.symbols();
         TraderRiskConfig cfg = req.spec() == null ? TraderRiskConfig.of(new AiTrader()) : req.spec();
-        String windowText;
-        try {
-            WakeWindow w = WakeWindow.parse(req.wakeWindow());
-            windowText = w == null ? null : w.text();
-        } catch (IllegalArgumentException e) {
-            windowText = null; // 预览只是看文本，时段还没填对就按全天预览，保存时才真校验
-        }
+        String windowText = previewWindow(req.wakeWindow());
         // 预览也按当前用户语言出：MyTrader 页展示的就是这份文本，英文用户不该看到中文模板。
         // 收尾格式块一并带上：它是系统强制的，预览里不露面用户就不知道自己被强制了什么
-        AgentLang lang = userLangResolver.of(userId);
-        return Result.ok(promptAssembler.templatePreview(lang, interval, symbols, cfg, windowText));
+        return Result.ok(userLangResolver.callAs(userId,
+                () -> promptAssembler.templatePreview(interval, symbols, cfg, windowText)));
+    }
+
+    /** 预览只是看文本，时段还没填对就按全天预览，保存时才真校验 */
+    private static String previewWindow(String wakeWindow) {
+        try {
+            WakeWindow w = WakeWindow.parse(wakeWindow);
+            return w == null ? null : w.text();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** 配置页的警报一节按它算每个币的生效阈值（基准 × 灵敏度系数） */
@@ -179,7 +183,7 @@ public class TraderController {
     @GetMapping("/default-instructions")
     @Operation(summary = "平台默认交易指令（新建 trader 时预填进指令框的那段）")
     public Result<String> defaultInstructions(@CurrentUserId long userId) {
-        return Result.ok(promptAssembler.defaultInstructions(userLangResolver.of(userId)));
+        return Result.ok(userLangResolver.callAs(userId, TRADER_PROMPT::defaultInstructions));
     }
 
     /**
@@ -328,7 +332,7 @@ public class TraderController {
         if (!reminders.delete(t.getId(), rid)) {
             return Result.fail(messages.get("trader.reminder.notFound"));
         }
-        reminders.writeMemory(t, userLangResolver.of(userId));
+        userLangResolver.runAs(userId, () -> reminders.writeMemory(t));
         return Result.ok(null);
     }
 

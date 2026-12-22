@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.learning;
 
 import com.mawai.wiibagent.agy.AgyRunner;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.llm.LlmClient;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
@@ -12,7 +11,6 @@ import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -24,9 +22,10 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -39,7 +38,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 class ReviewSession {
 
     private final TraderModelFactory modelFactory;
-    private final PromptCatalog prompts;
     /** 限时跑会话：到点或关停叫停 */
     private final BoundedRuns runs;
     private final AgyRunner agy;
@@ -51,17 +49,17 @@ class ReviewSession {
      * @param label     这一次是谁，当线程名
      */
     String run(AiTrader trader, String system, List<String> userParts, List<ToolCallback> tools, int maxCalls,
-               AgentLang lang, AiTraderDecision d, WakeTrace trace, long deadline, String label) throws Exception {
+               AiTraderDecision d, WakeTrace trace, long deadline, String label) throws Exception {
         if (trader.getAgyModel() != null) {
-            return runOnAgy(trader, system, userParts, tools, maxCalls, lang, d, trace, deadline, label);
+            return runOnAgy(trader, system, userParts, tools, maxCalls, d, trace, deadline, label);
         }
         String user = String.join("", userParts);
         UsageTrackingChatModel model = new UsageTrackingChatModel(modelFactory.modelFor(trader));
         ToolCallTraceHook calls = new ToolCallTraceHook();
         LlmClient client = LlmClient.builder().model(model).systemPrompt(system).tools(tools).build();
-        String notExecuted = prompts.get(lang, "llm.callLimit.notExecuted");
+        String notExecuted = LLM.callLimitNotExecuted();
         ReactLoop loop = ReactLoop.builder().client(client)
-                .limiter(new ModelCallLimiter(maxCalls, notExecuted, prompts.get(lang, "llm.callLimit.lastCall")))
+                .limiter(new ModelCallLimiter(maxCalls, notExecuted, LLM.callLimitLastCall()))
                 .trace(calls)
                 .build();
         trace.prompt(system, user);
@@ -115,22 +113,20 @@ class ReviewSession {
      * 返回它最后答的全文。工具都是只读的，叫停之后不等在途的
      */
     private String runOnAgy(AiTrader trader, String system, List<String> userParts, List<ToolCallback> tools, int maxCalls,
-                            AgentLang lang, AiTraderDecision d, WakeTrace trace, long deadline, String label) throws Exception {
+                            AiTraderDecision d, WakeTrace trace, long deadline, String label) throws Exception {
         // 工具在 agy 那里的名字带前缀，接在系统提示词后面交代一句
-        String systemPrompt = system + "\n\n" + prompts.get(lang, "agy.toolNote");
+        String systemPrompt = system + "\n\n" + AGY.toolNote();
         List<String> messages = AgyRunner.messages(userParts, AgyRunner.MESSAGE_BYTES);
         for (int i = 0; i < messages.size() - 1; i++) {
-            messages.set(i, messages.get(i) + "\n"
-                    + prompts.get(lang, "agy.moreToCome", Map.of("no", i + 1, "total", messages.size())));
+            messages.set(i, messages.get(i) + "\n" + AGY.moreToCome(messages.size(), i + 1));
         }
         Iterator<String> rest = messages.subList(1, messages.size()).iterator();
         // 每个交易员一个工作目录：同一个交易员一次只跑一篇（整理记忆位）。
         // 前面每条它各答一次，这几次不占整理记忆本身的调用次数
         AgyRunner.Round round = agy.open(new AgyRunner.Job(trader.getUserId(), "t" + trader.getId() + "/review",
                 trader.getAgyModel(), systemPrompt, false, tools,
-                new ModelCallLimiter(maxCalls + messages.size() - 1, prompts.get(lang, "llm.callLimit.notExecuted"),
-                        prompts.get(lang, "llm.callLimit.lastCall")),
-                prompts.get(lang, "agy.builtinResult")), new Traced(trace), List::of);
+                new ModelCallLimiter(maxCalls + messages.size() - 1, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()),
+                AGY.builtinResult()), new Traced(trace), List::of);
         trace.prompt(systemPrompt, messages.getFirst());
         try {
             return round.run(label, messages.getFirst(),

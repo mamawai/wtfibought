@@ -1,14 +1,13 @@
 package com.mawai.wiibagent.replay;
 
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.handover.InFlight;
 import com.mawai.wiibcommon.handover.Intake;
 import com.mawai.wiibcommon.handover.Start;
 import com.mawai.wiibagent.chat.ChatModelFactory;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.LlmClient;
@@ -36,6 +35,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import static com.mawai.wiibagent.replay.CoachWords.COACH;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -62,10 +62,9 @@ public class ReplayCoachService implements Intake, InFlight {
     private final LlmEndpointService endpointService;
     private final ChatModelFactory chatModelFactory;
     private final ReplayCoachPrompts coachPrompts;
-    private final PromptCatalog prompts;
     /** 教练是实时请求：语言走 @CurrentUserId -> user.lang，与 chat/trader 同一条路 */
     private final UserLangResolver userLangResolver;
-    private final ExecutorService streamExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService streamExecutor = Executors.newThreadPerTaskExecutor(LangScope.THREADS);
     /** 心跳专用：只发注释帧，单线程够所有会话用；虚拟线程不支持定时调度故用平台线程 */
     private final ScheduledExecutorService heartbeatScheduler =
             Executors.newSingleThreadScheduledExecutor(r -> {
@@ -120,8 +119,11 @@ public class ReplayCoachService implements Intake, InFlight {
      * 前端拿不到 2201/2202 去引导配置。
      */
     public SseEmitter start(long userId, ReplayCoachRequest request) {
-        AgentLang lang = userLangResolver.of(userId);
-        String invalid = coachPrompts.validate(request, lang);
+        return userLangResolver.callAs(userId, () -> admit(userId, request));
+    }
+
+    private SseEmitter admit(long userId, ReplayCoachRequest request) {
+        String invalid = coachPrompts.validate(request);
         if (invalid != null) {
             throw new BizException(invalid);
         }
@@ -152,7 +154,7 @@ public class ReplayCoachService implements Intake, InFlight {
         try {
             streamExecutor.execute(() -> {
                 try {
-                    run(channel, cancel, model, request, lang);
+                    run(channel, cancel, model, request);
                 } catch (Throwable e) {
                     log.error("[ReplayCoach] 任务异常退出 userId={}", userId, e);
                 } finally {
@@ -189,8 +191,7 @@ public class ReplayCoachService implements Intake, InFlight {
      *
      * @param cancel 通道关了就完成，掐断在途的模型调用
      */
-    void run(SseChannel channel, CompletableFuture<Void> cancel, ChatModel model, ReplayCoachRequest request,
-             AgentLang lang) {
+    void run(SseChannel channel, CompletableFuture<Void> cancel, ChatModel model, ReplayCoachRequest request) {
         // 心跳写失败 SseChannel 只标关不通知：写完看到已关，也掐断模型调用
         ScheduledFuture<?> heartbeat = heartbeatScheduler.scheduleWithFixedDelay(() -> {
             channel.heartbeat();
@@ -202,10 +203,10 @@ public class ReplayCoachService implements Intake, InFlight {
         try {
             // LlmClient 捎系统提示 + 流式重试；不挂工具不进 ReactLoop，落到底就是一次 model.stream
             LlmClient client = LlmClient.builder().model(model)
-                    .systemPrompt(coachPrompts.system(request, lang)).build();
+                    .systemPrompt(coachPrompts.system(request)).build();
             // cancel 完成就掐断上游；写 token 失败只标关，由 takeWhile 在下一帧停下、close 取消订阅
             try (Stream<ChatResponse> frames = client.streamingExecute(
-                    List.of(new UserMessage(coachPrompts.user(request, lang))), cancel).toStream()) {
+                    List.of(new UserMessage(coachPrompts.user(request))), cancel).toStream()) {
                 frames.takeWhile(f -> !channel.isClosed()).forEach(f -> {
                     String chunk = textOf(f);
                     if (chunk == null || chunk.isEmpty()) {
@@ -219,11 +220,9 @@ public class ReplayCoachService implements Intake, InFlight {
                 return;
             }
             if (cut) {
-                channel.send("error", MAPPER.createObjectNode().put("message",
-                        prompts.get(lang, "coach.error.interrupted")));
+                channel.send("error", MAPPER.createObjectNode().put("message", COACH.errorInterrupted()));
             } else if (answer.isEmpty()) {
-                channel.send("error", MAPPER.createObjectNode().put("message",
-                        prompts.get(lang, "coach.error.emptyAnswer")));
+                channel.send("error", MAPPER.createObjectNode().put("message", COACH.errorEmptyAnswer()));
             } else {
                 channel.send("done", MAPPER.createObjectNode().put("answer", answer.toString()));
             }
@@ -232,8 +231,7 @@ public class ReplayCoachService implements Intake, InFlight {
             log.error("[ReplayCoach] 调用失败 mode={}", request.mode(), e);
             if (!channel.isClosed()) {
                 // 正常收尾而非 completeWithError：原因已随 error 事件发出，抛回 MVC 只会往 event-stream 里塞 JSON 盖掉真因
-                channel.send("error", MAPPER.createObjectNode().put("message",
-                        LlmErrorMessages.classify(e, prompts, lang)));
+                channel.send("error", MAPPER.createObjectNode().put("message", LlmErrorMessages.classify(e)));
                 channel.complete();
             }
         } finally {

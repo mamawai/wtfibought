@@ -10,6 +10,7 @@ import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
 import com.mawai.wiibagent.chat.run.ChildRun;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.store.ChatContextStore;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,6 +38,7 @@ import static org.mockito.Mockito.when;
  * HITL 判断已经上移到 {@link ApprovalGate}（工具方法体看不到 sessionId 和 tool_call 参数，判断做在这里就绑不住标的），
  * 授权语义的用例全在 {@link ApprovalGateTest}。
  */
+@InLang(AgentLang.ZH)
 class DeepAnalysisToolkitTest {
 
     private static final String SESSION = "wb-1-x";
@@ -48,27 +50,26 @@ class DeepAnalysisToolkitTest {
     private final WorkbenchRunRegistry runRegistry = new WorkbenchRunRegistry();
     private final ChatContextStore contextStore = ChatTestEndpoints.contextStore();
     private final ChildRunRegistry childRuns =
-            new ChildRunRegistry(contextStore, runRegistry, ChatTestEndpoints.prefs(), ChatTestEndpoints.PROMPTS, 20, 300, 4000);
+            new ChildRunRegistry(contextStore, runRegistry, ChatTestEndpoints.prefs(), 20, 300, 4000);
 
-    private final DeepAnalysisToolkit toolkit = new DeepAnalysisToolkit(model, deepAnalysisService, childRuns,
-            ChatTestEndpoints.PROMPTS, 1L, AgentLang.ZH);
+    private final DeepAnalysisToolkit toolkit = new DeepAnalysisToolkit(model, deepAnalysisService, childRuns, 1L);
 
     private static ChildRun run() {
-        return new ChildRun("1", SESSION, 1L, ChildRun.Kind.DEEP_ANALYSIS, "深研判 BTCUSDT", null, AgentLang.ZH);
+        return new ChildRun("1", SESSION, 1L, ChildRun.Kind.DEEP_ANALYSIS, "深研判 BTCUSDT", null);
     }
 
     // 模型参数一律 any()：主体每次把裸模型包进自己的账本再往下传，不是构造时那个实例
     private void debateSucceeds() {
-        when(deepAnalysisService.buildNewsContext(any())).thenReturn("ctx");
-        when(deepAnalysisService.bullArgue(any(), eq("BTCUSDT"), eq("ctx"), eq(AgentLang.ZH))).thenReturn("bull");
-        when(deepAnalysisService.bearArgue(any(), eq("BTCUSDT"), eq("ctx"), eq(AgentLang.ZH))).thenReturn("bear");
+        when(deepAnalysisService.buildNewsContext()).thenReturn("ctx");
+        when(deepAnalysisService.bullArgue(any(), eq("BTCUSDT"), eq("ctx"))).thenReturn("bull");
+        when(deepAnalysisService.bearArgue(any(), eq("BTCUSDT"), eq("ctx"))).thenReturn("bear");
         QuantDeepAnalysis analysis = new QuantDeepAnalysis();
         analysis.setNarrative("研判叙事");
         analysis.setScenariosJson("{\"bullPct\":40,\"rangePct\":35,\"bearPct\":25}");
         analysis.setNoDirection(false);
         analysis.setInvalidation("若X则作废");
         when(deepAnalysisService.judge(any(), eq("BTCUSDT"), anyLong(),
-                eq("ctx"), eq("bull"), eq("bear"), eq(AgentLang.ZH))).thenReturn(analysis);
+                eq("ctx"), eq("bull"), eq("bear"))).thenReturn(analysis);
     }
 
     @Test
@@ -84,12 +85,12 @@ class DeepAnalysisToolkitTest {
     /** 裁决失败不自己兜成报告：异常原样往外抛，交给子运行注册表记失败 */
     @Test
     void 裁决失败时往外抛且不落库() {
-        when(deepAnalysisService.buildNewsContext(any())).thenReturn("ctx");
-        when(deepAnalysisService.bullArgue(any(), anyString(), anyString(), any())).thenReturn("b");
-        when(deepAnalysisService.bearArgue(any(), anyString(), anyString(), any())).thenReturn("b");
+        when(deepAnalysisService.buildNewsContext()).thenReturn("ctx");
+        when(deepAnalysisService.bullArgue(any(), anyString(), anyString())).thenReturn("b");
+        when(deepAnalysisService.bearArgue(any(), anyString(), anyString())).thenReturn("b");
         RuntimeException failure = new RuntimeException("LLM down");
         when(deepAnalysisService.judge(any(), anyString(), anyLong(),
-                anyString(), anyString(), anyString(), any())).thenThrow(failure);
+                anyString(), anyString(), anyString())).thenThrow(failure);
 
         assertThatThrownBy(() -> toolkit.execute(run(), "BTCUSDT")).isSameAs(failure);
         verify(deepAnalysisService, never()).persist(any());
@@ -100,7 +101,7 @@ class DeepAnalysisToolkitTest {
     void 取消后不裁决() {
         debateSucceeds();
         ChildRun run = run();
-        when(deepAnalysisService.bearArgue(any(), eq("BTCUSDT"), eq("ctx"), eq(AgentLang.ZH))).thenAnswer(inv -> {
+        when(deepAnalysisService.bearArgue(any(), eq("BTCUSDT"), eq("ctx"))).thenAnswer(inv -> {
             run.cancel().complete(null);
             return "bear";
         });
@@ -108,7 +109,7 @@ class DeepAnalysisToolkitTest {
         assertThat(toolkit.execute(run, "BTCUSDT")).isNull();
 
         verify(deepAnalysisService, never()).judge(any(), anyString(), anyLong(),
-                anyString(), anyString(), anyString(), any());
+                anyString(), anyString(), anyString());
     }
 
     /** 工具调用不等几分钟：立刻回 RUNNING，研判结论稍后作为报告落进会话上下文（没轮在跑的那条路） */
@@ -138,17 +139,16 @@ class DeepAnalysisToolkitTest {
     @Test
     void 工具执行的标的与闸门授权键一致() {
         ApprovalRegistry registry = new ApprovalRegistry();
-        new ApprovalGate(registry, ChatTestEndpoints.PROMPTS, AgentLang.ZH)
-                .intercept(SESSION, deepCall("btc"));
+        new ApprovalGate(registry).intercept(SESSION, deepCall("btc"));
         String gateSymbol = registry.peekPending(SESSION).orElseThrow().symbol();
-        when(deepAnalysisService.buildNewsContext(any())).thenReturn("ctx");
+        when(deepAnalysisService.buildNewsContext()).thenReturn("ctx");
 
         toolkit.runDeepAnalysis("btc", CTX);
 
-        verify(deepAnalysisService, timeout(5_000)).bullArgue(any(), eq(gateSymbol), eq("ctx"), eq(AgentLang.ZH));
-        verify(deepAnalysisService, timeout(5_000)).bearArgue(any(), eq(gateSymbol), eq("ctx"), eq(AgentLang.ZH));
+        verify(deepAnalysisService, timeout(5_000)).bullArgue(any(), eq(gateSymbol), eq("ctx"));
+        verify(deepAnalysisService, timeout(5_000)).bearArgue(any(), eq(gateSymbol), eq("ctx"));
         verify(deepAnalysisService, timeout(5_000)).judge(any(), eq(gateSymbol), anyLong(),
-                anyString(), any(), any(), any());
+                anyString(), any(), any());
     }
 
     private static AssistantMessage deepCall(String symbol) {

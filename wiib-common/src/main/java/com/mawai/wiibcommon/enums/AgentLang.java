@@ -9,7 +9,7 @@ import java.util.Optional;
  * 语言码与前端 i18n 的 Lang 逐字相同（zh/en），落库在 {@code user.lang} 列。
  * 与界面语言（前端 localStorage）是两个开关：建号时取当时的界面语言当初值，之后只在配置页改。
  * <p>
- * 【改名警告】code() 的字符串就是 user.lang 列里存的值，也是 prompts/&lt;code&gt;/ 词表目录名，
+ * 【改名警告】code() 的字符串就是 user.lang 列里存的值，也是 messages/&lt;code&gt;/ 词表目录名，
  * 上线后只准加新的，不准改名。
  */
 public enum AgentLang {
@@ -23,7 +23,7 @@ public enum AgentLang {
         this.code = code;
     }
 
-    /** 语言码，与前端 Lang、user.lang 列、prompts 词表目录名三处同一套字符串 */
+    /** 语言码，与前端 Lang、user.lang 列、messages 词表目录名三处同一套字符串 */
     public String code() {
         return code;
     }

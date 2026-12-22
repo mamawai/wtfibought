@@ -1,10 +1,10 @@
 package com.mawai.wiibagent.chat.tools;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.util.Result;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisReport;
 import com.mawai.wiibagent.behavior.BehaviorAnalysisService;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
+import com.mawai.wiibagent.i18n.Text;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ToolContext;
@@ -35,25 +35,45 @@ public class BehaviorToolkit {
     private final WorkbenchRunRegistry runRegistry;
     /** 分析对象：建叶子时就定死，见类注释 */
     private final long userId;
-    /** 报告正文与阶段进度的语言；工具是建叶子时造的，语言跟着叶子走 */
-    private final AgentLang lang;
 
     public BehaviorToolkit(ChatModel model, BehaviorAnalysisService behaviorAnalysisService,
-                           WorkbenchRunRegistry runRegistry, long userId, AgentLang lang) {
+                           WorkbenchRunRegistry runRegistry, long userId) {
         this.model = model;
         this.behaviorAnalysisService = behaviorAnalysisService;
         this.runRegistry = runRegistry;
         this.userId = userId;
-        this.lang = lang;
     }
 
-    // 描述在词表 tool.analyze_my_behavior（见 LocalizedToolCallbacks）
+    // 一次调用＝7 个内部端点 + 一次大 prompt 的深模型调用。和 run_deep_analysis 一样，中文侧也是英文说明只换触发词。
+    // 报告整份走 SSE 渲染成卡片，回模型的是裁剪版，所以说明里要交代"别复述数字，去谈它"
     @Tool(name = "analyze_my_behavior")
+    @Text(zh = """
+            Run a full behaviour analysis of THIS user's own account across every dimension of the
+            platform (crypto spot, tokenized US equities, futures, prediction) plus
+            a risk profile and targeted suggestions.
+            ONLY call when the user EXPLICITLY asks about their own habits/style/risk profile, e.g.
+            "分析我的行为"/"我是什么类型的交易者"/"我的风险偏好" - never call this uninvited.
+            EXPENSIVE: 7 internal data calls plus one large deep-model call. Results are cached for
+            30 minutes, so calling it twice in a row gains nothing.
+            The full report is rendered as a card in the chat UI. Your job afterwards is to talk about
+            it, not to recite every number - unless cardShown is false, in which case the user cannot
+            see the card and you must state the key findings yourself.""",
+          en = """
+            Run a full behaviour analysis of THIS user's own account across every dimension of the
+            platform (crypto spot, tokenized US equities, futures, prediction) plus
+            a risk profile and targeted suggestions.
+            ONLY call when the user EXPLICITLY asks about their own habits/style/risk profile, e.g.
+            "analyse my behaviour"/"what kind of trader am I"/"my risk profile" - never call this uninvited.
+            EXPENSIVE: 7 internal data calls plus one large deep-model call. Results are cached for
+            30 minutes, so calling it twice in a row gains nothing.
+            The full report is rendered as a card in the chat UI. Your job afterwards is to talk about
+            it, not to recite every number - unless cardShown is false, in which case the user cannot
+            see the card and you must state the key findings yourself.""")
     public String analyzeMyBehavior(ToolContext context) {
         String sessionId = ToolRunContext.sessionId(context);
         log.info("[BehaviorTool] 执行行为分析 session={} userId={}", sessionId, userId);
 
-        Result<BehaviorAnalysisReport> result = behaviorAnalysisService.analyze(userId, lang, model,
+        Result<BehaviorAnalysisReport> result = behaviorAnalysisService.analyze(userId, model,
                 text -> progress(sessionId, text));
         if (result.getCode() != 0 || result.getData() == null) {
             ObjectNode out = MAPPER.createObjectNode();

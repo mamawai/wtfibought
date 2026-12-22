@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.trader.trade;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
@@ -22,11 +21,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
+import static com.mawai.wiibagent.trader.trade.RejectWords.REJECT;
 import static com.mawai.wiibagent.trader.trade.StopOrders.pctOfEquity;
 import static com.mawai.wiibagent.trader.trade.TradeActions.NOT_ATTEMPTED;
 import static com.mawai.wiibagent.trader.trade.TradeActions.OK;
@@ -47,28 +46,25 @@ class PositionOpener {
     private final Set<String> symbolWhitelist;
     private final TraderPlanStore planStore;
     private final TradeTools.WakeCtx ctx;
-    private final PromptCatalog prompts;
     private final MessageCatalog messages;
     /** 开仓那一刻的上下文快照，随计划落库 */
     private final EntryContext entryContext;
 
     PositionOpener(SimTradeClient simTradeClient, long simUserId, Set<String> symbolWhitelist,
-                   TraderPlanStore planStore, TradeTools.WakeCtx ctx, PromptCatalog prompts,
+                   TraderPlanStore planStore, TradeTools.WakeCtx ctx,
                    MessageCatalog messages, EntryContext entryContext) {
         this.simTradeClient = simTradeClient;
         this.simUserId = simUserId;
         this.symbolWhitelist = symbolWhitelist;
         this.planStore = planStore;
         this.ctx = ctx;
-        this.prompts = prompts;
         this.messages = messages;
         this.entryContext = entryContext;
     }
 
     /** 护栏检查：通过返回 null，否则是拒因。 */
     String validate(TradeGuard.OpenReq req, TradeTools.Account acct, BigDecimal equity, BigDecimal mark) {
-        String reject = TradeGuard.validateOpen(req, equity, mark, symbolWhitelist, ctx.risk(), acct.snaps(),
-                prompts, ctx.lang());
+        String reject = TradeGuard.validateOpen(req, equity, mark, symbolWhitelist, ctx.risk(), acct.snaps());
         if (reject != null) {
             return reject;
         }
@@ -96,8 +92,7 @@ class PositionOpener {
         int hanging = prices.size();
         req.takeProfits().forEach(tp -> prices.add(tp.price()));
         if (prices.size() > TradeGuard.SIM_SPLIT_LIMIT) {
-            return prompts.get(ctx.lang(), "trader.reject.targetRungsOnAdd",
-                    Map.of("hanging", hanging, "limit", TradeGuard.SIM_SPLIT_LIMIT));
+            return REJECT.targetRungsOnAdd(hanging, TradeGuard.SIM_SPLIT_LIMIT);
         }
         // 杠杆分档预检的合计名义额：同向持仓按标记价，同向挂单按限价，本次各档按入场参照价
         BigDecimal total = req.notional(mark);
@@ -108,7 +103,7 @@ class PositionOpener {
             total = total.add(o.getQuantity().multiply(o.getLimitPrice()));
         }
         List<FuturesBracket> brackets =simTradeClient.getBrackets(List.of(req.symbol())).get(req.symbol());
-        return TradeGuard.validateBracket(total, req.leverage(), brackets, prompts, ctx.lang());
+        return TradeGuard.validateBracket(total, req.leverage(), brackets);
     }
 
     /**
@@ -157,13 +152,13 @@ class PositionOpener {
             } catch (SimOrderRetry.UnknownOutcome e) {
                 // 结果未知：不撤别的档，记成未知留给对账认领
                 status = UNKNOWN;
-                error = prompts.get(ctx.lang(), "trader.reject.orderUnknown");
+                error = REJECT.orderUnknown();
                 saved.setStatus("UNKNOWN");
                 planned.add(saved);
                 result.put("status", UNKNOWN);
                 continue;
             } catch (Exception e) {
-                String reason = ActionTrail.simReason(e, messages, ctx.lang());
+                String reason = ActionTrail.simReason(e, messages);
                 result.put("status", REJECTED).put("reason", reason);
                 int withdrawn = withdraw(planned, results, reason);
                 if (planned.stream().anyMatch(p -> !"CANCELLED".equals(p.getStatus()))) {
@@ -171,8 +166,7 @@ class PositionOpener {
                     error = reason;
                 } else {
                     status = REJECTED;
-                    error = withdrawn == 0 ? reason : prompts.get(ctx.lang(), "trader.reject.entriesWithdrawn",
-                            Map.of("reason", reason, "n", withdrawn));
+                    error = withdrawn == 0 ? reason : REJECT.entriesWithdrawn(reason, withdrawn);
                 }
                 continue;
             }
@@ -316,9 +310,9 @@ class PositionOpener {
             plan.setOrderGroup(groupId);
             PlanEntry.save(plan, entries);
             if (coversPlan) {
-                planStore.cover(plan, ctx.lang());
+                planStore.cover(plan);
             } else {
-                planStore.open(plan, simUserId, ctx.lang());
+                planStore.open(plan, simUserId);
             }
             // 入场上下文要出网取，异步抓完按列补写到这条计划（覆盖时 id 是旧条目的，plan 已换成库里那一行，带着旧上下文）
             long nowMs = System.currentTimeMillis();

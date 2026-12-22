@@ -6,7 +6,6 @@ import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
 
@@ -36,7 +35,7 @@ class SessionTraderLocatorTest {
     private final TraderService traderService = mock(TraderService.class);
     private final TraderChatService chat = mock(TraderChatService.class);
     private final TraderPickRegistry picks = mock(TraderPickRegistry.class);
-    private final TraderLocator locator = new SessionTraderLocator(traderService, chat, picks).of(ME, AgentLang.ZH);
+    private final TraderLocator locator = new SessionTraderLocator(traderService, chat, picks).of(ME);
 
     private final AiTrader alpha = trader(7L, "Alpha");
     private final AiTrader beta = trader(8L, "Beta");
@@ -54,7 +53,7 @@ class SessionTraderLocatorTest {
     @Test
     void 一个都没有() {
         when(traderService.listMine(ME)).thenReturn(List.of());
-        when(chat.noTrader(AgentLang.ZH)).thenReturn("还没有");
+        when(chat.noTrader()).thenReturn("还没有");
 
         Located at = locator.locate(null, CTX);
 
@@ -88,7 +87,7 @@ class SessionTraderLocatorTest {
     void 点名不中回名单() {
         List<AiTrader> mine = List.of(alpha, beta);
         when(traderService.listMine(ME)).thenReturn(mine);
-        when(chat.unknownName("Gamma", mine, AgentLang.ZH)).thenReturn("没有 Gamma");
+        when(chat.unknownName("Gamma", mine)).thenReturn("没有 Gamma");
 
         Located at = locator.locate("Gamma", CTX);
 
@@ -117,7 +116,7 @@ class SessionTraderLocatorTest {
                 new TraderPickRegistry.Candidate(7L, "Alpha", AiTrader.STATUS_RUNNING, new BigDecimal("1.50")),
                 new TraderPickRegistry.Candidate(8L, "Beta", AiTrader.STATUS_RUNNING, new BigDecimal("1.50")));
         when(picks.pick(SESSION, candidates)).thenReturn(alpha, (AiTrader) null);
-        when(chat.notPicked(AgentLang.ZH)).thenReturn("没选");
+        when(chat.notPicked()).thenReturn("没选");
 
         assertThat(locator.locate(null, CTX).trader()).isSameAs(alpha);
         assertThat(locator.locate(null, CTX).reply()).isEqualTo("没选");

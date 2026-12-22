@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.i18n.Langs.speaks;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,8 +57,7 @@ class PromptGenServiceTest {
     private final ChatModel model = mock(ChatModel.class);
     private final PromptGenService service = new PromptGenService(store, facts, endpointService,
             mock(ChatModelFactory.class), traderService, mock(TraderChatService.class),
-            mock(PlayStatsAssembler.class), ChatTestEndpoints.TOOLS, ChatTestEndpoints.PROMPTS,
-            ChatTestEndpoints.zhLang());
+            mock(PlayStatsAssembler.class), ChatTestEndpoints.TOOLS, speaks(AgentLang.ZH, 1L));
     /** 发给模型的请求 */
     private final List<Prompt> sent = new ArrayList<>();
 
@@ -73,7 +73,7 @@ class PromptGenServiceTest {
             sent.add(inv.getArgument(0));
             return Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("好的")))));
         });
-        when(facts.prompts(any(), anyBoolean(), any(), any()))
+        when(facts.prompts(any(), anyBoolean(), any()))
                 .thenReturn(new PromptGenFacts.Prompts("你是指令生成助手", "写稿"));
         when(endpointService.get(eq(1L), anyLong())).thenReturn(ChatTestEndpoints.endpoint("gpt-5"));
     }
@@ -171,7 +171,7 @@ class PromptGenServiceTest {
         assertThat(view.traderId()).isEqualTo(7L);
         assertThat(view.traderName()).isEqualTo("Alpha");
         assertThat(view.question().required()).isTrue();
-        verify(facts).prompts(eq(alpha), anyBoolean(), any(), any());
+        verify(facts).prompts(eq(alpha), anyBoolean(), any());
     }
 
     /** 会话记的 trader 已经删了：页面不再显示它，mode 不再必问，事实按还没有 trader 拼 */
@@ -186,7 +186,7 @@ class PromptGenServiceTest {
 
         assertThat(view.traderId()).isNull();
         assertThat(view.question().required()).isFalse();
-        verify(facts).prompts(isNull(), anyBoolean(), any(), any());
+        verify(facts).prompts(isNull(), anyBoolean(), any());
     }
 
     /** 开新对话带来的 trader 要归这个人，别人的当没带 */

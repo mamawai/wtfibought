@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.llm.ReactLoop;
 import org.junit.jupiter.api.Test;
@@ -17,9 +18,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** agy 跑的一轮：调用 id 和轨迹对得上、预算的两种回执、收尾等在途的调用 */
+/** agy 跑的一轮：调用 id 和轨迹对得上、预算的两种回执、收尾等在途的调用、插话用开轮时的语言 */
 class AgyRunTest {
 
     /** 上限 3 次：第 2 次的回执贴提示，第 3 次起不执行 */
@@ -51,9 +53,10 @@ class AgyRunTest {
 
         final List<String> events = new CopyOnWriteArrayList<>();
 
+        /** 插的话就是当前语言 */
         @Override
         public List<String> beforeModelCall(int number) {
-            return List.of();
+            return List.of(LangScope.current().code());
         }
 
         @Override
@@ -74,7 +77,7 @@ class AgyRunTest {
 
     private final Tools tools = new Tools();
     private final Recorder recorder = new Recorder();
-    private final AgyRun run = new AgyRun("tok", List.of(ToolCallbacks.from(tools)), BUDGET, recorder);
+    private final AgyRun run = en(() -> new AgyRun("tok", List.of(ToolCallbacks.from(tools)), BUDGET, recorder));
 
     @Test
     void 工具执行时读到的调用id和轨迹里记的是同一个() {
@@ -117,6 +120,12 @@ class AgyRunTest {
         run.beforeModelCall();
 
         assertThat(run.call("nope", "{}").orElseThrow()).contains("unknown tool \"nope\"").contains("echo", "hold");
+    }
+
+    /** 测试线程上没定语言，和 agy 的钩子打进来的 HTTP 线程一样 */
+    @Test
+    void 钩子打进来的线程上没有语言_插话照样用开轮时那门() {
+        assertThat(run.beforeModelCall()).containsExactly("en");
     }
 
     @Test

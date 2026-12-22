@@ -2,7 +2,6 @@ package com.mawai.wiibagent.controller;
 
 import com.mawai.wiibagent.chat.gate.ChatConcurrencyGate;
 import com.mawai.wiibagent.handover.PeerFallback;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.SseChannel;
 import com.mawai.wiibagent.promptgen.PromptGenService;
@@ -31,6 +30,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -47,7 +47,6 @@ public class PromptGenController {
 
     private final PromptGenService service;
     private final ChatConcurrencyGate concurrencyGate;
-    private final PromptCatalog prompts;
     private final UserLangResolver userLangResolver;
 
     /**
@@ -150,7 +149,7 @@ public class PromptGenController {
                 // 那边只兜 Exception，Error 穿到这里时通道还开着：不收口前端要挂到超时
                 if (!channel.isClosed()) {
                     channel.send("error", MAPPER.createObjectNode()
-                            .put("message", prompts.get(userLangResolver.of(userId), "llm.error.fallback")));
+                            .put("message", userLangResolver.callAs(userId, LLM::errorFallback)));
                     channel.complete();
                 }
             } finally {

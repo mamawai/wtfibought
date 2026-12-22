@@ -1,5 +1,7 @@
 package com.mawai.wiibagent.toolkit;
 
+import com.mawai.wiibagent.i18n.LangScope;
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibquant.market.service.NewsCache;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
@@ -22,6 +24,8 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * <p>
  * 源是 BlockBeats 中文快讯：按语言取一份（英文取采集轨补译的译文，缺译文回落中文原文），
  * 与首页快讯卡取的是同一份，不会出现"用户看到译文、trader 读到原文"。
+ * 取哪门跟这一趟的语言走，<b>不做成工具参数</b>——做成参数就等于让模型自己挑新闻用哪门语言，
+ * 同 {@code TraderQueryToolkit} 烤 userId 的道理。
  */
 @Slf4j
 @Component
@@ -44,7 +48,30 @@ public class NewsToolkit {
      * 往回看 hours 小时（没传按 24，最多 168）里标题或正文含关键字的，最多 30 条。
      * titlesOnly 为真：只给标题和时刻，最多 100 条
      */
-    public String newsSearch(AgentLang lang, String keyword, Integer hours, Boolean titlesOnly) {
+    @Tool(name = "news_search")
+    @Text(zh = """
+            重要快讯（标题+正文+时间）。快讯已是完整内容，没有单篇精读这回事。
+            不带 keyword 和 hours：最新的一批。带 keyword（标题或正文含它，中英文都搜）或 hours（往回看多少小时，1~168，只给 keyword 时按 24）：
+            查本地存档，新的在前，最多 30 条。titlesOnly=true 只给标题和时间、不带正文，查存档时最多 100 条。
+            回包里 matched 是这段时间符合的一共几条，returned 是这次给了几条，flashes 是给的那几条；
+            matched 比 returned 大，就是更早的没列出来。""",
+          en = """
+            Important news flashes (title + full body + time). A flash is already the complete
+            text — there is no such thing as deep-reading a single one.
+            Without keyword and hours: the latest batch. With keyword (matched in title or body, Chinese and
+            English both searched) or hours (how far back to look, 1-168; 24 when only a keyword is given): search
+            the local archive, newest first, at most 30 flashes. titlesOnly=true gives titles and times only,
+            without bodies, and an archive search then returns up to 100.
+            In the reply, matched is how many flashes in the window fit, returned is how many this call gives
+            and flashes holds them; matched larger than returned means the earlier ones were left out.""")
+    public String newsSearch(
+            @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH)")
+            String keyword,
+            @ToolParam(required = false, description = "Look back this many hours in the archive (1-168; 24 when only a keyword is given)")
+            Integer hours,
+            @ToolParam(required = false, description = "true = titles and times only, without bodies; an archive search then returns up to 100 flashes instead of 30")
+            Boolean titlesOnly) {
+        AgentLang lang = LangScope.current();
         boolean hasKeyword = keyword != null && !keyword.isBlank();
         boolean titles = Boolean.TRUE.equals(titlesOnly);
         if (!hasKeyword && hours == null) {
@@ -91,33 +118,5 @@ public class NewsToolkit {
             o.put("time", f.createTime());
         }
         return MAPPER.writeValueAsString(out);
-    }
-
-    /** 建叶子时取一个绑定语言的工具视图挂上去 */
-    public NewsSearchTool boundTo(AgentLang lang) {
-        return new NewsSearchTool(this, lang);
-    }
-
-    /**
-     * 语言在建叶子时烤进来，<b>不做成工具参数</b>——做成参数就等于让模型自己挑新闻用哪门语言，
-     * 同 {@code TraderQueryToolkit} 烤 userId 的道理。
-     */
-    @RequiredArgsConstructor
-    public static class NewsSearchTool {
-
-        private final NewsToolkit toolkit;
-        private final AgentLang lang;
-
-        // 描述在词表 tool.news_search（见 LocalizedToolCallbacks）
-        @Tool(name = "news_search")
-        public String newsSearch(
-                @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH)")
-                String keyword,
-                @ToolParam(required = false, description = "Look back this many hours in the archive (1-168; 24 when only a keyword is given)")
-                Integer hours,
-                @ToolParam(required = false, description = "true = titles and times only, without bodies; an archive search then returns up to 100 flashes instead of 30")
-                Boolean titlesOnly) {
-            return toolkit.newsSearch(lang, keyword, hours, titlesOnly);
-        }
     }
 }

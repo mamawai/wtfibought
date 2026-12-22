@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.chat.tools;
 
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.llm.ReactLoop;
 import com.mawai.wiibagent.trader.TraderChatService;
 import org.junit.jupiter.api.Test;
@@ -40,14 +39,14 @@ class TraderQueryToolkitTest {
      */
     @Test
     void 各自只读自己那份() {
-        TraderQueryToolkit mine = new TraderQueryToolkit(service, 1L, AgentLang.ZH, (name, context) -> null);
-        TraderQueryToolkit others = new TraderQueryToolkit(service, 2L, AgentLang.EN, (name, context) -> null);
+        TraderQueryToolkit mine = new TraderQueryToolkit(service, 1L, (name, context) -> null);
+        TraderQueryToolkit others = new TraderQueryToolkit(service, 2L, (name, context) -> null);
 
         mine.traderList();
         others.traderList();
 
-        verify(service).list(1L, AgentLang.ZH);
-        verify(service).list(2L, AgentLang.EN);
+        verify(service).list(1L);
+        verify(service).list(2L);
     }
 
     /** 点的名字和会话现场原样交给定位办法；定到了才查，定不到就把定位那句原样回给模型 */
@@ -56,16 +55,16 @@ class TraderQueryToolkitTest {
         AiTrader alpha = new AiTrader();
         alpha.setName("Alpha");
         List<String> asked = new ArrayList<>();
-        TraderQueryToolkit toolkit = new TraderQueryToolkit(service, 1L, AgentLang.ZH, (name, context) -> {
+        TraderQueryToolkit toolkit = new TraderQueryToolkit(service, 1L, (name, context) -> {
             asked.add(name + "@" + ToolRunContext.sessionId(context));
             return "Alpha".equals(name) ? TraderLocator.Located.of(alpha) : TraderLocator.Located.miss("没定到");
         });
-        when(service.positions(alpha, AgentLang.ZH)).thenReturn("Alpha 的持仓");
+        when(service.positions(alpha)).thenReturn("Alpha 的持仓");
 
         assertThat(toolkit.traderPositions("Alpha", CTX)).isEqualTo("Alpha 的持仓");
         assertThat(toolkit.traderPlans("Beta", CTX)).isEqualTo("没定到");
         assertThat(asked).containsExactly("Alpha@wb-1-x", "Beta@wb-1-x");
-        verify(service, never()).plans(any(), any());
+        verify(service, never()).plans(any());
     }
 
     /**

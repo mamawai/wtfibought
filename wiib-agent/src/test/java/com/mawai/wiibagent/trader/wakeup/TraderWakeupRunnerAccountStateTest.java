@@ -5,9 +5,9 @@ import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -20,6 +20,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,13 +29,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 挂单回注若只有 playType/失效条件，模型无从知道这张限价单挂了多久——
  * 线上一张限价单挂 5 小时后在瀑布里成交、2 分钟止损，就是这个信息缺口。
  */
+@InLang(AgentLang.ZH)
 class TraderWakeupRunnerAccountStateTest {
 
     private static final long BOUNDARY = 1_787_000_400_000L;
     private static final DateTimeFormatter FMT =
             DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(SGT.ZONE);
-
-    private final PromptCatalog prompts = new PromptCatalog();
 
     @Test
     void pendingEntriesExposeProtectionAndAdditionalStopScenario() {
@@ -46,7 +46,7 @@ class TraderWakeupRunnerAccountStateTest {
         order.setCreatedAt(LocalDateTime.now());
         order.setStopLosses(List.of(new FuturesStopLoss("s", new BigDecimal("108"), new BigDecimal("4"))));
         order.setTakeProfits(List.of(new FuturesTakeProfit("t", new BigDecimal("90"), new BigDecimal("4"))));
-        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("1000"),
+        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true,new BigDecimal("1000"),
                 List.of(), List.of(order), List.of(plan), BOUNDARY, Map.of()));
         assertThat(out.path("lossIfPendingFillPctOfEquity").asDecimal()).isEqualByComparingTo("1.6");
         var pending = out.path("pendingOrders").get(0);
@@ -78,14 +78,14 @@ class TraderWakeupRunnerAccountStateTest {
         order.setLeverage(50);
         order.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(placed), ZoneId.systemDefault()));
 
-        String json = WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("15833"),
+        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
                 List.of(), List.of(order), List.of(plan), BOUNDARY, Map.of());
 
         JsonNode planJson = MAPPER.readTree(json).get("pendingOrders")
                 .get(0).get("plan");
         assertThat(planJson.path("placedAt").asString(null)).isEqualTo(FMT.format(Instant.ofEpochMilli(placed)));
         assertThat(planJson.path("pendingFor").asString(null))
-                .isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.held.hours", Map.of("n", 5L)));
+                .isEqualTo(WAKE.heldHours(5L));
     }
 
     /** 持仓行带杠杆/标记价/强平价（同币杠杆一致的硬规则要看得见现有杠杆），权益两位小数 */
@@ -102,7 +102,7 @@ class TraderWakeupRunnerAccountStateTest {
         p.setLiquidationPrice(new BigDecimal("58000"));
         p.setUnrealizedPnl(new BigDecimal("100"));
 
-        String json = WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("15833"),
+        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
                 List.of(p), List.of(), List.of(), BOUNDARY, Map.of());
 
         assertThat(json).contains("\"leverage\":10").contains("\"markPrice\":64000")
@@ -123,7 +123,7 @@ class TraderWakeupRunnerAccountStateTest {
         plan.setStopLossPrice(new BigDecimal("96"));
         plan.setOpenedWakeTime(BOUNDARY - 3600_000L);
 
-        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("10000"),
+        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true,new BigDecimal("10000"),
                 List.of(longPos, shortPos), List.of(), List.of(plan), BOUNDARY, Map.of()));
 
         JsonNode btc = out.get("positions").get(0);
@@ -142,7 +142,7 @@ class TraderWakeupRunnerAccountStateTest {
         FuturesPositionDTO pos = riskPosition(349L, "BTCUSDT", "LONG", "100", "104", "98", "10");
         pos.setQuantity(new BigDecimal("5"));
 
-        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("10000"),
+        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true,new BigDecimal("10000"),
                 List.of(pos), List.of(), List.of(), BOUNDARY, Map.of()));
 
         assertThat(out.get("positions").get(0).get("lossAtStopPctOfEquity").decimalValue()).isEqualByComparingTo("0.10");
@@ -160,7 +160,7 @@ class TraderWakeupRunnerAccountStateTest {
         plan.setTakeProfitsJson("[{\"price\":108,\"percent\":50}]");
         plan.setOpenedWakeTime(BOUNDARY - 3600_000L);
 
-        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("10000"),
+        JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true,new BigDecimal("10000"),
                 List.of(p), List.of(), List.of(plan), BOUNDARY, Map.of()));
 
         JsonNode row = out.get("positions").get(0);
@@ -199,13 +199,13 @@ class TraderWakeupRunnerAccountStateTest {
         plan.setSide("LONG");
         plan.setOpenedWakeTime(BOUNDARY - 5 * 3600_000L);
 
-        String json = WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("15833"),
+        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
                 List.of(p), List.of(), List.of(plan), BOUNDARY, Map.of());
 
         JsonNode planJson = MAPPER.readTree(json).get("positions").get(0).get("plan");
         assertThat(planJson.path("openedAt").asString(null)).isEqualTo(FMT.format(Instant.ofEpochMilli(opened)));
         assertThat(planJson.path("heldFor").asString(null))
-                .isEqualTo(prompts.get(AgentLang.ZH, "trader.wake.held.hours", Map.of("n", 2L)));
+                .isEqualTo(WAKE.heldHours(2L));
     }
 
     /** 修订史的 time 库里是 epoch 毫秒，注入时转成时刻 */
@@ -224,7 +224,7 @@ class TraderWakeupRunnerAccountStateTest {
         plan.setOpenedWakeTime(BOUNDARY - 3600_000L);
         plan.setRevisionsJson("[{\"time\":1785169800000,\"type\":\"移动止盈\",\"change\":\"66000→68000\",\"reason\":\"趋势加速\"}]");
 
-        String json = WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("15833"),
+        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
                 List.of(p), List.of(), List.of(plan), BOUNDARY, Map.of());
 
         assertThat(json).contains(FMT.format(Instant.ofEpochMilli(1785169800000L)))
@@ -247,7 +247,7 @@ class TraderWakeupRunnerAccountStateTest {
                 new BigDecimal("100190"), new BigDecimal("100420"), BOUNDARY - 2 * m5, new BigDecimal("99610"),
                 BOUNDARY - m5, new BigDecimal("99880"));
 
-        String json = WakeAccountState.accountStateJson(prompts, AgentLang.ZH, s -> true,new BigDecimal("15833"),
+        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
                 List.of(p, other), List.of(), List.of(), BOUNDARY, Map.of(349L, w));
 
         assertThat(json).contains("\"sinceLastWake\":{\"from\":\"" + FMT.format(Instant.ofEpochMilli(BOUNDARY - 3 * m5))

@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -31,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 
+import static com.mawai.wiibagent.i18n.Langs.speaks;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -60,11 +60,11 @@ class PresetExecutorTest {
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
-    private final UserLangResolver langResolver = mock(UserLangResolver.class);
+    private final UserLangResolver langResolver = speaks(AgentLang.ZH, 3L);
     private final Desks desks = new Desks();
     private final TraderPeer peer = mock(TraderPeer.class);
     private final PresetExecutor executor = new PresetExecutor(sim, traderMapper, decisionMapper, planStore, watchStore,
-            langResolver, new PromptCatalog(), new MessageCatalog(), new AccountGates(), desks, peer);
+            langResolver, new MessageCatalog(), new AccountGates(), desks, peer);
 
     {
         AiTrader t = new AiTrader();
@@ -74,7 +74,6 @@ class PresetExecutorTest {
         t.setSimUserId(99L);
         t.setIntervalCode("1h");
         when(traderMapper.selectById(7L)).thenReturn(t);
-        when(langResolver.of(3L)).thenReturn(AgentLang.ZH);
         AiTraderPlan plan = new AiTraderPlan();
         plan.setId(40L);
         when(planStore.liveFor(7L, 1, "BTCUSDT", "LONG")).thenReturn(plan);
@@ -217,7 +216,7 @@ class PresetExecutorTest {
 
         assertThat(executor.execute(w, new BigDecimal("1899"), AT)).isFalse();
         verify(sim).cancelOrder(99L, 600L);
-        verify(planStore).cancelEntries(7L, 1, List.of(cancelled), "大盘破位先保本", DONE, AgentLang.ZH);
+        verify(planStore).cancelEntries(7L, 1, List.of(cancelled), "大盘破位先保本", DONE);
         verify(watchStore).recordAction(31L, true, "BTCUSDT OPEN_LONG 挂单 600 已撤");
 
         when(sim.cancelOrder(99L, 600L)).thenThrow(new IllegalStateException("订单不可撤"));
@@ -262,7 +261,7 @@ class PresetExecutorTest {
         cancelled.setOrderId(600L);
         when(sim.cancelOrder(99L, 600L)).thenReturn(cancelled);
         doThrow(new IllegalStateException("db down")).when(planStore)
-                .cancelEntries(anyLong(), anyInt(), any(), any(), anyLong(), any());
+                .cancelEntries(anyLong(), anyInt(), any(), any(), anyLong());
         AiTraderWatch cancel = watch("{\"type\":\"CANCEL_ORDER\",\"orderId\":600,\"symbol\":\"BTCUSDT\",\"side\":\"OPEN_LONG\"}");
 
         assertThat(executor.execute(cancel, new BigDecimal("1899"), AT)).isFalse();

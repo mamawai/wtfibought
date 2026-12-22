@@ -1,11 +1,12 @@
 package com.mawai.wiibagent.behavior;
 
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.when;
  * 现在这层比以前更要命：入口是对话轨的工具，重试的不是用户的手指而是模型——
  * 它一轮里连调三次是完全可能的。
  */
+@InLang(AgentLang.ZH)
 class BehaviorNegativeCacheTest {
 
     private BehaviorAnalysisWorkflow workflow;
@@ -33,38 +35,38 @@ class BehaviorNegativeCacheTest {
     void setUp() {
         workflow = mock(BehaviorAnalysisWorkflow.class);
         // 一进 workflow 就失败：最短路径触发 doAnalyze 失败
-        when(workflow.run(any(), anyLong(), any(), any()))
+        when(workflow.run(any(), anyLong(), any()))
                 .thenThrow(new RuntimeException("模型不可用"));
-        service = new BehaviorAnalysisService(workflow, new PromptCatalog());
+        service = new BehaviorAnalysisService(workflow);
     }
 
     @Test
     void 失败负缓存_TTL内重试不再烧分析() {
-        var first = service.analyze(7L, AgentLang.ZH, model, _ -> { });
+        var first = service.analyze(7L, model, _ -> { });
         assertThat(first.getCode()).isNotZero();
 
-        var second = service.analyze(7L, AgentLang.ZH, model, _ -> { });
+        var second = service.analyze(7L, model, _ -> { });
         assertThat(second.getCode()).isNotZero();
         assertThat(second.getMsg()).isNotBlank();
 
         // 第二次没有再跑分析——这是负缓存的全部意义
-        verify(workflow, times(1)).run(any(), anyLong(), any(), any());
+        verify(workflow, times(1)).run(any(), anyLong(), any());
     }
 
     @Test
     void 负缓存按用户隔离_不互相污染() {
-        service.analyze(7L, AgentLang.ZH, model, _ -> { });
-        service.analyze(8L, AgentLang.ZH, model, _ -> { });
+        service.analyze(7L, model, _ -> { });
+        service.analyze(8L, model, _ -> { });
         // 各自烧各自的一次，7 的失败不挡 8
-        verify(workflow, times(2)).run(any(), anyLong(), any(), any());
+        verify(workflow, times(2)).run(any(), anyLong(), any());
     }
 
     /** 缓存按语言分格：报告正文是模型用某门语言写的，中文那份不能拿去答英文用户 */
     @Test
     void 负缓存按语言分格() {
-        service.analyze(7L, AgentLang.ZH, model, _ -> { });
-        service.analyze(7L, AgentLang.EN, model, _ -> { });
-        verify(workflow, times(2)).run(any(), anyLong(), any(), any());
+        service.analyze(7L, model, _ -> { });
+        en(() -> service.analyze(7L, model, _ -> { }));
+        verify(workflow, times(2)).run(any(), anyLong(), any());
     }
 
     /**
@@ -74,9 +76,9 @@ class BehaviorNegativeCacheTest {
      */
     @Test
     void 失败回执按语言取词() {
-        assertThat(service.analyze(7L, AgentLang.ZH, model, _ -> { }).getMsg())
+        assertThat(service.analyze(7L, model, _ -> { }).getMsg())
                 .startsWith("分析执行失败：");
-        assertThat(service.analyze(8L, AgentLang.EN, model, _ -> { }).getMsg())
+        assertThat(en(() -> service.analyze(8L, model, _ -> { })).getMsg())
                 .startsWith("Analysis failed to run: ");
     }
 }

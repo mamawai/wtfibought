@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -25,8 +24,6 @@ import tools.jackson.databind.node.ArrayNode;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -119,7 +116,7 @@ class ChatTurnMetaTest {
         }).when(turnRunner).run(any(), anyLong(), any(), any(), any(), any(), any(), any());
 
         ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, mock(WorkbenchRunRegistry.class),
-                new ApprovalRegistry(), ChatTestEndpoints.PROMPTS);
+                new ApprovalRegistry());
         return new Harness(streamer, history);
     }
 
@@ -175,7 +172,7 @@ class ChatTurnMetaTest {
             return new ChatTurnRunner.TurnResult(false, false, context);
         }).when(turnRunner).run(any(), anyLong(), any(), any(), any(), any(), any(), any());
         ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, history, mock(WorkbenchRunRegistry.class),
-                new ApprovalRegistry(), ChatTestEndpoints.PROMPTS);
+                new ApprovalRegistry());
         UsageTrackingChatModel model = new UsageTrackingChatModel(modelReporting(1, 1, 2));
 
         RecordingEmitter emitter = new RecordingEmitter();

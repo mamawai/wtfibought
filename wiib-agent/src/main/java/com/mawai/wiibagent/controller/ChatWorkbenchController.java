@@ -21,7 +21,7 @@ import com.mawai.wiibagent.chat.store.ChatContextStore;
 import com.mawai.wiibagent.chat.store.ChatHistoryService;
 import com.mawai.wiibagent.handover.PeerFallback;
 import com.mawai.wiibagent.handover.PeerRelay;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.LlmEndpointService;
@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -88,7 +89,6 @@ public class ChatWorkbenchController {
     private final ChatConcurrencyGate concurrencyGate;
     /** 会话归属与确认失效的提示跟界面语言 */
     private final MessageCatalog messages;
-    private final PromptCatalog prompts;
     /** chat 是实时请求：语言走 @CurrentUserId → user.lang，与 trader 同一条路 */
     private final UserLangResolver userLangResolver;
     /** 交接期间删会话前问一下在收尾的对端 */
@@ -229,7 +229,7 @@ public class ChatWorkbenchController {
             throw new BizException(ErrorCode.LLM_CONFIG_MISSING);
         }
         try {
-            return chatAgentFactory.leavesFor(eps, userLangResolver.of(userId));
+            return userLangResolver.callAs(userId, () -> chatAgentFactory.leavesFor(eps));
         } catch (Exception e) {
             log.warn("[Workbench] 建模失败 userId={}", userId, e);
             throw new BizException(ErrorCode.LLM_CONFIG_INVALID);
@@ -291,7 +291,8 @@ public class ChatWorkbenchController {
                 log.error("[Workbench] 对话任务异常退出 sessionId={}", sessionId, e);
                 // 那边只兜 Exception，Error 穿到这里时通道还开着：不收口前端要挂到 10 分钟超时
                 if (!channel.isClosed()) {
-                    channel.send("error", MAPPER.createObjectNode().put("message", prompts.get(leaves.lang(), "llm.error.fallback")));
+                    channel.send("error", MAPPER.createObjectNode()
+                            .put("message", LangScope.call(leaves.lang(), LLM::errorFallback)));
                     channel.complete();
                 }
             } finally {

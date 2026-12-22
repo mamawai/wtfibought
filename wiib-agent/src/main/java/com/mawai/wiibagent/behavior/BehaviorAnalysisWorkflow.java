@@ -1,8 +1,6 @@
 package com.mawai.wiibagent.behavior;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.behavior.BehaviorDataCollector.Section;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.LlmClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -13,15 +11,16 @@ import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
+
+import static com.mawai.wiibagent.behavior.BehaviorWords.BEHAVIOR;
 
 /**
  * 行为分析 workflow：并发拉齐 7 段数据 → 拼一个 prompt → 调一次 LLM，返回模型原文。
  * <p>做成固定 workflow 不用 ReAct：入参只有 userId、路径写死，模型在"查什么"上没有决策自由度，
  * 一次性给全让模型调用固定 1 次、数据请求可并发。
- * <p>提示词整套（系统指令 / 开场白 / 段标题）都在 {@link PromptCatalog}，按用户的 {@link AgentLang}
- * 取——中文用户拿中文报告，英文用户拿英文报告，模型看到的每个字都是同一门语言。
+ * <p>提示词整套（系统指令 / 开场白 / 段标题）都在 {@link BehaviorWords}：中文用户拿中文报告，
+ * 英文用户拿英文报告，模型看到的每个字都是同一门语言。
  * <p>输出结构靠提示词里的 JSON Schema 约束（改造前后同一套），解析与校验在
  * {@link BehaviorAnalysisService}。
  */
@@ -34,24 +33,22 @@ public class BehaviorAnalysisWorkflow {
             JsonSchemaGenerator.generateForType(BehaviorAnalysisReport.class);
 
     private final BehaviorDataCollector collector;
-    private final PromptCatalog prompts;
 
     /**
      * 跑完整个 workflow，返回模型原文（可能带 ```json 围栏，调用方按老规矩 extractJson）。
      *
      * @param chatModel  由调用方给：现在唯一入口是对话轨的工具，用的是这个用户 BYOK 的深模型
-     * @param onProgress 阶段文案（已按 lang 取好词），推给对话的 SSE 通道让用户看见进度
+     * @param onProgress 阶段文案，推给对话的 SSE 通道让用户看见进度
      */
-    public String run(ChatModel chatModel, long userId, AgentLang lang, Consumer<String> onProgress) {
+    public String run(ChatModel chatModel, long userId, Consumer<String> onProgress) {
         List<Section> sections = collector.collect(userId, (done, total) -> onProgress.accept(
-                prompts.get(lang, "behavior.progress.collecting",
-                        Map.of("done", done, "total", total))));
+                BEHAVIOR.progressCollecting(done, total)));
         // 数据齐了之后是一次大模型调用，静默数十秒——不报一声用户会以为卡死
-        onProgress.accept(prompts.get(lang, "behavior.progress.analyzing"));
+        onProgress.accept(BEHAVIOR.progressAnalyzing());
 
-        String system = prompts.get(lang, "behavior.system", Map.of("schema", OUTPUT_SCHEMA));
+        String system = BEHAVIOR.system(OUTPUT_SCHEMA);
         ChatResponse response = client(chatModel, system)
-                .execute(List.of(new UserMessage(buildPrompt(lang, userId, sections))));
+                .execute(List.of(new UserMessage(buildPrompt(userId, sections))));
 
         Generation result = response.getResult();
         String text = result == null ? null : result.getOutput().getText();
@@ -69,11 +66,10 @@ public class BehaviorAnalysisWorkflow {
         return LlmClient.builder().model(chatModel).systemPrompt(system).build();
     }
 
-    private String buildPrompt(AgentLang lang, long userId, List<Section> sections) {
-        StringBuilder prompt = new StringBuilder(
-                prompts.get(lang, "behavior.intro", Map.of("userId", userId)));
+    private String buildPrompt(long userId, List<Section> sections) {
+        StringBuilder prompt = new StringBuilder(BEHAVIOR.intro(userId));
         for (Section section : sections) {
-            prompt.append("\n## ").append(prompts.get(lang, "behavior.section." + section.endpoint()))
+            prompt.append("\n## ").append(section.endpoint().title())
                     .append('\n').append(section.json()).append('\n');
         }
         return prompt.toString();

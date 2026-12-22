@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.analysis;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.entity.QuantDeepAnalysis;
 import com.mawai.wiibquant.market.service.MarketAssembly;
@@ -8,6 +7,7 @@ import com.mawai.wiibquant.market.service.MarketDataService;
 import com.mawai.wiibquant.market.service.NewsCache;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
 import com.mawai.wiibquant.mapper.NewsEventMapper;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.SseChatModel;
 import com.mawai.wiibagent.mapper.QuantDeepAnalysisMapper;
 import org.junit.jupiter.api.Test;
@@ -34,9 +34,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@InLang(AgentLang.ZH)
 class DeepAnalysisServiceTest {
-
-    private static final PromptCatalog PROMPTS = new PromptCatalog();
 
     /**
      * 模型是调用方传进来的（BYOK 后每个用户一套），服务自己不去 runtimeManager 现取——
@@ -49,7 +48,7 @@ class DeepAnalysisServiceTest {
     private final NewsEventMapper newsEventMapper = mock(NewsEventMapper.class);
 
     private final DeepAnalysisService service = new DeepAnalysisService(marketDataService, newsCache,
-            new NewsFlashLocalizer(newsEventMapper), mapper, PROMPTS);
+            new NewsFlashLocalizer(newsEventMapper), mapper);
 
     {
         // 每次调用的 options 从模型自己的派生
@@ -84,7 +83,7 @@ class DeepAnalysisServiceTest {
         when(model.call(any(Prompt.class))).thenReturn(responseOf(judgeJson(70, 20, 40, false)));
 
         QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 123L,
-                "无新闻上下文", "bull论据", "bear论据", AgentLang.ZH);
+                "无新闻上下文", "bull论据", "bear论据");
 
         assertThat(analysis).isNotNull();
         assertThat(analysis.getTriggerSource()).isEqualTo("chat");
@@ -102,7 +101,7 @@ class DeepAnalysisServiceTest {
         when(model.call(any(Prompt.class))).thenThrow(new RuntimeException("LLM down"));
 
         assertThatThrownBy(() -> service.judge(model, "BTCUSDT", 123L,
-                "无新闻上下文", "bull", "bear", AgentLang.ZH))
+                "无新闻上下文", "bull", "bear"))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("LLM down");
     }
@@ -112,14 +111,14 @@ class DeepAnalysisServiceTest {
         marketUnavailable();
         when(model.call(any(Prompt.class))).thenThrow(new RuntimeException("timeout"));
 
-        assertThat(service.bullArgue(model, "BTCUSDT", "无新闻上下文", AgentLang.ZH)).contains("未能提供论据");
+        assertThat(service.bullArgue(model, "BTCUSDT", "无新闻上下文")).contains("未能提供论据");
     }
 
     @Test
     void newsContextDegradesWhenCacheEmpty() {
         when(newsCache.getFlashes()).thenReturn(List.of());
 
-        assertThat(service.buildNewsContext(AgentLang.ZH)).isEqualTo("无新闻上下文");
+        assertThat(service.buildNewsContext()).isEqualTo("无新闻上下文");
     }
 
     @Test
@@ -129,7 +128,7 @@ class DeepAnalysisServiceTest {
                 .thenReturn(responseOf(judgeJson(33, 34, 33, true)));
 
         QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 1L,
-                "无新闻上下文", "bull", "bear", AgentLang.ZH);
+                "无新闻上下文", "bull", "bear");
 
         assertThat(analysis).isNotNull();
         assertThat(analysis.getNoDirection()).isTrue(); // 无方向态是一等状态
@@ -150,11 +149,11 @@ class DeepAnalysisServiceTest {
                 .thenReturn(responseOf("看空理由"))
                 .thenReturn(responseOf(judgeJson(50, 30, 20, false)));
 
-        assertThat(service.bullArgue(model, "BTCUSDT", "无新闻上下文", AgentLang.ZH)).isEqualTo("看多理由");
-        assertThat(service.bearArgue(model, "BTCUSDT", "无新闻上下文", AgentLang.ZH)).isEqualTo("看空理由");
+        assertThat(service.bullArgue(model, "BTCUSDT", "无新闻上下文")).isEqualTo("看多理由");
+        assertThat(service.bearArgue(model, "BTCUSDT", "无新闻上下文")).isEqualTo("看空理由");
 
         QuantDeepAnalysis analysis = service.judge(model, "BTCUSDT", 1L,
-                "无新闻上下文", "看多理由", "看空理由", AgentLang.ZH);
+                "无新闻上下文", "看多理由", "看空理由");
         assertThat(analysis).isNotNull();
         assertThat(analysis.getNarrative()).contains("下行脆弱");
 

@@ -1,6 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
@@ -19,7 +19,6 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.handover.InFlight;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibquant.external.sim.SimOrderRetry;
@@ -42,6 +41,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
+import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
+import static com.mawai.wiibagent.trader.wakeup.PresetWords.PRESET;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -63,7 +64,6 @@ public class PresetExecutor implements InFlight {
     private final TraderPlanStore planStore;
     private final TraderWatchStore watchStore;
     private final UserLangResolver userLangResolver;
-    private final PromptCatalog prompts;
     private final MessageCatalog messages;
     /** 每个 trader 一个账户闸，预案动作也从这里过 */
     private final AccountGates gates;
@@ -211,31 +211,33 @@ public class PresetExecutor implements InFlight {
         if (trader == null) {
             return false;
         }
-        AgentLang lang = userLangResolver.of(trader.getUserId());
+        return userLangResolver.callAs(trader.getUserId(), () -> act(trader, w, price, at));
+    }
+
+    private boolean act(AiTrader trader, AiTraderWatch w, BigDecimal price, long at) {
         JsonNode action = MAPPER.readTree(w.getActionJson());
         String type = action.path("type").asString();
         Done done;
         try {
             done = switch (type) {
-                case AiTraderWatch.ACTION_MOVE_STOP -> moveStop(trader, w, action, lang);
-                case AiTraderWatch.ACTION_CLOSE -> close(trader, w, action, lang);
-                default -> cancel(trader, w, action, lang);
+                case AiTraderWatch.ACTION_MOVE_STOP -> moveStop(trader, w, action);
+                case AiTraderWatch.ACTION_CLOSE -> close(trader, w, action);
+                default -> cancel(trader, w, action);
             };
         } catch (SimOrderRetry.UnknownOutcome e) {
             // 重发也没问到结果：可能已经成交，不能说成没做成，不然模型照备注再平一次
             log.warn("[Preset] 结果未知 traderId={} watchId={} msg={}", trader.getId(), w.getId(), e.getCause().toString());
-            done = new Done(false, prompts.get(lang, "trader.preset.unknown",
-                    Map.of("cause", String.valueOf(e.getCause().getMessage()))));
+            done = new Done(false, PRESET.unknown(String.valueOf(e.getCause().getMessage())));
         } catch (Exception e) {
             // sim 拒了或连不上：按没做成报，叫醒模型自己处理
             log.warn("[Preset] 执行失败 traderId={} watchId={} msg={}", trader.getId(), w.getId(), e.toString());
-            done = new Done(false, SimTradeClient.describe(e, messages, lang));
+            done = new Done(false, SimTradeClient.describe(e, messages, LangScope.current()));
         }
         w.setActionOk(done.ok());
         w.setActionResult(done.text());
         try {
             watchStore.recordAction(w.getId(), done.ok(), done.text());
-            timeline(trader, w, action, price, at, done, lang);
+            timeline(trader, w, action, price, at, done);
         } catch (Exception e) {
             // 动作已经做了，记账失败不许把该有的唤醒也带没
             log.warn("[Preset] 结果落库失败 traderId={} watchId={} msg={}", trader.getId(), w.getId(), e.toString());
@@ -244,47 +246,42 @@ public class PresetExecutor implements InFlight {
         return !done.ok() || AiTraderWatch.ACTION_CLOSE.equals(type);
     }
 
-    private Done moveStop(AiTrader trader, AiTraderWatch w, JsonNode action, AgentLang lang) {
+    private Done moveStop(AiTrader trader, AiTraderWatch w, JsonNode action) {
         FuturesPositionDTO pos = position(trader, action);
         if (pos == null) {
-            return new Done(false, prompts.get(lang, "trader.preset.positionGone"));
+            return new Done(false, PRESET.positionGone());
         }
         BigDecimal stop = action.path("stopLossPrice").asDecimal();
         // 预案移止损只许收紧：比仓位现挂最紧那档松就不移
         BigDecimal current = StopOrders.tightest(pos);
         if (current != null && ("LONG".equals(pos.getSide()) ? stop.compareTo(current) < 0 : stop.compareTo(current) > 0)) {
-            return new Done(false, prompts.get(lang, "trader.preset.stopLooser", Map.of(
-                    "stop", Decimals.plain(stop), "current", Decimals.plain(current))));
+            return new Done(false, PRESET.stopLooser(Decimals.plain(stop), Decimals.plain(current)));
         }
         AiTraderPlan plan = planStore.liveFor(trader.getId(), trader.getRoundNo(), pos.getSymbol(), pos.getSide());
         return switch (StopOrders.move(simTradeClient, trader.getSimUserId(), pos, stop, pos.getMarkPrice(),
-                plan == null ? null : plan.getOrderGroup(), true, e -> SimTradeClient.describe(e, messages, lang))) {
+                plan == null ? null : plan.getOrderGroup(), true, e -> SimTradeClient.describe(e, messages, LangScope.current()))) {
             case StopOrders.Moved m -> {
-                String from = m.from() == null ? prompts.get(lang, "trader.revise.none") : Decimals.plain(m.from());
+                String from = m.from() == null ? PLAN.reviseNone() : Decimals.plain(m.from());
                 // 同组还挂着的档改得怎样，跟在修订和结果后面；没有挂单就没有这半句
-                String synced = PendingProtection.summary(m.pending(), prompts, lang);
-                revise(trader, pos, prompts.get(lang, "trader.revise.presetMoveStop"),
-                        from + "→" + Decimals.plain(stop) + synced, w.getNote());
-                yield new Done(true, prompts.get(lang, "trader.preset.movedStop", Map.of(
-                        "symbol", pos.getSymbol(), "side", pos.getSide(), "from", from, "to", Decimals.plain(stop))) + synced);
+                String synced = PendingProtection.summary(m.pending());
+                revise(trader, pos, PLAN.revisePresetMoveStop(), from + "→" + Decimals.plain(stop) + synced, w.getNote());
+                yield new Done(true, PRESET.movedStop(pos.getSymbol(), pos.getSide(), from, Decimals.plain(stop)) + synced);
             }
             case StopOrders.PositionFailed f -> {
-                String from = f.from() == null ? prompts.get(lang, "trader.revise.none") : Decimals.plain(f.from());
-                String suffix = PendingProtection.summary(f.pending(), prompts, lang)
-                        + prompts.get(lang, "trader.revise.positionUnconfirmed");
-                revise(trader, pos, prompts.get(lang, "trader.revise.presetMoveStop"),
-                        from + "→" + Decimals.plain(stop) + suffix, w.getNote());
-                yield new Done(false, SimTradeClient.describe(f.cause(), messages, lang) + suffix);
+                String from = f.from() == null ? PLAN.reviseNone() : Decimals.plain(f.from());
+                String suffix = PendingProtection.summary(f.pending()) + PLAN.revisePositionUnconfirmed();
+                revise(trader, pos, PLAN.revisePresetMoveStop(), from + "→" + Decimals.plain(stop) + suffix, w.getNote());
+                yield new Done(false, SimTradeClient.describe(f.cause(), messages, LangScope.current()) + suffix);
             }
-            case StopOrders.WrongSide _ -> new Done(false, prompts.get(lang, "trader.preset.stopWrongSide", Map.of(
-                    "stop", Decimals.plain(stop), "mark", Decimals.plain(pos.getMarkPrice()))));
+            case StopOrders.WrongSide _ -> new Done(false,
+                    PRESET.stopWrongSide(Decimals.plain(stop), Decimals.plain(pos.getMarkPrice())));
         };
     }
 
-    private Done close(AiTrader trader, AiTraderWatch w, JsonNode action, AgentLang lang) {
+    private Done close(AiTrader trader, AiTraderWatch w, JsonNode action) {
         FuturesPositionDTO pos = position(trader, action);
         if (pos == null) {
-            return new Done(false, prompts.get(lang, "trader.preset.positionGone"));
+            return new Done(false, PRESET.positionGone());
         }
         // 数量按命中这一刻的仓位折
         BigDecimal qty = TargetRung.share(action.path("closePercent").asDecimal(), pos.getQuantity(), pos.getSymbol());
@@ -294,23 +291,21 @@ public class PresetExecutor implements InFlight {
         req.setOrderType("MARKET");
         req.setClientRequestId(UUID.randomUUID().toString());
         FuturesOrderResponse resp = SimOrderRetry.send(() -> simTradeClient.closePosition(trader.getSimUserId(), req));
-        revise(trader, pos, prompts.get(lang, "trader.revise.presetClose"), Decimals.plain(qty), w.getNote());
-        return new Done(true, prompts.get(lang, "trader.preset.closed", Map.of(
-                "symbol", pos.getSymbol(), "side", pos.getSide(),
-                "qty", Decimals.plain(qty), "price", Decimals.plain(resp.getFilledPrice()))));
+        revise(trader, pos, PLAN.revisePresetClose(), Decimals.plain(qty), w.getNote());
+        return new Done(true, PRESET.closed(pos.getSymbol(), pos.getSide(), Decimals.plain(qty),
+                Decimals.plain(resp.getFilledPrice())));
     }
 
-    private Done cancel(AiTrader trader, AiTraderWatch w, JsonNode action, AgentLang lang) {
+    private Done cancel(AiTrader trader, AiTraderWatch w, JsonNode action) {
         String symbol = action.path("symbol").asString();
         String orderSide = action.path("side").asString();
         FuturesOrderResponse response = simTradeClient.cancelOrder(trader.getSimUserId(), action.path("orderId").asLong());
         try {
-            planStore.cancelEntries(trader.getId(), trader.getRoundNo(), List.of(response), w.getNote(), nowMs.getAsLong(), lang);
+            planStore.cancelEntries(trader.getId(), trader.getRoundNo(), List.of(response), w.getNote(), nowMs.getAsLong());
         } catch (Exception e) {
             log.warn("[Preset] 撤单标档失败 traderId={} watchId={} msg={}", trader.getId(), w.getId(), e.toString());
         }
-        return new Done(true, prompts.get(lang, "trader.preset.cancelled", Map.of(
-                "symbol", symbol, "side", orderSide, "orderId", action.path("orderId").asLong())));
+        return new Done(true, PRESET.cancelled(symbol, orderSide, action.path("orderId").asLong()));
     }
 
     /** 动作指的那个仓位现在还在不在；不在给 null */
@@ -333,7 +328,7 @@ public class PresetExecutor implements InFlight {
     }
 
     /** 时间线上记一行：哪条条件命中、做了什么。没跑模型，没有权益 */
-    private void timeline(AiTrader trader, AiTraderWatch w, JsonNode action, BigDecimal price, long at, Done done, AgentLang lang) {
+    private void timeline(AiTrader trader, AiTraderWatch w, JsonNode action, BigDecimal price, long at, Done done) {
         AiTraderDecision d = new AiTraderDecision();
         d.setTraderId(trader.getId());
         d.setRoundNo(trader.getRoundNo());
@@ -341,10 +336,7 @@ public class PresetExecutor implements InFlight {
         d.setIntervalCode(trader.getIntervalCode());
         d.setKind(AiTraderDecision.KIND_PRESET);
         d.setStatus(done.ok() ? AiTraderDecision.STATUS_OK : AiTraderDecision.STATUS_ERROR);
-        d.setReasoning(prompts.get(lang, "trader.preset.timeline", Map.of(
-                "detail", WatchText.detail(w, price, prompts, lang),
-                "note", w.getNote(),
-                "result", done.text())));
+        d.setReasoning(PRESET.timeline(WatchText.detail(w, price), w.getNote(), done.text()));
         ObjectNode row = MAPPER.createObjectNode().put("tool", "preset");
         row.set("args", action);
         row.put("status", done.ok() ? TradeActions.OK : TradeActions.ERROR).put(done.ok() ? "result" : "error", done.text());

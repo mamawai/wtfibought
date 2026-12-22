@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.chat;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.llm.SseChatModel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -15,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import static com.mawai.wiibagent.chat.ChatWords.CHAT;
 
 /**
  * 长对话整理：新一轮开始前，上下文用量达到窗口的 {@code triggerRatio}（默认 90%）就整理一次，只在两轮之间做。
@@ -33,12 +34,9 @@ public class ContextCompactor {
     /** 精简重发时每条工具回执留的字数 */
     private static final int SLIM_TOOL_RESULT_CHARS = 2000;
 
-    private final PromptCatalog prompts;
     private final double triggerRatio;
 
-    public ContextCompactor(PromptCatalog prompts,
-                            @Value("${agent.workbench.compact-trigger-ratio:0.9}") double triggerRatio) {
-        this.prompts = prompts;
+    public ContextCompactor(@Value("${agent.workbench.compact-trigger-ratio:0.9}") double triggerRatio) {
         this.triggerRatio = triggerRatio;
     }
 
@@ -56,7 +54,7 @@ public class ContextCompactor {
     public Optional<List<Message>> compact(ChatAgentFactory.Leaves leaves, List<Message> history,
                                            CompletableFuture<Void> cancel) {
         List<Message> request = new ArrayList<>(history);
-        request.add(new UserMessage(prompts.get(leaves.lang(), "chat.compact.instruction")));
+        request.add(new UserMessage(CHAT.compactInstruction()));
         Optional<String> summary;
         try {
             summary = summarize(leaves, request, cancel);
@@ -71,7 +69,7 @@ public class ContextCompactor {
         }
         return summary.map(text -> {
             List<Message> compacted = new ArrayList<>();
-            compacted.add(new UserMessage(prompts.get(leaves.lang(), "chat.compact.preamble") + "\n\n" + text));
+            compacted.add(new UserMessage(CHAT.compactPreamble() + "\n\n" + text));
             compacted.addAll(recent(history));
             log.info("[Compact] 整理完成 {} 条 → {} 条，摘要 {} 字", history.size(), compacted.size(), text.length());
             return compacted;
@@ -111,7 +109,7 @@ public class ContextCompactor {
      */
     List<Message> recent(List<Message> history) {
         int start = history.size() - 1;
-        while (start >= 0 && ChatTurnStreamer.turnLang(history.get(start), prompts).isEmpty()) {
+        while (start >= 0 && ChatTurnStreamer.turnLang(history.get(start)).isEmpty()) {
             start--;
         }
         if (start < 0) {

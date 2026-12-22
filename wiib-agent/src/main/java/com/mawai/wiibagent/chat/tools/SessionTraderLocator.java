@@ -5,7 +5,6 @@ import com.mawai.wiibagent.chat.tools.TraderLocator.Located;
 import com.mawai.wiibagent.trader.TraderChatService;
 import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -31,15 +30,15 @@ public class SessionTraderLocator {
     private final TraderChatService traderChatService;
     private final TraderPickRegistry picks;
 
-    /** 这个用户、这门语言的定位办法，建叶子时烤进查询工具 */
-    public TraderLocator of(long userId, AgentLang lang) {
-        return (name, context) -> locate(userId, lang, name, ToolRunContext.sessionId(context));
+    /** 这个用户的定位办法，建叶子时烤进查询工具 */
+    public TraderLocator of(long userId) {
+        return (name, context) -> locate(userId, name, ToolRunContext.sessionId(context));
     }
 
-    private Located locate(long userId, AgentLang lang, String name, String sessionId) {
+    private Located locate(long userId, String name, String sessionId) {
         List<AiTrader> mine = traderService.listMine(userId);
         if (mine.isEmpty()) {
-            return Located.miss(traderChatService.noTrader(lang));
+            return Located.miss(traderChatService.noTrader());
         }
         if (mine.size() == 1) {
             return Located.of(mine.getFirst());
@@ -47,7 +46,7 @@ public class SessionTraderLocator {
         if (name != null && !name.isBlank()) {
             Optional<AiTrader> named = mine.stream().filter(t -> TraderLocator.sameName(t, name)).findFirst();
             if (named.isEmpty()) {
-                return Located.miss(traderChatService.unknownName(name.trim(), mine, lang));
+                return Located.miss(traderChatService.unknownName(name.trim(), mine));
             }
             picks.remember(sessionId, named.get().getId());
             return Located.of(named.get());
@@ -61,6 +60,6 @@ public class SessionTraderLocator {
                 .map(t -> new TraderPickRegistry.Candidate(t.getId(), t.getName(), t.getStatus(),
                         TraderService.pnlPct(traderService.latestEquity(t))))
                 .toList());
-        return chosen == null ? Located.miss(traderChatService.notPicked(lang)) : Located.of(chosen);
+        return chosen == null ? Located.miss(traderChatService.notPicked()) : Located.of(chosen);
     }
 }

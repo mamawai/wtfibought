@@ -1,10 +1,11 @@
 package com.mawai.wiibagent.learning;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibcommon.entity.AiTraderReminder;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.DOWN;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.RANGE;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.UP;
@@ -18,9 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 「｜」「|」都算分隔、行首的列表符号剥掉；字段里自己带了分隔符的接回去；经过前面写了「最近一次」的剥掉；
  * 认不出的行丢掉；没有段标记返回 null。
  */
+@InLang(AgentLang.ZH)
 class ReviewOutputParserTest {
 
-    private final ReviewOutputParser parser = new ReviewOutputParser(new PromptCatalog());
+    private final ReviewOutputParser parser = new ReviewOutputParser();
 
     @Test
     void zhRowsBecomeOps() {
@@ -38,7 +40,7 @@ class ReviewOutputParserTest {
                 #4 没有
                 #5 没碰到
                 随便写的一句话
-                本期无更新""", AgentLang.ZH);
+                本期无更新""");
 
         assertThat(parsed.noUpdates()).isTrue();
         assertThat(parsed.ops()).containsExactly(
@@ -59,7 +61,7 @@ class ReviewOutputParserTest {
                 【记忆更新】
                 #3 还有：12-03 BTCUSDT 做空，跌完才追
                 #4 没有。
-                本期无更新。""", AgentLang.ZH);
+                本期无更新。""");
 
         assertThat(parsed.noUpdates()).isTrue();
         assertThat(parsed.ops()).containsExactly(
@@ -70,13 +72,13 @@ class ReviewOutputParserTest {
     /** 英文那一套固定词，用「|」分隔；中文的词在英文输出里不认 */
     @Test
     void enRowsUseTheEnglishWordsOnly() {
-        ReviewOutputParser.Parsed parsed = parser.parse("""
+        ReviewOutputParser.Parsed parsed = en(() -> parser.parse("""
                 [MEMORY UPDATES]
                 ADD MARKET | DOWN | In a falling market, shorting the bounce went smoothly.
                 ADD MISTAKE | Chased late | get in before the move | Latest: 12-03 BTCUSDT SHORT, chased after the drop
                 DELETE #13
                 #3 PRESENT
-                新增 行情经验 ｜ 下跌 ｜ 中文词不认""", AgentLang.EN);
+                新增 行情经验 ｜ 下跌 ｜ 中文词不认"""));
 
         assertThat(parsed.noUpdates()).isFalse();
         assertThat(parsed.ops()).containsExactly(
@@ -84,6 +86,6 @@ class ReviewOutputParserTest {
                 new TraderReminders.AddMistake("Chased late", "get in before the move", "12-03 BTCUSDT SHORT, chased after the drop"),
                 new TraderReminders.Delete(13L),
                 new TraderReminders.Judge(3L, PRESENT, null));
-        assertThat(parser.parse("【记忆更新】\n本期无更新", AgentLang.EN)).isNull();
+        assertThat(en(() -> parser.parse("【记忆更新】\n本期无更新"))).isNull();
     }
 }

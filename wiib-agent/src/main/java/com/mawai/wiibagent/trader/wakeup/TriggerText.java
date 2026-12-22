@@ -1,30 +1,24 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.TradeEvent;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.stream.Collectors;
+
+import static com.mawai.wiibagent.trader.wakeup.TriggerWords.TRIGGER;
 
 /**
  * 触发的成文：把它叫醒的事一条一句、"上次唤醒 / 距下次例行"那一行、每种触发在单币轮里问什么。
  * 事实全由代码注入。了结的净盈亏和当时的计划在观察包的【自上次唤醒以来】里，这里不再算一遍。
  */
 @Component
-@RequiredArgsConstructor
 class TriggerText {
-
-    private final PromptCatalog prompts;
 
     /**
      * 开场白的头：逐条报把它叫醒的事，几条一起来的按先后各带自己的时刻；再是"上次唤醒 / 距下次例行"那行，
@@ -34,70 +28,72 @@ class TriggerText {
      * @param lastWakeTime 整盘轮：本局上一次交易唤醒的时刻；单币轮：这个币上次被看到的时刻。null=本局还没有
      * @param symbol       单币轮只处理的那个币；整盘轮为 null
      */
-    String head(AiTrader trader, List<WakeTrigger> triggers, long wakeTime, Long lastWakeTime, String symbol, AgentLang lang) {
+    String head(AiTrader trader, List<WakeTrigger> triggers, long wakeTime, Long lastWakeTime, String symbol) {
         StringBuilder sb = new StringBuilder();
         boolean batch = triggers.size() > 1;
         if (batch) {
-            sb.append(prompts.get(lang, "trader.wake.triggerBatch", Map.of("n", triggers.size()))).append('\n');
+            sb.append(TRIGGER.batch(triggers.size())).append('\n');
         }
         for (WakeTrigger t : triggers) {
-            sb.append(batch ? "- " : "").append(line(t, lang)).append('\n');
+            sb.append(batch ? "- " : "").append(line(t)).append('\n');
         }
-        return sb.append(lastWakeLine(trader, wakeTime, lastWakeTime, symbol, lang)).append('\n').toString();
+        return sb.append(lastWakeLine(trader, wakeTime, lastWakeTime, symbol)).append('\n').toString();
     }
 
     /** 一条触发的一句话：警报报振幅/方向/现价，事件报币/方向/量/价，盯盘命中报条件与命中价和备注，权益回落报现在多少、最高到过多少、回落百分之几，都带自己的时刻 */
-    String line(WakeTrigger t, AgentLang lang) {
+    String line(WakeTrigger t) {
         String time = SGT.shortFormat(t.triggeredAt());
         return switch (t) {
-            case AlertTrigger a -> prompts.get(lang, "trader.wake.alertHeader", Map.of(
-                    "time", time,
-                    "symbol", a.symbol(),
-                    "amplitude", a.amplitudePct().stripTrailingZeros().toPlainString(),
-                    "direction", prompts.get(lang, "trader.wake.direction." + a.direction().toLowerCase(Locale.ROOT)),
-                    "price", a.price().stripTrailingZeros().toPlainString()));
-            case EventTrigger e -> prompts.get(lang, "trader.wake.eventHeader", Map.of(
-                    "time", time,
-                    "detail", eventDetail(e.event(), lang)));
+            case AlertTrigger a -> TRIGGER.alertHeader(time, a.symbol(), a.amplitudePct().stripTrailingZeros().toPlainString(),
+                    direction(a.direction()), a.price().stripTrailingZeros().toPlainString());
+            case EventTrigger e -> TRIGGER.eventHeader(time, eventDetail(e.event()));
             // 盯盘条件的时刻带年份，和它条件里的时刻、账户块的 nowSingapore 同一种写法
-            case WatchTrigger w -> prompts.get(lang, "trader.wake.watchHeader", Map.of(
-                    "time", SGT.format(w.triggeredAt()),
-                    "detail", WatchText.detail(w.watch(), w.price(), prompts, lang) + WatchText.falsifyTag(w.watch(), prompts, lang),
-                    "note", WatchText.note(w.watch(), prompts, lang)));
-            case EquityDropTrigger d -> prompts.get(lang, "trader.wake.equityDropHeader", equityDropFacts(d));
+            case WatchTrigger w -> TRIGGER.watchHeader(SGT.format(w.triggeredAt()),
+                    WatchText.detail(w.watch(), w.price()) + WatchText.falsifyTag(w.watch()), WatchText.note(w.watch()));
+            case EquityDropTrigger d -> TRIGGER.equityDropHeader(time, usdt(d.equity()), usdt(d.peak()), SGT.shortFormat(d.peakAt()),
+                    d.dropPct().stripTrailingZeros().toPlainString(), d.thresholdPct().stripTrailingZeros().toPlainString());
         };
     }
 
     /** 权益回落警报叫醒的那一轮没跑成：留给下一次整盘轮在【自上次唤醒以来】里补报的那一行 */
-    String missedEquityDrop(EquityDropTrigger d, AgentLang lang) {
-        return prompts.get(lang, "trader.wake.eventEquityDropMissed", equityDropFacts(d)) + '\n';
+    String missedEquityDrop(EquityDropTrigger d) {
+        return TRIGGER.equityDropMissed(SGT.shortFormat(d.triggeredAt()), usdt(d.equity()), usdt(d.peak()), SGT.shortFormat(d.peakAt()),
+                d.dropPct().stripTrailingZeros().toPlainString(), d.thresholdPct().stripTrailingZeros().toPlainString()) + '\n';
     }
 
-    private static Map<String, Object> equityDropFacts(EquityDropTrigger d) {
-        return Map.of(
-                "time", SGT.shortFormat(d.triggeredAt()),
-                "equity", Decimals.plain(d.equity().setScale(2, RoundingMode.HALF_UP)),
-                "peak", Decimals.plain(d.peak().setScale(2, RoundingMode.HALF_UP)),
-                "peakTime", SGT.shortFormat(d.peakAt()),
-                "drop", d.dropPct().stripTrailingZeros().toPlainString(),
-                "threshold", d.thresholdPct().stripTrailingZeros().toPlainString());
+    private static String usdt(BigDecimal v) {
+        return Decimals.plain(v.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    private static String direction(String code) {
+        return switch (code) {
+            case AlertTrigger.UP -> TRIGGER.directionUp();
+            case AlertTrigger.DOWN -> TRIGGER.directionDown();
+            default -> TRIGGER.directionFlat();
+        };
     }
 
     /** 整盘轮被触发叫醒时，排在第一段的问题前面多问的话：权益回落警报问一句，别的触发没有，空串 */
-    String bookQuestions(List<WakeTrigger> triggers, AgentLang lang) {
+    String bookQuestions(List<WakeTrigger> triggers) {
         return triggers.stream().anyMatch(EquityDropTrigger.class::isInstance)
-                ? prompts.get(lang, "trader.wake.equityDropQuestion") + '\n' : "";
+                ? TRIGGER.equityDropQuestion() + '\n' : "";
     }
 
     /** 单币轮的问题：把它叫醒的每种事各问一句，同一种只问一次，按触发的先后 */
-    String questions(List<WakeTrigger> triggers, AgentLang lang) {
-        Set<String> kinds = new LinkedHashSet<>();
-        triggers.forEach(t -> kinds.add(questionKind(t)));
-        StringBuilder sb = new StringBuilder();
-        for (String kind : kinds) {
-            sb.append(prompts.get(lang, "trader.wake.single.question." + kind)).append('\n');
-        }
-        return sb.toString();
+    String questions(List<WakeTrigger> triggers) {
+        return triggers.stream().map(TriggerText::question).distinct().map(q -> q + '\n').collect(Collectors.joining());
+    }
+
+    /** 单币轮里问哪一句：盯盘命中（标了证伪线的问复核看法那一版）、波动警报、限价单成交、仓位没了（止损和强平） */
+    private static String question(WakeTrigger t) {
+        return switch (t) {
+            case AlertTrigger _ -> TRIGGER.questionAlert();
+            case WatchTrigger w -> Boolean.TRUE.equals(w.watch().getFalsifies())
+                    ? TRIGGER.questionFalsified() : TRIGGER.questionWatch();
+            case EventTrigger e -> TradeEvent.LIMIT_FILLED.equals(e.event().type())
+                    ? TRIGGER.questionLimitFilled() : TRIGGER.questionStopped();
+            case EquityDropTrigger _ -> throw new IllegalStateException("权益回落叫醒的是整盘轮，不走单币轮的问题");
+        };
     }
 
     /**
@@ -105,54 +101,52 @@ class TriggerText {
      *
      * @param coinState 这个币现在的持仓、挂单和盯盘条件；不归某一个币的触发没有，传 null
      */
-    String interjection(WakeTrigger t, String coinState, AgentLang lang) {
-        boolean wholeAccount = t instanceof EventTrigger e && TradeEvent.CROSS_LIQUIDATION.equals(e.event().type());
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.interject.head")).append(line(t, lang)).append('\n')
-                .append(prompts.get(lang, "trader.wake.interject." + (wholeAccount ? "crossLiquidation" : questionKind(t))));
+    String interjection(WakeTrigger t, String coinState) {
+        StringBuilder sb = new StringBuilder(TRIGGER.interjectHead()).append(line(t)).append('\n').append(followUp(t));
         if (coinState != null) {
-            sb.append('\n').append(prompts.get(lang, "trader.wake.interject.state", Map.of("symbol", t.symbol(), "state", coinState)));
+            sb.append('\n').append(TRIGGER.interjectState(t.symbol(), coinState));
         }
         return sb.toString();
     }
 
-    /** 整盘轮进行中例行到点了，插进对话的那段 */
-    String routineDue(AiTrader trader, long boundary, AgentLang lang) {
-        return prompts.get(lang, "trader.wake.interject.routine", Map.of(
-                "interval", trader.getIntervalCode(), "time", SGT.shortFormat(boundary)));
+    /** 插话里接着要它回答的那一句 */
+    private static String followUp(WakeTrigger t) {
+        return switch (t) {
+            case AlertTrigger _ -> TRIGGER.interjectAlert();
+            case WatchTrigger w -> Boolean.TRUE.equals(w.watch().getFalsifies())
+                    ? TRIGGER.interjectFalsified() : TRIGGER.interjectWatch();
+            case EquityDropTrigger _ -> TRIGGER.interjectEquityDrop();
+            case EventTrigger e -> switch (e.event().type()) {
+                case TradeEvent.CROSS_LIQUIDATION -> TRIGGER.interjectCrossLiquidation();
+                case TradeEvent.LIMIT_FILLED -> TRIGGER.interjectLimitFilled();
+                default -> TRIGGER.interjectStopped();
+            };
+        };
     }
 
-    /** 这条触发问哪一种问题：盯盘命中（标了证伪线的问复核看法那一版）、波动警报、限价单成交、仓位没了（止损和强平）、权益回落 */
-    private static String questionKind(WakeTrigger t) {
-        return switch (t) {
-            case AlertTrigger _ -> "alert";
-            case WatchTrigger w -> Boolean.TRUE.equals(w.watch().getFalsifies()) ? "falsified" : "watch";
-            case EquityDropTrigger _ -> "equityDrop";
-            case EventTrigger e -> TradeEvent.LIMIT_FILLED.equals(e.event().type()) ? "limitFilled" : "stopped";
-        };
+    /** 整盘轮进行中例行到点了，插进对话的那段 */
+    String routineDue(AiTrader trader, long boundary) {
+        return TRIGGER.interjectRoutine(trader.getIntervalCode(), SGT.shortFormat(boundary));
     }
 
     /** 事件一句话：按类型选文案，币/方向/量/价填进去（全仓爆仓没有币和价，qty 是爆掉的仓位数） */
-    private String eventDetail(TradeEvent e, AgentLang lang) {
-        String key = switch (e.type()) {
-            case TradeEvent.STOP_LOSS -> "stopLoss";
-            case TradeEvent.LIQUIDATION -> "liquidation";
-            case TradeEvent.CROSS_LIQUIDATION -> "crossLiquidation";
-            case TradeEvent.LIMIT_FILLED -> "limitFilled";
-            default -> "other";
+    private static String eventDetail(TradeEvent e) {
+        String qty = Decimals.plain(e.quantity());
+        String price = Decimals.plain(e.price());
+        return switch (e.type()) {
+            case TradeEvent.STOP_LOSS -> TRIGGER.eventStopLoss(e.symbol(), e.side(), qty, price);
+            case TradeEvent.LIQUIDATION -> TRIGGER.eventLiquidation(e.symbol(), e.side(), qty, price);
+            case TradeEvent.CROSS_LIQUIDATION -> TRIGGER.eventCrossLiquidation(qty);
+            case TradeEvent.LIMIT_FILLED -> TRIGGER.eventLimitFilled(e.symbol(), e.side(), qty, price);
+            default -> TRIGGER.eventOther(e.type(), e.symbol(), e.side(), qty, price);
         };
-        return prompts.get(lang, "trader.wake.event." + key, Map.of(
-                "type", e.type(),
-                "symbol", String.valueOf(e.symbol()),
-                "side", String.valueOf(e.side()),
-                "qty", Decimals.plain(e.quantity()),
-                "price", Decimals.plain(e.price())));
     }
 
     /**
      * "你上次唤醒…，距下一次例行唤醒还有约 N 分钟"：非例行开场白都带这一行；单币轮说的是"你上次看这个币…"。
      * 下次例行要看时段：下一边界落在时段外就是更晚的那个（时段末尾被叫醒，下次醒可能是第二天）。
      */
-    private String lastWakeLine(AiTrader trader, long triggeredAt, Long lastWakeTime, String symbol, AgentLang lang) {
+    private String lastWakeLine(AiTrader trader, long triggeredAt, Long lastWakeTime, String symbol) {
         long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
         long next = WakeIntervals.align(triggeredAt, intervalMs) + intervalMs;
         WakeWindow window = WakeWindow.of(trader);
@@ -165,14 +159,12 @@ class TriggerText {
         long toNextMin = Math.max(1, (next - triggeredAt) / 60_000);
         if (lastWakeTime == null) {
             return symbol == null
-                    ? prompts.get(lang, "trader.wake.alertNoWake", Map.of("minutes", toNextMin))
-                    : prompts.get(lang, "trader.wake.alertFirstSeen", Map.of("symbol", symbol, "minutes", toNextMin));
+                    ? TRIGGER.alertNoWake(toNextMin)
+                    : TRIGGER.alertFirstSeen(symbol, toNextMin);
         }
-        String lastWake = prompts.get(lang, "trader.wake.alertWakeAt", Map.of(
-                "time", SGT.shortFormat(lastWakeTime),
-                "minutes", Math.max(1, (triggeredAt - lastWakeTime) / 60_000)));
+        String lastWake = TRIGGER.alertWakeAt(SGT.shortFormat(lastWakeTime), Math.max(1, (triggeredAt - lastWakeTime) / 60_000));
         return symbol == null
-                ? prompts.get(lang, "trader.wake.alertLastWake", Map.of("lastWake", lastWake, "minutes", toNextMin))
-                : prompts.get(lang, "trader.wake.alertLastSeen", Map.of("symbol", symbol, "lastWake", lastWake, "minutes", toNextMin));
+                ? TRIGGER.alertLastWake(lastWake, toNextMin)
+                : TRIGGER.alertLastSeen(symbol, lastWake, toNextMin);
     }
 }

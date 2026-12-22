@@ -5,7 +5,6 @@ import com.mawai.wiibagent.chat.ChatModelFactory;
 import com.mawai.wiibagent.chat.tools.TraderLocator;
 import com.mawai.wiibagent.chat.tools.TraderQueryToolkit;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.ChatEndpoints;
 import com.mawai.wiibagent.llm.LlmClient;
@@ -43,8 +42,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
 import static com.mawai.wiibagent.promptgen.PromptGenToolkit.ASK_USER;
 import static com.mawai.wiibagent.promptgen.PromptGenToolkit.WRITE_DRAFT;
+import static com.mawai.wiibagent.promptgen.PromptGenWords.PROMPT_GEN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -77,7 +78,6 @@ public class PromptGenService implements InFlight {
     private final TraderChatService traderChatService;
     private final PlayStatsAssembler playStats;
     private final LocalizedToolCallbacks localizedTools;
-    private final PromptCatalog prompts;
     private final UserLangResolver userLangResolver;
     /** 心跳专用：只发注释帧，单线程够用；虚拟线程不支持定时调度故用平台线程 */
     private final ScheduledExecutorService heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -181,9 +181,11 @@ public class PromptGenService implements InFlight {
     public void start(SseChannel channel, long userId, ChatModel model, long endpointId, Long traderId,
                       AgentLang outputLang) {
         AiTrader trader = traderId == null ? null : traderService.owned(userId, traderId);
-        List<Message> history = List.of(new UserMessage(prompts.get(userLangResolver.of(userId), "promptgen.kickoff")));
-        round(channel, userId, model, endpointId, outputLang, trader, history, null,
-                () -> store.open(userId, endpointId, trader == null ? null : trader.getId(), outputLang, history));
+        userLangResolver.runAs(userId, () -> {
+            List<Message> history = List.of(new UserMessage(PROMPT_GEN.kickoff()));
+            round(channel, userId, model, endpointId, outputLang, trader, history, null,
+                    () -> store.open(userId, endpointId, trader == null ? null : trader.getId(), outputLang, history));
+        });
     }
 
     /** 这一轮的起跑历史：当前对话 + 用户这句（回答、跳过、或直接说要改哪里）；还没答的必问项不让跳 */
@@ -196,7 +198,7 @@ public class PromptGenService implements InFlight {
                 throw new BizException(ErrorCode.PARAM_ERROR);
             }
         }
-        history.add(new UserMessage(skip ? prompts.get(userLangResolver.of(userId), "promptgen.skipped") : text));
+        history.add(new UserMessage(skip ? userLangResolver.callAs(userId, PROMPT_GEN::skipped) : text));
         return history;
     }
 
@@ -204,8 +206,9 @@ public class PromptGenService implements InFlight {
                       List<Message> history) {
         String prefix = PromptGenStore.prefix(session.getState());
         // 用户这句先落库：这一轮在后台跑时刷新进来也看得到
-        round(channel, userId, model, session.getEndpointId(), AgentLang.of(session.getOutputLang()), trader(session),
-                history, prefix, () -> store.saveState(userId, history, prefix));
+        userLangResolver.runAs(userId, () -> round(channel, userId, model, session.getEndpointId(),
+                AgentLang.of(session.getOutputLang()), trader(session), history, prefix,
+                () -> store.saveState(userId, history, prefix)));
     }
 
     /**
@@ -216,7 +219,6 @@ public class PromptGenService implements InFlight {
      */
     private void round(SseChannel channel, long userId, ChatModel model, long endpointId, AgentLang outputLang,
                        AiTrader trader, List<Message> history, String prefix, Runnable open) {
-        AgentLang lang = userLangResolver.of(userId);
         PromptGenRun run = null;
         String failure = null;
         CompletableFuture<Void> cancel = new CompletableFuture<>();
@@ -227,8 +229,8 @@ public class PromptGenService implements InFlight {
         try {
             open.run();
             boolean drafted = PromptGenHistory.lastDraft(PromptGenHistory.steps(history)) != null;
-            PromptGenFacts.Prompts system = facts.prompts(trader, drafted, lang, outputLang);
-            run = new PromptGenRun(userId, lang, outputLang, trader, history, channel::send, cancel, store);
+            PromptGenFacts.Prompts system = facts.prompts(trader, drafted, outputLang);
+            run = new PromptGenRun(userId, outputLang, trader, history, channel::send, cancel, store);
             LlmClient writer = LlmClient.builder()
                     .model(model)
                     .systemPrompt(system.writer())
@@ -237,16 +239,13 @@ public class PromptGenService implements InFlight {
                     .model(model)
                     .systemPrompt(system.agent())
                     .origin(ChatAgentFactory.origin(endpointService.get(userId, endpointId)))
-                    .tools(localizedTools.of(lang,
-                            new TraderQueryToolkit(traderChatService, userId, lang,
-                                    TraderLocator.fixed(trader, traderChatService, lang)),
-                            new PromptGenToolkit(run, writer, playStats, prompts)))
+                    .tools(localizedTools.of(new TraderQueryToolkit(traderChatService, userId,
+                                    TraderLocator.fixed(trader, traderChatService)),
+                            new PromptGenToolkit(run, writer, playStats)))
                     .build();
             ReactLoop loop = ReactLoop.builder().client(agent)
                     .streaming(true)
-                    .limiter(new ModelCallLimiter(RUN_CALL_LIMIT,
-                            prompts.get(lang, "llm.callLimit.notExecuted"),
-                            prompts.get(lang, "llm.callLimit.lastCall")))
+                    .limiter(new ModelCallLimiter(RUN_CALL_LIMIT, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()))
                     // 同一批里推题卡和写稿别同时跑
                     .serialTools(Set.of(ASK_USER, WRITE_DRAFT))
                     // 真推出了题卡才收工；被拒的提问让 agent 接着按回执办
@@ -264,7 +263,7 @@ public class PromptGenService implements InFlight {
             store.saveState(userId, PromptGenHistory.trimDangling(run.messages()), prefix);
         } catch (Exception e) {
             log.error("[PromptGen] 这一轮失败 userId={}", userId, e);
-            failure = LlmErrorMessages.classify(e, prompts, lang);
+            failure = LlmErrorMessages.classify(e);
             failures.put(userId, failure);
             // 跑起来之后说的、读的照样落库；没跑起来就只有 open 落的起跑历史（没落成的话旧对话原样留着）
             if (run != null) {

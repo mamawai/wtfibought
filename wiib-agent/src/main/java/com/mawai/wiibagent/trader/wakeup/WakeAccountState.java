@@ -4,8 +4,6 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
@@ -25,12 +23,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static com.mawai.wiibagent.trader.trade.StopOrders.pctOfEquity;
 
 /**
  * 开场白里的账户状态块：持仓（带计划与修订史）+ 挂单（带挂出时刻与已挂时长）。盯盘条件不在这儿，在承诺块里。
- * 全静态无状态，prompts/lang 随参数进来。
  */
 final class WakeAccountState {
 
@@ -43,7 +41,7 @@ final class WakeAccountState {
      *
      * @param shown 持仓行和挂单行只列这些币的；权益和两个合计风险数照全账户算
      */
-    static String accountStateJson(PromptCatalog prompts, AgentLang lang, Predicate<String> shown,
+    static String accountStateJson(Predicate<String> shown,
                                    BigDecimal equity, List<FuturesPositionDTO> positions,
                                    List<FuturesOrderResponse> pendingOrders,
                                    List<AiTraderPlan> plans, long wakeTime,
@@ -63,11 +61,11 @@ final class WakeAccountState {
         // 还挂着的开仓单全部成交、再全部被各自带的止损打掉，还要多亏权益的百分之几
         out.put("lossIfPendingFillPctOfEquity", pctOfEquity(pendingOrders == null ? BigDecimal.ZERO
                 : pendingOrders.stream().map(StopOrders::lossAtStops).reduce(BigDecimal.ZERO, BigDecimal::add), equity));
-        out.set("positions", positionsJson(prompts, lang, equity, shownPositions, planByKey, wakeTime, paths));
+        out.set("positions", positionsJson(equity, shownPositions, planByKey, wakeTime, paths));
         // 挂单同样给足：开仓挂单占坑且带着计划（成交后计划全文随持仓回注，这里给轻量版）。
         // 挂出时刻与已挂时长必须在：限价单挂了多久只有代码知道，模型据此执行自己写的作废条件
         if (!shownOrders.isEmpty()) {
-            out.set("pendingOrders", pendingOrdersJson(prompts, lang, equity, shownOrders, planByKey, wakeTime));
+            out.set("pendingOrders", pendingOrdersJson(equity, shownOrders, planByKey, wakeTime));
         }
         return MAPPER.writeValueAsString(out);
     }
@@ -77,7 +75,7 @@ final class WakeAccountState {
      * + 风险事实（浮盈是几 R、离止损多远、止损打掉亏权益百分之几）
      * + 自上次完成决策以来的波动（paths 按 positionId，没有就不带）+ 所属计划（含修订历史）。
      */
-    private static ArrayNode positionsJson(PromptCatalog prompts, AgentLang lang, BigDecimal equity,
+    private static ArrayNode positionsJson(BigDecimal equity,
                                            List<FuturesPositionDTO> positions,
                                            Map<String, AiTraderPlan> planByKey,
                                            long wakeTime, Map<Long, CaseFileBuilder.MarketWindow> paths) {
@@ -144,7 +142,7 @@ final class WakeAccountState {
                         .put("entryPrice", plan.getEntryPrice())
                         .put("originalStop", plan.getStopLossPrice())
                         .put("openedAt", SGT.shortFormat(opened))
-                        .put("heldFor", humanizeHeld(prompts, lang, wakeTime - opened));
+                        .put("heldFor", humanizeHeld(wakeTime - opened));
                 // 开仓时设的止盈分档；没设就没有这一项
                 List<TargetRung> targets = TargetRung.of(plan);
                 if (!targets.isEmpty()) {
@@ -171,7 +169,7 @@ final class WakeAccountState {
     }
 
     /** 挂单行：订单事实 + 开仓挂单所属计划的轻量版。 */
-    private static ArrayNode pendingOrdersJson(PromptCatalog prompts, AgentLang lang, BigDecimal equity,
+    private static ArrayNode pendingOrdersJson(BigDecimal equity,
                                                List<FuturesOrderResponse> pendingOrders,
                                                Map<String, AiTraderPlan> planByKey, long wakeTime) {
         ArrayNode po = MAPPER.createArrayNode();
@@ -200,7 +198,7 @@ final class WakeAccountState {
                             .put("marketView", plan.getMarketView())
                             .put("targetBasis", plan.getTargetBasis())
                             .put("placedAt", SGT.shortFormat(placed))
-                            .put("pendingFor", humanizeHeld(prompts, lang, wakeTime - placed));
+                            .put("pendingFor", humanizeHeld(wakeTime - placed));
                     if (plan.getEntriesJson() != null) {
                         planJson.set("entries", PlanEntry.summary(plan));
                     }
@@ -213,14 +211,14 @@ final class WakeAccountState {
     }
 
     /** 持有 / 已挂时长：两小时内按分钟，两天内按小时，再长按天 */
-    static String humanizeHeld(PromptCatalog prompts, AgentLang lang, long ms) {
+    static String humanizeHeld(long ms) {
         long min = Math.max(0, ms / 60_000);
         if (min < 120) {
-            return prompts.get(lang, "trader.wake.held.minutes", Map.of("n", min));
+            return WAKE.heldMinutes(min);
         }
         long hours = min / 60;
         return hours < 48
-                ? prompts.get(lang, "trader.wake.held.hours", Map.of("n", hours))
-                : prompts.get(lang, "trader.wake.held.days", Map.of("n", hours / 24));
+                ? WAKE.heldHours(hours)
+                : WAKE.heldDays(hours / 24);
     }
 }

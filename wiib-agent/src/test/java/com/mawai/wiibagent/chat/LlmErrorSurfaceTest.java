@@ -45,7 +45,7 @@ class LlmErrorSurfaceTest {
         doThrow(new SseChatModel.UpstreamRejected(401, RAW)).when(turnRunner)
                 .run(any(), anyLong(), any(), any(), any(), any(), any(), any());
         ChatTurnStreamer streamer = new ChatTurnStreamer(turnRunner, mock(ChatHistoryService.class),
-                mock(WorkbenchRunRegistry.class), new ApprovalRegistry(), ChatTestEndpoints.PROMPTS);
+                mock(WorkbenchRunRegistry.class), new ApprovalRegistry());
 
         // run() 要拿叶子清账本，给不了 null；否则 NPE 会先于 runner 抛的那条上游异常，测的就不是这件事了
         UsageTrackingChatModel model = new UsageTrackingChatModel(mock(ChatModel.class));

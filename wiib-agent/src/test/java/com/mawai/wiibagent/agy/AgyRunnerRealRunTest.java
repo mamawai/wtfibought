@@ -1,5 +1,7 @@
 package com.mawai.wiibagent.agy;
 
+import com.mawai.wiibagent.i18n.InLang;
+import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
@@ -29,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 服务器上没有 Maven：把编译好的类和依赖传过去，用 JUnit 的 ConsoleLauncher 起，环境变量带 WIIB_REAL_RUN=1。
  */
 @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
+@InLang(AgentLang.EN)
 class AgyRunnerRealRunTest {
 
     private static final Logger log = LoggerFactory.getLogger(AgyRunnerRealRunTest.class);

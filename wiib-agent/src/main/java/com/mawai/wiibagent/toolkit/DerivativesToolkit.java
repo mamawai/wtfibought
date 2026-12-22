@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.toolkit;
 
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibcommon.constant.QuantConstants;
 import com.mawai.wiibquant.market.service.MarketDataService;
 import com.mawai.wiibquant.market.service.MarketDataService.DerivSeries;
@@ -21,7 +22,7 @@ import java.util.TreeMap;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 衍生品统计序列工具（chat 主 agent 挂）：Binance 合约的 OI、账户多空比、大户持仓多空比、主动买卖比，
+ * 衍生品统计序列工具（chat 主 agent 和 trader 唤醒都挂）：Binance 合约的 OI、账户多空比、大户持仓多空比、主动买卖比，
  * 按周期各取最近 30 个点，四条线按时间戳对齐成一行一个点。取数走 MarketDataService 的裸缓存。
  */
 @Slf4j
@@ -33,8 +34,31 @@ public class DerivativesToolkit {
 
     private final MarketDataService dataService;
 
-    // 描述在词表 tool.derivatives_history（见 LocalizedToolCallbacks）
     @Tool(name = "derivatives_history")
+    @Text(zh = """
+            Binance U 本位永续的衍生品统计序列：按给定周期（5m / 15m / 30m / 1h / 2h / 4h / 1d）取最近 30 个点
+            （5m 是最近 2.5 小时，1h 是 30 小时，4h 是 5 天，1d 是 30 天；Binance 只保留 30 天）。
+            只有 Binance 一家，不是跨所合计。一行一个点，旧在前，time 是新加坡时间：
+            - oi：持仓量（币数）；oiUsd：折成美元
+            - accountLsr：全部有持仓的账户里，净多账户数 ÷ 净空账户数（按账户数算，不按仓位大小加权）
+            - topTraderPositionLsr：保证金余额前 20% 的账户，多头仓位名义 ÷ 空头仓位名义
+            - takerBuySellRatio：周期内主动买入量 ÷ 主动卖出量；takerBuyVol / takerSellVol 是这两个量（币数）
+            Binance 没返回的那条线列在 unavailable 里，行里就没有它的字段。
+            market_snapshot 只给这几个量的最新一个读数，这里给的是它们怎么变的。""",
+          en = """
+            Time series of Binance USDT-M perpetual derivatives statistics for a crypto symbol: the last 30
+            points at the given period (5m / 15m / 30m / 1h / 2h / 4h / 1d; 5m = the last 2.5 hours, 1h = 30
+            hours, 4h = 5 days, 1d = 30 days; Binance keeps only 30 days). Binance only, not a cross-exchange
+            total. One row per point, oldest first, time in UTC+8:
+            - oi: open interest in coins; oiUsd: the same in USD
+            - accountLsr: among all accounts holding a position, net-long accounts / net-short accounts
+              (counted by accounts, not weighted by position size)
+            - topTraderPositionLsr: the top 20% of accounts by margin balance, long position notional /
+              short position notional
+            - takerBuySellRatio: taker buy volume / taker sell volume within the period; takerBuyVol /
+              takerSellVol are those two volumes in coins
+            A series Binance did not return is listed in `unavailable` and its fields are missing from the
+            rows. market_snapshot gives only the latest reading of these; this gives how they moved.""")
     public String derivativesHistory(
             @ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
             @ToolParam(description = "Period per point: 5m / 15m / 30m / 1h / 2h / 4h / 1d") String period) {

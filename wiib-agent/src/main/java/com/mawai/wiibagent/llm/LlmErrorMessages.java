@@ -1,15 +1,14 @@
 package com.mawai.wiibagent.llm;
 
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.openai.errors.OpenAIServiceException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.retry.TransientAiException;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.function.IntPredicate;
+
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
 
 /**
  * 异常 → 用户看得懂、也能据此动手解决的一句话。
@@ -24,7 +23,7 @@ import java.util.function.IntPredicate;
  * 硬约束：<b>任何分支都不许把 API key 带出去</b>。这段文本不只给用户看——
  * 子运行失败时它会被拼进失败报告喂回模型，并随会话上下文落库。
  * <p>
- * 文案在 {@link PromptCatalog} 的 {@code llm.error.*}，按当前用户的 {@link AgentLang} 取；
+ * 文案在 {@link LlmWords}。
  * 鉴权失败看状态码，地址跳转看状态码或异常类型，其余几类（429/404 model/超时那几组关键字）只认上游英文原文，与语言无关。
  */
 @Slf4j
@@ -74,36 +73,36 @@ public final class LlmErrorMessages {
         return false;
     }
 
-    public static String classify(Throwable t, PromptCatalog prompts, AgentLang lang) {
+    public static String classify(Throwable t) {
         if (t == null) {
-            return prompts.get(lang, "llm.error.fallback");
+            return LLM.errorFallback();
         }
         String lower = chain(t).toLowerCase(Locale.ROOT);
         if (unauthorized(t)) {
-            return prompts.get(lang, "llm.error.unauthorized");
+            return LLM.errorUnauthorized();
         }
         if (redirected(t)) {
-            return prompts.get(lang, "llm.error.redirected");
+            return LLM.errorRedirected();
         }
         if (lower.contains("429") || lower.contains("quota") || lower.contains("rate limit")) {
-            return prompts.get(lang, "llm.error.quota");
+            return LLM.errorQuota();
         }
         if (searchUnsupported(lower)) {
-            return prompts.get(lang, "llm.error.searchUnsupported");
+            return LLM.errorSearchUnsupported();
         }
         if (lower.contains("404") && lower.contains("model")) {
-            return prompts.get(lang, "llm.error.modelNotFound");
+            return LLM.errorModelNotFound();
         }
         if (hasCause(t, java.net.SocketTimeoutException.class)
                 || hasCause(t, java.net.ConnectException.class)
                 || hasCause(t, java.net.UnknownHostException.class)
                 || lower.contains("timeout") || lower.contains("timed out")
                 || lower.contains("connection refused") || lower.contains("unknownhost")) {
-            return prompts.get(lang, "llm.error.unreachable");
+            return LLM.errorUnreachable();
         }
         // 断流、连接挂死、上游 5xx 这类瞬时失败
         if (transientFailure(t)) {
-            return prompts.get(lang, "llm.error.transient");
+            return LLM.errorTransient();
         }
         // 类名取最深层 cause：最外层几乎总是 CompletionException 之类的包装（实测），拿它查不到病因
         Throwable root = root(t);
@@ -113,8 +112,7 @@ public final class LlmErrorMessages {
         log.warn("[ErrorClassify] 归类不到 {}", root.getClass().getName());
         // 兜底不回显上游原文：中转网关的异常里经常带完整请求 URL（?api_key=…）、自定义 header，
         // key 的形态正则永远追不全。上面几个分支返的是固定文案，天然不含 key
-        return prompts.get(lang, "llm.error.unknown",
-                Map.of("type", root.getClass().getSimpleName()));
+        return LLM.errorUnknown(root.getClass().getSimpleName());
     }
 
     /**

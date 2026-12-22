@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.trader.wakeup;
 
-import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -11,11 +10,10 @@ import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.agy.RealAgy;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
-import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.toolkit.CrossAssetToolkit;
 import com.mawai.wiibagent.toolkit.DerivativesToolkit;
 import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
@@ -32,13 +30,10 @@ import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
-import com.mawai.wiibagent.trader.TraderModelFactory;
-import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.llm.BoundedRuns;
-import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.trade.AccountGate;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.EntryContext;
@@ -78,6 +73,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.agy.AgyWords.AGY;
+import static com.mawai.wiibagent.i18n.Langs.en;
+import static com.mawai.wiibagent.llm.LlmWords.LLM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.mockito.Mockito.mock;
@@ -92,13 +90,13 @@ import static org.mockito.ArgumentMatchers.anyLong;
  * 断言直接打在 {@link WakeSession#wakeTools} 上——那是建叶子时真正挂上去的那批，
  * 测试里另抄一份工具清单就等于漏掉后来新加的工具。
  */
+@InLang(AgentLang.ZH)
 class TraderToolI18nTest {
 
-    private final PromptCatalog prompts = new PromptCatalog();
     private final BinanceRestClient binance = mock(BinanceRestClient.class);
     private final DebriefToolkit debriefToolkit = new DebriefToolkit(mock(AiTraderDecisionMapper.class),
             mock(TraderPlanStore.class), mock(SimTradeClient.class),
-            new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts));
+            new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer());
     private final AiTrader trader = new AiTrader();
 
     private final WakeSession runner = new WakeSession(
@@ -110,20 +108,20 @@ class TraderToolI18nTest {
             new CrossAssetToolkit(mock(CrossAssetService.class)),
             new EconCalendarToolkit(mock(EconCalendarMapper.class)), new FundFlowToolkit(mock(FundFlowService.class)),
             new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
-            debriefToolkit, new LocalizedToolCallbacks(prompts), prompts, new BoundedRuns(), mock(AgyRunner.class));
+            debriefToolkit, new LocalizedToolCallbacks(), new BoundedRuns(), mock(AgyRunner.class));
 
     /** 只做反射扫描的壳：工具方法一个都不会被调起来，依赖给 null 即可 */
     private final TradeTools tradeTools = new TradeTools(
             mock(SimTradeClient.class), 1L, Set.of("BTCUSDT"), Set.of("BTCUSDT"),
             sym -> BigDecimal.ONE,
-            new TraderPlanStore(mock(AiTraderPlanMapper.class), prompts,
+            new TraderPlanStore(mock(AiTraderPlanMapper.class),
                     new TransactionTemplate(mock(PlatformTransactionManager.class)), mock(SimTradeClient.class)),
             new TraderWatchStore(mock(AiTraderWatchMapper.class), mock(ApplicationEventPublisher.class)),
-            new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE, null, AgentLang.ZH, null), prompts, new MessageCatalog(),
+            new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE, null, null), new MessageCatalog(),
             mock(EntryContext.class), () -> true, new AccountGate(), mock(TraderShadowStore.class));
 
-    private Map<String, String> descriptions(AgentLang lang) {
-        return runner.wakeTools(trader, lang, tradeTools, null).stream().collect(Collectors.toMap(
+    private Map<String, String> descriptions() {
+        return runner.wakeTools(trader, tradeTools, null).stream().collect(Collectors.toMap(
                 cb -> cb.getToolDefinition().name(), cb -> cb.getToolDefinition().description()));
     }
 
@@ -138,16 +136,15 @@ class TraderToolI18nTest {
                         new EconCalendarToolkit(mock(EconCalendarMapper.class)),
                         new FundFlowToolkit(mock(FundFlowService.class)),
                         new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
-                        new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class))
-                                .boundTo(AgentLang.EN),
-                        debriefToolkit.tradeHistoryFor(trader, AgentLang.EN)))
+                        new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
+                        debriefToolkit.tradeHistoryFor(trader)))
                 .map(cb -> cb.getToolDefinition().name())
                 .collect(Collectors.toSet());
     }
 
     @Test
     void 英文trader拿到的工具描述全文无中文() {
-        Map<String, String> en = descriptions(AgentLang.EN);
+        Map<String, String> en = en(this::descriptions);
         assertThat(en).isNotEmpty();
         en.forEach((name, description) -> {
             PromptI18nAssertions.assertNoCjk("英文工具名 " + name, name);
@@ -158,19 +155,19 @@ class TraderToolI18nTest {
     /** 工具表由 LocalizedToolCallbacks 出之后，挂上去的工具一个不能多一个不能少 */
     @Test
     void 工具集与注解自动推导那份逐个对得上() {
-        assertThat(descriptions(AgentLang.ZH).keySet()).isEqualTo(annotatedNames());
+        assertThat(descriptions().keySet()).isEqualTo(annotatedNames());
     }
 
     /** 查自己过去的单子挂 trade_history；整理记忆用的 round_detail 不挂 */
     @Test
     void 唤醒挂历史单子不挂轮次详情() {
-        assertThat(descriptions(AgentLang.ZH).keySet()).contains("trade_history").doesNotContain("round_detail");
+        assertThat(descriptions().keySet()).contains("trade_history").doesNotContain("round_detail");
     }
 
     /** 换描述不能把自动推导的 inputSchema 弄丢：参数没了模型就调不动工具 */
     @Test
     void 参数与schema照旧由注解推导() {
-        ToolCallback open = runner.wakeTools(trader, AgentLang.EN, tradeTools, null).stream()
+        ToolCallback open = runner.wakeTools(trader, tradeTools, null).stream()
                 .filter(cb -> "open_position".equals(cb.getToolDefinition().name()))
                 .findFirst().orElseThrow();
         assertThat(open.getToolDefinition().inputSchema())
@@ -181,7 +178,7 @@ class TraderToolI18nTest {
         assertThat(schema.path("properties").path("entries").path("items").path("required").toString()).isEqualTo("[\"quantity\"]");
         assertThat(schema.path("properties").has("quantity")).isFalse();
         assertThat(schema.path("properties").has("orderType")).isFalse();
-        var cancel = runner.wakeTools(trader, AgentLang.EN, tradeTools, null).stream()
+        var cancel = runner.wakeTools(trader, tradeTools, null).stream()
                 .filter(cb -> "cancel_order".equals(cb.getToolDefinition().name())).findFirst().orElseThrow();
         assertThat(MAPPER.readTree(cancel.getToolDefinition().inputSchema()).path("required").toString())
                 .isEqualTo("[\"orderIds\",\"reason\"]");
@@ -206,10 +203,10 @@ class TraderToolI18nTest {
         TradeTools bound = new TradeTools(sim, 1L, Set.of("BTCUSDT"), Set.of("BTCUSDT"),
                 _ -> new BigDecimal("100000"), mock(TraderPlanStore.class), mock(TraderWatchStore.class),
                 new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.EN, null),
-                prompts, new MessageCatalog(), mock(EntryContext.class), () -> true, new AccountGate(),
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                new MessageCatalog(), mock(EntryContext.class), () -> true, new AccountGate(),
                 mock(TraderShadowStore.class));
-        ToolCallback cb = runner.wakeTools(trader, AgentLang.EN, bound, null).stream()
+        ToolCallback cb = runner.wakeTools(trader, bound, null).stream()
                 .filter(t -> "open_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         String result = cb.call("{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"entries\":" + entries
                 + ",\"leverage\":10,\"stopLossPrice\":95000,\"playType\":\"PULLBACK\",\"signalsUsed\":\"support\",\"invalidationCondition\":\"support breaks\""
@@ -231,14 +228,12 @@ class TraderToolI18nTest {
         t.setSymbols("BTCUSDT");
         t.setIntervalCode("1h");
         t.setAgyModel("gemini-4-hydrogen-low");
-        String system = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts)
-                .assemble(t, AgentLang.ZH);
-        List<ToolCallback> tools = runner.wakeTools(t, AgentLang.ZH, tradeTools, null);
+        String system = new TraderPromptAssembler(mock(AiTraderMapper.class)).assemble(t);
+        List<ToolCallback> tools = runner.wakeTools(t, tradeTools, null);
         try (RealAgy agy = new RealAgy(workspaces)) {
             AgyRunner.Round round = agy.runner().open(new AgyRunner.Job(t.getUserId(), "t7/board", t.getAgyModel(), system, false, tools,
-                    new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, prompts.get(AgentLang.ZH, "llm.callLimit.notExecuted"),
-                            prompts.get(AgentLang.ZH, "llm.callLimit.lastCall")),
-                    prompts.get(AgentLang.ZH, "agy.builtinResult")), mock(AgyRunner.Trace.class), List::of);
+                    new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()),
+                    AGY.builtinResult()), mock(AgyRunner.Trace.class), List::of);
             List<String> replies;
             AgyRunner.Tally tally;
             try {

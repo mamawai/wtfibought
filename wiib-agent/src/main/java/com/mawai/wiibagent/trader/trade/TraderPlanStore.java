@@ -2,13 +2,11 @@ package com.mawai.wiibagent.trader.trade;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +31,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -52,8 +51,6 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 public class TraderPlanStore {
 
     private final AiTraderPlanMapper mapper;
-    /** 覆盖/续立的修订留痕按 trader 委托人语言写（trader.revise.*），与 TradeTools 的其余修订同源 */
-    private final PromptCatalog prompts;
     private final TransactionTemplate transactionTemplate;
     /** 对各档要看订单事实：按订单组查 sim 里的订单 */
     private final SimTradeClient simTradeClient;
@@ -115,12 +112,12 @@ public class TraderPlanStore {
      *
      * @param simUserId 这个 trader 的 sim 子账户，查旧计划的订单用
      */
-    public void open(AiTraderPlan plan, long simUserId, AgentLang lang) {
+    public void open(AiTraderPlan plan, long simUserId) {
         plan.setStatus(AiTraderPlan.STATUS_LIVE);
         AiTraderPlan old = liveFor(plan.getTraderId(), plan.getRoundNo(), plan.getSymbol(), plan.getSide());
         if (old != null) {
             // 旧计划的各档先按订单事实对一遍再归档，归档行里不留还标着挂着的档
-            syncEntries(old, simUserId, new ArrayList<>(), lang);
+            syncEntries(old, simUserId, new ArrayList<>());
             archive(old, plan.getOpenedWakeTime() == null ? 0 : plan.getOpenedWakeTime());
             log.info("[TraderPlan] 同轮重开归档旧计划 traderId={} {} {}",
                     plan.getTraderId(), plan.getSymbol(), plan.getSide());
@@ -138,7 +135,7 @@ public class TraderPlanStore {
      * 仓位绑定保留（sim 同向并仓 id 不变；限价加仓响应无 id）。模型下单前已在提示词里看过旧计划，知情覆盖。
      * 有持仓却没计划（旧仓）就退化成新立。
      */
-    public void cover(AiTraderPlan plan, AgentLang lang) {
+    public void cover(AiTraderPlan plan) {
         AiTraderPlan old = liveFor(plan.getTraderId(), plan.getRoundNo(), plan.getSymbol(), plan.getSide());
         if (old == null) {
             plan.setStatus(AiTraderPlan.STATUS_LIVE);
@@ -146,10 +143,8 @@ public class TraderPlanStore {
             return;
         }
         mutate(old, current -> {
-            appendRevision(current, System.currentTimeMillis(), prompts.get(lang, "trader.revise.addOn"),
-                    prompts.get(lang, "trader.revise.addOnNote", Map.of(
-                            "playType", String.valueOf(current.getPlayType()),
-                            "invalidation", String.valueOf(current.getInvalidationCondition()))),
+            appendRevision(current, System.currentTimeMillis(), PLAN.reviseAddOn(), PLAN.reviseAddOnNote(
+                    String.valueOf(current.getPlayType()), String.valueOf(current.getInvalidationCondition())),
                     plan.getSignalsUsed());
             // 本次带来的档追加在后面，标成加仓；首批档原样留着
             if (plan.getEntriesJson() != null) {
@@ -189,7 +184,7 @@ public class TraderPlanStore {
     }
 
     /** 撤掉的入场档标成已撤、记下理由，每份计划追加一条修订 */
-    public void cancelEntries(long traderId, int roundNo, List<FuturesOrderResponse> orders, String reason, long time, AgentLang lang) {
+    public void cancelEntries(long traderId, int roundNo, List<FuturesOrderResponse> orders, String reason, long time) {
         Map<String, List<FuturesOrderResponse>> groups = new LinkedHashMap<>();
         for (FuturesOrderResponse order : orders) {
             if (order.getGroupId() != null && order.getOrderSide().startsWith("OPEN_")) {
@@ -223,7 +218,7 @@ public class TraderPlanStore {
                     }
                 }
                 if (!changes.isEmpty()) {
-                    appendRevision(p, time, prompts.get(lang, "trader.revise.cancelEntry"), String.join(" / ", changes), reason);
+                    appendRevision(p, time, PLAN.reviseCancelEntry(), String.join(" / ", changes), reason);
                     PlanEntry.save(p, entries);
                 }
             });
@@ -287,8 +282,7 @@ public class TraderPlanStore {
      */
     public Reconcile reconcile(long traderId, int roundNo, long simUserId, List<FuturesPositionDTO> positions,
                                List<FuturesOrderResponse> pendingOrders,
-                               Supplier<List<FuturesPositionDTO>> closedPositions,
-                               long wakeTime, AgentLang lang) {
+                               Supplier<List<FuturesPositionDTO>> closedPositions, long wakeTime) {
         Map<String, FuturesPositionDTO> openByKey = new HashMap<>();
         positions.forEach(p -> openByKey.put(key(p.getSymbol(), p.getSide()), p));
         Set<String> pendingKeys = new HashSet<>();
@@ -314,7 +308,7 @@ public class TraderPlanStore {
                 continue;
             }
             // 分档计划先按订单事实同步各档；它还有没有挂着的档看同步结果，没有订单组的旧计划看键上有没有挂单
-            EntrySync sync = syncEntries(p, simUserId, events, lang);
+            EntrySync sync = syncEntries(p, simUserId, events);
             String k = key(p.getSymbol(), p.getSide());
             boolean hasPending = p.getOrderGroup() == null ? pendingKeys.contains(k) : !sync.pendingIds().isEmpty();
             FuturesPositionDTO open = openByKey.get(k);
@@ -360,12 +354,12 @@ public class TraderPlanStore {
             archive(p, wakeTime, sync.pendingIds(), carriedEntries);
             for (FuturesPositionDTO pos : outcomes) {
                 if (!pos.getId().equals(p.getPositionId())) {
-                    record(p, pos, wakeTime, lang);
+                    record(p, pos, wakeTime);
                 }
             }
             boolean carried = open != null || hasPending;
             if (carried) {
-                AiTraderPlan next = carryOver(p, open, wakeTime, lang, carriedEntries);
+                AiTraderPlan next = carryOver(p, open, wakeTime, carriedEntries);
                 if (open != null && p.getOrderGroup() == null) {
                     events.add(new Filled(next));
                 }
@@ -391,7 +385,7 @@ public class TraderPlanStore {
      * 分不清的候选单都已成交或撤掉，不挡归档；还有活单、查询失败或订单在触发中，等下一轮。
      * 新定论的成交和撤单各加一条事件。没有订单组的旧计划、各档都已定论的计划不查
      */
-    private EntrySync syncEntries(AiTraderPlan plan, long simUserId, List<Event> events, AgentLang lang) {
+    private EntrySync syncEntries(AiTraderPlan plan, long simUserId, List<Event> events) {
         if (plan.getOrderGroup() == null || PlanEntry.read(plan).stream().noneMatch(TraderPlanStore::unsettled)) {
             return new EntrySync(false, Set.of(), false);
         }
@@ -460,7 +454,7 @@ public class TraderPlanStore {
                         settle(entry, order);
                         // 撤单时自己记过理由的用自己的，没有的按 sim 的原因码成文
                         if (entry.getReason() == null || entry.getReason().isBlank()) {
-                            entry.setReason(cancelReason(order.getCancelReason(), lang));
+                            entry.setReason(cancelReason(order.getCancelReason()));
                         }
                         cancelled.add(entry);
                     }
@@ -499,19 +493,18 @@ public class TraderPlanStore {
     }
 
     /** sim 的撤单原因码成文；没有码或不认识的写原因未知 */
-    private String cancelReason(String code, AgentLang lang) {
-        String reason = switch (code == null ? "" : code) {
-            case "GROUP_CLOSED" -> "groupClosed";
-            case "USER" -> "user";
-            case "BANKRUPT" -> "bankrupt";
-            case "CROSS_LIQUIDATED" -> "crossLiquidated";
-            case "insufficient_available", "insufficient_balance" -> "margin";
-            case "leverage_not_allowed", "leverage_mismatch" -> "leverage";
-            case "sltp_split_limit" -> "protectionLimit";
-            case "margin_mode_conflict" -> "marginMode";
-            default -> "unknown";
+    private String cancelReason(String code) {
+        return switch (code == null ? "" : code) {
+            case "GROUP_CLOSED" -> PLAN.cancelledGroupClosed();
+            case "USER" -> PLAN.cancelledUser();
+            case "BANKRUPT" -> PLAN.cancelledBankrupt();
+            case "CROSS_LIQUIDATED" -> PLAN.cancelledCrossLiquidated();
+            case "insufficient_available", "insufficient_balance" -> PLAN.cancelledMargin();
+            case "leverage_not_allowed", "leverage_mismatch" -> PLAN.cancelledLeverage();
+            case "sltp_split_limit" -> PLAN.cancelledProtectionLimit();
+            case "margin_mode_conflict" -> PLAN.cancelledMarginMode();
+            default -> PLAN.cancelledUnknown();
         };
-        return prompts.get(lang, "trader.cancelReason." + reason);
     }
 
     /**
@@ -541,8 +534,8 @@ public class TraderPlanStore {
     }
 
     /** 立案后又开又平的一笔：单独补一行 CLOSED 归档行绑它。生命期就是这笔仓位自己的，开在两次唤醒之间，没有哪一轮"开"了它 */
-    private void record(AiTraderPlan from, FuturesPositionDTO pos, long wakeTime, AgentLang lang) {
-        AiTraderPlan row = lineage(from, wakeTime, lang);
+    private void record(AiTraderPlan from, FuturesPositionDTO pos, long wakeTime) {
+        AiTraderPlan row = lineage(from, wakeTime);
         row.setStatus(AiTraderPlan.STATUS_CLOSED);
         row.setPositionId(pos.getId());
         row.setOpenedWakeTime(DbTime.msOf(pos.getCreatedAt()));
@@ -554,9 +547,9 @@ public class TraderPlanStore {
      * 续立：旧仓了结后同键还有新仓或挂单，论点随之接着跟。
      * 生命期从本轮起算，不跟归档的旧行重叠：stale 段落归属按生命期判，重叠了委托人标忽略就剔不掉。
      */
-    private AiTraderPlan carryOver(AiTraderPlan from, FuturesPositionDTO open, long wakeTime, AgentLang lang,
+    private AiTraderPlan carryOver(AiTraderPlan from, FuturesPositionDTO open, long wakeTime,
                                    List<PlanEntry> stillPending) {
-        AiTraderPlan next = lineage(from, wakeTime, lang);
+        AiTraderPlan next = lineage(from, wakeTime);
         next.setStatus(AiTraderPlan.STATUS_LIVE);
         next.setPositionId(open == null ? null : open.getId());
         next.setOpenedWakeTime(wakeTime);
@@ -573,7 +566,7 @@ public class TraderPlanStore {
      * createdAt 预设为本轮边界而不是落库那一刻：它是下轮扫结局的起点，得早于本轮取持仓的时刻，
      * 取持仓到落库之间成交又平掉的仓才不会漏（自动填充是 strict 的，只填空值）。
      */
-    private AiTraderPlan lineage(AiTraderPlan from, long wakeTime, AgentLang lang) {
+    private AiTraderPlan lineage(AiTraderPlan from, long wakeTime) {
         AiTraderPlan row = new AiTraderPlan();
         row.setTraderId(from.getTraderId());
         row.setRoundNo(from.getRoundNo());
@@ -593,9 +586,8 @@ public class TraderPlanStore {
         // 逐档记录不跟着抄：续立行只带还挂着的档（carryOver 里放），补归档行留空
         row.setOrderGroup(from.getOrderGroup());
         row.setCreatedAt(DbTime.localOf(wakeTime));
-        appendRevision(row, wakeTime, prompts.get(lang, "trader.revise.carry"),
-                prompts.get(lang, "trader.revise.carryChange", Map.of("positionId", String.valueOf(from.getPositionId()))),
-                prompts.get(lang, "trader.revise.carryReason"));
+        appendRevision(row, wakeTime, PLAN.reviseCarry(),
+                PLAN.reviseCarryChange(String.valueOf(from.getPositionId())), PLAN.reviseCarryReason());
         return row;
     }
 
@@ -641,9 +633,9 @@ public class TraderPlanStore {
 
     /**
      * 把计划各档盖上 sim 订单的最新状态，给页面看。只改传进来的这几份，不写库：新成交和撤单留给唤醒开头的对账去报。
-     * 标着挂着的档，订单号不在 pendingIds 里了才去查它的订单组；撤掉的档没写原因的，按 lang 照对账的写法补上
+     * 标着挂着的档，订单号不在 pendingIds 里了才去查它的订单组；撤掉的档没写原因的，照对账的写法补上
      */
-    public void overlayEntries(List<AiTraderPlan> plans, Set<Long> pendingIds, long simUserId, AgentLang lang) {
+    public void overlayEntries(List<AiTraderPlan> plans, Set<Long> pendingIds, long simUserId) {
         for (AiTraderPlan plan : plans) {
             List<PlanEntry> entries = PlanEntry.read(plan);
             List<PlanEntry> gone = entries.stream()
@@ -660,7 +652,7 @@ public class TraderPlanStore {
                 if (order != null && ("FILLED".equals(order.getStatus()) || "CANCELLED".equals(order.getStatus()))) {
                     settle(e, order);
                     if ("CANCELLED".equals(order.getStatus()) && (e.getReason() == null || e.getReason().isBlank())) {
-                        e.setReason(cancelReason(order.getCancelReason(), lang));
+                        e.setReason(cancelReason(order.getCancelReason()));
                     }
                 }
             }

@@ -1,11 +1,10 @@
 package com.mawai.wiibagent.chat.tools;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.ChatAgentFactory;
 import com.mawai.wiibagent.chat.run.ChildRun;
 import com.mawai.wiibagent.chat.run.ChildRunRegistry;
 import com.mawai.wiibagent.chat.run.WorkerKind;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibagent.llm.ReactLoop;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -19,6 +18,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.function.Function;
 
+import static com.mawai.wiibagent.chat.run.ChildRunWords.CHILD_RUN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -38,39 +38,51 @@ public class DelegateToolkit {
     private final ChildRunRegistry childRuns;
     /** 按预设现建一个 worker（独享账本），建法在 {@link ChatAgentFactory} */
     private final Function<WorkerKind, ChatAgentFactory.Worker> workers;
-    private final PromptCatalog prompts;
     private final long userId;
-    private final AgentLang lang;
 
     public DelegateToolkit(ChildRunRegistry childRuns, Function<WorkerKind, ChatAgentFactory.Worker> workers,
-                           PromptCatalog prompts, long userId, AgentLang lang) {
+                           long userId) {
         this.childRuns = childRuns;
         this.workers = workers;
-        this.prompts = prompts;
         this.userId = userId;
-        this.lang = lang;
     }
 
-    // 描述在词表 tool.delegate（见 LocalizedToolCallbacks）
     @Tool(name = "delegate")
+    @Text(zh = """
+            把一件自足的子任务交给后台 worker agent 去做，立即返回。
+            worker 二选一："researcher"（读快讯，端点允许时再联网，交回带出处的调研摘要）
+            或 "analyst"（按币取实时行情与指标，交回结构化的行情简报）。
+            brief 是整份任务书，一条消息写完：目标、范围（币/时间段/来源）、报告要包含什么、大致多长。
+            worker 看不到这段对话里的任何内容。
+            立即返回 {runId, status: "running"}：继续回答你现在能答的，不要等待、不要轮询；
+            worker 的报告到了你会被唤醒。可同时派多个，上限由用户设置；
+            被拒会返回 {error}，这部分就用你自己的工具完成。""",
+          en = """
+            Hand a self-contained sub-task to a background worker agent and return at once.
+            worker: "researcher" (reads the news flashes and, when the endpoint allows, the web; returns a sourced
+            digest) or "analyst" (pulls live market data and indicators for symbols; returns a structured brief).
+            brief: the whole task in one message - objective, scope (symbols / time range / sources), what the
+            report must contain and roughly how long it may be. The worker sees nothing of this conversation.
+            Returns {runId, status: "running"} immediately: keep answering what you can, do not wait or poll;
+            you will be woken with the worker's report. Several may run at once up to the user's limit;
+            a refusal comes back as {error} - then do that part yourself with your own tools.""")
     public String delegate(@ToolParam(description = "researcher | analyst") String worker,
                            @ToolParam(description = "The complete, self-contained task brief for the worker") String brief,
                            @ToolParam(required = false, description = "Short label for the process rail, e.g. 'ETF flows this week'") String label,
                            ToolContext context) {
         WorkerKind kind = WorkerKind.parse(worker);
         if (kind == null) {
-            return error(prompts.get(lang, "chat.delegate.unknownWorker"));
+            return error(CHILD_RUN.unknownWorker());
         }
         if (brief == null || brief.isBlank()) {
-            return error(prompts.get(lang, "chat.delegate.emptyBrief"));
+            return error(CHILD_RUN.emptyBrief());
         }
-        String shown = label == null || label.isBlank() ? prompts.get(lang, kind.labelKey()) : label.strip();
+        String shown = label == null || label.isBlank() ? kind.label() : label.strip();
         if (shown.length() > MAX_LABEL_CHARS) {
             shown = shown.substring(0, MAX_LABEL_CHARS) + "…";
         }
         ChildRunRegistry.Spawn spawn = childRuns.spawn(
-                new ChildRunRegistry.Spec(ToolRunContext.sessionId(context), userId, ChildRun.Kind.DELEGATE,
-                        shown, brief.strip(), lang),
+                new ChildRunRegistry.Spec(ToolRunContext.sessionId(context), userId, ChildRun.Kind.DELEGATE, shown, brief.strip()),
                 run -> runWorker(kind, run));
         if (!spawn.started()) {
             return error(spawn.refusal());
@@ -79,7 +91,7 @@ public class DelegateToolkit {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("runId", spawn.run().id());
         out.put("status", "running");
-        out.put("message", prompts.get(lang, "chat.childRun.started"));
+        out.put("message", CHILD_RUN.started());
         return MAPPER.writeValueAsString(out);
     }
 
@@ -107,7 +119,7 @@ public class DelegateToolkit {
                 return assistant.getText();
             }
         }
-        return prompts.get(lang, "chat.childRun.empty");
+        return CHILD_RUN.empty();
     }
 
     private static String error(String message) {

@@ -3,8 +3,6 @@ package com.mawai.wiibagent.trader.prompt;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
@@ -22,11 +20,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.LongSupplier;
 
+import static com.mawai.wiibagent.trader.prompt.PlayStatsWords.PLAY_STATS;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -63,7 +60,6 @@ public class PlayStatsAssembler {
 
     private final SimTradeClient simTradeClient;
     private final TraderPlanStore planStore;
-    private final PromptCatalog prompts;
     private final CaseFileBuilder caseFiles;
 
     /** 墙钟注入点：亏损离场之后那一行按它数平仓满没满 24 小时 */
@@ -77,9 +73,9 @@ public class PlayStatsAssembler {
      * 指令生成器的统计块：本局最近了结、配上了计划的交易，最多 {@value #MAX_TRADES} 笔。
      * 本局无可统计交易 → null；取数、配对出错不挡调用方，也是 null（这一块缺席）
      */
-    public String assemble(AiTrader t, AgentLang lang) {
+    public String assemble(AiTrader t) {
         try {
-            return block(settled(t, MAX_TRADES), lang);
+            return block(settled(t, MAX_TRADES));
         } catch (Exception e) {
             log.warn("[PlayStats] 论点战绩统计失败，指令生成器这一块缺席 traderId={} msg={}", t.getId(), e.toString());
             return null;
@@ -120,7 +116,7 @@ public class PlayStatsAssembler {
      * 成文：标签行、入场方式行、按币行、按行情判断行、按方向行、方向对账行、按进场位置行、止盈到达行、
      * 亏损离场之后行、最近几笔行，最后是 footer；一笔都没有返回 null
      */
-    private String block(List<Settled> trades, AgentLang lang) {
+    private String block(List<Settled> trades) {
         if (trades.isEmpty()) {
             return null;
         }
@@ -137,29 +133,27 @@ public class PlayStatsAssembler {
             if (entry == null) {
                 unknownEntry++;
             } else {
-                byEntry.computeIfAbsent(entry, k -> new ArrayList<>()).add(pnl);
+                byEntry.computeIfAbsent(entryName(entry), k -> new ArrayList<>()).add(pnl);
             }
             bySymbol.computeIfAbsent(s.pos().getSymbol(), k -> new ArrayList<>()).add(pnl);
         }
-        StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.label.playStatsHeader",
-                Map.of("n", trades.size()))).append('\n');
+        StringBuilder sb = new StringBuilder(PLAY_STATS.header(trades.size())).append('\n');
         byPlay.entrySet().stream()
                 .sorted((a, b) -> b.getValue().size() - a.getValue().size())
-                .forEach(e -> sb.append(row(e.getKey(), e.getValue(), lang)).append('\n'));
+                .forEach(e -> sb.append(row(e.getKey(), e.getValue())).append('\n'));
         if (!byEntry.isEmpty()) {
-            sb.append(entryLine(byEntry, unknownEntry, lang)).append('\n');
+            sb.append(entryLine(byEntry, unknownEntry)).append('\n');
         }
-        sb.append(prompts.get(lang, "trader.label.playStatsSymbolLine", Map.of("rows", bucketRows(
-                bySymbol.entrySet().stream().sorted((a, b) -> b.getValue().size() - a.getValue().size()).toList(),
-                symbol -> symbol, lang)))).append('\n');
-        sb.append(marketLine(trades, lang)).append('\n');
-        sb.append(sideLine(trades, lang)).append('\n');
-        sb.append(directionLine(trades, lang)).append('\n');
-        appendLine(sb, entryAtrLine(trades, lang));
-        appendLine(sb, targetLine(trades, lang));
-        appendLine(sb, lossExitLine(trades, lang));
-        sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())), lang)).append('\n');
-        sb.append(prompts.get(lang, "trader.label.playStatsFooter")).append('\n');
+        sb.append(PLAY_STATS.symbolLine(bucketRows(
+                bySymbol.entrySet().stream().sorted((a, b) -> b.getValue().size() - a.getValue().size()).toList()))).append('\n');
+        sb.append(marketLine(trades)).append('\n');
+        sb.append(sideLine(trades)).append('\n');
+        sb.append(directionLine(trades)).append('\n');
+        appendLine(sb, entryAtrLine(trades));
+        appendLine(sb, targetLine(trades));
+        appendLine(sb, lossExitLine(trades));
+        sb.append(recentLine(trades.subList(0, Math.min(RECENT, trades.size())))).append('\n');
+        sb.append(PLAY_STATS.footer()).append('\n');
         return sb.toString();
     }
 
@@ -171,23 +165,25 @@ public class PlayStatsAssembler {
     }
 
     /** 按开仓时写的行情判断一行：单边、震荡、说不准、老计划没写的，这个顺序，空桶不列 */
-    private String marketLine(List<Settled> trades, AgentLang lang) {
+    private String marketLine(List<Settled> trades) {
         Map<String, List<BigDecimal>> byMarket = new LinkedHashMap<>();
-        TradeGuard.MARKET_STATES.forEach(state -> byMarket.put(TradeGuard.marketKey(state), new ArrayList<>()));
-        byMarket.put(TradeGuard.marketKey(null), new ArrayList<>());
-        trades.forEach(s -> byMarket.get(TradeGuard.marketKey(s.plan().getMarketState())).add(s.pos().getClosedPnl()));
+        TradeGuard.MARKET_STATES.forEach(state -> byMarket.put(TradeGuard.marketName(state), new ArrayList<>()));
+        byMarket.put(TradeGuard.marketName(null), new ArrayList<>());
+        trades.forEach(s -> byMarket.get(TradeGuard.marketName(s.plan().getMarketState())).add(s.pos().getClosedPnl()));
         byMarket.values().removeIf(List::isEmpty);
-        return prompts.get(lang, "trader.label.playStatsMarketLine", Map.of("rows", bucketRows(byMarket.entrySet(),
-                key -> prompts.get(lang, "trader.label.marketState." + key), lang)));
+        return PLAY_STATS.marketLine(bucketRows(byMarket.entrySet()));
     }
 
     /**
      * 按进场位置一行：不到 1 倍、1～1.5 倍、1.5 倍以上，这个顺序，空桶不列；没有首开时的 1h ATR、缺 K 线算不出的另报笔数。
      * 一笔都算不出就不出这一行
      */
-    private String entryAtrLine(List<Settled> trades, AgentLang lang) {
+    private String entryAtrLine(List<Settled> trades) {
+        String near = PLAY_STATS.entryAtrNear();
+        String mid = PLAY_STATS.entryAtrMid();
+        String far = PLAY_STATS.entryAtrFar();
         Map<String, List<BigDecimal>> byAtr = new LinkedHashMap<>();
-        List.of("near", "mid", "far").forEach(key -> byAtr.put(key, new ArrayList<>()));
+        List.of(near, mid, far).forEach(name -> byAtr.put(name, new ArrayList<>()));
         int unknown = 0;
         for (Settled s : trades) {
             BigDecimal multiple = s.timing().entryAtr();
@@ -195,23 +191,22 @@ public class PlayStatsAssembler {
                 unknown++;
                 continue;
             }
-            String key = multiple.compareTo(BigDecimal.ONE) < 0 ? "near" : multiple.compareTo(ENTRY_ATR_FAR) < 0 ? "mid" : "far";
-            byAtr.get(key).add(s.pos().getClosedPnl());
+            String name = multiple.compareTo(BigDecimal.ONE) < 0 ? near : multiple.compareTo(ENTRY_ATR_FAR) < 0 ? mid : far;
+            byAtr.get(name).add(s.pos().getClosedPnl());
         }
         byAtr.values().removeIf(List::isEmpty);
         if (byAtr.isEmpty()) {
             return null;
         }
-        return prompts.get(lang, "trader.label.playStatsEntryAtrLine", Map.of(
-                "rows", bucketRows(byAtr.entrySet(), key -> prompts.get(lang, "trader.label.playStatsEntryAtr." + key), lang),
-                "unknown", unknown == 0 ? "" : prompts.get(lang, "trader.label.playStatsEntryAtrUnknown", Map.of("n", unknown))));
+        return PLAY_STATS.entryAtrLine(bucketRows(byAtr.entrySet()),
+                unknown == 0 ? "" : PLAY_STATS.entryAtrUnknown(unknown));
     }
 
     /**
      * 亏损离场之后一行：平仓满 24 小时、首批设了止盈的亏损单里，出场后 K 线齐的几笔、其中 4 小时内和 24 小时内价格到过首批第一档止盈的各几笔，
      * K 线不齐的另报笔数；这样的亏损单一笔都没有就不出这一行
      */
-    private String lossExitLine(List<Settled> trades, AgentLang lang) {
+    private String lossExitLine(List<Settled> trades) {
         long closedBefore = nowMs.getAsLong() - AFTER_EXIT_MS;
         List<CaseFileBuilder.Timing> losses = trades.stream()
                 .filter(s -> s.pos().getClosedPnl().signum() < 0 && s.held().targets() > 0
@@ -222,11 +217,9 @@ public class PlayStatsAssembler {
         }
         List<CaseFileBuilder.Timing> complete = losses.stream().filter(CaseFileBuilder.Timing::afterComplete).toList();
         int unknown = losses.size() - complete.size();
-        return prompts.get(lang, "trader.label.playStatsLossExitLine", Map.of(
-                "n", complete.size(),
-                "in4h", complete.stream().filter(CaseFileBuilder.Timing::targetIn4h).count(),
-                "in24h", complete.stream().filter(CaseFileBuilder.Timing::targetIn24h).count(),
-                "unknown", unknown == 0 ? "" : prompts.get(lang, "trader.label.playStatsLossExitUnknown", Map.of("n", unknown))));
+        return PLAY_STATS.lossExitLine(complete.size(), complete.stream().filter(CaseFileBuilder.Timing::targetIn4h).count(),
+                complete.stream().filter(CaseFileBuilder.Timing::targetIn24h).count(),
+                unknown == 0 ? "" : PLAY_STATS.lossExitUnknown(unknown));
     }
 
     /** 持仓期间到过第一档止盈：最有利价碰到过离入场最近的那一档 */
@@ -235,45 +228,48 @@ public class PlayStatsAssembler {
     }
 
     /** 止盈到达一行：设了止盈的几笔，持仓期间到过第一档的几笔，没到的里面途中到过 +0.5R 的几笔；一笔都没设止盈就不出这一行 */
-    private String targetLine(List<Settled> trades, AgentLang lang) {
+    private String targetLine(List<Settled> trades) {
         List<CaseFileBuilder.Held> withTargets = trades.stream().map(Settled::held).filter(h -> h.targets() > 0).toList();
         if (withTargets.isEmpty()) {
             return null;
         }
         long hit = withTargets.stream().filter(PlayStatsAssembler::reachedFirstTarget).count();
         long half = withTargets.stream().filter(h -> !reachedFirstTarget(h) && h.minutesToHalfR() != null).count();
-        return prompts.get(lang, "trader.label.playStatsTargetLine", Map.of(
-                "n", withTargets.size(), "hit", hit, "missed", withTargets.size() - hit, "half", half));
+        return PLAY_STATS.targetLine(withTargets.size(), hit, withTargets.size() - hit, half);
     }
 
     /** 最近几笔一行：做多、做空各自的笔数、胜负与合计，一边不够样本线的只给笔数 */
-    private String recentLine(List<Settled> recent, AgentLang lang) {
-        return prompts.get(lang, "trader.label.playStatsRecentLine", Map.of("n", recent.size(), "rows", sideRows(recent, lang)));
+    private String recentLine(List<Settled> recent) {
+        return PLAY_STATS.recentLine(recent.size(), sideRows(recent));
     }
 
     /** 按方向一行：做多、做空各自的笔数、胜负与合计 */
-    private String sideLine(List<Settled> trades, AgentLang lang) {
-        return prompts.get(lang, "trader.label.playStatsSideLine", Map.of("rows", sideRows(trades, lang)));
+    private String sideLine(List<Settled> trades) {
+        return PLAY_STATS.sideLine(sideRows(trades));
     }
 
     /** 做多、做空两个桶，这个顺序，空桶不列；样本不足的只给笔数 */
-    private String sideRows(List<Settled> trades, AgentLang lang) {
+    private String sideRows(List<Settled> trades) {
         Map<String, List<BigDecimal>> bySide = new LinkedHashMap<>();
         for (String side : List.of("LONG", "SHORT")) {
             List<BigDecimal> pnls = trades.stream().filter(s -> side.equals(s.pos().getSide()))
                     .map(s -> s.pos().getClosedPnl()).toList();
             if (!pnls.isEmpty()) {
-                bySide.put(side, pnls);
+                bySide.put(sideName(side), pnls);
             }
         }
-        return bucketRows(bySide.entrySet(), side -> prompts.get(lang, "trader.label.playStatsSide." + side.toLowerCase(Locale.ROOT)), lang);
+        return bucketRows(bySide.entrySet());
+    }
+
+    private static String sideName(String side) {
+        return "LONG".equals(side) ? PLAY_STATS.sideLong() : PLAY_STATS.sideShort();
     }
 
     /**
      * 方向对账一行：做多、做空各自开仓后整 4h、24h 那根 5m 收盘比开仓那根收盘朝这一单方向走了的笔数 / 已经到期的笔数；
      * 一样的不算朝这一单方向走了。没做过的那一边不列
      */
-    private String directionLine(List<Settled> trades, AgentLang lang) {
+    private String directionLine(List<Settled> trades) {
         List<String> rows = new ArrayList<>();
         for (String side : List.of("LONG", "SHORT")) {
             List<CaseFileBuilder.Timing> ts = trades.stream().filter(s -> side.equals(s.pos().getSide())).map(Settled::timing).toList();
@@ -281,15 +277,13 @@ public class PlayStatsAssembler {
                 continue;
             }
             int sign = "LONG".equals(side) ? 1 : -1;
-            rows.add(prompts.get(lang, "trader.label.playStatsDirectionRow", Map.of(
-                    "side", prompts.get(lang, "trader.label.playStatsSide." + side.toLowerCase(Locale.ROOT)),
-                    "w4", ts.stream().filter(t -> t.move4h() != null && t.move4h() == sign).count(),
-                    "n4", ts.stream().filter(t -> t.move4h() != null).count(),
-                    "w24", ts.stream().filter(t -> t.move24h() != null && t.move24h() == sign).count(),
-                    "n24", ts.stream().filter(t -> t.move24h() != null).count())));
+            rows.add(PLAY_STATS.directionRow(sideName(side),
+                    ts.stream().filter(t -> t.move4h() != null && t.move4h() == sign).count(),
+                    ts.stream().filter(t -> t.move4h() != null).count(),
+                    ts.stream().filter(t -> t.move24h() != null && t.move24h() == sign).count(),
+                    ts.stream().filter(t -> t.move24h() != null).count()));
         }
-        return prompts.get(lang, "trader.label.playStatsDirectionLine",
-                Map.of("rows", String.join(prompts.get(lang, "trader.label.playStatsEntrySep"), rows)));
+        return PLAY_STATS.directionLine(String.join(PLAY_STATS.entrySep(), rows));
     }
 
     /** 首批档的入场方式；旧计划从入场上下文取。 */
@@ -304,38 +298,41 @@ public class PlayStatsAssembler {
         return "LIMIT".equals(type) || "MARKET".equals(type) || "LADDER".equals(type) ? type : null;
     }
 
-    private String row(String play, List<BigDecimal> pnls, AgentLang lang) {
+    private String row(String play, List<BigDecimal> pnls) {
         int n = pnls.size();
         if (n < MIN_SAMPLE) {
-            return prompts.get(lang, "trader.label.playStatsRowSmall", Map.of("play", play, "n", n));
+            return PLAY_STATS.rowSmall(play, n);
         }
         long wins = pnls.stream().filter(p -> p.signum() > 0).count();
-        return prompts.get(lang, "trader.label.playStatsRow", Map.of(
-                "play", play, "n", n, "wins", wins, "losses", n - wins, "pnl", signedSum(pnls)));
+        return PLAY_STATS.row(play, n, wins, n - wins, signedSum(pnls));
+    }
+
+    private static String entryName(String type) {
+        return switch (type) {
+            case "LADDER" -> PLAY_STATS.entryLadder();
+            case "LIMIT" -> PLAY_STATS.entryLimit();
+            default -> PLAY_STATS.entryMarket();
+        };
     }
 
     /** 按入场方式一行：限价、市价各自的笔数、胜负、合计；样本不足的只给笔数 */
-    private String entryLine(Map<String, List<BigDecimal>> byEntry, int unknown, AgentLang lang) {
-        return prompts.get(lang, "trader.label.playStatsEntryLine", Map.of(
-                "rows", bucketRows(byEntry.entrySet(),
-                        entry -> prompts.get(lang, "trader.label.playStatsEntry." + entry.toLowerCase(Locale.ROOT)), lang),
-                "unknown", unknown == 0 ? "" : prompts.get(lang, "trader.label.playStatsEntryUnknown", Map.of("n", unknown))));
+    private String entryLine(Map<String, List<BigDecimal>> byEntry, int unknown) {
+        return PLAY_STATS.entryLine(bucketRows(byEntry.entrySet()), unknown == 0 ? "" : PLAY_STATS.entryUnknown(unknown));
     }
 
-    /** 几个桶拼成一行，每桶：名字、笔数、胜负、合计；样本不足的只给笔数 */
-    private String bucketRows(Collection<Map.Entry<String, List<BigDecimal>>> buckets, Function<String, String> name, AgentLang lang) {
+    /** 几个桶拼成一行，键就是桶的名字，每桶：名字、笔数、胜负、合计；样本不足的只给笔数 */
+    private String bucketRows(Collection<Map.Entry<String, List<BigDecimal>>> buckets) {
         StringBuilder rows = new StringBuilder();
         for (Map.Entry<String, List<BigDecimal>> e : buckets) {
             int n = e.getValue().size();
             if (!rows.isEmpty()) {
-                rows.append(prompts.get(lang, "trader.label.playStatsEntrySep"));
+                rows.append(PLAY_STATS.entrySep());
             }
             if (n < MIN_SAMPLE) {
-                rows.append(prompts.get(lang, "trader.label.playStatsBucketRowSmall", Map.of("name", name.apply(e.getKey()), "n", n)));
+                rows.append(PLAY_STATS.bucketRowSmall(e.getKey(), n));
             } else {
                 long wins = e.getValue().stream().filter(p -> p.signum() > 0).count();
-                rows.append(prompts.get(lang, "trader.label.playStatsBucketRow", Map.of(
-                        "name", name.apply(e.getKey()), "n", n, "wins", wins, "losses", n - wins, "pnl", signedSum(e.getValue()))));
+                rows.append(PLAY_STATS.bucketRow(e.getKey(), n, wins, n - wins, signedSum(e.getValue())));
             }
         }
         return rows.toString();

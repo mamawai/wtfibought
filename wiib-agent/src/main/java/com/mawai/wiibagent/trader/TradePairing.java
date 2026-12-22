@@ -2,8 +2,6 @@ package com.mawai.wiibagent.trader;
 
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static com.mawai.wiibagent.toolkit.DbTime.msOf;
+import static com.mawai.wiibagent.trader.TradeWords.TRADE;
 
 /**
  * 已了结交易的归因（纯静态，不装 bean）：已平仓位 ⟵配对⟶ 交易计划，以及一笔是怎么走的（止损/止盈/强平/主动平仓）。
@@ -87,6 +86,8 @@ public final class TradePairing {
     public static final String MANNER_MANUAL = "manual";
     /** 止损单触发的码 */
     public static final String MANNER_STOP_LOSS = "stopLoss";
+    private static final String MANNER_TAKE_PROFIT = "takeProfit";
+    private static final String MANNER_LIQUIDATED = "liquidated";
     /** 判不出来时的码：它本身就是码不是文案，两门语言都原样透传 */
     public static final String MANNER_UNKNOWN = "UNKNOWN";
 
@@ -98,7 +99,7 @@ public final class TradePairing {
      */
     public static String closeMannerKey(FuturesPositionDTO p) {
         if ("LIQUIDATED".equals(p.getStatus())) {
-            return "liquidated";
+            return MANNER_LIQUIDATED;
         }
         String closedBy = p.getClosedBy();
         if (closedBy == null) {
@@ -106,15 +107,19 @@ public final class TradePairing {
         }
         return switch (closedBy) {
             case "STOP_LOSS" -> MANNER_STOP_LOSS;
-            case "TAKE_PROFIT" -> "takeProfit";
+            case "TAKE_PROFIT" -> MANNER_TAKE_PROFIT;
             default -> MANNER_MANUAL;
         };
     }
 
-    /** 了结方式文案：码 → 词表；UNKNOWN 没有文案，原样给出去 */
-    public static String closeManner(PromptCatalog prompts, FuturesPositionDTO p, AgentLang lang) {
-        String key = closeMannerKey(p);
-        return MANNER_UNKNOWN.equals(key) ? key
-                : prompts.get(lang, "reviewer.label.closeManner." + key);
+    /** 了结方式怎么说；UNKNOWN 没有文案，原样给出去 */
+    public static String closeManner(FuturesPositionDTO p) {
+        return switch (closeMannerKey(p)) {
+            case MANNER_LIQUIDATED -> TRADE.closedLiquidated();
+            case MANNER_STOP_LOSS -> TRADE.closedStopLoss();
+            case MANNER_TAKE_PROFIT -> TRADE.closedTakeProfit();
+            case MANNER_MANUAL -> TRADE.closedManual();
+            default -> MANNER_UNKNOWN;
+        };
     }
 }

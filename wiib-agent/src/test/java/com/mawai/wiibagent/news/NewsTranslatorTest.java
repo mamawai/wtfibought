@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.news;
 
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.news.NewsTranslator.Translated;
 import com.mawai.wiibagent.runtime.AiAgentRuntimeManager.NamedModel;
 import com.mawai.wiibquant.mapper.NewsEventMapper.Untranslated;
@@ -35,7 +34,7 @@ class NewsTranslatorTest {
 
     private final ChatModel model = mock(ChatModel.class);
     private final ChatModel backup = mock(ChatModel.class);
-    private final NewsTranslator translator = new NewsTranslator(new PromptCatalog());
+    private final NewsTranslator translator = new NewsTranslator();
 
     private static Untranslated row(long id, String title) {
         return row(id, title, "正文");

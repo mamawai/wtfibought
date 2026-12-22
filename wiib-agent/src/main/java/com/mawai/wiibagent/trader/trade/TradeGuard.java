@@ -3,7 +3,7 @@ package com.mawai.wiibagent.trader.trade;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.TradeFilterDefaults;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.dto.FuturesBracket;
 
@@ -14,6 +14,8 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
+import static com.mawai.wiibagent.trader.TradeWords.TRADE;
+import static com.mawai.wiibagent.trader.trade.GuardWords.GUARD;
 
 /**
  * 开仓硬校验：AI 会幻觉出荒谬参数，入口一票否决。拒绝原因按委托人的语言原样返回给模型——
@@ -30,9 +32,14 @@ public final class TradeGuard {
     /** 开仓时它对行情的判断：单边、震荡、说不准 */
     public static final List<String> MARKET_STATES = List.of("TRENDING", "RANGING", "UNSURE");
 
-    /** 上面几种判断在词表 trader.label.marketState 下的键：trending / ranging / unsure，老计划没写是 none */
-    public static String marketKey(String state) {
-        return state == null ? "none" : state.toLowerCase(Locale.ROOT);
+    /** 上面几种判断的叫法；老计划没写的（null）叫"没写" */
+    public static String marketName(String state) {
+        return switch (state) {
+            case null -> TRADE.marketStateNone();
+            case "TRENDING" -> TRADE.marketStateTrending();
+            case "RANGING" -> TRADE.marketStateRanging();
+            default -> TRADE.marketStateUnsure();
+        };
     }
 
     /** 限价偏离现价上限：防模型幻觉出离谱价格，与用户配置无关，不开放 */
@@ -107,8 +114,7 @@ public final class TradeGuard {
      * 杠杆分档预检：合计名义额落在哪一档，杠杆就不能超过那一档的上限。通过返回 null。
      * 只是下单前先拦一道，sim 成交时还会复检
      */
-    public static String validateBracket(BigDecimal notional, int leverage, List<FuturesBracket> brackets,
-                                         PromptCatalog prompts, AgentLang lang) {
+    public static String validateBracket(BigDecimal notional, int leverage, List<FuturesBracket> brackets) {
         boolean allowed = brackets.stream().anyMatch(b -> notional.compareTo(b.notionalFloor()) >= 0
                 && notional.compareTo(b.notionalCap()) < 0 && leverage <= b.maxLeverage());
         if (allowed) {
@@ -117,8 +123,7 @@ public final class TradeGuard {
         // 这个杠杆还用得了的最高一档的名义额上界
         BigDecimal cap = brackets.stream().filter(b -> leverage <= b.maxLeverage())
                 .map(FuturesBracket::notionalCap).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
-        return prompts.get(lang, "trader.guard.bracketExceeded",
-                Map.of("leverage", leverage, "notional", plain(notional), "cap", plain(cap)));
+        return GUARD.bracketExceeded(plain(notional), leverage, plain(cap));
     }
 
     /** 多单取最高价/空单取最低价：几档止损里最紧的那一档 */
@@ -134,37 +139,35 @@ public final class TradeGuard {
      * @param snaps 当前账户占位：已成交持仓 + 未成交挂单
      */
     public static String validateOpen(OpenReq req, BigDecimal equity, BigDecimal markPrice,
-                                      Set<String> symbolWhitelist, TraderRiskConfig cfg,
-                                      List<PosSnap> snaps, PromptCatalog prompts, AgentLang lang) {
+                                      Set<String> symbolWhitelist, TraderRiskConfig cfg, List<PosSnap> snaps) {
         if (req.symbol() == null || !symbolWhitelist.contains(req.symbol())) {
-            return prompts.get(lang, "trader.guard.symbolNotWhitelisted", Map.of("whitelist", symbolWhitelist));
+            return GUARD.symbolNotWhitelisted(symbolWhitelist);
         }
         // 交易所的数量步长 / 最小名义额：sim 拒了只回一句通用文案，这里先拒并把数字说清
         TradeFilterDefaults.Filter filter = TradeFilterDefaults.futures(req.symbol());
         boolean isLong = req.isLong();
         if (!isLong && !"SHORT".equals(req.side())) {
-            return prompts.get(lang, "trader.guard.sideInvalid");
+            return GUARD.sideInvalid();
         }
         // 档数 1 到上限，不带限价的市价档最多一档
         if (req.entries() == null || req.entries().isEmpty() || req.entries().size() > MAX_ENTRY_RUNGS
                 || req.entries().stream().filter(e -> e != null && e.limitPrice() == null).count() > 1) {
-            return prompts.get(lang, "trader.guard.entryRungsInvalid", Map.of("max", MAX_ENTRY_RUNGS));
+            return GUARD.entryRungsInvalid(MAX_ENTRY_RUNGS);
         }
         if (req.entries().stream().anyMatch(e -> e == null || e.quantity() == null || e.quantity().signum() <= 0)) {
-            return prompts.get(lang, "trader.guard.quantityPositive");
+            return GUARD.quantityPositive();
         }
         if (req.leverage() == null || req.leverage() < cfg.leverageMin() || req.leverage() > cfg.leverageMax()) {
-            return prompts.get(lang, "trader.guard.leverageRange", Map.of(
-                    "min", cfg.leverageMin(), "max", cfg.leverageMax(), "given", String.valueOf(req.leverage())));
+            return GUARD.leverageRange(cfg.leverageMin(), cfg.leverageMax(), String.valueOf(req.leverage()));
         }
         if (req.playType() == null || !PLAY_TYPES.contains(req.playType())) {
-            return prompts.get(lang, "trader.guard.playTypeInvalid", Map.of("types", PLAY_TYPES));
+            return GUARD.playTypeInvalid(PLAY_TYPES);
         }
         if (req.invalidationCondition() == null || req.invalidationCondition().isBlank()) {
-            return prompts.get(lang, "trader.guard.invalidationRequired");
+            return GUARD.invalidationRequired();
         }
         String read = validateMarketRead(req.marketState(), req.marketView(), req.targetBasis(),
-                !req.takeProfits().isEmpty(), prompts, lang);
+                !req.takeProfits().isEmpty());
         if (read != null) {
             return read;
         }
@@ -173,9 +176,8 @@ public final class TradeGuard {
                 BigDecimal deviation = entry.limitPrice().subtract(markPrice).abs()
                         .divide(markPrice, 8, RoundingMode.HALF_UP);
                 if (deviation.compareTo(MAX_LIMIT_DEVIATION) > 0) {
-                    return prompts.get(lang, "trader.guard.limitTooFar", Map.of(
-                            "pct", deviation.multiply(new BigDecimal("100")).setScale(1, RoundingMode.HALF_UP),
-                            "mark", markPrice.stripTrailingZeros().toPlainString()));
+                    return GUARD.limitTooFar(deviation.multiply(new BigDecimal("100")).setScale(1, RoundingMode.HALF_UP),
+                            markPrice.stripTrailingZeros().toPlainString());
                 }
             }
         }
@@ -190,18 +192,17 @@ public final class TradeGuard {
                 .map(PosSnap::leverage).filter(java.util.Objects::nonNull)
                 .findFirst().orElse(null);
         if (symLev != null && !symLev.equals(req.leverage())) {
-            return prompts.get(lang, "trader.guard.symbolLeverageMismatch",
-                    Map.of("symbol", req.symbol(), "lev", symLev));
+            return GUARD.symbolLeverageMismatch(req.symbol(), symLev);
         }
         // 单仓模式：加仓不占新坑（sim 同向自动并仓），其余一律拒
         if (!cfg.allowMultiPosition() && !isAddOn
                 && snaps.stream().anyMatch(p -> !p.symbol().equals(req.symbol()) || !p.side().equals(req.side()))) {
-            return prompts.get(lang, "trader.guard.singlePositionOnly", Map.of("occupied", describe(snaps)));
+            return GUARD.singlePositionOnly(describe(snaps));
         }
         // 双开：同币反向占的是另一个坑，只可能在多仓位模式下发生
         if (!cfg.allowHedge() && snaps.stream()
                 .anyMatch(p -> p.symbol().equals(req.symbol()) && !p.side().equals(req.side()))) {
-            return prompts.get(lang, "trader.guard.hedgeNotAllowed", Map.of("symbol", req.symbol()));
+            return GUARD.hedgeNotAllowed(req.symbol());
         }
 
         // 入场参考价：挂着等的限价档按限价、当场成交的档按现价
@@ -221,12 +222,9 @@ public final class TradeGuard {
                 BigDecimal marginRoom = equity.multiply(cfg.marginPctMax()).divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP)
                         .subtract(pendingMargin).max(BigDecimal.ZERO);
                 // 占比原样展示不四舍五入：20.005% 若显示成"20.00%超过上限20%"是自相矛盾，模型会懵
-                return prompts.get(lang, "trader.guard.marginOverMax", Map.of(
-                        "margin", margin.setScale(0, RoundingMode.HALF_UP),
-                        "pct", pct.stripTrailingZeros().toPlainString(),
-                        "max", cfg.marginPctMax().stripTrailingZeros().toPlainString(),
-                        "lev", req.leverage(),
-                        "qtyMax", qtyAtCap(marginRoom, req.leverage(), entryRef, filter)));
+                return GUARD.marginOverMax(margin.setScale(0, RoundingMode.HALF_UP), pct.stripTrailingZeros().toPlainString(),
+                        cfg.marginPctMax().stripTrailingZeros().toPlainString(), req.leverage(),
+                        qtyAtCap(marginRoom, req.leverage(), entryRef, filter));
             }
         }
         for (EntryRung entry : req.entries()) {
@@ -234,33 +232,25 @@ public final class TradeGuard {
             if (filter != null) {
                 if (entry.quantity().compareTo(filter.minQty()) < 0
                         || entry.quantity().remainder(filter.stepSize()).signum() != 0) {
-                    return prompts.get(lang, "trader.guard.qtyStep", Map.of(
-                            "symbol", req.symbol(),
-                            "step", plain(filter.stepSize()),
-                            "min", plain(filter.minQty()),
-                            "given", plain(entry.quantity())));
+                    return GUARD.qtyStep(req.symbol(), plain(filter.stepSize()), plain(filter.minQty()), plain(entry.quantity()));
                 }
                 BigDecimal notional = entry.quantity().multiply(price);
                 if (notional.compareTo(filter.minNotional()) < 0) {
-                    return prompts.get(lang, "trader.guard.minNotional", Map.of(
-                            "symbol", req.symbol(),
-                            "notional", plain(notional.setScale(2, RoundingMode.HALF_UP)),
-                            "min", plain(filter.minNotional())));
+                    return GUARD.minNotional(req.symbol(), plain(notional.setScale(2, RoundingMode.HALF_UP)),
+                            plain(filter.minNotional()));
                 }
             }
         }
         if (req.stopLossPrice() == null) {
-            return prompts.get(lang, "trader.guard.stopLossRequired");
+            return GUARD.stopLossRequired();
         }
         // 零/负必须挡在方向校验之前：LONG 的「0 >= 入场价」为假会直接放行，
         // 开出止损价为0（永不触发）的裸单——真实成因多半是重试时漏传了这个参数
         if (req.stopLossPrice().signum() <= 0) {
-            return prompts.get(lang, "trader.guard.stopLossPositive", Map.of(
-                    "given", req.stopLossPrice().stripTrailingZeros().toPlainString(),
-                    "entry", entryRef.stripTrailingZeros().toPlainString(),
-                    "hint", prompts.get(lang, isLong ? "trader.guard.stopLossHintLong" : "trader.guard.stopLossHintShort")));
+            return GUARD.stopLossPositive(req.stopLossPrice().stripTrailingZeros().toPlainString(),
+                    entryRef.stripTrailingZeros().toPlainString(), isLong ? GUARD.stopLossHintLong() : GUARD.stopLossHintShort());
         }
-        String targets = validateTargets(req.takeProfits(), prompts, lang);
+        String targets = validateTargets(req.takeProfits());
         if (targets != null) {
             return targets;
         }
@@ -268,18 +258,16 @@ public final class TradeGuard {
             BigDecimal price = entry.price(markPrice, isLong);
             if (isLong ? req.stopLossPrice().compareTo(price) >= 0
                     : req.stopLossPrice().compareTo(price) <= 0) {
-                return prompts.get(lang, "trader.guard.stopLossDirection", Map.of(
-                        "rule", prompts.get(lang, isLong ? "trader.guard.stopLossRuleLong" : "trader.guard.stopLossRuleShort"),
-                        "entry", price.stripTrailingZeros().toPlainString()));
+                return GUARD.stopLossDirection(isLong ? GUARD.stopLossRuleLong() : GUARD.stopLossRuleShort(),
+                        price.stripTrailingZeros().toPlainString());
             }
             // 止盈可以不设；设了的每档都要在入场价有利一侧
             for (TargetRung rung : req.takeProfits()) {
                 if (isLong ? rung.price().compareTo(price) <= 0 : rung.price().compareTo(price) >= 0) {
-                    return prompts.get(lang, "trader.guard.takeProfitDirection", Map.of("rule",
-                            prompts.get(lang, isLong ? "trader.guard.takeProfitRuleLong" : "trader.guard.takeProfitRuleShort")));
+                    return GUARD.takeProfitDirection(isLong ? GUARD.takeProfitRuleLong() : GUARD.takeProfitRuleShort());
                 }
             }
-            String quantities = targetQuantities(req.takeProfits(), entry.quantity(), req.symbol(), prompts, lang);
+            String quantities = targetQuantities(req.takeProfits(), entry.quantity(), req.symbol());
             if (quantities != null) return quantities;
         }
         return null;
@@ -290,39 +278,36 @@ public final class TradeGuard {
      *
      * @param hasTargets 这份计划有没有止盈档
      */
-    public static String validateMarketRead(String marketState, String marketView, String targetBasis, boolean hasTargets,
-                                            PromptCatalog prompts, AgentLang lang) {
+    public static String validateMarketRead(String marketState, String marketView, String targetBasis, boolean hasTargets) {
         if (marketState == null || !MARKET_STATES.contains(marketState)) {
-            return prompts.get(lang, "trader.guard.marketStateInvalid", Map.of("states", MARKET_STATES));
+            return GUARD.marketStateInvalid(MARKET_STATES);
         }
         if (marketView == null || marketView.isBlank()) {
-            return prompts.get(lang, "trader.guard.marketViewRequired");
+            return GUARD.marketViewRequired();
         }
         if (hasTargets && (targetBasis == null || targetBasis.isBlank())) {
-            return prompts.get(lang, "trader.guard.targetBasisRequired");
+            return GUARD.targetBasisRequired();
         }
         return null;
     }
 
     /** 止盈分档的形状：最多 {@link #MAX_TARGET_RUNGS} 档，每档有正的价位和占比，占比合计不超过 100。通过返回 null */
-    public static String validateTargets(List<TargetRung> rungs, PromptCatalog prompts, AgentLang lang) {
+    public static String validateTargets(List<TargetRung> rungs) {
         boolean shaped = rungs.size() <= MAX_TARGET_RUNGS && rungs.stream().allMatch(r ->
                 r.price() != null && r.price().signum() > 0 && r.percent() != null && r.percent().signum() > 0);
         if (!shaped || rungs.stream().map(TargetRung::percent).reduce(BigDecimal.ZERO, BigDecimal::add)
                 .compareTo(BigDecimal.valueOf(100)) > 0) {
-            return prompts.get(lang, "trader.guard.targetRungsInvalid", Map.of("max", MAX_TARGET_RUNGS));
+            return GUARD.targetRungsInvalid(MAX_TARGET_RUNGS);
         }
         return null;
     }
 
     /** 每档按占比折成数量后都得够一个步长。通过返回 null */
-    public static String targetQuantities(List<TargetRung> rungs, BigDecimal positionQty, String symbol,
-                                          PromptCatalog prompts, AgentLang lang) {
+    public static String targetQuantities(List<TargetRung> rungs, BigDecimal positionQty, String symbol) {
         List<BigDecimal> quantities = TargetRung.quantities(rungs, positionQty, symbol);
         for (int i = 0; i < quantities.size(); i++) {
             if (quantities.get(i).signum() <= 0) {
-                return prompts.get(lang, "trader.guard.targetRungTooSmall", Map.of(
-                        "n", i + 1, "symbol", symbol, "quantity", plain(positionQty)));
+                return GUARD.targetRungTooSmall(i + 1, symbol, plain(positionQty));
             }
         }
         return null;
@@ -334,58 +319,52 @@ public final class TradeGuard {
      * 带预案动作的，动作类型合法、参数齐全。
      * 整组一起校验，一条不对整组拒。通过返回 null。markPrice 只在有 TOUCH 条件时才需要，没有可传 null。
      */
-    public static String validateWatch(List<WatchSpec> specs, BigDecimal markPrice, long now,
-                                       PromptCatalog prompts, AgentLang lang) {
+    public static String validateWatch(List<WatchSpec> specs, BigDecimal markPrice, long now) {
         for (WatchSpec s : specs) {
             if (s.kind() == null || !AiTraderWatch.KINDS.contains(s.kind())) {
-                return prompts.get(lang, "trader.guard.watchKindInvalid", Map.of("kinds", AiTraderWatch.KINDS));
+                return GUARD.watchKindInvalid(AiTraderWatch.KINDS);
             }
         }
         // 向上、向下、到时刻各最多一条
         Map<String, Long> perSide = specs.stream()
                 .collect(Collectors.groupingBy(s -> side(s.kind()), Collectors.counting()));
-        for (String side : List.of("up", "down", "time")) {
+        for (String side : List.of(GUARD.watchSideUp(), GUARD.watchSideDown(), GUARD.watchSideTime())) {
             long given = perSide.getOrDefault(side, 0L);
             if (given > 1) {
-                return prompts.get(lang, "trader.guard.watchOnePerSide", Map.of(
-                        "side", prompts.get(lang, "trader.guard.watchSide." + side), "given", given));
+                return GUARD.watchOnePerSide(side, given);
             }
         }
         for (WatchSpec s : specs) {
             if (AiTraderWatch.AT_TIME.equals(s.kind())) {
                 Long at = parseWatchTime(s.at());
                 if (at == null) {
-                    return prompts.get(lang, "trader.guard.watchTimeInvalid",
-                            Map.of("given", String.valueOf(s.at()), "now", SGT.format(now)));
+                    return GUARD.watchTimeInvalid(String.valueOf(s.at()), SGT.format(now));
                 }
                 if (at <= now) {
-                    return prompts.get(lang, "trader.guard.watchTimePast",
-                            Map.of("given", s.at(), "now", SGT.format(now)));
+                    return GUARD.watchTimePast(s.at(), SGT.format(now));
                 }
                 continue;
             }
             if (s.level() == null || s.level() <= 0) {
-                return prompts.get(lang, "trader.guard.watchLevelRequired", Map.of("kind", s.kind()));
+                return GUARD.watchLevelRequired(s.kind());
             }
             if (s.kind().startsWith("CLOSE_") && (s.period() == null || !WATCH_PERIODS.contains(s.period()))) {
-                return prompts.get(lang, "trader.guard.watchPeriodInvalid", Map.of("periods", WATCH_PERIODS));
+                return GUARD.watchPeriodInvalid(WATCH_PERIODS);
             }
             BigDecimal level = BigDecimal.valueOf(s.level());
             boolean alreadyMet = AiTraderWatch.TOUCH_ABOVE.equals(s.kind()) && level.compareTo(markPrice) <= 0
                     || AiTraderWatch.TOUCH_BELOW.equals(s.kind()) && level.compareTo(markPrice) >= 0;
             if (alreadyMet) {
-                return prompts.get(lang, "trader.guard.watchAlreadyMet",
-                        Map.of("kind", s.kind(), "level", plain(level), "mark", plain(markPrice)));
+                return GUARD.watchAlreadyMet(s.kind(), plain(level), plain(markPrice));
             }
         }
-        int noteMax = lang == AgentLang.ZH ? WATCH_NOTE_MAX_ZH : WATCH_NOTE_MAX;
+        int noteMax = LangScope.current() == AgentLang.ZH ? WATCH_NOTE_MAX_ZH : WATCH_NOTE_MAX;
         for (WatchSpec s : specs) {
             if (s.note() == null || s.note().isBlank()) {
-                return prompts.get(lang, "trader.guard.watchNoteRequired", Map.of("kind", s.kind()));
+                return GUARD.watchNoteRequired(s.kind());
             }
             if (s.note().length() > noteMax) {
-                return prompts.get(lang, "trader.guard.watchNoteTooLong",
-                        Map.of("kind", s.kind(), "given", s.note().length(), "max", noteMax));
+                return GUARD.watchNoteTooLong(s.kind(), s.note().length(), noteMax);
             }
         }
         // 预案动作的形状：类型合法，该类型要的参数齐全。仓位 / 挂单在不在由 TradeTools 对着账户查
@@ -403,7 +382,7 @@ public final class TradeGuard {
                 default -> false;
             };
             if (!shaped) {
-                return prompts.get(lang, "trader.guard.watchActionInvalid");
+                return GUARD.watchActionInvalid();
             }
         }
         return null;
@@ -412,9 +391,9 @@ public final class TradeGuard {
     /** 条件走哪一路：向上 / 向下 / 到时刻 */
     private static String side(String kind) {
         return switch (kind) {
-            case AiTraderWatch.TOUCH_ABOVE, AiTraderWatch.CLOSE_ABOVE -> "up";
-            case AiTraderWatch.TOUCH_BELOW, AiTraderWatch.CLOSE_BELOW -> "down";
-            default -> "time";
+            case AiTraderWatch.TOUCH_ABOVE, AiTraderWatch.CLOSE_ABOVE -> GUARD.watchSideUp();
+            case AiTraderWatch.TOUCH_BELOW, AiTraderWatch.CLOSE_BELOW -> GUARD.watchSideDown();
+            default -> GUARD.watchSideTime();
         };
     }
 

@@ -1,19 +1,16 @@
 package com.mawai.wiibagent.replay;
 
-import com.mawai.wiibcommon.enums.AgentLang;
-import com.mawai.wiibagent.i18n.PromptCatalog;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
+
+import static com.mawai.wiibagent.replay.CoachWords.COACH;
 
 /**
  * 复盘 AI 教练的提示词与入参校验：不碰模型不碰网络，单测直接钉。
  * <p>
- * 文本全在 {@link PromptCatalog} 的 {@code coach.*}，按用户的 {@link AgentLang} 取；
- * 骨架（表格拼接、数字格式化）留在这里。
+ * 文本全在 {@link CoachWords}，骨架（表格拼接、数字格式化）留在这里。
  * <p>
  * 两个硬约束：
  * <ul>
@@ -24,61 +21,54 @@ import java.util.Map;
  * </ul>
  */
 @Component
-@RequiredArgsConstructor
 public class ReplayCoachPrompts {
 
     /** 一次最多送多少根 K 线：HINT 一屏上下文够用，REVIEW 前端会把整局聚合到这个数以内 */
     public static final int MAX_BARS = 400;
     public static final int MAX_TRADES = 300;
 
-    private final PromptCatalog prompts;
-
     /** 入参校验：返回错误文案（会直接抛成 BizException 上屏），合法返回 null */
-    public String validate(ReplayCoachRequest r, AgentLang lang) {
+    public String validate(ReplayCoachRequest r) {
         if (r == null) {
-            return prompts.get(lang, "coach.error.empty");
+            return COACH.errorEmpty();
         }
         if (!ReplayCoachRequest.MODE_REVIEW.equals(r.mode()) && !ReplayCoachRequest.MODE_HINT.equals(r.mode())) {
-            return prompts.get(lang, "coach.error.mode");
+            return COACH.errorMode();
         }
         if (r.symbol() == null || r.symbol().isBlank() || r.symbol().length() > 20) {
-            return prompts.get(lang, "coach.error.symbol");
+            return COACH.errorSymbol();
         }
         if (r.intervalMin() == null || r.intervalMin() <= 0) {
-            return prompts.get(lang, "coach.error.interval");
+            return COACH.errorInterval();
         }
         if (r.bars() == null || r.bars().isEmpty()) {
-            return prompts.get(lang, "coach.error.barsEmpty");
+            return COACH.errorBarsEmpty();
         }
         if (r.bars().size() > MAX_BARS) {
-            return prompts.get(lang, "coach.error.barsTooMany", Map.of("limit", MAX_BARS));
+            return COACH.errorBarsTooMany(MAX_BARS);
         }
         if (r.positions() != null && r.positions().size() > 2) {
-            return prompts.get(lang, "coach.error.positions");
+            return COACH.errorPositions();
         }
         if (r.trades() != null && r.trades().size() > MAX_TRADES) {
-            return prompts.get(lang, "coach.error.tradesTooMany", Map.of("limit", MAX_TRADES));
+            return COACH.errorTradesTooMany(MAX_TRADES);
         }
         return null;
     }
 
-    public String system(ReplayCoachRequest r, AgentLang lang) {
-        return prompts.get(lang, ReplayCoachRequest.MODE_REVIEW.equals(r.mode())
-                ? "coach.review.system" : "coach.hint.system");
+    public String system(ReplayCoachRequest r) {
+        return ReplayCoachRequest.MODE_REVIEW.equals(r.mode()) ? COACH.reviewSystem() : COACH.hintSystem();
     }
 
     /** 用户消息：紧凑的表格文本，token 省着用（几百根 K 线一行一根） */
-    public String user(ReplayCoachRequest r, AgentLang lang) {
+    public String user(ReplayCoachRequest r) {
         StringBuilder sb = new StringBuilder(64 + r.bars().size() * 48);
-        sb.append(prompts.get(lang, "coach.label.header", Map.of(
-                "symbol", r.symbol(),
-                "interval", r.intervalMin(),
-                "timeMode", prompts.get(lang, Boolean.TRUE.equals(r.blind())
-                        ? "coach.label.blind" : "coach.label.realTime")))).append('\n');
+        sb.append(COACH.header(r.symbol(), r.intervalMin(),
+                Boolean.TRUE.equals(r.blind()) ? COACH.blind() : COACH.realTime())).append('\n');
         if (r.startAt() != null && !r.startAt().isBlank()) {
-            sb.append(prompts.get(lang, "coach.label.startAt", Map.of("start", r.startAt()))).append('\n');
+            sb.append(COACH.startAt(r.startAt())).append('\n');
         }
-        sb.append(prompts.get(lang, "coach.label.barsHeader", Map.of("n", r.bars().size()))).append('\n');
+        sb.append(COACH.barsHeader(r.bars().size())).append('\n');
         for (ReplayCoachRequest.Bar b : r.bars()) {
             sb.append(b.t()).append(' ').append(num(b.o())).append(' ').append(num(b.h())).append(' ')
                     .append(num(b.l())).append(' ').append(num(b.c())).append(' ').append(num(b.v())).append('\n');
@@ -86,63 +76,42 @@ public class ReplayCoachPrompts {
         List<ReplayCoachRequest.Position> positions = r.positions() == null ? List.of() : r.positions();
         if (ReplayCoachRequest.MODE_HINT.equals(r.mode())) {
             if (r.equity() != null) {
-                sb.append(prompts.get(lang, "coach.label.equity",
-                        Map.of("value", num(Math.round(r.equity() * 100) / 100.0)))).append('\n');
+                sb.append(COACH.equity(num(Math.round(r.equity() * 100) / 100.0))).append('\n');
             }
-            sb.append(prompts.get(lang, "coach.label.positionsHeader"));
+            sb.append(COACH.positionsHeader());
             if (positions.isEmpty()) {
-                sb.append(prompts.get(lang, "coach.label.none"));
+                sb.append(COACH.none());
             }
             for (ReplayCoachRequest.Position p : positions) {
-                sb.append(prompts.get(lang, "coach.label.position", Map.of(
-                        "side", side(lang, p.side()),
-                        "qty", num(p.qty()),
-                        "entry", num(p.entryPrice()),
-                        "lev", lev(p.leverage()),
-                        "pnl", signed(p.unrealizedPnl()))));
+                sb.append(COACH.position(side(p.side()), num(p.qty()), num(p.entryPrice()), lev(p.leverage()),
+                        signed(p.unrealizedPnl())));
             }
             sb.append('\n');
-            return outputLanguage(sb, lang);
+            return outputLanguage(sb);
         }
 
         List<ReplayCoachRequest.Trade> trades = r.trades() == null ? List.of() : r.trades();
-        sb.append(prompts.get(lang, "coach.label.tradesHeader", Map.of("n", trades.size()))).append('\n');
+        sb.append(COACH.tradesHeader(trades.size())).append('\n');
         if (trades.isEmpty()) {
-            sb.append(prompts.get(lang, "coach.label.noTrades")).append('\n');
+            sb.append(COACH.noTrades()).append('\n');
         }
         int i = 1;
         for (ReplayCoachRequest.Trade t : trades) {
-            sb.append(prompts.get(lang, "coach.label.trade", Map.of(
-                    "i", i++,
-                    "side", side(lang, t.side()),
-                    "lev", lev(t.leverage()),
-                    "openAt", t.openAt(),
-                    "entry", num(t.entryPrice()),
-                    "reason", reason(lang, t.reason(), t.partial()),
-                    "closeAt", t.closeAt(),
-                    "exit", num(t.exitPrice()),
-                    "qty", num(t.qty()),
-                    "pnl", signed(t.pnl())))).append('\n');
+            sb.append(COACH.trade(i++, side(t.side()), lev(t.leverage()), t.openAt(), num(t.entryPrice()),
+                    reason(t.reason(), t.partial()), t.closeAt(), num(t.exitPrice()), num(t.qty()),
+                    signed(t.pnl()))).append('\n');
         }
         ReplayCoachRequest.Stats s = r.stats();
         if (s != null) {
-            sb.append(prompts.get(lang, "coach.label.stats", Map.of(
-                    "initial", num(s.initialBalance()),
-                    "finalEquity", num(s.finalEquity()),
-                    "net", signed(s.netProfit()),
-                    "pct", pct(s.returnPct()),
-                    "total", s.totalTrades(),
-                    "wins", s.wins(),
-                    "losses", s.losses(),
-                    "drawdown", pct(s.maxDrawdownPct()),
-                    "fees", num(s.totalFees())))).append('\n');
+            sb.append(COACH.stats(num(s.initialBalance()), num(s.finalEquity()), signed(s.netProfit()), pct(s.returnPct()),
+                    s.totalTrades(), s.wins(), s.losses(), pct(s.maxDrawdownPct()), num(s.totalFees()))).append('\n');
         }
-        return outputLanguage(sb, lang);
+        return outputLanguage(sb);
     }
 
     /** 输出语言硬收尾：用户消息最末一行。系统提示词里说过一次，这是第二次 */
-    private String outputLanguage(StringBuilder sb, AgentLang lang) {
-        return sb.append(prompts.get(lang, "coach.label.outputLanguage")).append('\n').toString();
+    private String outputLanguage(StringBuilder sb) {
+        return sb.append(COACH.outputLanguage()).append('\n').toString();
     }
 
     /** 去掉浮点尾巴：前端已按币种精度取整，这里只负责别把 3450.0 打成 3450.0000000001 */
@@ -166,17 +135,17 @@ public class ReplayCoachPrompts {
         return num(Math.round(leverage * 10) / 10.0) + "x";
     }
 
-    private String side(AgentLang lang, String side) {
-        return prompts.get(lang, "SHORT".equals(side) ? "coach.label.side.short" : "coach.label.side.long");
+    private String side(String side) {
+        return "SHORT".equals(side) ? COACH.sideShort() : COACH.sideLong();
     }
 
-    private String reason(AgentLang lang, String reason, boolean partial) {
+    private String reason(String reason, boolean partial) {
         if ("LIQUIDATION".equals(reason)) {
-            return prompts.get(lang, "coach.label.reason.liquidation");
+            return COACH.reasonLiquidation();
         }
         if ("END".equals(reason)) {
-            return prompts.get(lang, "coach.label.reason.end");
+            return COACH.reasonEnd();
         }
-        return prompts.get(lang, partial ? "coach.label.reason.partial" : "coach.label.reason.close");
+        return partial ? COACH.reasonPartial() : COACH.reasonClose();
     }
 }

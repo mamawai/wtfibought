@@ -1,16 +1,14 @@
 package com.mawai.wiibagent.chat.tools;
 
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.gate.WorkbenchRunRegistry;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.Text;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.Map;
-
+import static com.mawai.wiibagent.chat.tools.FormWords.FORM;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -37,34 +35,63 @@ public class TraderActionToolkit {
 
     private final WorkbenchRunRegistry runRegistry;
     private final long userId;
-    private final PromptCatalog prompts;
-    /** 回执那句话会被模型原样转述给用户，所以跟语言走；工具是建叶子时造的，语言跟着叶子走 */
-    private final AgentLang lang;
 
-    public TraderActionToolkit(WorkbenchRunRegistry runRegistry, long userId,
-                               PromptCatalog prompts, AgentLang lang) {
+    public TraderActionToolkit(WorkbenchRunRegistry runRegistry, long userId) {
         this.runRegistry = runRegistry;
         this.userId = userId;
-        this.prompts = prompts;
-        this.lang = lang;
     }
 
-    // 本类工具的描述都在词表 tool.<工具名>（见 LocalizedToolCallbacks）
     @Tool(name = "wake_trader")
+    @Text(zh = """
+            为用户打开「立即唤醒交易员」表单。重要：这不会唤醒交易员——只是弹一张卡片，
+            上面有它上次/下次唤醒时间和一个由用户自己按的按钮。
+            唤醒真实且昂贵（烧用户的模型额度，可能真开仓/平仓）——正因如此触发权在用户不在你。
+            绝不能说交易员已被唤醒；要说表单已打开、等用户确认。
+            可传 trader（名字）：卡片上先高亮那个交易员，对哪个交易员动手仍由用户在卡片上选。""",
+          en = """
+            Open the "wake trader now" form for the user. IMPORTANT: this does NOT wake the trader.
+            It only shows a card with when it last woke, when it wakes next, and a button the user presses themselves.
+            Waking is EXPENSIVE AND REAL (burns their model budget, MAY OPEN OR CLOSE POSITIONS) - that is exactly
+            why the trigger belongs to the user, not to you.
+            Never say the trader has been woken; say the form is open and waiting for them to confirm.
+            Takes an optional trader (a name): the card highlights that trader, and the user still picks which trader it acts on.""")
     public String wakeTrader(@ToolParam(required = false, description = TRADER_PARAM) String trader,
                              ToolContext context) {
-        return openForm(ToolRunContext.sessionId(context), "wake", named(MAPPER.createObjectNode(), trader),
-                "chat.form.wake");
+        return openForm(ToolRunContext.sessionId(context), "wake", named(MAPPER.createObjectNode(), trader), FORM.wake());
     }
 
     @Tool(name = "review_trader_now")
+    @Text(zh = """
+            为用户打开「立即整理记忆」表单（随时整理一次记忆）。重要：这不会整理记忆——只是弹一张卡片，
+            上面有上次整理记忆的时间、有没有新素材和一个由用户自己按的按钮。执行一次最多调 8 次模型。
+            绝不能说记忆已经整理完，更不能假装知道这次整理写了什么；要说表单已打开。
+            可传 trader（名字）：卡片上先高亮那个交易员，对哪个交易员动手仍由用户在卡片上选。""",
+          en = """
+            Open the "Update memory now" form for the user (a memory update, run on demand). IMPORTANT: this does NOT
+            update the memory. It only shows a card with the last memory update time, whether there is new material, and a button
+            the user presses themselves. Running it makes up to 8 model calls.
+            Never say the memory has been updated or claim to know what this update wrote; say the form is open.
+            Takes an optional trader (a name): the card highlights that trader, and the user still picks which trader it acts on.""")
     public String reviewTraderNow(@ToolParam(required = false, description = TRADER_PARAM) String trader,
                                   ToolContext context) {
-        return openForm(ToolRunContext.sessionId(context), "review", named(MAPPER.createObjectNode(), trader),
-                "chat.form.review");
+        return openForm(ToolRunContext.sessionId(context), "review", named(MAPPER.createObjectNode(), trader), FORM.review());
     }
 
     @Tool(name = "leave_note_to_trader")
+    @Text(zh = """
+            打开「给交易员留言」表单，把你按用户原话起草的留言预填进去。
+            重要：这不会保存留言——用户要审你的草稿、设定它随几轮唤醒生效，然后自己按保存。
+            留言是随后 N 轮唤醒注入后即抹掉的临时话；长期规则该写进交易员配置页的交易指令，不在这。
+            绝不能说留言已保存；要说表单已打开、草稿在里面。
+            可传 trader（名字）：卡片上先高亮那个交易员，留给哪个交易员仍由用户在卡片上选。""",
+          en = """
+            Open the "leave a note" form, pre-filled with the note you drafted from the user's own words.
+            IMPORTANT: this does NOT save the note - the user reviews your draft, sets how many wake-ups it
+            should last, and presses save themselves.
+            A note is a passing remark carried by the next N wake-ups then erased; standing rules belong in the
+            trader's trading instructions on its config page, not here.
+            Never say the note has been saved; say the form is open with your draft in it.
+            Takes an optional trader (a name): the card highlights that trader, and the user still picks which trader gets the note.""")
     public String leaveNoteToTrader(
             @ToolParam(description =
                     "The note drafted in the user's own words, <=500 chars, e.g. 'CPI print tonight, keep size light'")
@@ -78,7 +105,7 @@ public class TraderActionToolkit {
         if (rounds != null) {
             prefill.put("rounds", rounds);
         }
-        return openForm(ToolRunContext.sessionId(context), "note", named(prefill, trader), "chat.form.note");
+        return openForm(ToolRunContext.sessionId(context), "note", named(prefill, trader), FORM.note());
     }
 
     /** 点了名就放进预填，卡上先高亮那个 */
@@ -93,13 +120,10 @@ public class TraderActionToolkit {
      * 推一张待填的卡。推不出去要如实回报——断连后没有 SSE 通道，
      * 这时候答"表单已打开"就是一句用户永远兑现不了的话，而它还会落进对话历史。
      */
-    private String openForm(String sessionId, String formType, ObjectNode prefill, String labelKey) {
+    private String openForm(String sessionId, String formType, ObjectNode prefill, String label) {
         boolean sent = sessionId != null && runRegistry.publishForm(sessionId, formType, prefill);
         log.info("[TraderAction] 打开{}表单 userId={} session={} sent={}", formType, userId, sessionId, sent);
-        Map<String, Object> vars = Map.of("label", prompts.get(lang, labelKey));
-        return sent
-                ? outcome(true, prompts.get(lang, "chat.form.opened", vars))
-                : outcome(false, prompts.get(lang, "chat.form.failed", vars));
+        return sent ? outcome(true, FORM.opened(label)) : outcome(false, FORM.failed(label));
     }
 
     private static String outcome(boolean ok, String message) {

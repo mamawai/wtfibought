@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.trader.trade;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderProtectionRequest;
@@ -9,7 +8,9 @@ import com.mawai.wiibcommon.dto.FuturesCloseRequest;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
+import com.mawai.wiibagent.i18n.LangScope;
+import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -54,10 +55,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static com.mawai.wiibagent.trader.trade.GuardWords.GUARD;
+import static com.mawai.wiibagent.trader.trade.RejectWords.REJECT;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
-import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.InstanceOfAssertFactories.BIG_DECIMAL;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -83,9 +84,9 @@ import static org.mockito.Mockito.when;
  * 交易工具直测：止损挪动、止盈分档与可选、预案动作对着账户的校验、计划不可改写只可修订留痕。
  * 这些约束是"计划=事前承诺"的工具层执行——提示词只能劝，工具拒绝才是真禁止。
  */
+@InLang(AgentLang.ZH)
 class TradeToolsTest {
 
-    private static final PromptCatalog PROMPTS = new PromptCatalog();
     private static final MessageCatalog MESSAGES = new MessageCatalog();
 
     @BeforeAll
@@ -103,7 +104,7 @@ class TradeToolsTest {
     private final AiTraderWatchMapper watchMapper = mock(AiTraderWatchMapper.class);
     private final EntryContext entryContext = mock(EntryContext.class);
     private final TraderWatchStore watchStore = new TraderWatchStore(watchMapper, mock(ApplicationEventPublisher.class));
-    private final TraderPlanStore planStore = new TraderPlanStore(planMapper, PROMPTS,
+    private final TraderPlanStore planStore = new TraderPlanStore(planMapper,
             new TransactionTemplate(mock(PlatformTransactionManager.class)), simTradeClient);
     private final AccountGate gate = new AccountGate();
     private final AiTraderShadowMapper shadowMapper = mock(AiTraderShadowMapper.class);
@@ -112,8 +113,8 @@ class TradeToolsTest {
             sym -> new BigDecimal("100000"),
             planStore, watchStore,
             new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                    new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-            PROMPTS, MESSAGES, entryContext, () -> true, gate, shadowStore);
+                    new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+            MESSAGES, entryContext, () -> true, gate, shadowStore);
 
     /** 布盯盘：这只 trader 只交易 BTCUSDT，条件都挂在它名下 */
     private String setWatch(String symbol, List<WatchSpec> watches) {
@@ -469,10 +470,10 @@ class TradeToolsTest {
         TradeTools partOne = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> false, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                MESSAGES, mock(EntryContext.class), () -> false, new AccountGate(), shadowStore);
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
-        String rejected = PROMPTS.get(AgentLang.ZH, "trader.reject.openingStage");
+        String rejected = REJECT.openingStage();
 
         assertThat(partOne.openPosition("BTCUSDT", "LONG", List.of(new EntryRung(BigDecimal.valueOf(0.01), null)), 10, 95000.0, null,
                 "TREND_FOLLOW", "趋势延续", "1h收盘跌破95000", "TRENDING", "1h 沿均线上行", null))
@@ -493,8 +494,8 @@ class TradeToolsTest {
         TradeTools ethRound = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT", "ETHUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, "ETHUSDT"),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), "ETHUSDT"),
+                MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(longPosition()));
         FuturesOrderResponse btcOrder = new FuturesOrderResponse();
         btcOrder.setOrderId(77L);
@@ -521,8 +522,8 @@ class TradeToolsTest {
         return new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT", "ETHUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, onlySymbol),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> true, shared, shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), onlySymbol),
+                MESSAGES, mock(EntryContext.class), () -> true, shared, shadowStore);
     }
 
     private FuturesPositionDTO btcLong(String quantity) {
@@ -707,9 +708,9 @@ class TradeToolsTest {
             return reverseCloseReceipt("FILLED");
         });
 
-        Thread first = Thread.startVirtualThread(() -> book.closePosition(5L, 0.01, "先来"));
+        Thread first = Thread.startVirtualThread(LangScope.carry(() -> book.closePosition(5L, 0.01, "先来")));
         entered.await();
-        Thread second = Thread.startVirtualThread(() -> eth.closePosition(6L, 0.01, "后到"));
+        Thread second = Thread.startVirtualThread(LangScope.carry(() -> eth.closePosition(6L, 0.01, "后到")));
 
         verify(simTradeClient, after(300).times(1)).closePosition(eq(99L), any());
         release.countDown();
@@ -820,8 +821,8 @@ class TradeToolsTest {
         TradeTools single = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT"),
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), false, false), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), false, false), null),
+                MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
         String result = single.reversePosition(5L, 0.02, 10, 95000.0, null, "REVERSAL", "反弹突破", "跌回突破位",
                 "UNSURE", "反弹力度还看不清", null);
         assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
@@ -847,8 +848,8 @@ class TradeToolsTest {
         TradeTools noHedge = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT"),
                 sym -> new BigDecimal("100000"), planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, false), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, false), null),
+                MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
         String result = noHedge.reversePosition(5L, 0.02, 10, 105000.0, oneRung("90000"),
                 "REVERSAL", "跌破支撑", "重回支撑", "TRENDING", "跌破箱体", "箱体高度");
         if (grouped) {
@@ -857,8 +858,7 @@ class TradeToolsTest {
             order.verify(simTradeClient).closePosition(eq(99L), any());
             order.verify(simTradeClient).openPosition(eq(99L), any());
         } else {
-            assertThat(result).isEqualTo("REJECTED: " + PROMPTS.get(AgentLang.ZH, "trader.guard.hedgeNotAllowed",
-                    Map.of("symbol", "BTCUSDT")));
+            assertThat(result).isEqualTo("REJECTED: " + GUARD.hedgeNotAllowed("BTCUSDT"));
             verify(simTradeClient, never()).closePosition(anyLong(), any());
             verify(simTradeClient, never()).openPosition(anyLong(), any());
         }
@@ -1304,13 +1304,12 @@ class TradeToolsTest {
 
     /** get_account 的描述只说返回什么、点明账户状态每轮已注入，不带 ALWAYS 这类强指令 */
     @Test
-    void getAccountDescriptionDoesNotContradictSystemPrompt() {
-        String en = PROMPTS.get(AgentLang.EN, "tool.get_account");
-        String zh = PROMPTS.get(AgentLang.ZH, "tool.get_account");
+    void getAccountDescriptionDoesNotContradictSystemPrompt() throws Exception {
+        Text text = TradeTools.class.getMethod("getAccount").getAnnotation(Text.class);
 
-        assertThat(en).doesNotContain("ALWAYS");
-        assertThat(en).contains("equity").contains("available").contains("wallet balance").contains("already");
-        assertThat(zh).contains("权益").contains("available").contains("钱包余额").contains("每轮已注入");
+        assertThat(text.en()).doesNotContain("ALWAYS");
+        assertThat(text.en()).contains("equity").contains("available").contains("wallet balance").contains("already");
+        assertThat(text.zh()).contains("权益").contains("available").contains("钱包余额").contains("每轮已注入");
     }
 
     /** 已有计划的仓不许 write_plan——否则它就是改论点的后门 */
@@ -1404,8 +1403,8 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"),
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, entryContext, () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                MESSAGES, entryContext, () -> true, new AccountGate(), shadowStore);
         FuturesOrderResponse resp = new FuturesOrderResponse();
         resp.setStatus("FILLED");
         resp.setUpdatedAt(LocalDateTime.now());
@@ -1593,8 +1592,8 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"),
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, entryContext, () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                MESSAGES, entryContext, () -> true, new AccountGate(), shadowStore);
         FuturesOrderResponse resp = new FuturesOrderResponse();
         resp.setStatus("FILLED");
         resp.setUpdatedAt(LocalDateTime.now());
@@ -1700,8 +1699,8 @@ class TradeToolsTest {
                 sym -> new BigDecimal("100000"),
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, System.currentTimeMillis() - 1,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
 
         assertThat(openOnce(late)).startsWith("REJECTED").contains("本轮已超时");
         assertThat(late.closePosition(5L, 0.01, "失效条件触发")).contains("本轮已超时");
@@ -1722,8 +1721,8 @@ class TradeToolsTest {
                 sym -> { throw new IllegalStateException("不该发起行情查询"); },
                 planStore, watchStore,
                 new TradeTools.WakeCtx(7L, 1, "1h", 1785171600000L, DEADLINE,
-                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), AgentLang.ZH, null),
-                PROMPTS, MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                MESSAGES, mock(EntryContext.class), () -> true, new AccountGate(), shadowStore);
 
         String r = strict.openPosition(null, "SHORT", List.of(new EntryRung(BigDecimal.valueOf(0.64), null)), 20, 64980.0, oneRung("64640"), "BREAKOUT", "突破", "收回箱体",
                 "TRENDING", "跌破箱体", "箱体高度");

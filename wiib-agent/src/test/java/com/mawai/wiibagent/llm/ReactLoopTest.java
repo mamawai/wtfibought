@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.llm;
 
+import com.mawai.wiibagent.i18n.LangScope;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -33,13 +34,14 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.mawai.wiibagent.i18n.Langs.en;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 执行工具：拼错工具名回执报错；同批多个 tool_call 并发跑、回执按 tool_call 顺序；
+ * 执行工具：拼错工具名回执报错；同批多个 tool_call 并发跑、回执按 tool_call 顺序、语言跟过去；
  * 批里有串行工具就整批串行；收件箱里的消息在下一次调模型前追加进历史；调用方说收工就在回执入历史后结束；
  * 分段：纯文本答完一段就追加下一段接着跑，预算用尽也进下一段收尾，叫停了就不进。
  */
@@ -52,7 +54,7 @@ class ReactLoopTest {
         }
     }
 
-    /** 两个工具各自在栅栏上等对方：顺序执行的话先跑的那个等到超时，只有并发才都能过 */
+    /** 两个工具各自在栅栏上等对方：顺序执行的话先跑的那个等到超时，只有并发才都能过；过了就报自己这根线程上的语言 */
     public static class BarrierTools {
         private final CyclicBarrier barrier = new CyclicBarrier(2);
 
@@ -76,7 +78,7 @@ class ReactLoopTest {
         private String await() {
             try {
                 barrier.await(5, TimeUnit.SECONDS);
-                return "ok";
+                return LangScope.current().code();
             } catch (Exception e) {
                 return "ERROR " + e.getClass().getSimpleName();
             }
@@ -125,16 +127,17 @@ class ReactLoopTest {
     }
 
     @Test
-    void sameBatchToolsRunConcurrentlyAndRepliesKeepCallOrder() {
-        ReactLoop.Result result = loop(modelCalling(List.of(call("c1", "left", "{}"), call("c2", "right", "{}"))),
-                Set.of(), new BarrierTools())
-                .run(List.of(new UserMessage("两边一起")), null, null, null);
+    void sameBatchToolsRunConcurrentlyInTheRunsLanguageAndRepliesKeepCallOrder() {
+        ReactLoop loop = loop(modelCalling(List.of(call("c1", "left", "{}"), call("c2", "right", "{}"))),
+                Set.of(), new BarrierTools());
+
+        ReactLoop.Result result = en(() -> loop.run(List.of(new UserMessage("两边一起")), null, null, null));
 
         List<ToolResponseMessage.ToolResponse> responses = toolResponses(result);
         assertThat(responses).extracting(ToolResponseMessage.ToolResponse::id).containsExactly("c1", "c2");
         // 字符串返回值经 Spring AI 默认转换器 JSON 编码，带引号
         assertThat(responses).extracting(ToolResponseMessage.ToolResponse::responseData)
-                .containsExactly("\"ok left\"", "\"ok right\"");
+                .containsExactly("\"en left\"", "\"en right\"");
     }
 
     /** 收件箱在每次调模型前取一次，追加在历史尾部：第一次调用之后到的消息，第二次调用就看得见 */

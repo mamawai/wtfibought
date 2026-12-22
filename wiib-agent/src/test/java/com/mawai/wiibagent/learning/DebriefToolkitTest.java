@@ -3,7 +3,7 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
@@ -43,6 +43,7 @@ import static org.mockito.Mockito.when;
  * 查历史的两个工具：轮次详情先给总览（回执只带开头）、按调用序号再给全文，别人的轮和整理记忆行不给；
  * 历史单子不给编号是清单（带开仓时的行情判断和持仓期间的路径），给编号是那一笔的事实表。
  */
+@InLang(AgentLang.ZH)
 class DebriefToolkitTest {
 
     private static final long T0 = 1785110400000L;
@@ -58,7 +59,7 @@ class DebriefToolkitTest {
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final DebriefToolkit toolkit = new DebriefToolkit(decisionMapper, planStore, simTradeClient,
-            new CaseFileBuilder(historyStore), new CaseFileRenderer(new PromptCatalog()));
+            new CaseFileBuilder(historyStore), new CaseFileRenderer());
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -191,7 +192,7 @@ class DebriefToolkitTest {
                 bar(T0 + 300_000L, "100600", "101200", "100400", "101000"),
                 bar(T0 + H, "99500", "99600", "98900", "99000")));
 
-        String list = toolkit.tradeHistory(trader(), AgentLang.ZH, null);
+        String list = toolkit.tradeHistory(trader(), null);
 
         // 委托人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径，行情看法的全文清单里不带
         assertThat(list).contains("\"positionId\":42").contains("\"playType\":\"BREAKOUT\"")
@@ -200,12 +201,12 @@ class DebriefToolkitTest {
                 .doesNotContain("minutesToHalfR")
                 .contains("\"closeManner\":\"stopLoss\"").doesNotContain("ETHUSDT");
 
-        String one = toolkit.tradeHistory(trader(), AgentLang.ZH, 42L);
+        String one = toolkit.tradeHistory(trader(), 42L);
 
         // 点名一笔：事实表里有开仓时写的行情看法全文，路径行和止损之后那一行留着
         assertThat(one).contains("\"factSheet\":\"- [42] BTCUSDT LONG ").contains("99000~101500 来回")
                 .contains("价格路径").contains("止损之后");
-        assertThat(toolkit.tradeHistory(trader(), AgentLang.ZH, 43L)).contains("\"available\":false");
+        assertThat(toolkit.tradeHistory(trader(), 43L)).contains("\"available\":false");
     }
 
     private static KlineBar bar(long openTime, String o, String h, String l, String c) {

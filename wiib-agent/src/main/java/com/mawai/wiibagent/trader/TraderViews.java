@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.trader;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import com.mawai.wiibagent.toolkit.SGT;
@@ -12,7 +11,6 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
-import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import lombok.RequiredArgsConstructor;
@@ -27,9 +25,12 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+
+import static com.mawai.wiibagent.trader.MarkWords.MARK;
+import static com.mawai.wiibagent.trader.ViewWords.VIEW;
+import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 
 /**
  * trader 写下的看法：存取和对账（纯代码）。决策行落库后，结论块各币段的看法行各记一行（{@link #record}）。
@@ -59,7 +60,6 @@ public class TraderViews {
     private final DecisionText decisionText;
     private final KlineHistoryStore historyStore;
     private final TraderWatchStore watchStore;
-    private final PromptCatalog prompts;
 
     /** 一条看法对完账：4h、24h 后那根 5m 收盘比基准高 1、低 −1、一样 0，还没到或缺 K 线为 null；efficiency 是写下那根前后各 12 小时的 1h 路径效率 */
     record Checked(AiTraderView view, Integer move4h, Integer move24h, BigDecimal efficiency) {
@@ -341,7 +341,7 @@ public class TraderViews {
      * 现在的 4h 看法从什么时候起没变过（按写下的行认）、这期间过了几个例行轮、这段时间价格涨跌多少（第一次写下那根的收盘到唤醒前最后一根已收盘 5m 的收盘）；
      * 这段时间命中过的证伪线
      */
-    public Map<String, String> facts(AiTrader t, Collection<String> symbols, long wakeTime, AgentLang lang) {
+    public Map<String, String> facts(AiTrader t, Collection<String> symbols, long wakeTime) {
         Map<String, String> out = new LinkedHashMap<>();
         List<AiTraderWatch> fired = watchStore.firedFalsifiers(t.getId(), t.getRoundNo());
         // 本局到这一轮之前的例行轮，各币共用
@@ -358,18 +358,15 @@ public class TraderViews {
             }
             Streak current = streak(runs.getLast());
             Map<Long, KlineBar> bars = load(symbol, bar(current.from()), toBar);
-            StringBuilder sb = new StringBuilder(prompts.get(lang, "trader.wake.view.header")).append('\n');
-            sb.append(prompts.get(lang, "trader.wake.view.current", Map.of(
-                    "dir", dirWord(current.dir(), lang), "since", SGT.shortFormat(current.from()),
-                    "n", points(views, rounds, current.from() - 1, wakeTime - 1).size(),
-                    "change", change(bars, bar(current.from()), toBar - BAR_MS, lang)))).append('\n');
+            StringBuilder sb = new StringBuilder(VIEW.header()).append('\n');
+            sb.append(VIEW.current(dirWord(current.dir()), SGT.shortFormat(current.from()),
+                    points(views, rounds, current.from() - 1, wakeTime - 1).size(),
+                    change(bars, bar(current.from()), toBar - BAR_MS))).append('\n');
             List<String> hits = fired.stream().filter(w -> symbol.equals(w.getForSymbol()) && w.getFiredAt() >= current.from())
-                    .map(w -> prompts.get(lang, "trader.wake.view.falsifiedRow", Map.of(
-                            "time", SGT.shortFormat(w.getFiredAt()),
-                            "detail", WatchText.detail(w, w.getFiredPrice(), prompts, lang)))).toList();
+                    .map(w -> VIEW.falsifiedRow(SGT.shortFormat(w.getFiredAt()),
+                            WatchText.detail(w, w.getFiredPrice()))).toList();
             if (!hits.isEmpty()) {
-                sb.append(prompts.get(lang, "trader.wake.view.falsified", Map.of(
-                        "rows", String.join(prompts.get(lang, "trader.wake.view.falsifiedSep"), hits)))).append('\n');
+                sb.append(VIEW.falsified(String.join(VIEW.falsifiedSep(), hits))).append('\n');
             }
             out.put(symbol, sb.toString());
         }
@@ -377,18 +374,22 @@ public class TraderViews {
     }
 
     /** from 那根到 to 那根的收盘涨跌百分比，带正负号；缺一根写占位 */
-    private String change(Map<Long, KlineBar> bars, long from, long to, AgentLang lang) {
+    private String change(Map<Long, KlineBar> bars, long from, long to) {
         KlineBar a = bars.get(from);
         KlineBar b = bars.get(to);
         if (a == null || b == null) {
-            return prompts.get(lang, "trader.wake.noData");
+            return WAKE.noData();
         }
         return signed(b.close().subtract(a.close()).multiply(BigDecimal.valueOf(100)).divide(a.close(), 2, RoundingMode.HALF_UP)) + "%";
     }
 
     /** 方向的叫法，和看法行里写的同一个词 */
-    private String dirWord(String dir, AgentLang lang) {
-        return prompts.get(lang, "trader.mark.viewDir." + dir.toLowerCase(Locale.ROOT));
+    private static String dirWord(String dir) {
+        return switch (dir) {
+            case AiTraderView.UP -> MARK.viewDirUp();
+            case AiTraderView.DOWN -> MARK.viewDirDown();
+            default -> MARK.viewDirUnsure();
+        };
     }
 
     private static String signed(BigDecimal v) {
@@ -401,23 +402,21 @@ public class TraderViews {
      * 整理记忆的素材里的看法对账块：这次整理的窗口 (from, to] 里的点，各币 4h 看法连着同一个方向的各段——从什么时候到什么时候、
      * 几个例行轮、这段价格怎么走了。窗口里一个点都没有、或取数失败返回空串，不挡整理记忆
      */
-    public String reviewBlock(AiTrader t, long from, long to, AgentLang lang) {
+    public String reviewBlock(AiTrader t, long from, long to) {
         try {
             List<AiTraderView> views = points(t, null, from, to);
             if (views.isEmpty()) {
                 return "";
             }
             Map<String, Map<Long, KlineBar>> bars = bars(views);
-            StringBuilder sb = new StringBuilder(prompts.get(lang, "reviewer.label.viewHeader", Map.of("n", views.size())))
+            StringBuilder sb = new StringBuilder(VIEW.reviewHeader(views.size()))
                     .append('\n');
-            sb.append(prompts.get(lang, "reviewer.label.viewRuns")).append('\n');
+            sb.append(VIEW.reviewRuns()).append('\n');
             for (List<AiTraderView> sameSymbol : bySymbol(views).values()) {
                 for (List<AiTraderView> run : runs(sameSymbol)) {
                     Streak s = streak(run);
-                    sb.append(prompts.get(lang, "reviewer.label.viewRun", Map.of(
-                            "symbol", s.symbol(), "from", SGT.shortFormat(s.from()), "to", SGT.shortFormat(s.to()),
-                            "dir", dirWord(s.dir(), lang), "n", s.count(),
-                            "change", change(bars.get(s.symbol()), bar(s.from()), bar(s.to()), lang)))).append('\n');
+                    sb.append(VIEW.reviewRun(s.symbol(), SGT.shortFormat(s.from()), SGT.shortFormat(s.to()), dirWord(s.dir()),
+                            s.count(), change(bars.get(s.symbol()), bar(s.from()), bar(s.to())))).append('\n');
                 }
             }
             return sb.toString();

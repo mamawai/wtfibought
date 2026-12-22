@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.replay;
 
-import com.mawai.wiibagent.i18n.UserLangResolver;
-import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.chat.ChatModelFactory;
@@ -27,11 +26,15 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.mawai.wiibagent.i18n.Langs.speaks;
+import static com.mawai.wiibagent.i18n.Langs.zh;
+import static com.mawai.wiibagent.replay.CoachWords.COACH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -66,9 +69,8 @@ class ReplayCoachServiceTest {
     }
 
     private static ReplayCoachService service() {
-        PromptCatalog prompts = new PromptCatalog();
         return new ReplayCoachService(mock(LlmEndpointService.class), mock(ChatModelFactory.class),
-                new ReplayCoachPrompts(prompts), prompts, mock(UserLangResolver.class));
+                new ReplayCoachPrompts(), speaks(AgentLang.ZH, USER));
     }
 
     /** 准入走得通的教练：用户有默认端点，深模型就是给的这个 */
@@ -77,10 +79,7 @@ class ReplayCoachServiceTest {
         when(endpoints.defaultOf(USER)).thenReturn(new UserLlmEndpoint());
         ChatModelFactory models = mock(ChatModelFactory.class);
         when(models.modelsFor(any())).thenReturn(new ChatModelFactory.Models(model, model));
-        UserLangResolver langs = mock(UserLangResolver.class);
-        when(langs.of(USER)).thenReturn(AgentLang.ZH);
-        PromptCatalog prompts = new PromptCatalog();
-        return new ReplayCoachService(endpoints, models, new ReplayCoachPrompts(prompts), prompts, langs);
+        return new ReplayCoachService(endpoints, models, new ReplayCoachPrompts(), speaks(AgentLang.ZH, USER));
     }
 
     @Test
@@ -89,7 +88,7 @@ class ReplayCoachServiceTest {
         when(model.stream(any(Prompt.class))).thenReturn(Flux.just(frame("结构："), frame("震荡")));
         RecordingEmitter emitter = new RecordingEmitter();
 
-        service().run(new SseChannel(emitter), new CompletableFuture<>(), model, hintReq(), AgentLang.ZH);
+        LangScope.run(AgentLang.ZH, () -> service().run(new SseChannel(emitter), new CompletableFuture<>(), model, hintReq()));
 
         assertThat(emitter.raw).containsExactly(
                 "{\"text\":\"结构：\"}", "{\"text\":\"震荡\"}", "{\"answer\":\"结构：震荡\"}");
@@ -102,7 +101,7 @@ class ReplayCoachServiceTest {
                 Flux.error(new SseChatModel.UpstreamRejected(401, "401 Unauthorized sk-secret")));
         RecordingEmitter emitter = new RecordingEmitter();
 
-        service().run(new SseChannel(emitter), new CompletableFuture<>(), model, hintReq(), AgentLang.ZH);
+        LangScope.run(AgentLang.ZH, () -> service().run(new SseChannel(emitter), new CompletableFuture<>(), model, hintReq()));
 
         assertThat(emitter.raw).hasSize(1);
         assertThat(emitter.raw.get(0)).contains("API key 无效").doesNotContain("sk-secret");
@@ -118,7 +117,7 @@ class ReplayCoachServiceTest {
         SseChannel channel = new SseChannel(emitter);
         channel.markClosed();
 
-        service().run(channel, new CompletableFuture<>(), model, hintReq(), AgentLang.ZH);
+        LangScope.run(AgentLang.ZH, () -> service().run(channel, new CompletableFuture<>(), model, hintReq()));
 
         assertThat(emitter.raw).isEmpty();
         // takeWhile 在第一帧就停了；预取几帧是 Reactor 的正常行为，但绝不该把 1000 帧全拉完
@@ -138,11 +137,11 @@ class ReplayCoachServiceTest {
         })));
         RecordingEmitter emitter = new RecordingEmitter();
 
-        service.run(new SseChannel(emitter), cancel, model, hintReq(), AgentLang.ZH);
+        LangScope.run(AgentLang.ZH, () -> service.run(new SseChannel(emitter), cancel, model, hintReq()));
 
         assertThat(emitter.raw).hasSize(2);
         assertThat(emitter.raw.get(0)).isEqualTo("{\"text\":\"结构：\"}");
-        assertThat(emitter.raw.get(1)).contains(new PromptCatalog().get(AgentLang.ZH, "coach.error.interrupted"));
+        assertThat(emitter.raw.get(1)).contains(zh(COACH::errorInterrupted));
     }
 
     /** 接新请求的口关着（服务关停中）：直接拒，回"服务正在更新"，不占在跑名额 */
@@ -166,6 +165,8 @@ class ReplayCoachServiceTest {
         // 单测里没有 MVC 替 emitter 触发断开回调：emitter 换成 mock，从它身上取回调来调
         try (MockedConstruction<SseEmitter> emitters = mockConstruction(SseEmitter.class)) {
             service.start(USER, hintReq());
+            // 提示词要按用户的语言拼好才发得出去：真调到了模型，说明入口定的语言跟到了流式线程上
+            verify(model, timeout(5_000)).stream(any(Prompt.class));
             assertThatThrownBy(() -> service.start(USER, hintReq()))
                     .isInstanceOf(BizException.class)
                     .hasFieldOrPropertyWithValue("code", ErrorCode.REPLAY_AI_BUSY.getCode());
