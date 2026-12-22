@@ -1,0 +1,61 @@
+package com.mawai.wiibagent.trader.wakeup;
+
+import com.mawai.wiibagent.i18n.Text;
+import com.mawai.wiibagent.i18n.Texts;
+
+/** 【近期走势】块（{@link RecentPriceAction}）：每个币三行，只给数字；整盘轮接在快照后面，单币轮接在这个币的行情后面。 */
+public interface MovesWords {
+
+    MovesWords MOVES = Texts.of(MovesWords.class);
+
+    @Text(zh = """
+            【近期走势】（代码按已收盘的 5m K线算，只给数字。路径效率＝这一段的净涨跌÷逐根涨跌绝对值之和，1 是一路朝一个方向，\
+            越接近 0 越是来回走，6h / 24h / 72h 分别按 5m / 15m / 1h 一根算；位置是最后一根已收盘 5m \
+            的收盘价在这段高低区间里的百分位，0% 是这段区间的最低价、100% 是最高价；ATR 是 1h ATR14，和 indicators 工具 1h 的 \
+            atr14 是同一个数，开仓回执里的 ATR 按心跳周期算，心跳是 1h 时也是这个数）""",
+          en = """
+            [Recent price action] (computed by code from closed 5m candles; numbers only. Path efficiency = the stretch's net \
+            change ÷ the sum of each candle's absolute change: 1 means it went one way all along, and the closer to 0 the more it \
+            went back and forth; a candle is 5m / 15m / 1h for 6h / 24h / 72h. Position is where the last closed 5m candle's close \
+            sits in the stretch's high-low range: 0% is the stretch's lowest price and 100% its highest. ATR is the 1h ATR14, the \
+            same number as the 1h atr14 of the indicators tool; the ATR in an open receipt is on your heartbeat interval and is \
+            this same number when your heartbeat is 1h)""")
+    String header();
+
+    /** 单币轮另附的那份大盘参考的标注（整盘轮里不可交易的那一行用 {@link WakeWords#referenceTag}） */
+    @Text(zh = "（大盘参考）",
+          en = " (market benchmark)")
+    String benchmarkTag();
+
+    @Text(zh = "- {{symbol}}{{tag}} 走势：{{spans}}",
+          en = "- {{symbol}}{{tag}} moves: {{spans}}")
+    String trend(String symbol, String tag, String spans);
+
+    @Text(zh = "{{hours}}h 净涨跌 {{net}}、高低幅 {{range}}、路径效率 {{efficiency}}",
+          en = "{{hours}}h net {{net}}, range {{range}}, path efficiency {{efficiency}}")
+    String span(long hours, String net, String range, String efficiency);
+
+    @Text(zh = " ｜ ",
+          en = " | ")
+    String spanSep();
+
+    /** 没有波动警报基准阈值的币不出这一行 */
+    @Text(zh = """
+            \s 急拉急砸：近 24h 单根 5m 实体达到 {{threshold}}% 的 {{n}} 根；其中已过 30 分钟的 {{settled}} 根里，随后 30 \
+            分钟内回吐一半以上的 {{back}} 根、没回吐到一半的 {{kept}} 根""",
+          en = """
+            \s spikes: over the last 24h, {{n}} single 5m candles with a body of at least {{threshold}}%; of the {{settled}} of \
+            them with 30 minutes already past, {{back}} gave back at least half within the next 30 minutes and {{kept}} did not""")
+    String spikes(String threshold, String n, String settled, String back, String kept);
+
+    @Text(zh = """
+            \s 位置：最后一根已收盘 5m 的收盘价 {{price}}（新加坡时间 {{time}} 收盘）在近 12h / 24h / 72h 高低区间的 {{p12}} / \
+            {{p24}} / {{p72}}；1h ATR14 {{atr}}（这个收盘价的 {{atrPct}}）；最近 1h / 3h 涨跌 {{m1}} / {{m3}} 倍 ATR（{{c1}} / \
+            {{c3}}）""",
+          en = """
+            \s position: the last closed 5m candle's close {{price}} (closed {{time}} Singapore time) sits at {{p12}} / {{p24}} / \
+            {{p72}} of its 12h / 24h / 72h high-low range; 1h ATR14 {{atr}} ({{atrPct}} of that close); last 1h / 3h change {{m1}} \
+            / {{m3}} ATR ({{c1}} / {{c3}})""")
+    String position(String price, String time, String p12, String p24, String p72, String atr, String atrPct, String m1,
+            String m3, String c1, String c3);
+}
