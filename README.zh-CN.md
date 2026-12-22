@@ -266,3 +266,5 @@ npx vite --config vite.config.mock.ts    # 或纯前端预览，端口 3001，�
 欢迎通过 Issue 和 Pull Request 反馈交易规则、AI Trader 决策质量、研判工作台体验和部署问题。需要邀请码的用户请发邮件到 **mawai@linux.do**。
 
 Copyright © 2026 mamawai · [AGPL-3.0 License](LICENSE) · 所有数据均为模拟，仅供娱乐，不构成投资建议
+
+<p align="right"><sub>make java great again</sub></p>

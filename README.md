@@ -266,3 +266,5 @@ Thanks to [**LinuxDo**](https://linux.do/). The site's first sign-in was LinuxDo
 Issues and PRs welcome — trading rules, AI Trader quality, Research Workbench, deploy. Invite code: **mawai@linux.do**.
 
 Copyright © 2026 mamawai · [AGPL-3.0 License](LICENSE) · All data is simulated, for entertainment only, and is not investment advice
+
+<p align="right"><sub>make java great again</sub></p>
