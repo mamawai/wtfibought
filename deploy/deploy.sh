@@ -126,8 +126,8 @@ flock -w 600 9 || die "等部署锁超过 10 分钟"
 agy_latest() {
   local v arch=arm64
   [[ $(uname -m) =~ ^(x86_64|amd64)$ ]] && arch=amd64
-  # 镜像是 alpine，用 musl 那份清单；取版本号的写法和官方安装脚本一样
-  v=$(curl -fsS -m 20 "$AGY_MANIFESTS/linux_${arch}_musl.json" \
+  # 取版本号的写法和官方安装脚本一样
+  v=$(curl -fsS -m 20 "$AGY_MANIFESTS/linux_${arch}.json" \
     | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p') || true
   [[ -n $v ]] || die "问不到 agy 现在的最新版本，这次不发"
   printf '%s' "$v"
