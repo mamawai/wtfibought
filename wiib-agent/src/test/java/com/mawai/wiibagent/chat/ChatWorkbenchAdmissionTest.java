@@ -66,6 +66,13 @@ class ChatWorkbenchAdmissionTest {
                 ChatTestEndpoints.zhLang(), mock(PeerRelay.class));
     }
 
+    /** 建得出叶子：准入放行，这一轮真的会跑到 runner */
+    private void leavesReady() {
+        UsageTrackingChatModel model = new UsageTrackingChatModel(ChatTestEndpoints.model());
+        when(factory.leavesFor(any())).thenReturn(
+                new ChatAgentFactory.Leaves("test", model, null, null, AgentLang.ZH, 256_000));
+    }
+
     private static void chat(ChatWorkbenchController controller, long userId) {
         ChatWorkbenchController.WorkbenchChatRequest request =
                 new ChatWorkbenchController.WorkbenchChatRequest();
@@ -129,7 +136,7 @@ class ChatWorkbenchAdmissionTest {
     @Test
     void 一轮跑完把名额还回去() throws Exception {
         when(llmConfigService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
-        when(factory.leavesFor(any())).thenReturn(null);   // runner 是 mock，一帧不吐就返回
+        leavesReady();
         CountDownLatch released = new CountDownLatch(1);
         ChatConcurrencyGate gate = new ChatConcurrencyGate(ChatTestEndpoints.userSlotRedis(), "", 1) {
             @Override
@@ -150,9 +157,7 @@ class ChatWorkbenchAdmissionTest {
     @Test
     void 一轮抛Error时照样收口() {
         when(llmConfigService.chatEndpoints(1L)).thenReturn(ChatTestEndpoints.eps(1L, "gpt-5"));
-        UsageTrackingChatModel model = new UsageTrackingChatModel(ChatTestEndpoints.model());
-        when(factory.leavesFor(any())).thenReturn(
-                new ChatAgentFactory.Leaves("test", model, null, null, AgentLang.ZH, 256_000));
+        leavesReady();
         ChatWorkbenchController controller = controller(ChatTestEndpoints.openGate(1));
         when(turnRunner.run(any(), anyLong(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new StackOverflowError());

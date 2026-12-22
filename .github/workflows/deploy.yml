@@ -42,8 +42,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
@@ -66,7 +66,7 @@ jobs:
           tar -czf release/bundle.tgz deploy docker-compose.yml \
             wiib-feed/Dockerfile wiib-sim/Dockerfile wiib-agent/Dockerfile sql/migrations
           for s in feed sim agent; do cp wiib-$s/target/wiib-$s-*.jar release/$s.jar; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release
           path: release/
@@ -81,10 +81,10 @@ jobs:
     outputs:
       manual: ${{ steps.ship.outputs.manual }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
@@ -116,10 +116,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
