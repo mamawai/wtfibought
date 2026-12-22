@@ -107,11 +107,12 @@ jobs:
           AUTO_DEPLOY: ${{ vars.AUTO_DEPLOY }}
         run: bash deploy/ci/ship.sh
 
-  # 要审批的部署：没开自动部署，或者这次有不在自动名单里的服务
+  # 要审批的部署：没开自动部署，或者这次有不在自动名单里的服务。提交信息带 [skip deploy] 的不进来，构建完就结束
   deploy:
     needs: [build, deploy-auto]
     if: >-
       always() && needs.build.result == 'success' &&
+      !contains(github.event.head_commit.message, '[skip deploy]') &&
       (needs.deploy-auto.result == 'skipped' || needs.deploy-auto.outputs.manual == 'true')
     runs-on: ubuntu-latest
     environment: production
