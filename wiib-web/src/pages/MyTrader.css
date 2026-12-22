@@ -52,8 +52,9 @@
   .p-mt .midx a.red{color:var(--color-loss)}  .p-mt .mmain{display:flex;flex-direction:column;gap:64px;min-width:0}
   .p-mt .msec{scroll-margin-top:100px}
   .p-mt .msec-h{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:18px}
-  .p-mt .msec-h h2{display:flex;align-items:baseline;gap:10px;font-size:20px;font-weight:600;letter-spacing:-.02em}
+  .p-mt .msec-h h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:20px;font-weight:600;letter-spacing:-.02em}
   .p-mt .msec-h h2 .no{font-size:13px;font-weight:400;color:var(--color-faint)}
+  .p-mt .msec-h h2 small{font-size:13px;font-weight:400;letter-spacing:0;color:var(--color-muted-foreground)}
   .p-mt .msec-h .d{font-size:13px;color:var(--color-muted-foreground)}
   .p-mt .hint{margin-top:12px;font-size:12.5px;line-height:1.65;color:var(--color-muted-foreground)}
   .p-mt .hint.dn{color:var(--color-loss)}

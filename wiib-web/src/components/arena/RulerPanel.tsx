@@ -21,11 +21,11 @@ function tone(v: number | null): string {
 }
 
 /**
- * 账本页的「判断准不准」页签（样式见 TraderBook.css .rb）：代码按本局已平的单子量它判断得准不准，只给主人看，trader 看不到。
+ * 账本页的「判断准不准」页签（样式见 TraderBook.css .rb）：代码按本局已平的单子量它判断得准不准，只给委托人看，trader 看不到。
  * 一块回答一个问题：方向准不准 → 震荡和单边里各是赚是亏 → 止损是不是太近 → 提醒有没有用 → 亏完马上再开的结果 → 写下的看法对了多少。
  * 每块的排法一样：问句当标题、一句话说看什么、数字、怎么看、怎么算的（收着）
  *
- * @param traderId 看的是哪个 trader 的（只有主人能看）
+ * @param traderId 看的是哪个 trader 的（只有委托人能看）
  */
 export function RulerPanel({ traderId }: { traderId: number }) {
   const { t } = useTranslation('ai');

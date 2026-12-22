@@ -104,7 +104,7 @@ class TraderServiceTest {
         });
     }
 
-    /** 名下的一个 trader：主人是 1 号 */
+    /** 名下的一个 trader：委托人是 1 号 */
     private static AiTrader named(long id, String name) {
         AiTrader t = new AiTrader();
         t.setId(id);
@@ -456,7 +456,7 @@ class TraderServiceTest {
         verify(traderMapper, never()).insert(any(AiTrader.class));
     }
 
-    /** 主人用 agy 建：不要端点、不测端点连通；联网只看主人的开关；行上记模型名，端点那一列空着 */
+    /** 管理员用 agy 建：不要端点、不测端点连通；联网只看委托人的开关；行上记模型名，端点那一列空着 */
     @Test
     void createOnAgyNeedsNoEndpoint() throws Exception {
         when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
@@ -876,7 +876,7 @@ class TraderServiceTest {
         verify(planStore).setStale(9L, true);
     }
 
-    /** 别人的计划标不了：stale 是主人对自己教材的治理权 */
+    /** 别人的计划标不了：stale 是委托人对自己教材的治理权 */
     @Test
     void setPlanStaleRejectsOthersPlan() {
         AiTrader t = new AiTrader();
@@ -915,7 +915,7 @@ class TraderServiceTest {
     }
 
     /**
-     * 暂停原因落库即上屏（trader 面板 + 竞技场），跟 trader 主人的语言写入——
+     * 暂停原因落库即上屏（trader 面板 + 竞技场），跟 trader 委托人的语言写入——
      * 与自动暂停那三种（keyInvalid/连败/爆仓）同一口径，英文用户不该在面板上看见一行中文
      */
     @Test

@@ -10,19 +10,16 @@ import com.mawai.wiibcommon.dto.FuturesBracket;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
 
 /**
- * 开仓硬校验：AI 会幻觉出荒谬参数，入口一票否决。拒绝原因按主人的语言原样返回给模型——
+ * 开仓硬校验：AI 会幻觉出荒谬参数，入口一票否决。拒绝原因按委托人的语言原样返回给模型——
  * 模型看得懂就能自行修正重试。
- * 杠杆区间/保证金占比上限/仓位数/双开来自主人的 {@link TraderRiskConfig}，越界一律拒不截断：
- * 这是模拟盘，仓位规格是主人说了算的硬参数，范围内取多少由模型自己定。
+ * 杠杆区间/保证金占比上限/仓位数/双开来自委托人的 {@link TraderRiskConfig}，越界一律拒不截断：
+ * 这是模拟盘，仓位规格是委托人说了算的硬参数，范围内取多少由模型自己定。
  */
 public final class TradeGuard {
 
@@ -126,14 +123,14 @@ public final class TradeGuard {
 
     /** 多单取最高价/空单取最低价：几档止损里最紧的那一档 */
     public static BigDecimal extremePrice(List<BigDecimal> prices, boolean isLong) {
-        return prices.stream().filter(java.util.Objects::nonNull)
+        return prices.stream().filter(Objects::nonNull)
                 .reduce((a, b) -> isLong ? a.max(b) : a.min(b)).orElse(null);
     }
 
     /**
-     * 返回 null=放行；否则给出拒因（回给模型，同时公开在竞技场时间线上，故跟 trader 主人的语言）。
+     * 返回 null=放行；否则给出拒因（回给模型，同时公开在竞技场时间线上，故跟 trader 委托人的语言）。
      *
-     * @param cfg   主人设的仓位规格（区间是允许集合，越界拒不截断）
+     * @param cfg   委托人设的仓位规格（区间是允许集合，越界拒不截断）
      * @param snaps 当前账户占位：已成交持仓 + 未成交挂单
      */
     public static String validateOpen(OpenReq req, BigDecimal equity, BigDecimal markPrice,
@@ -209,7 +206,7 @@ public final class TradeGuard {
 
         // 入场参考价：挂着等的限价档按限价、当场成交的档按现价
         BigDecimal entryRef = req.entryPrice(markPrice);
-        // 保证金占比只有上限，且只管开新仓：加仓多大由模型自己斟酌（主人的原话）
+        // 保证金占比只有上限，且只管开新仓：加仓多大由模型自己斟酌（管理员的原话）
         if (!isAddOn) {
             // 还没成交的同币同向挂单和本次各档合起来算一个新仓
             BigDecimal pendingMargin = snaps.stream()

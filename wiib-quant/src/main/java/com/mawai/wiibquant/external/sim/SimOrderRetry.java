@@ -9,7 +9,7 @@ import java.util.function.Supplier;
  * <p>
  * 明确的业务失败（余额不足、步长不合规等）不重发，原样抛出去给调用方。
  * 三次都问不到结果就抛 {@link UnknownOutcome}：调用方必须把"未知"如实往上报，
- * 当成失败报出去的话，模型或主人会照着重下一笔，那就是双仓。
+ * 当成失败报出去的话，模型或委托人会照着重下一笔，那就是双仓。
  */
 public final class SimOrderRetry {
 

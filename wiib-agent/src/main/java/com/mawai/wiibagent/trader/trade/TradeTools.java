@@ -59,7 +59,7 @@ public class TradeTools {
      * 唤醒上下文：计划落库与风险护栏所需的 trader 侧信息；interval＝心跳周期，开仓回执里的 ATR 按它算；
      * wakeTime＝这一轮的唤醒时刻（例行轮是 K 线边界，手动和非例行轮是醒来那一刻），和决策行的 wake_time 是同一个值；
      * deadlineMs＝本轮预算耗尽的墙钟时刻。
-     * lang＝这只 trader 主人的语言：拒因既回给模型也公开在竞技场时间线上，两处都得跟它走。
+     * lang＝这只 trader 委托人的语言：拒因既回给模型也公开在竞技场时间线上，两处都得跟它走。
      * onlySymbol＝单币轮只能动的那个币，对别的币的交易和盯盘动作一律拒；整盘轮为 null。
      */
     public record WakeCtx(long traderId, int roundNo, String interval, long wakeTime, long deadlineMs,

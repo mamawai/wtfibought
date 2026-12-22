@@ -37,7 +37,7 @@ import java.util.Map;
  * 以及 {@link #describe} 把失败按调用方那门语言成文。</p>
  *
  * <p><b>不给 sim 传 X-Lang</b>：{@link SimBizException} 带回来的是错误码，话由调用方自己查词表。
- * 这条链上真正知道该用哪门语言的只有调用方——trader 唤醒要跟 trader 主人的 AgentLang，
+ * 这条链上真正知道该用哪门语言的只有调用方——trader 唤醒要跟 trader 委托人的 AgentLang，
  * 而唤醒的图跑在另一条虚拟线程上，请求线程那份 {@code RequestLang} 根本传不过去；
  * 同一笔拒因还会被别的语言的人在竞技场时间线上读到。</p>
  */

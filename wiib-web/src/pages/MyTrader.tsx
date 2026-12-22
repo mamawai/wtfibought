@@ -269,7 +269,7 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
     if (loaded && traderId != null && !mine) navigate('/my-trader', { replace: true });
   }, [loaded, traderId, mine, navigate]);
 
-  // 平台默认交易指令按主人的 agent 语言取（与模板预览同一门），不跟界面语言
+  // 平台默认交易指令按委托人的 agent 语言取（与模板预览同一门），不跟界面语言
   const [defaultInstructions, setDefaultInstructions] = useState('');
   useEffect(() => {
     traderApi.defaultInstructions().then(setDefaultInstructions).catch(() => setDefaultInstructions(''));
@@ -772,10 +772,12 @@ export function MyTrader({ traderId }: { traderId: number | null }) {
   );
 }
 
-function SecHead({ no, title, desc, children }: { no?: string; title: string; desc?: string; children?: ReactNode }) {
+function SecHead({ no, title, sub, desc, children }: {
+  no?: string; title: string; sub?: string; desc?: string; children?: ReactNode;
+}) {
   return (
     <div className="msec-h">
-      <h2>{no && <span className="no">{no}</span>}{title}</h2>
+      <h2>{no && <span className="no">{no}</span>}{title}{sub && <small>{sub}</small>}</h2>
       {desc && <span className="d">{desc}</span>}
       {children}
     </div>
@@ -835,7 +837,7 @@ function PromptSection({ form, set, defaultInstructions, traderId }: {
   const isDefault = !!defaultInstructions && prompt === defaultInstructions;
   return (
     <section id={secId('prompt')} className="msec" data-tour="prompt">
-      <SecHead no="06" title={t('my.idx.prompt')} />
+      <SecHead no="06" title={t('my.prompt.title')} sub={t('my.idx.prompt')} desc={t('my.prompt.desc')} />
       <div className="prow">
         <span className={cn('tag', !isDefault && 'o')}>{isDefault ? t('my.prompt.isDefault') : t('my.prompt.edited')}</span>
         <span>

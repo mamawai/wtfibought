@@ -148,7 +148,7 @@ class AgySessionTest {
         }
     }
 
-    /** 主人是管理员，1 号 */
+    /** 管理员是 1 号 */
     private static AgyLaunch launchFor(long userId) {
         return new AgyLaunch(userId, Path.of("ws"), "gemini-4-neon-high", "SYSTEM", List.of(), null);
     }
@@ -175,7 +175,7 @@ class AgySessionTest {
     }
 
     @Test
-    void 不是为主人起的直接拒_进程不起() {
+    void 不是为管理员起的直接拒_进程不起() {
         assertThatThrownBy(() -> session.run(launchFor(2L), "开场白", _ -> Optional.empty(), recorder, new CompletableFuture<>()))
                 .isInstanceOf(IllegalStateException.class);
 

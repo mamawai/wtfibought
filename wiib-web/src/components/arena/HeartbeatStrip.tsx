@@ -22,7 +22,7 @@ export function HeartbeatStrip({ traderId, intervalCode, wakeWindow, running, id
   /** 后端算好的下次例行唤醒时刻 */
   nextWakeAt: number | null;
   mine: boolean;
-  /** 它正醒着想事（只有主人看得到）：第一格换成闪着的「正在想事」 */
+  /** 它正醒着想事（只有委托人看得到）：第一格换成闪着的「正在想事」 */
   live?: boolean;
   refreshKey: unknown;
   /** 第四格：工作台是在盯几条，配置台是今天醒了几次 */

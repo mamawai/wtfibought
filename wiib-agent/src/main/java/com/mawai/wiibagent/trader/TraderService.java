@@ -59,7 +59,7 @@ import java.util.stream.Collectors;
  * <p>
  * 模型端点：从用户端点库（AI 页「模型配置」）里选一条记在 llm_endpoint_id，
  * 不选就跟随用户默认端点；唤醒时 {@link TraderModelFactory} 现解析。
- * 主人（{@link AgyOwner}）名下可以有一只 trader 改成用 agy 跑：模型名记在 agy_model，那时不看端点。
+ * 管理员（{@link AgyOwner}）名下可以有一只 trader 改成用 agy 跑：模型名记在 agy_model，那时不看端点。
  */
 @Slf4j
 @Service
@@ -73,7 +73,7 @@ public class TraderService {
     public static final int MAX_ROUNDS_KEPT = 10;
     /** 币种上限：单轮 16 次模型调用按币摊，一个币扎实求证约 3 次，3 币走得完（前端 traderConfig.MAX_SYMBOLS 同一个数） */
     public static final int MAX_SYMBOLS = 3;
-    /** 主人交易指令字数上限，按 String.length() 算（前端指令框同一个数） */
+    /** 委托人交易指令字数上限，按 String.length() 算（前端指令框同一个数） */
     public static final int MAX_CUSTOM_PROMPT = 4000;
     /** 权益回落警报的比例%能设的范围（前端滑杆在这之内） */
     static final BigDecimal EQUITY_DROP_PCT_MIN = BigDecimal.ONE;
@@ -98,7 +98,7 @@ public class TraderService {
     /** 重置和删除还要拿到整理记忆位：整理记忆跑到一半局号变了，会把旧局的经验提醒盖到新局的 memory 上 */
     private final ReviewScheduler reviewScheduler;
     private final TraderLiveHub hub;
-    /** 暂停原因落库即公开展示，跟 trader 主人的语言写入——与 TraderWakeupRunner 那几种同一口径 */
+    /** 暂停原因落库即公开展示，跟 trader 委托人的语言写入——与 TraderWakeupRunner 那几种同一口径 */
     private final PromptCatalog prompts;
     private final UserLangResolver langResolver;
     /** 校验回执是当场给用户看的话，跟当次请求的界面语言，与上面那份落库文案不是一个来源 */
@@ -109,7 +109,7 @@ public class TraderService {
     private final TransactionTemplate transactionTemplate;
 
     /**
-     * llmEndpointId：端点库里的一条；空=跟随用户默认端点。agyModel：用 agy 跑时的模型名，空=走端点；只有主人设得上，设了就不看 llmEndpointId。
+     * llmEndpointId：端点库里的一条；空=跟随用户默认端点。agyModel：用 agy 跑时的模型名，空=走端点；只有管理员设得上，设了就不看 llmEndpointId。
      * wakeWindow：唤醒时段"HH:mm-HH:mm"（新加坡时间），null=全天。
      * webSearchEnabled：联网搜索开关，所用端点没开联网搜索的存 false。equityDropPct：权益回落警报的比例%，null=不启用。
      * reviewEnabled：记忆开关，关了不整理记忆，唤醒时也不给经验提醒
@@ -251,7 +251,7 @@ public class TraderService {
 
     /**
      * 定这次保存用哪个模型，换了才验：端点发一条最小请求测连通，agy 的模型名拿 agy 自己列的核对。
-     * 用 agy 跑只有主人能选，而且名下同时只能有一只。
+     * 用 agy 跑只有管理员能选，而且名下同时只能有一只。
      *
      * @param current 改配置时是它现在的样子，创建传 null
      * @param mine    这个用户名下全部 trader
@@ -292,7 +292,7 @@ public class TraderService {
         return new ModelChoice(null, null, endpoint);
     }
 
-    /** agy 认不认这个模型名：认返回 null；不认、或者问不了（没装、没登录）返回给主人看的原因 */
+    /** agy 认不认这个模型名：认返回 null；不认、或者问不了（没装、没登录）返回给管理员看的原因 */
     private String agyModelError(String model) {
         List<String> known;
         try {
@@ -344,7 +344,7 @@ public class TraderService {
     }
 
     /**
-     * 标记/取消忽略一笔已归档计划：只有主人能标；LIVE 是在场纪律不许藏，只有 CLOSED 可标。
+     * 标记/取消忽略一笔已归档计划：只有委托人能标；LIVE 是在场纪律不许藏，只有 CLOSED 可标。
      * stale 只作用于教材层（论点战绩统计、整理记忆的素材），权益/排行榜照常。
      */
     public String setPlanStale(long userId, long traderId, long planId, boolean stale) {
@@ -660,7 +660,7 @@ public class TraderService {
         return d == null ? null : d.getWakeTime();
     }
 
-    /** 把计划各档盖上 sim 订单的最新状态，只改传进来的这几份，不写库；pending 是刚查到的挂单，撤单原因用主人的语言 */
+    /** 把计划各档盖上 sim 订单的最新状态，只改传进来的这几份，不写库；pending 是刚查到的挂单，撤单原因用委托人的语言 */
     public void overlayEntries(AiTrader t, List<AiTraderPlan> plans, List<FuturesOrderResponse> pending) {
         planStore.overlayEntries(plans,
                 pending.stream().map(FuturesOrderResponse::getOrderId).collect(Collectors.toSet()),
@@ -787,7 +787,7 @@ public class TraderService {
         t.setAlertThresholdMult(req.alertThresholdMult() == null ? BigDecimal.ONE : req.alertThresholdMult());
         t.setEquityDropPct(req.equityDropPct());
         t.setReviewEnabled(!Boolean.FALSE.equals(req.reviewEnabled()));
-        // 端点没开联网搜索的，这个开关开不了；用 agy 跑的搜索是 agy 自带的，只看主人开没开
+        // 端点没开联网搜索的，这个开关开不了；用 agy 跑的搜索是 agy 自带的，只看委托人开没开
         t.setWebSearchEnabled(Boolean.TRUE.equals(req.webSearchEnabled())
                 && (model.agyModel() != null || LlmEndpointService.searches(model.endpoint())));
         // 存归一化文本（validate 已 parse 过），全天存 null

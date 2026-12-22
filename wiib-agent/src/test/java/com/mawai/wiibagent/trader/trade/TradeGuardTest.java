@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 开仓硬护栏：盯主人设的仓位规格（杠杆区间/保证金区间/单仓/双开）与加仓的豁免边界。 */
+/** 开仓硬护栏：盯委托人设的仓位规格（杠杆区间/保证金区间/单仓/双开）与加仓的豁免边界。 */
 class TradeGuardTest {
 
     private static final PromptCatalog PROMPTS = new PromptCatalog();

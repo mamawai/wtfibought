@@ -81,7 +81,7 @@ class AgyRunnerTest {
     private final Tools tools = new Tools();
     private final Recorded trace = new Recorded();
 
-    /** 主人（1 号）的一轮 */
+    /** 管理员（1 号）的一轮 */
     private AgyRunner.Job job(int limit, boolean webSearch) {
         return new AgyRunner.Job(1L, "t7/board", "gemini-4-neon-high", "SYSTEM", webSearch,
                 List.of(ToolCallbacks.from(tools)), new ModelCallLimiter(limit, "NOT-EXECUTED", "LAST-CALL"), "BUILTIN-RESULT");

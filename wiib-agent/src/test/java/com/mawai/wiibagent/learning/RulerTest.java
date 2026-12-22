@@ -27,7 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 尺子（主人页）：方向扣掉随便选的期望、行情三等分、止损和亏损离场之后只数算得出的、盯盘按方向数做成了什么的轮、亏损后再开分同向和反手
+ * 尺子（委托人页）：方向扣掉随便选的期望、行情三等分、止损和亏损离场之后只数算得出的、盯盘按方向数做成了什么的轮、亏损后再开分同向和反手
  */
 class RulerTest {
 

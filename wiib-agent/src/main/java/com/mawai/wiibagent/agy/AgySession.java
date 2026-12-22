@@ -59,16 +59,16 @@ public class AgySession {
 
     /**
      * 跑完返回各段的正文，一段一条。任何一段没成（状态不是成功、正文是空的、输出断了）抛 {@link AgyFailure}。
-     * 返回或抛出时进程一定已经不在了。不是为主人起的直接抛，进程不起。
+     * 返回或抛出时进程一定已经不在了。不是为管理员起的直接抛，进程不起。
      *
      * @param opening 第一段的话
      * @param stop    完成它就杀进程（到点、服务关停）
      */
     public List<String> run(AgyLaunch launch, String opening, Stages stages, Listener listener,
                             CompletableFuture<Void> stop) throws Exception {
-        // 起 agy 的路只有这一条，闸放在这里：不是主人的，谁来调都起不了
+        // 起 agy 的路只有这一条，闸放在这里：不是管理员的，谁来调都起不了
         if (!AgyOwner.is(launch.userId())) {
-            throw new IllegalStateException("agy 只给主人的 trader 用，userId=" + launch.userId());
+            throw new IllegalStateException("agy 只给管理员的 trader 用，userId=" + launch.userId());
         }
         AgyProcess process = cli.start(launch);
         // 这条线程卡在读输出上，打断叫不醒它；杀掉进程输出就断，才往下走

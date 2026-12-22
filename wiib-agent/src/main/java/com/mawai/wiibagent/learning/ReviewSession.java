@@ -31,7 +31,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 整理记忆的会话，带只读工具：给系统提示词、分好块的开场素材、工具和模型调用次数上限，限时跑到它交出正文。
- * 主人的 trader 配了 agy 的交给 agy 跑（工具经 MCP 给它），别的走自家的 ReAct 循环。
+ * 管理员的 trader 配了 agy 的交给 agy 跑（工具经 MCP 给它），别的走自家的 ReAct 循环。
  * 工具调用和用量落在 finally：超时作废的那次，调过的工具和烧掉的 token 也是真的。过程记进轨迹，不上现场流
  */
 @Component

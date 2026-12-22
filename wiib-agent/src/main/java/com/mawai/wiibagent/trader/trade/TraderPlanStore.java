@@ -52,7 +52,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 public class TraderPlanStore {
 
     private final AiTraderPlanMapper mapper;
-    /** 覆盖/续立的修订留痕按 trader 主人语言写（trader.revise.*），与 TradeTools 的其余修订同源 */
+    /** 覆盖/续立的修订留痕按 trader 委托人语言写（trader.revise.*），与 TradeTools 的其余修订同源 */
     private final PromptCatalog prompts;
     private final TransactionTemplate transactionTemplate;
     /** 对各档要看订单事实：按订单组查 sim 里的订单 */
@@ -552,7 +552,7 @@ public class TraderPlanStore {
 
     /**
      * 续立：旧仓了结后同键还有新仓或挂单，论点随之接着跟。
-     * 生命期从本轮起算，不跟归档的旧行重叠：stale 段落归属按生命期判，重叠了主人标忽略就剔不掉。
+     * 生命期从本轮起算，不跟归档的旧行重叠：stale 段落归属按生命期判，重叠了委托人标忽略就剔不掉。
      */
     private AiTraderPlan carryOver(AiTraderPlan from, FuturesPositionDTO open, long wakeTime, AgentLang lang,
                                    List<PlanEntry> stillPending) {
@@ -702,7 +702,7 @@ public class TraderPlanStore {
                 .set(AiTraderPlan::getReviewId, reviewId));
     }
 
-    /** 主人标记忽略/取消：只动 stale 列，计划本体不碰。 */
+    /** 委托人标记忽略/取消：只动 stale 列，计划本体不碰。 */
     public void setStale(long planId, boolean stale) {
         mutate(reference(planId), p -> p.setStale(stale));
     }

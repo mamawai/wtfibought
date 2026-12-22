@@ -132,7 +132,7 @@ export function ArenaDetail() {
   const listRef = useRef<HTMLElement>(null);
   // 实时思考卡报上来的"刚跑完一轮"时刻：新决策行、净值点、持仓都在那一刻落库，据此立刻重拉
   const [endedAt, setEndedAt] = useState(0);
-  // 它正醒着想事（只有主人看得到）：心跳条第一格换成「正在想事」
+  // 它正醒着想事（只有委托人看得到）：心跳条第一格换成「正在想事」
   const [liveRunning, setLiveRunning] = useState(false);
 
   // load 最近一次发请求时的 trader 和局，也就是当前筛选
@@ -168,7 +168,7 @@ export function ArenaDetail() {
     setTrades(prev => prev.map(x => x.positionId === positionId ? edit(x) : x));
   }, []);
 
-  // 忽略开关（仅主人可见）：成功后本地改写该行，不整页重拉；失败要出声——静默吞掉用户会以为已忽略
+  // 忽略开关（仅委托人可见）：成功后本地改写该行，不整页重拉；失败要出声——静默吞掉用户会以为已忽略
   const toggleStale = useCallback((r: TradeRecordView) => {
     if (!r.plan) return;
     const next = r.plan.stale !== true;
@@ -186,7 +186,7 @@ export function ArenaDetail() {
 
   // 时间线的请求键：局 / 天 / 手动刷新任一变了就整页重拉。请求发出时记下键，回来跟当前的对不上
   //（用户已经切走了，连点前一天、加载更多后马上切局都会这样）就整个丢掉。
-  // 跟随当前局时拼的是当前局号：主人在别处重置开了新局，也算换了局
+  // 跟随当前局时拼的是当前局号：委托人在别处重置开了新局，也算换了局
   const [refreshNonce, setRefreshNonce] = useState(0);
   const roundPart = round ?? `cur${detail?.trader.roundNo ?? ''}`;
   const timelineKey = `${traderId}|${roundPart}|${day ?? ''}|${refreshNonce}`;
@@ -492,8 +492,8 @@ export function ArenaDetail() {
               : <div className="cv"><div className="empty"><b>{t('detail.notEnoughPoints')}</b></div></div>}
           </section>
 
-          {/* 实时思考只给主人：门控必须在这层，LiveRunCard 一挂载就建流，卡片内部 return null 拦不住。
-              主人这边常挂着（里面的流要一直连着），醒着才渲染出来 */}
+          {/* 实时思考只给委托人：门控必须在这层，LiveRunCard 一挂载就建流，卡片内部 return null 拦不住。
+              委托人这边常挂着（里面的流要一直连着），醒着才渲染出来 */}
           {tr?.mine && (
             <LiveRunCard traderId={traderId} intervalCode={tr.intervalCode} onEnded={setEndedAt} onRunning={setLiveRunning}
                          className="w-live" />

@@ -1,5 +1,5 @@
 # AI Trader 的界面文案：配置校验、动作面板回执、唤醒/整理记忆的拦阻原因。
-# 与 prompts/<语言>/trader.yml 是两份词表：那边装喂给模型的提示词（跟 trader 主人的 user.lang），
+# 与 prompts/<语言>/trader.yml 是两份词表：那边装喂给模型的提示词（跟 trader 委托人的 user.lang），
 # 这边装给用户看的话（跟当次请求的 X-Lang 头）。
 trader:
   limitReached: 每个用户最多 {{max}} 个 AI Trader
@@ -36,7 +36,7 @@ trader:
     notClosed: 只能忽略已了结的交易
     staleRequired: 请求缺少 stale 参数
 
-  # 经验提醒的主人操作
+  # 经验提醒的委托人操作
   reminder:
     notFound: 找不到这条经验提醒，或者它已经删掉了
 

@@ -49,7 +49,7 @@ class WakeBriefing {
     private final AccountGates gates;
     private final UnreportedEvents unreported;
     private final WakeObservation wakeObservation;
-    /** 主人留言段从这里取，取一次就消费一轮 */
+    /** 委托人留言段从这里取，取一次就消费一轮 */
     private final TraderPromptAssembler promptAssembler;
     /** 财经日历注入块；null=无相关事件或取数失败，整块缺席 */
     private final EconCalendarAssembler econCalendar;
@@ -143,7 +143,7 @@ class WakeBriefing {
                 wakeObservation.latestSegments(trader, wakeTime, scope.symbols(), plans),
                 viewFacts(trader, scope, wakeTime, lang), wakeTime, lang, quiet, armed, marks);
 
-        // 留言进开场白不进 system；取一次就消费一轮。只给按点的例行轮和手动轮：被触发叫醒的轮在 K 线中间，主人留的话多半是按收盘说的
+        // 留言进开场白不进 system；取一次就消费一轮。只给按点的例行轮和手动轮：被触发叫醒的轮在 K 线中间，委托人留的话多半是按收盘说的
         String ownerNote = triggers.isEmpty() ? promptAssembler.ownerNoteBlock(trader, lang) : "";
         String calendar = null;
         String overview = "";
@@ -165,7 +165,7 @@ class WakeBriefing {
                 quotes, overview, wakeObservation.busyElsewhere(scope, busyElsewhere, lang)), events, watchHits, armedAll);
     }
 
-    /** 本局已平仓位里算数的：有净盈亏、不是主人标了不算数的；sim 没取到给 null，不挡唤醒 */
+    /** 本局已平仓位里算数的：有净盈亏、不是委托人标了不算数的；sim 没取到给 null，不挡唤醒 */
     private static List<FuturesPositionDTO> counted(AiTrader trader, Supplier<List<FuturesPositionDTO>> closed,
                                                     List<AiTraderPlan> plans) {
         try {

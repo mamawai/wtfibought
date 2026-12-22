@@ -234,9 +234,9 @@ class ReviewRunnerTest {
         // 只做一件事：维护经验提醒；写法约束；输出契约
         assertThat(all).contains("只做一件事：整理你自己的记忆").contains("通俗易懂").contains("不挂战绩")
                 .contains("【记忆更新】").contains("新增 毛病 ｜").contains("#〈编号〉 没碰到").contains("本期无更新");
-        // 窗口行、主人指令在素材前，素材六块都在，现在的记忆排在最后，输出语言收尾
+        // 窗口行、委托人指令在素材前，素材六块都在，现在的记忆排在最后，输出语言收尾
         assertThat(all).contains("这次整理的窗口").contains("现在是 ");
-        assertThat(all).contains("【主人的交易指令】").contains("只做突破，不抄底。");
+        assertThat(all).contains("【委托人的交易指令】").contains("只做突破，不抄底。");
         assertThat(all.indexOf("只做突破，不抄底。")).isLessThan(all.indexOf("【这一批单子】"));
         assertThat(all).contains("【影子单】").contains("【看法对账】").contains("【本期行情】").contains("【盯盘布防】");
         assertThat(all.indexOf("【盯盘布防】")).isLessThan(all.indexOf("【现在的记忆】"));
@@ -458,7 +458,7 @@ class ReviewRunnerTest {
 
         String more = "\n" + prompts.get(AgentLang.ZH, "agy.moreToCome", Map.of("no", 1, "total", 2));
         assertThat(agy.stdin()).hasSize(2);
-        assertThat(agy.stdin().get(0)).contains("【主人的交易指令】").contains(casesBlock)
+        assertThat(agy.stdin().get(0)).contains("【委托人的交易指令】").contains(casesBlock)
                 .endsWith("【本期行情】\n- BTCUSDT 81144 → 86579，低到高 8.1%\n\n" + more);
         assertThat(agy.stdin().get(1)).startsWith(watchBlock).contains("【现在的记忆】").endsWith("输出语言：中文。");
         ArgumentCaptor<AiTraderDecision> dec = ArgumentCaptor.forClass(AiTraderDecision.class);

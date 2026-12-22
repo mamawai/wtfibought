@@ -135,7 +135,7 @@ whatifibought/                        # Maven 多 module 聚合 reactor
 │   │                                 # 纯 LLM harness：六处装置（非 LLM 代码都在 wiib-quant 库里）
 │   ├── trader/                       # trader agent：调度/唤醒回路/提示词/交易工具/护栏
 │   │                                 # + 计划存取 + 波动哨兵 + 交易员模型工厂
-│   │                                 # + 唤醒现场（TraderLiveHub 扇出 / WakeTrace 轨迹，只给主人）
+│   │                                 # + 唤醒现场（TraderLiveHub 扇出 / WakeTrace 轨迹，只给委托人）
 │   ├── learning/                     # 整理记忆 agent：素材组装（硬事实）+ 整理回路 + 经验提醒
 │   ├── chat/                         # chat agent：单 ReAct 主 agent + 后台子运行（run/）+ 对话工具（tools/）
 │   │                                 # + HITL 授权闸门 + 并发闸门（gate/）+ 会话上下文存取（store/）

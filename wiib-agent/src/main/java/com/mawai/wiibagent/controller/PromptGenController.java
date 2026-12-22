@@ -34,7 +34,7 @@ import java.util.function.Consumer;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 提示词生成（写主人的交易指令）。/start、/reply 走 SSE，事件 status / text / tool_calls / draft / version / done / error；
+ * 提示词生成（写委托人的交易指令）。/start、/reply 走 SSE，事件 status / text / tool_calls / draft / version / done / error；
  * 题卡不走事件，一轮结束页面拉 /session 拿。名额与工作台共用（每用户同时一轮）。
  * 页面断开不停：这一轮在后台跑完照常落库，刷新回来看 /session 的 running；要停走 /cancel。
  */

@@ -117,7 +117,7 @@ chat:
     wakeWindowNote: "{{window}}（新加坡时间，时段外不例行唤醒也不警报）"
     leverage: "{{min}}~{{max}}倍"
     memoryNote: 经验提醒全文：每天整理记忆时写下的；trader 每轮先判断各币是什么行情，只看对应那种行情的行情经验，自己的毛病每轮都看
-    kindNote: TRADE=K线收盘唤醒 ALERT=波动警报唤醒 MANUAL=主人手动唤醒 EVENT=持仓事件唤醒（止损/强平/限价成交） WATCH=它自己布的盯盘条件命中 DRAWDOWN=权益回落警报唤醒（权益从上次回落警报以来的最高点回落到主人设的比例） REVIEW=整理记忆（每天一篇，reasoning是这一篇改了哪些经验提醒和整理后的全文） PRESET=它布的预案命中后平台代它执行的动作（移止损/平仓/撤单，没跑模型，reasoning是条件与执行结果）
+    kindNote: TRADE=K线收盘唤醒 ALERT=波动警报唤醒 MANUAL=委托人手动唤醒 EVENT=持仓事件唤醒（止损/强平/限价成交） WATCH=它自己布的盯盘条件命中 DRAWDOWN=权益回落警报唤醒（权益从上次回落警报以来的最高点回落到委托人设的比例） REVIEW=整理记忆（每天一篇，reasoning是这一篇改了哪些经验提醒和整理后的全文） PRESET=它布的预案命中后平台代它执行的动作（移止损/平仓/撤单，没跑模型，reasoning是条件与执行结果）
     planNote: invalidationCondition 是开仓时立的失效条件；marketState 是开仓时它对行情的判断（TRENDING 单边 / RANGING 震荡 / UNSURE 说不准），marketView 是它写的行情看法，targetBasis 是它写的这些目标价的依据，老计划没有这三项；targets 是开仓时设的止盈分档（price 价位、percent 平掉仓位的百分之几），空数组=没设止盈；revisions 是止损止盈、预案执行的修订留痕
     tradeNote: closeManner 是了结方式：stopLoss=止损带走 takeProfit=到目标位 manual=它自己平的（调工具平的，或它布的预案平的，看 closedByPreset） liquidated=强平 UNKNOWN=判不出；marketState / marketView / targetBasis 是开仓时它写的行情判断、行情看法和目标依据，老单子没有；count/wins/totalClosedPnl 只统计本次返回的这几笔
     unknownKind: "kind 只能是 TRADE / ALERT / MANUAL / EVENT / WATCH / DRAWDOWN / REVIEW，收到的是 {{kind}}；不传 kind 就是全部"

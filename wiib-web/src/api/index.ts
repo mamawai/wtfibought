@@ -647,7 +647,7 @@ export const quantApi = {
 };
 
 // ========== AI Trader 竞技场 ==========
-// 主人操作都带 trader id；不是自己的 id 后端一律回"trader 不存在"
+// 委托人操作都带 trader id；不是自己的 id 后端一律回"trader 不存在"
 export const traderApi = {
   /** 我名下的全部 trader，按 id 升序，可能为空 */
   mine: () => api.get<unknown, TraderOwnerView[]>('/ai/trader/mine'),
@@ -697,16 +697,16 @@ export const traderApi = {
   /** 标记/取消忽略一笔已了结交易（仅本人、仅CLOSED）：AI 统计与整理记忆不再参考，公开记录不变 */
   setPlanStale: (id: number, planId: number, stale: boolean) =>
     api.post<unknown, void>(`/ai/trader/${id}/plan/${planId}/stale`, { stale }),
-  /** 经验提醒（仅主人）：行情经验、自己的毛病（含过期的）、没做的单子 */
+  /** 经验提醒（仅委托人）：行情经验、自己的毛病（含过期的）、没做的单子 */
   reminders: (id: number) => api.get<unknown, TraderReminders>(`/ai/trader/${id}/reminders`),
-  /** 删一条经验提醒（仅主人），三类都走这个；rid 是那一条的 id */
+  /** 删一条经验提醒（仅委托人），三类都走这个；rid 是那一条的 id */
   deleteReminder: (id: number, rid: number) => api.delete<unknown, void>(`/ai/trader/${id}/reminder/${rid}`),
-  /** 尺子（仅主人）：代码按本局已平的单子量的方向、行情分档、止损、盯盘、亏损后再开 */
+  /** 尺子（仅委托人）：代码按本局已平的单子量的方向、行情分档、止损、盯盘、亏损后再开 */
   ruler: (id: number) => api.get<unknown, TraderRuler>(`/ai/trader/${id}/ruler`),
-  /** 影子单（仅主人）：本局全部，新的在前 */
+  /** 影子单（仅委托人）：本局全部，新的在前 */
   shadows: (id: number) => api.get<unknown, TraderShadow[]>(`/ai/trader/${id}/shadows`),
 
-  // ---- 唤醒过程实时流：只有主人连得进来，非主人后端直接拒 ----
+  // ---- 唤醒过程实时流：只有委托人连得进来，非委托人后端直接拒 ----
   /**
    * 一只 trader 的现场 SSE：run_start/prompt/model_start/token/model_end/tool_result/run_end。
    * 中途连上后端按当前状态回放，空闲时只有心跳

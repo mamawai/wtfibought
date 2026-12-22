@@ -37,12 +37,12 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 经验提醒（ai_trader_reminder）：整理记忆时写下的行情经验、自己的毛病、没做的单子，一条一行，条数不设上限。
- * 改它的是整理记忆（{@link #apply}），主人可以删；trader 每轮按自己判断的行情挑着看（{@link #forWake}），
+ * 改它的是整理记忆（{@link #apply}），委托人可以删；trader 每轮按自己判断的行情挑着看（{@link #forWake}），
  * 全文写回 ai_trader.memory 给对话看，整理记忆的 REVIEW 行里也存一份（{@link #writeMemory}）；公开页直接读这张表。字都在词表 {@code reminder.*}。
  * <p>
  * 毛病的时间段由代码记，模型每次整理记忆对每条在用的毛病只判三选一：这一期还有、这一期没有、没碰到相关的单子。
  * 还有：最后一段是出现，结束日挪到这一天，最后一段是正常就新开一段出现；没有：同样地延长或新开一段正常；没碰到：不动。
- * 最后一次出现在 7 天以前的毛病过期，不给 trader 看、主人页留着；过期之后又出现，回到在用、新开一段出现。
+ * 最后一次出现在 7 天以前的毛病过期，不给 trader 看、委托人页留着；过期之后又出现，回到在用、新开一段出现。
  * 过期每天整理记忆的时刻都看，没素材那天、暂停的和关着记忆开关的交易员也看（{@link #expire}）。
  * 这一天是那次整理记忆窗口右端的新加坡日期（{@link ReviewRunner#day}），这一批单子的平仓日都不晚于它
  */
@@ -442,9 +442,9 @@ public class TraderReminders {
                 .set(AiTraderReminder::getUpdatedAt, LocalDateTime.now());
     }
 
-    // ==================== 主人、清理 ====================
+    // ==================== 委托人、清理 ====================
 
-    /** 主人删一条（本 trader 的、还没删的）；删到了返回 true */
+    /** 委托人删一条（本 trader 的、还没删的）；删到了返回 true */
     public boolean delete(long traderId, long id) {
         return mapper.update(null, new LambdaUpdateWrapper<AiTraderReminder>()
                 .eq(AiTraderReminder::getId, id)

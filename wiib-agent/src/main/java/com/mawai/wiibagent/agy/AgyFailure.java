@@ -48,24 +48,24 @@ public class AgyFailure extends RuntimeException {
         return null;
     }
 
-    /** 没登录或登录失效：得主人到服务器上重新登录。等登录的那 60 秒里被到点杀掉的，result 是 interrupted，只有 stderr 认得出 */
+    /** 没登录或登录失效：得管理员到服务器上重新登录。等登录的那 60 秒里被到点杀掉的，result 是 interrupted，只有 stderr 认得出 */
     private boolean loginInvalid() {
         return error != null && error.startsWith("authentication failed")
                 || stderr.toLowerCase(Locale.ROOT).contains("authentication required");
     }
 
-    /** 配的模型名 agy 不认：得主人去改配置 */
+    /** 配的模型名 agy 不认：得管理员去改配置 */
     private boolean unknownModel() {
         return error != null && error.startsWith("invalid model selection");
     }
 
-    /** 得主人去处理的那两种（登录失效、模型名不认）：再跑多少次都一样 */
+    /** 得管理员去处理的那两种（登录失效、模型名不认）：再跑多少次都一样 */
     public boolean needsOwner() {
         return loginInvalid() || unknownModel();
     }
 
     /**
-     * 给人看的一句话（落库、公开展示，按 trader 主人的语言）。认不出的那些只带一句短原因：
+     * 给人看的一句话（落库、公开展示，按 trader 委托人的语言）。认不出的那些只带一句短原因：
      * agy 自己给的原因，没有就是退出码，再没有就是正文是空的；stderr 的原文只进日志
      */
     public String describe(PromptCatalog prompts, AgentLang lang) {

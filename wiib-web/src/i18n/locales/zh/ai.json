@@ -590,6 +590,8 @@
       "agyLoading": "正在向 agy 取模型清单…"
     },
     "prompt": {
+      "title": "The heart of your trader",
+      "desc": "这是你唯一能用自己的话长期影响它的地方",
       "isDefault": "平台默认",
       "edited": "已修改",
       "live": "保存后下一次心跳生效",
@@ -650,7 +652,7 @@
       "EVENT": "持仓有变化",
       "ALERT": "剧烈波动",
       "DRAWDOWN": "权益回落",
-      "MANUAL": "主人叫醒的",
+      "MANUAL": "手动叫醒的",
       "MANUAL_MINE": "你叫醒的"
     },
     "live": { "title": "正在思考 · 实时" },

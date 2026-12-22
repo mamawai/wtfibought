@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
  * <p>
  * 价格字段是最近一次开仓或加仓的快照，当前生效的止损止盈单在 sim 上；移止损、加仓、平仓、补立
  * 都往 revisionsJson 追加一条带理由的记录。平了归档不删，论点配结局喂整理记忆和论点战绩；
- * stale=主人说这笔不算数，退出统计。
+ * stale=委托人说这笔不算数，退出统计。
  * <p>
  * 只有持仓和没成交的开仓挂单才有计划，空仓的币没有。漏立的用 write_plan 补，已有的改不了。
  */
@@ -90,7 +90,7 @@ public class AiTraderPlan {
     /** 归档时刻(ms)：唤醒开头发现仓位已了结的那根边界，或重置时刻 */
     private Long closedWakeTime;
 
-    /** 主人标记忽略：true=不进论点战绩统计与整理记忆的教材；权益/排行榜照常。仅 CLOSED 可标，可逆 */
+    /** 委托人标记忽略：true=不进论点战绩统计与整理记忆的教材；权益/排行榜照常。仅 CLOSED 可标，可逆 */
     private Boolean stale;
 
     /**

@@ -42,11 +42,11 @@ class TraderPromptAssemblerTest {
         return t;
     }
 
-    // ---------- 主人留言：进开场白不进 system，按轮次递减 ----------
+    // ---------- 委托人留言：进开场白不进 system，按轮次递减 ----------
 
     /**
      * 注入与递减必须是同一件事：注了没减，一句交代会每轮重念、被模型当成长期规则；
-     * 减了没注，主人的话直接蒸发。所以这条一次断言两头。
+     * 减了没注，委托人的话直接蒸发。所以这条一次断言两头。
      */
     @Test
     void 留言注入的同时就消费一轮() {
@@ -57,7 +57,7 @@ class TraderPromptAssemblerTest {
 
         String block = assembler.ownerNoteBlock(t, AgentLang.ZH);
 
-        assertThat(block).contains("今晚有 CPI 数据，仓位放轻一点").contains("主人的留言");
+        assertThat(block).contains("今晚有 CPI 数据，仓位放轻一点").contains("委托人的留言");
         verify(traderMapper).update(isNull(), any(LambdaUpdateWrapper.class));   // 注了就一定减了
         assertThat(t.getOwnerNote()).isNull();  // 同一轮里别处再读到它就会重复露面
     }
@@ -72,7 +72,7 @@ class TraderPromptAssemblerTest {
 
         String prompt = assembler.assemble(t, AgentLang.ZH);
 
-        assertThat(prompt).doesNotContain("今晚有 CPI 数据").doesNotContain("————— 主人的留言");
+        assertThat(prompt).doesNotContain("今晚有 CPI 数据").doesNotContain("————— 委托人的留言");
         verify(traderMapper, never()).update(any(), any());
         assertThat(t.getOwnerNoteRounds()).isEqualTo(3);
     }
@@ -155,7 +155,7 @@ class TraderPromptAssemblerTest {
                 .contains("ETH 提前止盈")
                 .contains("执行不需要理由")
                 .contains("不引数字的反对视为没有反对")
-                .contains("主人留言：已执行")
+                .contains("委托人留言：已执行")
                 .as("收尾标记与系统提示词同源").contains("[本轮结论]")
                 .as("开仓类留言：硬性字段自己补齐，不是拒绝理由").contains("止损、失效条件、论点标签由你自己补齐")
                 .as("反重放跟正文同位置").contains("一次性动作做过不要再做")
@@ -231,7 +231,7 @@ class TraderPromptAssemblerTest {
         assertThat(prompt)
                 .contains("3~20 倍")        // 默认杠杆区间
                 .contains("最多占当前权益的 20%")        // 默认保证金上限
-                .contains("不由你评价")     // 规格是主人定的，模型不许评价
+                .contains("不由你评价")     // 规格是委托人定的，模型不许评价
                 .contains("BTCUSDT,ETHUSDT")
                 .contains("只做突破，不抄底。");
     }
@@ -248,7 +248,7 @@ class TraderPromptAssemblerTest {
                 .contains("操盘一个账户：真实行情，Binance 合约规则。这个账户的权益在竞技场公开排名。")
                 .doesNotContain("虚拟资金")
                 .contains("失效条件")
-                .contains("以文末「主人的交易指令」为准")
+                .contains("以文末「委托人的交易指令」为准")
                 .doesNotContain("浮亏不是平仓理由")
                 .doesNotContain("退出只有四条路")
                 .doesNotContain("撕毁")
@@ -307,21 +307,21 @@ class TraderPromptAssemblerTest {
         assertThat(assembler.assemble(t, AgentLang.ZH)).contains("挂单同样占坑");
     }
 
-    /** 没写指令：段头照出、填占位句——模板正文"以文末主人的交易指令为准"永远有落点；有字时才带"主人亲笔"那句 */
+    /** 没写指令：段头照出、填占位句——模板正文"以文末委托人的交易指令为准"永远有落点；有字时才带"委托人亲笔"那句 */
     @Test
     void nullCustomPromptFillsPlaceholder() {
         AiTrader t = trader();
         t.setCustomPrompt(null);
 
         String p = assembler.assemble(t, AgentLang.ZH);
-        assertThat(p).contains("————— 主人的交易指令").contains("主人没写指令")
-                .doesNotContain("下面这段是你主人亲笔写的");
-        assertThat(p.indexOf("主人没写指令")).isGreaterThan(p.indexOf("————— 主人的交易指令"));
+        assertThat(p).contains("————— 委托人的交易指令").contains("委托人没写指令")
+                .doesNotContain("下面这段是你的委托人亲笔写的");
+        assertThat(p.indexOf("委托人没写指令")).isGreaterThan(p.indexOf("————— 委托人的交易指令"));
 
         t.setCustomPrompt("  ");
-        assertThat(assembler.assemble(t, AgentLang.ZH)).contains("主人没写指令");
+        assertThat(assembler.assemble(t, AgentLang.ZH)).contains("委托人没写指令");
         assertThat(assembler.assemble(trader(), AgentLang.ZH))
-                .doesNotContain("主人没写指令").contains("下面这段是你主人亲笔写的").contains("只做突破，不抄底。");
+                .doesNotContain("委托人没写指令").contains("下面这段是你的委托人亲笔写的").contains("只做突破，不抄底。");
     }
 
     /** 平台默认指令按语言取，两门都是四段、段名独占一行 */
@@ -360,12 +360,12 @@ class TraderPromptAssemblerTest {
         assertThat(p).contains("0.05%").contains("0.10%");
     }
 
-    /** 用户风格指令的优先级必须明示：风格冲突听主人的，仓位规格与硬性规则不可覆盖 */
+    /** 用户风格指令的优先级必须明示：风格冲突听委托人的，仓位规格与硬性规则不可覆盖 */
     @Test
     void customPromptPriorityDeclared() {
         String p = assembler.assemble(trader(), AgentLang.ZH);
 
-        assertThat(p).contains("听主人的").contains("不在可覆盖范围").contains("只做突破，不抄底。");
+        assertThat(p).contains("听委托人的").contains("不在可覆盖范围").contains("只做突破，不抄底。");
     }
 
     /** system 只放身份/规则/格式：账户 JSON、最近决策、战绩块、经验提醒（memory 列）都不在这里 */

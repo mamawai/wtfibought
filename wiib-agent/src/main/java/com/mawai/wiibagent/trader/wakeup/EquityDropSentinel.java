@@ -23,7 +23,7 @@ import java.util.function.LongSupplier;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 权益回落哨兵：主人给 trader 设了比例的，每根 5m K 线收盘查一次它的权益。
+ * 权益回落哨兵：委托人给 trader 设了比例的，每根 5m K 线收盘查一次它的权益。
  * 参照点是上次报警之后权益到过的最高点（没报过警就是启用以来的最高点），存在 ai_trader 上。
  * 权益比参照点高，参照点跟着抬；从参照点回落到比例，广播一条 {@link TriggerFired}，参照点从这一刻的权益重新记。
  * <p>

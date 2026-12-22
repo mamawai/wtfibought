@@ -107,7 +107,7 @@ function ToolChip({ tc, result, running }: { tc: WakeToolCall; result?: WakeTool
   );
 }
 
-/** 一段的分界：第 n 段 + 它的开场白折叠（提示词一样只有主人拿得到） */
+/** 一段的分界：第 n 段 + 它的开场白折叠（提示词一样只有委托人拿得到） */
 function StageDivider({ stage }: { stage: WakeStage }) {
   const { t } = useTranslation('ai');
   const [open, setOpen] = useState(false);
@@ -123,7 +123,7 @@ function StageDivider({ stage }: { stage: WakeStage }) {
 }
 
 /**
- * 一次唤醒的过程（样式见 ArenaDetail.css .tr-*）：信息行（带提示词开关，有才显示，只有主人拿得到）→ 一次模型调用一节，
+ * 一次唤醒的过程（样式见 ArenaDetail.css .tr-*）：信息行（带提示词开关，有才显示，只有委托人拿得到）→ 一次模型调用一节，
  * 分过段的在那次调用前插一道分界 → 收尾行。
  * 只吃 WakeTrace，不管数据来自实时流还是 trace 接口；running=true 时末节的字是浮出来的（卡住了文末有呼吸点）、没回执的工具标处理中
  */

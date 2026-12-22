@@ -11,7 +11,7 @@ import java.util.Map;
  * 全在 {@link LangBundle}（与界面文案词表 {@code messages/} 共用同一套引擎）。
  * <p>
  * <b>它与界面文案的分界</b>：这里装的是<b>喂给模型</b>的东西——系统提示词、工具描述，以及
- * AI 自己产出后落库、跟着 trader 主人语言走的那些话（决策 error/reasoning、paused_reason）。
+ * AI 自己产出后落库、跟着 trader 委托人语言走的那些话（决策 error/reasoning、paused_reason）。
  * 给用户看的报错与提示走 {@code MessageCatalog}，语言跟当次请求的界面语言，两者语言来源不同。
  * <p>
  * <b>key 约定</b>：{@code <域>.<用途>}（behavior.system / trader.systemTemplate），

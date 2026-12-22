@@ -22,7 +22,7 @@ export function TraderBookRoute() {
 
 /**
  * 我的 Trader 的账本页（样式见 TraderBook.css）：页头（返回配置台、名字、去工作台）→ 三个页签：经验提醒、影子单、判断准不准。
- * 只有主人能进。看哪个页签写在地址里（tab），链接能直接带到位
+ * 只有委托人能进。看哪个页签写在地址里（tab），链接能直接带到位
  *
  * @param traderId 看的是哪个 trader 的
  */

@@ -23,7 +23,7 @@ public class AiTraderReminder {
     public static final String KIND_UNTAKEN = "UNTAKEN";
     public static final String KIND_MISTAKE = "MISTAKE";
     public static final String STATUS_ACTIVE = "ACTIVE";
-    /** 毛病最后一次出现之后超过 7 天没再出现：不给 trader 看，主人页留着 */
+    /** 毛病最后一次出现之后超过 7 天没再出现：不给 trader 看，委托人页留着 */
     public static final String STATUS_EXPIRED = "EXPIRED";
     public static final String STATUS_DELETED = "DELETED";
 

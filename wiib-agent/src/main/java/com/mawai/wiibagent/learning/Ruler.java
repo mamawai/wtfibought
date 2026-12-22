@@ -29,7 +29,7 @@ import java.util.function.Predicate;
 
 /**
  * 尺子（纯代码）：拿本局配上计划的已平仓位量几样东西——开仓后 4h、24h 方向对没对、比同样多空比例随便选好多少，
- * 行情分档下的赚亏，止损和亏损离场之后的走势，盯盘按方向，亏损了结后 60 分钟内再开。只给主人页，不给 trader。
+ * 行情分档下的赚亏，止损和亏损离场之后的走势，盯盘按方向，亏损了结后 60 分钟内再开。只给委托人页，不给 trader。
  * 另带本局写下的看法对账（{@link TraderViews#summary(AiTrader, long, long)}）。
  * 取数和战绩块同一个入口（{@link PlayStatsAssembler#settled(AiTrader, int)}），每笔的路径事实在 {@link CaseFileBuilder.Timing}
  */
@@ -104,7 +104,7 @@ public class Ruler {
     public record Bucket(int n, int wins, BigDecimal net) {
     }
 
-    /** 主人页：量这个 trader 本局的单子，连同本局写下的看法对账 */
+    /** 委托人页：量这个 trader 本局的单子，连同本局写下的看法对账 */
     public Report measure(AiTrader t) {
         List<Settled> trades = playStats.settled(t, PlayStatsAssembler.FETCH_LIMIT);
         return new Report(trades.size(),

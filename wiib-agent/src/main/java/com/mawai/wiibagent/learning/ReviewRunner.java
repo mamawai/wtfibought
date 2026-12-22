@@ -31,10 +31,10 @@ import java.util.concurrent.TimeoutException;
 /**
  * 整理记忆回路，只做一件事：维护经验提醒（{@link TraderReminders}）。
  * 代码备料（这一批单子的事实表、这一期的影子单、看法对账、行情、盯盘布防、现在的记忆）→ 一个会话写【记忆更新】，
- * 只带 round_detail 一个工具查它自己过去某一轮；主人的 trader 配了 agy 的交给 agy 跑，素材一条消息装不下时分几条先后发（{@link ReviewSession}）
+ * 只带 round_detail 一个工具查它自己过去某一轮；管理员的 trader 配了 agy 的交给 agy 跑，素材一条消息装不下时分几条先后发（{@link ReviewSession}）
  * → 落 REVIEW 行 → 按行落改动（毛病的时间段由代码记）→ 给这一批单子和这一期的影子单盖上这篇的编号 → 全文写回 ai_trader.memory。
  * REVIEW 行公开上时间线：本期改动加整理完的全文；memory_after 存全文快照（一条都没有是空串）；
- * 系统提示、用户消息和模型输出落 trace_json，只有主人看得到。
+ * 系统提示、用户消息和模型输出落 trace_json，只有委托人看得到。
  * <p>
  * 收平仓不晚于窗口右端、还没在整理记忆时看过的单子；行情、布防、撤单、看法对账的窗口整体晚 24 小时（见 {@link #WINDOW_LAG_MS}）。
  * 没有素材（没有可收的单子、也没有出了结果的影子单）不落行、不调模型，只看毛病过期，窗口并入下次。
@@ -207,7 +207,7 @@ public class ReviewRunner {
     }
 
     /**
-     * 整理记忆的用户消息：窗口 + 主人指令 + 这一批单子 + 影子单 + 看法对账 + 行情 + 盯盘布防 + 现在的记忆 + 收尾。
+     * 整理记忆的用户消息：窗口 + 委托人指令 + 这一批单子 + 影子单 + 看法对账 + 行情 + 盯盘布防 + 现在的记忆 + 收尾。
      * 给出来是切好的整块，接起来就是全文：交给 agy 时一条消息装不下，就在块和块之间分开发
      */
     List<String> userParts(AiTrader trader, ReviewMaterialAssembler.ReviewMaterial m, long fromMs, long toMs, long nowMs,
@@ -217,7 +217,7 @@ public class ReviewRunner {
         StringBuilder head = new StringBuilder();
         head.append(prompts.get(lang, "reviewer.label.window", Map.of(
                 "from", from, "to", SGT.shortFormat(toMs), "now", SGT.shortFormat(nowMs)))).append("\n\n");
-        // 主人的交易指令是目标与边界，排在硬事实之前；主人亲笔原样注入不翻译
+        // 委托人的交易指令是目标与边界，排在硬事实之前；委托人亲笔原样注入不翻译
         head.append(prompts.get(lang, "reviewer.label.ownerInstructions")).append('\n');
         head.append(trader.getCustomPrompt() == null || trader.getCustomPrompt().isBlank()
                 ? prompts.get(lang, "reviewer.label.ownerInstructionsEmpty") : trader.getCustomPrompt()).append("\n\n");

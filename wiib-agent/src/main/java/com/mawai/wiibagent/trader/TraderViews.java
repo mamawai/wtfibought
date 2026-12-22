@@ -37,7 +37,7 @@ import java.util.Objects;
  * 按 5m 收盘价对，口径同尺子：那一刻所在那根 5m 的收盘是基准，开盘晚它整 4h / 24h 的那根 5m 收盘比基准高算涨、低算跌、
  * 一样算没动；看涨对的是涨、看跌对的是跌，不确定不算对错。行情类型按那一根前后各 12 小时的 1h 路径效率，在同一批点里三等分（事后口径）。
  * 三处读：唤醒时【上一轮结论】每个币段下面的对账事实（{@link #facts}，只有现在的看法立了多久、价格怎么走了、命中的证伪线）、
- * 主人页（{@link #summary}）、整理记忆的素材（{@link #reviewBlock}）
+ * 委托人页（{@link #summary}）、整理记忆的素材（{@link #reviewBlock}）
  */
 @Slf4j
 @Component
@@ -81,7 +81,7 @@ public class TraderViews {
         }
     }
 
-    /** 主人页的看法对账：views 是这段时间的点数（每个例行轮每个币一个）；horizons 是 4h、24h 两段；longest 是 4h 看法同一个方向连着最久的一段，没有为 null */
+    /** 委托人页的看法对账：views 是这段时间的点数（每个例行轮每个币一个）；horizons 是 4h、24h 两段；longest 是 4h 看法同一个方向连着最久的一段，没有为 null */
     public record Summary(int views, List<Horizon> horizons, Regime regime, Streak longest) {
     }
 
@@ -273,7 +273,7 @@ public class TraderViews {
         return new Streak(first.getSymbol(), first.getDir4h(), first.getWrittenAt(), run.getLast().getWrittenAt(), run.size());
     }
 
-    // ==================== 主人页 ====================
+    // ==================== 委托人页 ====================
 
     /** 本局 (from, to] 的点对完账 */
     public Summary summary(AiTrader t, long from, long to) {

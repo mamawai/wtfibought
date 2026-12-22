@@ -279,7 +279,7 @@ class TraderSchedulerTest {
         verify(runner, after(300).never()).wakeTriggered(any(), any(), any());
     }
 
-    /** 手动唤醒不看时段：主人亲手扣扳机 */
+    /** 手动唤醒不看时段：委托人亲手扣扳机 */
     @Test
     void manualWakeIgnoresWindow() {
         TraderScheduler s = sched();

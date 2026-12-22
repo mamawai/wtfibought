@@ -11,7 +11,7 @@ import java.util.List;
  * 每次唤醒落一行：这轮想了什么（reasoning）、调了什么工具做了什么（actionsJson）、
  * 当时权益多少。落库后只有整理记忆行（REVIEW）还会改：正文换成本期改动和整理后的全文，memory_after 补全文快照。
  * <p>
- * kind 三类：TRADE/ALERT/MANUAL/EVENT/WATCH/DRAWDOWN 是唤醒（例行K线/波动警报/主人手动叫醒/持仓事件/盯盘条件命中/权益回落警报），有权益；
+ * kind 三类：TRADE/ALERT/MANUAL/EVENT/WATCH/DRAWDOWN 是唤醒（例行K线/波动警报/委托人手动叫醒/持仓事件/盯盘条件命中/权益回落警报），有权益；
  * REVIEW 是整理记忆，每天一篇，reasoning 是本期改动和整理后的经验提醒全文，没权益；
  * PRESET 是预案命中后代码执行的那一下，没跑模型，reasoning 是条件和执行结果，没权益。
  * status：OK 正常、ERROR 失败、SKIPPED 信号迟到、离下一根太近没跑——跳过也照写，时间线上不藏。
@@ -55,9 +55,9 @@ public class AiTraderDecision {
     private String intervalCode;
 
     /**
-     * TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒 MANUAL=主人手动唤醒（对话轨 wake_trader，回路与例行相同）
+     * TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒 MANUAL=委托人手动唤醒（对话轨 wake_trader，回路与例行相同）
      * EVENT=持仓事件唤醒（sim 的止损/强平/限价成交当场叫醒，止盈不叫） WATCH=模型自己布的盯盘条件命中
-     * DRAWDOWN=权益回落警报唤醒（权益从参照点回落到主人设的比例，提前跑一轮整盘的）
+     * DRAWDOWN=权益回落警报唤醒（权益从参照点回落到委托人设的比例，提前跑一轮整盘的）
      * REVIEW=整理记忆（reasoning=本期改动和整理后的全文，无equity）
      * PRESET=预案命中后代码执行动作（没跑模型，无equity）
      */

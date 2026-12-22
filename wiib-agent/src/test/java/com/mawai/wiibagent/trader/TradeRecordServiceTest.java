@@ -176,7 +176,7 @@ class TradeRecordServiceTest {
         FuturesPositionDTO pos = closedLong(1L, "108");
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
         when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan(OPEN_MS)));
-        AiTraderDecision manual = decision(101L, OPEN_MS, "主人叫醒，突破做多", OPENED_BTC_LONG);
+        AiTraderDecision manual = decision(101L, OPEN_MS, "手动叫醒，突破做多", OPENED_BTC_LONG);
         manual.setKind(AiTraderDecision.KIND_MANUAL);
         when(decisionMapper.selectList(any())).thenReturn(
                 List.of(decision(100L, OPEN_MS, "例行 HOLD", "[{\"tool\":\"klines\"}]"), manual),

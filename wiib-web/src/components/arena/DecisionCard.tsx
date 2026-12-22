@@ -151,7 +151,7 @@ export function DecisionCard({ d, mine, highlight }: {
                     {fullOpen ? t('common:collapse') : t('detail.expandFull')}
                   </button>
                 )}
-                {/* 落了轨迹的主人可以看过程：整理记忆收到了什么素材、查了什么 */}
+                {/* 落了轨迹的委托人可以看过程：整理记忆收到了什么素材、查了什么 */}
                 {mine && d.hasTrace && (
                   <button type="button" className="linkb" aria-expanded={traceOpen} onClick={toggleTrace}>{t('live.process')}</button>
                 )}

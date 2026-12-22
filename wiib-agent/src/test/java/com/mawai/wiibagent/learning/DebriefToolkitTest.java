@@ -193,7 +193,7 @@ class DebriefToolkitTest {
 
         String list = toolkit.tradeHistory(trader(), AgentLang.ZH, null);
 
-        // 主人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径，行情看法的全文清单里不带
+        // 委托人标了不算数的那笔不列；带开仓时写的行情判断和持仓期间的路径，行情看法的全文清单里不带
         assertThat(list).contains("\"positionId\":42").contains("\"playType\":\"BREAKOUT\"")
                 .contains("\"marketState\":\"RANGING\"").doesNotContain("99000~101500 来回")
                 .contains("\"maxFavorableR\":0.60").contains("\"maxAdverseR\":0.55").contains("\"targetsHit\":0").contains("\"targets\":1")

@@ -70,7 +70,7 @@ class WakeSession {
     private final PromptCatalog prompts;
     /** 限时跑会话：到点或关停叫停都走同一条收尾路 */
     private final BoundedRuns runs;
-    /** 主人的 trader 配了 agy 时，循环交给它跑 */
+    /** 管理员的 trader 配了 agy 时，循环交给它跑 */
     private final AgyRunner agy;
 
     /** 超时打断会话后最多等它收尾多久，盖过 sim 一次下单连重试（最坏约 22 秒）；测试里调短 */
@@ -181,7 +181,7 @@ class WakeSession {
     }
 
     /**
-     * 同一轮，换成由 agy 跑循环（主人的 trader 配了 agy 时）：工具经 MCP 给它，每一段的话递给它，过程照样推给现场，
+     * 同一轮，换成由 agy 跑循环（管理员的 trader 配了 agy 时）：工具经 MCP 给它，每一段的话递给它，过程照样推给现场，
      * 动作轨迹和用量照样记到决策行上。走法、交易工具和它们的护栏都是同一套。
      * 联网用 agy 自带的搜索，不挂我们的 web_search。
      *

@@ -18,7 +18,7 @@ agy:
   # agy 自带的工具做完时记进过程的那一句（现场和轨迹里看到的）：它的结果只给模型，平台拿不到
   builtinResult: （agy 自带的工具，结果只交给了模型，这里没有留存）
 
-  # 落库文案：写进决策行的 error 和 trader 的暂停原因，公开展示，按 trader 主人的语言
+  # 落库文案：写进决策行的 error 和 trader 的暂停原因，公开展示，按 trader 委托人的语言
   error:
     login: agy 登录失效，请到服务器上重新登录后再启动
     model: agy 不认这只 trader 配的模型了，请到配置里重选后再启动

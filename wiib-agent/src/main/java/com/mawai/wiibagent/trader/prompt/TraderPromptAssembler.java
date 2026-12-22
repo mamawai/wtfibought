@@ -26,14 +26,14 @@ import static com.mawai.wiibagent.toolkit.Decimals.plain;
  * <p>
  * 分层：
  * ① 平台模板只讲事实——环境、开场白里有什么、工具、规格、护栏会拒什么、计划系统、成本、收尾格式；
- *   打法一个字不放；主人的交易指令写目标、边界、偏好，没写到的模型自己定；
+ *   打法一个字不放；委托人的交易指令写目标、边界、偏好，没写到的模型自己定；
  * ② 状态在开场白（user 消息）——账户、上一轮结论、事件、近 24 小时的开平仓、经验提醒都在那边，system 只放环境、规则与格式；
  * ③ 固定收尾格式——结论块既是公开展示单元，也是下一轮回注的材料；
- * ④ 主人的交易指令排在模板之后，后面只剩收尾格式和输出语言；明示优先级：目标、边界、偏好听主人的，规格/护栏/收尾格式不可覆盖；
- * ⑤ 主人留言不进系统提示词，进唤醒开场白末尾（{@link #ownerNoteBlock}）：进了 user 消息它才是"本轮要回答的问题之一"。
+ * ④ 委托人的交易指令排在模板之后，后面只剩收尾格式和输出语言；明示优先级：目标、边界、偏好听委托人的，规格/护栏/收尾格式不可覆盖；
+ * ⑤ 委托人留言不进系统提示词，进唤醒开场白末尾（{@link #ownerNoteBlock}）：进了 user 消息它才是"本轮要回答的问题之一"。
  *   举证责任倒置——执行不需要理由，否决只认两种：撞系统硬规则、引用具体数字的独立判断。按剩余轮次逐轮注入、减到 0 清空。
  * <p>
- * ⑥ 输出语言硬收尾排在④之后：④是主人亲笔、不翻译，可能与平台模板不同语言。
+ * ⑥ 输出语言硬收尾排在④之后：④是委托人亲笔、不翻译，可能与平台模板不同语言。
  * 语言指令因此说两次——模板正文一次，整篇最末一行再一次。
  */
 @Component
@@ -56,8 +56,8 @@ public class TraderPromptAssembler {
                     .append(prompts.get(lang, "agy.searchNote")).append('\n');
         }
 
-        // 主人的交易指令段无条件出：模板正文和开场白都指向它。有字就原样注入不过词表，
-        // 紧跟一句 ownerWritten 交代"这段是主人亲笔、可能是另一门语言、照意思做但输出语言不变"，位置在他的字之前；
+        // 委托人的交易指令段无条件出：模板正文和开场白都指向它。有字就原样注入不过词表，
+        // 紧跟一句 ownerWritten 交代"这段是委托人亲笔、可能是另一门语言、照意思做但输出语言不变"，位置在他的字之前；
         // 没字就填占位句
         sb.append('\n').append(prompts.get(lang, "trader.label.customPrompt")).append('\n');
         if (trader.getCustomPrompt() != null && !trader.getCustomPrompt().isBlank()) {
@@ -67,20 +67,20 @@ public class TraderPromptAssembler {
             sb.append(prompts.get(lang, "trader.label.customPromptEmpty")).append('\n');
         }
 
-        // 固定收尾格式：系统强制，主人指令改不掉；排在主人指令之后压近因
+        // 固定收尾格式：系统强制，委托人指令改不掉；排在委托人指令之后压近因
         sb.append('\n').append(closingFormat(lang, trader.getSymbols())).append('\n');
-        // 输出语言硬收尾：整篇最末一行，排在主人指令之后（模板正文里说过一次，这里再说一次）
+        // 输出语言硬收尾：整篇最末一行，排在委托人指令之后（模板正文里说过一次，这里再说一次）
         sb.append('\n').append(prompts.get(lang, "trader.label.outputLanguage")).append('\n');
         return sb.toString();
     }
 
-    /** 平台默认交易指令：新建 trader 时预填进指令框的那段，按主人语言取 */
+    /** 平台默认交易指令：新建 trader 时预填进指令框的那段，按委托人语言取 */
     public String defaultInstructions(AgentLang lang) {
         return prompts.get(lang, "trader.label.defaultInstructions");
     }
 
     /**
-     * 固定收尾格式块：系统强制，主人指令改不掉。整理记忆的素材、stale 剔段、观望门控全靠 [SYMBOL] 段切分，
+     * 固定收尾格式块：系统强制，委托人指令改不掉。整理记忆的素材、stale 剔段、观望门控全靠 [SYMBOL] 段切分，
      * 格式丢了下游全退化。按币增量：只写本轮有变化的币。
      * 骨架按 trader 真实币种生成：首币写全三行，其余只列段头——模型照着填，不用自己猜币码。
      * 预览接口也用它，MyTrader 页看到的与真喂的一致
@@ -105,7 +105,7 @@ public class TraderPromptAssembler {
     }
 
     /**
-     * 主人留言段：拼进唤醒开场白末尾（user 消息，最近因位置），不进系统提示词。
+     * 委托人留言段：拼进唤醒开场白末尾（user 消息，最近因位置），不进系统提示词。
      * 段头报剩余次数 + 亲笔提示 + 正文原样 + footer（举证责任倒置、结论里必须单起一行对账、反重放）。
      * 无待读留言返回空串。<b>注入即消费</b>：返回非空就已经递减一轮，见 {@link #consumeOwnerNote}。
      */
@@ -132,15 +132,15 @@ public class TraderPromptAssembler {
     /**
      * 消费一轮：递减必须紧贴注入写在一起。
      * 拆成两处（比如让唤醒回路事后减）迟早会掉进两个坑之一——注了没减，留言每轮重念、
-     * 模型把阶段性交代当成长期规则；减了没注，主人的话直接蒸发且无人知晓。
+     * 模型把阶段性交代当成长期规则；减了没注，委托人的话直接蒸发且无人知晓。
      * <p>
      * 代价是<b>注入即消费</b>：这一轮唤醒后面若失败，那一轮也算用掉了。选它是因为反过来更糟——
-     * 不减就会重放，而"可能重复执行一条主人指令"比"偶发丢一轮念诵"危险得多。
+     * 不减就会重放，而"可能重复执行一条委托人指令"比"偶发丢一轮念诵"危险得多。
      */
     private void consumeOwnerNote(AiTrader trader, String injected, int left) {
         // 条件 SQL，以"库里的正文仍是我注入的这条"为前置：trader 是调度时刻的快照，
         // 取到这里之间隔着数次 HTTP 与多条 SQL，
-        // 期间主人可能已在面板改写或撤回。正文对不上就影响 0 行，只递减自己念过的那条。
+        // 期间委托人可能已在面板改写或撤回。正文对不上就影响 0 行，只递减自己念过的那条。
         //
         // 两个 SET 都读旧行值（SQL 标准），CASE 判的是递减前的轮次：
         // 旧值 <=1 即本次是最后一次，正文一并清空；GREATEST 保证轮次不落到负数。
@@ -158,7 +158,7 @@ public class TraderPromptAssembler {
         trader.setOwnerNoteRounds(left);
     }
 
-    /** 给主人看的平台提示词：模板 + 收尾格式块。MyTrader 预览与指令生成器共用 */
+    /** 给委托人看的平台提示词：模板 + 收尾格式块。MyTrader 预览与指令生成器共用 */
     public String templatePreview(AgentLang lang, String intervalCode, String symbols,
                                   TraderRiskConfig risk, String wakeWindowText) {
         return platformTemplate(lang, intervalCode, symbols, risk, wakeWindowText)

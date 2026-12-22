@@ -20,7 +20,7 @@ const REGIMES: { key: TraderRegime; icon: typeof TrendingDown }[] = [
 const md = (d: string) => d.slice(5, 10);
 
 /**
- * 账本页的「经验提醒」页签：主人看自己 trader 的三类经验提醒（含过期的毛病），每条都能删。
+ * 账本页的「经验提醒」页签：委托人看自己 trader 的三类经验提醒（含过期的毛病），每条都能删。
  *
  * @param traderId 看的是哪个 trader 的
  */
@@ -64,7 +64,7 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
 /**
  * 经验提醒的三类列出来（样式见 ReminderPanel.css）：行情经验 → 自己的毛病（过期的收在后面，点开才看）→
  * 没做的单子（影子单来的，分量低，上面一句话写明）。行情经验和没做的单子都按行情分组列。
- * 账本页给主人看、能删；竞技场详情页谁都能看、只看不删
+ * 账本页给委托人看、能删；竞技场详情页谁都能看、只看不删
  *
  * @param busy     正在删的那一条
  * @param onDelete 给了每条才有删除

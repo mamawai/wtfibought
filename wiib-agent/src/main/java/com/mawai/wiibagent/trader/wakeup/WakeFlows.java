@@ -58,7 +58,7 @@ class WakeFlows {
      * @param triggers  把它叫醒的触发，空＝例行或手动轮
      * @param pack      观察包
      * @param calendar  财经日历块，null＝整块缺席；单币轮不带
-     * @param ownerNote 主人留言段，空串＝没有；只有按点的例行轮和手动轮带
+     * @param ownerNote 委托人留言段，空串＝没有；只有按点的例行轮和手动轮带
      * @param quotes    开场那一刻拉的各币标记价和资金费率
      * @param overview  单币轮的账户概况；整盘轮是空串
      * @param busyNote  整盘轮里的一句：此刻另有单币轮在处理哪几个币；没有是空串
@@ -235,7 +235,7 @@ class WakeFlows {
 
     /**
      * 整盘轮第一段：头、观察包、整盘事实（各币摘要 → 轨迹 → 快照 → 近期走势 → 日历 → 休眠提示）、
-     * 联网的多交代这一轮分三段、权益回落警报叫醒的多问一句、这一段的问题（末尾写看法块）、主人留言
+     * 联网的多交代这一轮分三段、权益回落警报叫醒的多问一句、这一段的问题（末尾写看法块）、委托人留言
      */
     private String bookOpening(Brief b, boolean searching) {
         AgentLang lang = b.lang();

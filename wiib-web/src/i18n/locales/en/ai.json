@@ -600,6 +600,8 @@
       "agyLoading": "Asking agy for its model list…"
     },
     "prompt": {
+      "title": "The heart of your trader",
+      "desc": "The only place where your own words have a lasting effect on it",
       "isDefault": "Platform default",
       "edited": "Edited",
       "live": "Takes effect from the next heartbeat after saving",

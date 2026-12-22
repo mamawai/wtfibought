@@ -951,7 +951,7 @@ class TradeToolsTest {
         assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.0105, null, 102000.0, 97000.0, "守规矩不追空", null))
                 .startsWith("REJECTED").contains("0.001");
         assertThat(tools.shadowTool().openShadow("ETHUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守规矩不追空", null))
-                .startsWith("REJECTED").contains("不是主人选的可交易币");
+                .startsWith("REJECTED").contains("不是委托人选的可交易币");
         AiTraderShadow open = new AiTraderShadow();
         open.setId(5L);
         open.setSymbol("BTCUSDT");
@@ -1728,7 +1728,7 @@ class TradeToolsTest {
         String r = strict.openPosition(null, "SHORT", List.of(new EntryRung(BigDecimal.valueOf(0.64), null)), 20, 64980.0, oneRung("64640"), "BREAKOUT", "突破", "收回箱体",
                 "TRENDING", "跌破箱体", "箱体高度");
 
-        assertThat(r).startsWith("REJECTED").contains("不是主人选的可交易币").contains("完整给出全部参数");
+        assertThat(r).startsWith("REJECTED").contains("不是委托人选的可交易币").contains("完整给出全部参数");
     }
 
     /**

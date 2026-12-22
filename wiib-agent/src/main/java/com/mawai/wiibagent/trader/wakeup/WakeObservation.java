@@ -86,13 +86,13 @@ public class WakeObservation {
 
     /**
      * 回注给下一轮看的一轮唤醒：决策行里只留提示词用得到的几列。
-     * 被主人标记忽略的交易，动作名在这里已经剔掉，行头的时刻/状态/权益原样——那是唤醒事实，不是教材。
+     * 被委托人标记忽略的交易，动作名在这里已经剔掉，行头的时刻/状态/权益原样——那是唤醒事实，不是教材。
      * symbol 是只处理一个币的轮处理的那个币，看整盘的一轮为 null。
      */
     record RecentWake(long wakeTime, String status, BigDecimal equity, String error, List<String> tools, String symbol) {
     }
 
-    /** 上一次看整盘、写了结论块的那一轮：时刻、当时权益、正文（主人标了不算数的段已经剔掉） */
+    /** 上一次看整盘、写了结论块的那一轮：时刻、当时权益、正文（委托人标了不算数的段已经剔掉） */
     record BookConclusion(long wakeTime, BigDecimal equity, String reasoning) {
     }
 
@@ -108,7 +108,7 @@ public class WakeObservation {
      * 最近 {@value #RECENT_LOOKBACK} 条交易行（例行/警报/手动/持仓事件/盯盘命中），最新在前。
      * 轨迹只列前 {@value #RECENT_DECISIONS} 条；"上次唤醒"取第一条不是跳过的，前面几条都跳过时要往后翻。
      * 整理记忆行不进来：它不是一轮唤醒。
-     * 主人标了不算数的那笔，动作名要剔，plans 是本局全部计划。
+     * 委托人标了不算数的那笔，动作名要剔，plans 是本局全部计划。
      */
     List<RecentWake> recentWakes(AiTrader trader, long wakeTime, List<AiTraderPlan> plans) {
         List<AiTraderDecision> rows = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
@@ -234,7 +234,7 @@ public class WakeObservation {
      * 账户块下面那一块：近 24 小时自己开的仓、平的仓，一件一行，按币分开、各自按时间排；那期间开的、现在还拿着的注明还持有。
      * 平仓带 sim 给的净盈亏（已扣手续费和资金费）。一件都没有返回空串。单币轮只列那个币的
      *
-     * @param closed 本局已平仓位，主人标了不算数的已经剔掉
+     * @param closed 本局已平仓位，委托人标了不算数的已经剔掉
      * @param open   现在的持仓
      * @param plans  本局全部计划：开仓那一行的止损、论点、失效条件从配上的那份取
      */
@@ -568,8 +568,8 @@ public class WakeObservation {
     }
 
     /**
-     * 上一次看整盘、写了结论块的那一轮：本局最近几条成功的整盘轮里，第一条写了结论块的；正文已剔掉主人标了不算数的段。没有给 null。
-     * 总评和主人留言的对账行只有整盘轮写，单币轮只写自己那个币的段，不在这里找
+     * 上一次看整盘、写了结论块的那一轮：本局最近几条成功的整盘轮里，第一条写了结论块的；正文已剔掉委托人标了不算数的段。没有给 null。
+     * 总评和委托人留言的对账行只有整盘轮写，单币轮只写自己那个币的段，不在这里找
      *
      * @param plans 本局全部计划，剔不算数的段用
      */
@@ -595,7 +595,7 @@ public class WakeObservation {
     /**
      * 这几个币各自最近一次写下的结论段，按币码排好。本局没写过的币不在结果里
      *
-     * @param plans 本局全部计划，剔主人标了不算数的段用
+     * @param plans 本局全部计划，剔委托人标了不算数的段用
      */
     Map<String, Segment> latestSegments(AiTrader trader, long wakeTime, Collection<String> symbols, List<AiTraderPlan> plans) {
         Map<String, Segment> out = new LinkedHashMap<>();
@@ -610,7 +610,7 @@ public class WakeObservation {
 
     /**
      * 一个币最近一次写下的结论段：正文里结论标记后面带它段头的行按写完的先后往回翻，一次翻几行，取最先切得出这个币那段的。
-     * 只写了「无变化」的、段头没独占一行的、那段被主人标了不算数的行切不出段，接着往前翻；翻完都没有给 null。
+     * 只写了「无变化」的、段头没独占一行的、那段被委托人标了不算数的行切不出段，接着往前翻；翻完都没有给 null。
      * 只认结论标记后面的段头：每一轮第一段的看法块里每个币也有一行同样的段头，排在结论标记前面，光看段头几乎每一轮都中
      */
     private Segment latestSegment(AiTrader trader, long wakeTime, String symbol, List<AiTraderPlan> plans) {
@@ -644,7 +644,7 @@ public class WakeObservation {
         }
     }
 
-    /** 这一行决策的结论块里这个币的那一段；没写结论块、没有这个币的段、或者那段被主人标了不算数，给 null */
+    /** 这一行决策的结论块里这个币的那一段；没写结论块、没有这个币的段、或者那段被委托人标了不算数，给 null */
     private Segment segmentOf(AiTraderDecision d, String symbol, List<AiTraderPlan> plans) {
         String reasoning = decisionText.staleFiltered(d, plans);
         if (reasoning == null || reasoning.isBlank()) {
@@ -677,7 +677,7 @@ public class WakeObservation {
     }
 
     /**
-     * 上一轮结论：上一次看整盘那一轮的引子（总评、主人留言的对账行），带它的时刻和当时权益；再是每个币最近一次写下的那段，段头带写下它的时刻，
+     * 上一轮结论：上一次看整盘那一轮的引子（总评、委托人留言的对账行），带它的时刻和当时权益；再是每个币最近一次写下的那段，段头带写下它的时刻，
      * 下面跟它的看法对账。引子只有整盘轮写。本轮没写的币沿用旧段，所以各段的时刻可以不同；翻不到段的币点名；引子和段都没有就说没有
      *
      * @param book 上一次看整盘、写了结论块的那一轮，没有为 null

@@ -77,8 +77,8 @@ public class TraderModelFactory {
     }
 
     /**
-     * 这个 trader 联不联网搜索，两道都要过：主人在「我的 Trader」开了，所用端点也开了；端点被删光了（null）算没开。
-     * 用 agy 跑的只看主人的开关：搜索是 agy 自带的，跟端点无关
+     * 这个 trader 联不联网搜索，两道都要过：委托人在「我的 Trader」开了，所用端点也开了；端点被删光了（null）算没开。
+     * 用 agy 跑的只看委托人的开关：搜索是 agy 自带的，跟端点无关
      */
     public static boolean webSearchEnabled(AiTrader trader, UserLlmEndpoint endpoint) {
         return Boolean.TRUE.equals(trader.getWebSearchEnabled())

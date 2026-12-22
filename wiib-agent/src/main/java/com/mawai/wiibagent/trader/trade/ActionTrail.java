@@ -118,7 +118,7 @@ final class ActionTrail {
 
     /** sim 那侧的拒因成文 */
     static String simReason(Exception e, MessageCatalog messages, AgentLang lang) {
-        // sim 拒因按码查词表跟 trader 主人的语言：这句既进模型上下文又进公开时间线，
+        // sim 拒因按码查词表跟 trader 委托人的语言：这句既进模型上下文又进公开时间线，
         // 跟不上语言的话英文 trader 会读到一句中文（模型立刻跟着混）
         String msg = SimTradeClient.describe(e, messages, lang);
         // 上游异常可能拖着整段响应体（曾见全市场premiumIndex数组进拒因），截断防烧token防撑爆轨迹

@@ -149,8 +149,8 @@ public class LlmEndpointService {
 
     /**
      * 批量解析一批 trader 各自用的端点（竞技场列表要给每个 trader 标模型名），规则同 TraderModelFactory.endpointFor：
-     * 选了的那条还在就用它，否则主人的默认端点。主人们的端点一条查询取齐，不逐个查。
-     * 结果 traderId → 端点，不含主人一条端点都没有的。
+     * 选了的那条还在就用它，否则委托人的默认端点。委托人们的端点一条查询取齐，不逐个查。
+     * 结果 traderId → 端点，不含委托人一条端点都没有的。
      */
     public Map<Long, UserLlmEndpoint> resolveForTraders(Collection<AiTrader> traders) {
         Map<Long, UserLlmEndpoint> out = new HashMap<>();

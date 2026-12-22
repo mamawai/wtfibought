@@ -48,7 +48,7 @@ public class AgyRunner {
     /**
      * 一轮要的东西。
      *
-     * @param userId        这一轮是哪个用户的 trader：不是主人的起不来
+     * @param userId        这一轮是哪个用户的 trader：不是管理员的起不来
      * @param workspace     工作目录，相对根目录（如 t7/board）。同一个目录同一时刻只能有一轮在用
      * @param model         agy 的模型名，自带思考档位
      * @param webSearch     许不许用 agy 自带的联网搜索

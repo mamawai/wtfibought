@@ -252,7 +252,7 @@ class PromptI18nTest {
 
         assertThat(p)
                 .as("① 身份与环境").contains("职业加密货币永续合约交易员").contains("无记忆的独立会话")
-                .as("① 目标、边界、偏好归主人指令").contains("以文末「主人的交易指令」为准").contains("指令没覆盖到的，你自己定")
+                .as("① 目标、边界、偏好归委托人指令").contains("以文末「委托人的交易指令」为准").contains("指令没覆盖到的，你自己定")
                 .as("② 事实块读法与账户刷新").contains("各个事实块的读法").contains("get_account 确认变化")
                 .as("② 按唤醒类型写的流程不在系统提示词里").doesNotContain("都分三段").doesNotContain("非例行轮处理触发涉及的币")
                 .as("② 护栏事实").contains("护栏会拒绝的动作").contains("计划写下后不能改")
@@ -273,17 +273,17 @@ class PromptI18nTest {
         t.setId(7L);
         TraderPromptAssembler assembler = new TraderPromptAssembler(mock(AiTraderMapper.class), prompts);
         String full = assembler.assemble(t, AgentLang.ZH);
-        assertThat(full.indexOf("————— 主人的交易指令"))
-                .as("④ 主人指令放模板之后并明示优先级").isGreaterThan(full.indexOf("收尾：最后必须"));
-        assertThat(full).contains("听主人的").contains("不在可覆盖范围");
+        assertThat(full.indexOf("————— 委托人的交易指令"))
+                .as("④ 委托人指令放模板之后并明示优先级").isGreaterThan(full.indexOf("收尾：最后必须"));
+        assertThat(full).contains("听委托人的").contains("不在可覆盖范围");
         assertThat(full).as("③ 固定收尾格式本体：系统强制块，按真实币种生成段头")
                 .contains("固定收尾格式（系统强制").contains("\n[本轮结论]\n").contains("\n[BTCUSDT]\n看法：")
                 .contains("判断：").contains("动作：").contains("等待：");
-        assertThat(full).as("⑤ 留言不进 system（模板正文提到「主人的留言」是开场白清单，段头才是注入痕迹）").doesNotContain("————— 主人的留言").doesNotContain("今晚有 CPI");
+        assertThat(full).as("⑤ 留言不进 system（模板正文提到「委托人的留言」是开场白清单，段头才是注入痕迹）").doesNotContain("————— 委托人的留言").doesNotContain("今晚有 CPI");
         assertThat(assembler.ownerNoteBlock(t, AgentLang.ZH))
                 .contains("今晚有 CPI").contains("本次之后还会出现 1 次")
                 .as("⑤ 举证责任倒置：执行不需要理由，否决只认数字，结论里单起一行对账（旧「尽量考虑履行/观点不成立」是万能借口）")
-                .contains("执行不需要理由").contains("不引数字的反对视为没有反对").contains("主人留言：已执行")
+                .contains("执行不需要理由").contains("不引数字的反对视为没有反对").contains("委托人留言：已执行")
                 .doesNotContain("尽量考虑履行").doesNotContain("观点不成立").doesNotContain("不是常驻规则");
     }
 
@@ -400,7 +400,7 @@ class PromptI18nTest {
                 "tool.set_stop_loss", "tool.set_take_profit", "tool.write_plan", "tool.cancel_order",
                 // 任务 5 的两条缓解：回落成中文＝英文用户被一行中文指令要求"输出中文"，正好反了
                 "trader.label.ownerWritten", "trader.label.outputLanguage",
-                // 主人指令段的占位句与平台默认指令：预填进英文用户的指令框，回落成中文他就得删掉重写
+                // 委托人指令段的占位句与平台默认指令：预填进英文用户的指令框，回落成中文他就得删掉重写
                 "trader.label.customPromptEmpty", "trader.label.defaultInstructions",
                 "reviewer.label.outputLanguage",
                 "chat.outputLanguage", "coach.label.outputLanguage",
@@ -483,12 +483,12 @@ class PromptI18nTest {
      * 混语言提示词的两条缓解，两门语言各钉一遍（自定义段一律拿另一门语言造）：
      * <ul>
      *   <li>输出语言硬收尾是系统提示词的最后一行，排在自定义指令之后；</li>
-     *   <li>每段主人亲笔的字之前都有 ownerWritten——"这段是主人写的、可能是另一门语言、
+     *   <li>每段委托人亲笔的字之前都有 ownerWritten——"这段是委托人写的、可能是另一门语言、
      *       照意思做但输出语言不变"：自定义指令那句在 system，留言那句跟着留言段走开场白。</li>
      * </ul>
      */
     @Test
-    void 主人指令是另一门语言时输出语言指令仍压在末尾() {
+    void 委托人指令是另一门语言时输出语言指令仍压在末尾() {
         for (AgentLang lang : AgentLang.values()) {
             AiTrader t = enTrader();
             // 故意反着来：中文用户写英文指令、英文用户写中文指令
@@ -507,15 +507,15 @@ class PromptI18nTest {
             // 末尾那行要完整且真在末尾：只 contains 的话，它被写在模板中间也照样绿
             assertThat(prompt.stripTrailing())
                     .as("%s 输出语言指令必须是整篇最后一行", lang.code()).endsWith(tail);
-            // 自定义指令与主人留言各配一句交代：system 里一句、留言段里一句
+            // 自定义指令与委托人留言各配一句交代：system 里一句、留言段里一句
             assertThat(prompt.split(java.util.regex.Pattern.quote(note), -1).length - 1)
-                    .as("%s 自定义指令要一句「这段是主人写的」", lang.code()).isEqualTo(1);
+                    .as("%s 自定义指令要一句「这段是委托人写的」", lang.code()).isEqualTo(1);
             assertThat(block.split(java.util.regex.Pattern.quote(note), -1).length - 1)
-                    .as("%s 留言段要一句「这段是主人写的」", lang.code()).isEqualTo(1);
-            // 交代排在主人的字之前
+                    .as("%s 留言段要一句「这段是委托人写的」", lang.code()).isEqualTo(1);
+            // 交代排在委托人的字之前
             assertThat(prompt.indexOf(note)).isLessThan(prompt.indexOf(t.getCustomPrompt()));
             assertThat(block.indexOf(note)).isLessThan(block.indexOf(t.getOwnerNote()));
-            // 主人的字一个都不许被改写；留言只在留言段，不进 system
+            // 委托人的字一个都不许被改写；留言只在留言段，不进 system
             assertThat(prompt).contains(t.getCustomPrompt()).doesNotContain(t.getOwnerNote());
             assertThat(block).contains(t.getOwnerNote());
         }

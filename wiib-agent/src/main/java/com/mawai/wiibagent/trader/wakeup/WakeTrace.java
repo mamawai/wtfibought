@@ -302,7 +302,7 @@ public final class WakeTrace {
         return frames;
     }
 
-    /** 落库形状（含 prompt，读接口按主人与否剥） */
+    /** 落库形状（含 prompt，读接口按是不是委托人剥） */
     public synchronized String toJson() {
         ArrayNode callsJson = MAPPER.createArrayNode();
         calls.forEach(c -> callsJson.add(c.json()));

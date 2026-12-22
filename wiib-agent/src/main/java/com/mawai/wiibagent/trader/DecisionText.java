@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 决策正文的读法：结论块怎么定位、按币怎么分段、第一段的看法块怎么读、被主人标记"不算数"（stale）的交易怎么从正文里剔掉。
+ * 决策正文的读法：结论块怎么定位、按币怎么分段、第一段的看法块怎么读、被委托人标记"不算数"（stale）的交易怎么从正文里剔掉。
  * 唤醒回注、对话回看、整理记忆的素材三处共用——各剔一套，被否掉的那笔交易会从某个口子漏回去继续教坏模型。
  * <p>
  * 结论标记在 {@link PromptCatalog} 的 {@code trader.mark.*}。
@@ -224,7 +224,7 @@ public class DecisionText {
         return m.find() ? byWord.get(m.group(1).toLowerCase(Locale.ROOT)) : null;
     }
 
-    /** 结论块正文里第一个 [SYMBOL] 标记之前的引子（总评、主人留言的对账行）；没分段的整块都是引子 */
+    /** 结论块正文里第一个 [SYMBOL] 标记之前的引子（总评、委托人留言的对账行）；没分段的整块都是引子 */
     public static String intro(String conclusionBody) {
         Matcher m = SEGMENT_TAG.matcher(conclusionBody);
         return (m.find() ? conclusionBody.substring(0, m.start()) : conclusionBody).strip();
@@ -233,7 +233,7 @@ public class DecisionText {
     // ==================== 被标记不算数的交易，从决策正文里剔掉 ====================
 
     /**
-     * 主人把某笔交易标记成"这笔不算数"（stale）之后，这行决策还剩多少字能用。
+     * 委托人把某笔交易标记成"这笔不算数"（stale）之后，这行决策还剩多少字能用。
      * 时间线、唤醒回注、chat 都走这里，免得被否掉的那笔继续教坏模型。
      * 结论块按 [SYMBOL] 分了段的，只剔那个币的段，别的币照留；
      * 错误格式（没按币分段或没写结论块）剔不了段，退化成按轮兜底：这轮落在任一 stale 计划生命期内就整行不要返回 null，

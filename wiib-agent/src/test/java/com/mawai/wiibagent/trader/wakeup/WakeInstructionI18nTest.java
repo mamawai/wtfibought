@@ -196,7 +196,7 @@ class WakeInstructionI18nTest {
         AiTrader windowed = trader();
         windowed.setWakeWindow("21:00-08:00");
         PromptI18nAssertions.assertNoCjk("英文第一段（带休眠提示）", bookOpening(windowed, List.of(), "", "", en, false));
-        // 留言段的段头/亲笔提示/footer 都是平台文案，英文用户一个中文字都不许见；正文是主人亲笔，拿英文造
+        // 留言段的段头/亲笔提示/footer 都是平台文案，英文用户一个中文字都不许见；正文是委托人亲笔，拿英文造
         PromptI18nAssertions.assertNoCjk("英文第一段（带留言段）",
                 bookOpening(trader(), List.of(), "", noteBlock(en, "Take profit on ETH now."), en, false));
         PromptI18nAssertions.assertNoCjk("英文交易决策段",
@@ -238,7 +238,7 @@ class WakeInstructionI18nTest {
         String block = noteBlock(AgentLang.ZH, "ETH 提前止盈");
         assertThat(block)
                 .startsWith("\n")
-                .contains("主人的留言").contains("ETH 提前止盈")
+                .contains("委托人的留言").contains("ETH 提前止盈")
                 .as("留言段自带反重放").contains("一次性动作做过不要再做");
         assertThat(bookOpening(trader(), List.of(), "", block, AgentLang.ZH, false)).endsWith(block);
 
@@ -632,7 +632,7 @@ class WakeInstructionI18nTest {
                         + "给每个可交易币定下看法（4h、24h 方向和行情类型）。"
                         + "再处置你自己留下的事：【自上次唤醒以来】里的结局先对账，命中的盯盘条件，布它时你写的备注现在还该照做吗；"
                         + "【你的承诺】只处置有变化的——失效条件被触发或快到的、挂单该撤的、等的条件到了的，没变化的不用逐条复述；"
-                        + "主人的留言按它段内的说明办。"
+                        + "委托人的留言按它段内的说明办。"
                         + "开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。这一段不写[本轮结论]块。"
                         + "下一段会给刷新后的账户和行情、经验提醒（有的话），再由你决定交易、布盯盘并收尾。"
                         + "最后在回复末尾写本轮看法块，第一行照抄，每个可交易币一段：\n"
@@ -650,7 +650,7 @@ class WakeInstructionI18nTest {
                 + "（UTC+8）。前面已经执行的动作仍然有效，以最新账户为准。\n{}\n";
         assertThat(decision(flows.choose(brief(trader(), null, List.of(), "", null, "", AgentLang.ZH), false)))
                 .isEqualTo(head + "本轮看整盘，覆盖每个可交易币及现有持仓、挂单和承诺。\n"
-                        + "结合最新事实、主人留言和计划决定是否交易，可以开仓、加仓、反手或继续等待：仓位了结的，重进还是观望；"
+                        + "结合最新事实、委托人留言和计划决定是否交易，可以开仓、加仓、反手或继续等待：仓位了结的，重进还是观望；"
                         + "前面没定下的挂单去留，也在这里定。用到外部材料的，按外部材料规则判断证据，采用时说明来源、时间和它改变了哪一点。"
                         + "需要改变盯盘条件时用 set_watch，一次替换该币整组条件，要保留的旧条件一起带上；每个方向只能布一条；"
                         + "还在盯的条件不用重布。最后用[本轮结论]固定格式收尾，只写有变化的币，看法行写你在本轮看法块里定下的，"
@@ -720,7 +720,7 @@ class WakeInstructionI18nTest {
         TriggerText triggerText = new TriggerText(prompts);
         assertThat(triggerText.line(equityDrop(), AgentLang.ZH)).isEqualTo("权益回落警报（"
                 + TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY + 300_000L)) + "）：账户权益现在 8500.12 USDT，上次回落警报以来最高到过 10000 USDT（"
-                + TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY - 7_200_000L)) + "），回落 15%，到了主人设的 15%。");
+                + TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY - 7_200_000L)) + "），回落 15%，到了委托人设的 15%。");
         for (AgentLang lang : AgentLang.values()) {
             String line = triggerText.line(equityDrop(), lang);
             for (boolean webSearch : new boolean[]{false, true}) {
@@ -761,7 +761,7 @@ class WakeInstructionI18nTest {
         String time = TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY));
         assertThat(alertOpening(trader(), "", AgentLang.ZH))
                 .startsWith("行情波动警报（" + time + "）：BTCUSDT 标记价 5 分钟内振幅 5.2%（最高减最低再除以最低），"
-                        + "到了这个币的警报线（基准线 × 主人设的灵敏度系数；基准线按近 14 天 5m K线算，算不出时用平台定的固定值）；"
+                        + "到了这个币的警报线（基准线 × 委托人设的灵敏度系数；基准线按近 14 天 5m K线算，算不出时用平台定的固定值）；"
                         + "方向：上涨（这 5 分钟末价对首价），标记价 100000\n"
                         + "本局还没有哪一轮看过 BTCUSDT，距下一次例行唤醒还有约 60 分钟。\n"
                         + "注意：本次不是例行唤醒，当前这根 1h K线还没收盘，此刻没有收盘价可对。\n"

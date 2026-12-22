@@ -7,7 +7,7 @@ export const KIND_TONE: Record<string, string> = {
 
 /**
  * 叫醒它的原因说人话：例行 · 1h / 盯盘触发 / 持仓有变化 / 剧烈波动 / 权益回落 / 你叫醒的；预案执行那一行没叫醒它，是平台代它动的手。
- * mine=看的是自己的 trader：手动唤醒说「你叫醒的」，别人看是「主人叫醒的」
+ * mine=看的是自己的 trader：手动唤醒说「你叫醒的」，别人看是「手动叫醒的」
  */
 export function useKindLabel() {
   const { t } = useTranslation('ai');

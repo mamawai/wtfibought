@@ -51,7 +51,7 @@ import static com.mawai.wiibagent.learning.CaseFileRenderer.price;
  * 整理记忆的素材组装（纯代码）：这一批单子（按平仓先后，每笔事实表）、这一期的影子单、看法对账、本期行情、盯盘布防、现在的记忆。
  * 事实裁定归代码、模型只解读；按类别数胜负的统计不给。
  * <p>
- * 这一批单子：绑了仓位、已归档、主人没标不算数、还没在整理记忆时看过的计划行，它的仓位在 sim 已平仓位里、平仓不晚于窗口右端、也不早于右端之前 7 天。
+ * 这一批单子：绑了仓位、已归档、委托人没标不算数、还没在整理记忆时看过的计划行，它的仓位在 sim 已平仓位里、平仓不晚于窗口右端、也不早于右端之前 7 天。
  * 行情、盯盘布防、撤掉的限价档、看法对账看窗口 (fromMs, toMs]，窗口由 {@link ReviewRunner} 定，右端在 24 小时之前（事实表要看到出场后 24 小时）。
  * 窗口里持有过、但不在这一批的仓位（还拿着的、窗口之后才平的）在单子块末尾各列一行，不给盈亏。
  * <p>
@@ -160,7 +160,7 @@ public class ReviewMaterialAssembler {
         return planStore.listAll(trader.getId(), trader.getRoundNo());
     }
 
-    /** 还能进整理记忆的计划行：绑了仓位、已归档、主人没标不算数、还没在整理记忆时看过。键是仓位编号 */
+    /** 还能进整理记忆的计划行：绑了仓位、已归档、委托人没标不算数、还没在整理记忆时看过。键是仓位编号 */
     private static Map<Long, AiTraderPlan> unreviewed(List<AiTraderPlan> plans) {
         Map<Long, AiTraderPlan> out = new LinkedHashMap<>();
         for (AiTraderPlan p : plans) {
@@ -374,7 +374,7 @@ public class ReviewMaterialAssembler {
     /**
      * 窗口里持有过、不在这一批的仓位：开仓不晚于窗口右端，并且窗口结束时还拿着、或者平仓晚于窗口左端。
      * 窗口左端和行情块一样最多回看 {@link #MARKET_LOOKBACK_MS}。
-     * 只认本局计划行绑着的，主人标了不算数的不列；按开仓先后排
+     * 只认本局计划行绑着的，委托人标了不算数的不列；按开仓先后排
      *
      * @param closed sim 的已平仓位
      * @param open   sim 现在还拿着的仓位，比 closed 先取；两次之间平掉的两边都有，按已平的算
@@ -419,7 +419,7 @@ public class ReviewMaterialAssembler {
 
     /**
      * 窗口里没成交就撤掉的限价档：有逐档记录的看撤单时刻；没有的旧计划是没绑过仓位就归档的那种，看归档时刻。
-     * 主人标了不算数的计划不列
+     * 委托人标了不算数的计划不列
      */
     private List<CaseFileBuilder.CancelledLimit> cancelledLimits(AiTrader trader, List<AiTraderPlan> plans,
                                                                  List<FuturesPositionDTO> fetched, long fromMs, long toMs) {

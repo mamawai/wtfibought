@@ -332,7 +332,7 @@ class TraderWakeupLoopTest {
                 .build();
         when(model.stream(any(Prompt.class))).thenReturn(
                 frameOf(call),
-                frameOf(new AssistantMessage("已提请主人确认，本轮其余保持不动。")));
+                frameOf(new AssistantMessage("已提请委托人确认，本轮其余保持不动。")));
         return model;
     }
 
@@ -1179,7 +1179,7 @@ class TraderWakeupLoopTest {
     }
 
     /**
-     * 总评和主人留言的对账行只取看整盘的那一轮：最近一条是只写了 SOL 段的单币轮，
+     * 总评和委托人留言的对账行只取看整盘的那一轮：最近一条是只写了 SOL 段的单币轮，
      * 引子仍取再往前那轮整盘的；SOL 段取单币轮写的，BTC 段沿用整盘轮的
      */
     @Test
@@ -1198,7 +1198,7 @@ class TraderWakeupLoopTest {
         book.setKind(AiTraderDecision.KIND_TRADE);
         book.setStatus(AiTraderDecision.STATUS_OK);
         book.setEquity(new BigDecimal("10123.45"));
-        book.setReasoning("[本轮结论]\n主人留言：已执行，止损上移到保本\n总评：整盘轮写的\n"
+        book.setReasoning("[本轮结论]\n委托人留言：已执行，止损上移到保本\n总评：整盘轮写的\n"
                 + "[BTCUSDT]\n判断：整盘轮写的BTC\n动作：HOLD\n等待：无\n"
                 + "[SOLUSDT]\n判断：整盘轮写的旧SOL\n动作：HOLD\n等待：无");
         when(decisionMapper.selectList(any())).thenAnswer(call -> bookOnly(call.getArgument(0))
@@ -1216,7 +1216,7 @@ class TraderWakeupLoopTest {
                 .map(Message::getText).reduce("", String::concat);
         assertThat(injected)
                 .contains("上一次看整盘的一轮（" + SGT.shortFormat(boundary - 3600_000L) + "，当时权益10123）写下的：\n"
-                        + "主人留言：已执行，止损上移到保本\n总评：整盘轮写的")
+                        + "委托人留言：已执行，止损上移到保本\n总评：整盘轮写的")
                 .contains("[SOLUSDT]（" + SGT.shortFormat(boundary - 600_000L) + " 写下）\n判断：单币轮写的")
                 .contains("[BTCUSDT]（" + SGT.shortFormat(boundary - 3600_000L) + " 写下）\n判断：整盘轮写的BTC")
                 .doesNotContain("整盘轮写的旧SOL");
@@ -1441,7 +1441,7 @@ class TraderWakeupLoopTest {
 
     /**
      * 近 24 小时自己的开平仓归观察包，从 sim 的已平仓位和现在的持仓配上计划来：排在权益轨迹之后、上一轮结论之前；
-     * 主人标了不算数的那笔不列
+     * 委托人标了不算数的那笔不列
      */
     @Test
     void ownTradesOfTheLast24HoursGoUnderTheAccount() {
@@ -1676,7 +1676,7 @@ class TraderWakeupLoopTest {
                 .contains("还没收盘").contains("被叫醒本身不是动作的理由");
     }
 
-    /** 权益回落警报唤醒：kind=DRAWDOWN，是一轮整盘的；开场白开头是权益回落的事实，多问那一句，不带主人留言 */
+    /** 权益回落警报唤醒：kind=DRAWDOWN，是一轮整盘的；开场白开头是权益回落的事实，多问那一句，不带委托人留言 */
     @Test
     void equityDropWakeIsAWholeBoardRoundWithoutTheOwnerNote() {
         stubHealthyAccount();
@@ -2421,7 +2421,7 @@ class TraderWakeupLoopTest {
 
     // ========== 配了 agy 的 trader：循环由 agy 跑，别的都是同一套 ==========
 
-    /** 主人（管理员，1 号）的 trader，配了 agy */
+    /** 管理员（1 号）的 trader，配了 agy */
     private AiTrader agyTrader(boolean webSearch) {
         AiTrader t = trader();
         t.setUserId(1L);

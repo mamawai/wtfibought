@@ -34,7 +34,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 统计块，另按入场方式、按币、按开仓时写的行情判断、按方向、按进场位置各分一次桶，再加方向对账一行、止盈到达一行（用持仓期间的路径事实
  * {@link CaseFileBuilder#held}）、亏损离场之后一行（方向对账和它用进场离场两头的事实 {@link CaseFileBuilder#timing}）、
  * 最近 {@value #RECENT} 笔按多空分开一行。
- * 给主人看的指令生成器用它，trader 的开场白不给。
+ * 给委托人看的指令生成器用它，trader 的开场白不给。
  * 配对复用 {@link TradePairing#pairAll}——整理记忆/竞技场/统计
  * 三处必须同一套算法。事实裁定归代码，模型只许引用不许自算。
  * <p>
@@ -87,7 +87,7 @@ public class PlayStatsAssembler {
     }
 
     /**
-     * 本局最近了结、配上了计划的交易，最近的在前，最多 limit 笔；主人标了不算数的不在里面。
+     * 本局最近了结、配上了计划的交易，最近的在前，最多 limit 笔；委托人标了不算数的不在里面。
      * 战绩块和尺子（{@link com.mawai.wiibagent.learning.Ruler}）同一个取数入口
      */
     public List<Settled> settled(AiTrader t, int limit) {

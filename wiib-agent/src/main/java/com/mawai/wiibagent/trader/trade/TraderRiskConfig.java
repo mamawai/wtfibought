@@ -5,7 +5,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import java.math.BigDecimal;
 
 /**
- * trader 的仓位规格配置：主人设的硬参数，模型只能遵守不能评价。
+ * trader 的仓位规格配置：委托人设的硬参数，模型只能遵守不能评价。
  * 杠杆区间是"允许集合"而非上限——配 50~100 时模型选 20 也不行，必须回到 50 以上。
  * 保证金占比只有上限没有下限：仓位多小由模型自己定。
  * 越界一律拒绝不截断：平台悄悄改值，模型不知道自己被改了，后面的止损计算全错。
@@ -19,7 +19,7 @@ public record TraderRiskConfig(int leverageMin, int leverageMax, BigDecimal marg
     public static final BigDecimal MARGIN_PCT_HARD_MIN = new BigDecimal("0.1");
     public static final BigDecimal MARGIN_PCT_HARD_MAX = new BigDecimal("50");
 
-    /** 主人没填时的默认规格；建 trader 与改配置两处共用同一份 */
+    /** 委托人没填时的默认规格；建 trader 与改配置两处共用同一份 */
     public static final int DEF_LEV_MIN = 3;
     public static final int DEF_LEV_MAX = 20;
     public static final BigDecimal DEF_MARGIN_MAX = new BigDecimal("20");

@@ -110,7 +110,7 @@ public class TraderChatService {
                 .put("alertEnabled", t.getAlertEnabled())
                 // 权益回落警报的比例%，null=没启用
                 .put("equityDropPct", t.getEquityDropPct())
-                // 联网搜索真开着没有：主人的开关和端点两道都过才算（用 agy 跑的只看主人的开关），跟唤醒时判的是同一处
+                // 联网搜索真开着没有：委托人的开关和端点两道都过才算（用 agy 跑的只看委托人的开关），跟唤醒时判的是同一处
                 .put("webSearchEnabled", TraderModelFactory.webSearchEnabled(t, endpoint))
                 .put("wakeWindow", t.getWakeWindow() == null
                         ? prompts.get(lang, "chat.traderQuery.wakeWindowAllDay")
@@ -217,7 +217,7 @@ public class TraderChatService {
         ArrayNode live = MAPPER.createArrayNode();
         planStore.list(t.getId(), t.getRoundNo()).forEach(p -> live.add(planJson(p)));
         ArrayNode closed = MAPPER.createArrayNode();
-        // 主人标记忽略的不进对话教材（口径3），滤掉后可能不足 N 条——诚实缺席好过顶替
+        // 委托人标记忽略的不进对话教材（口径3），滤掉后可能不足 N 条——诚实缺席好过顶替
         planStore.recentClosed(t.getId(), t.getRoundNo(), RECENT_CLOSED_PLANS).stream()
                 .filter(p -> !Boolean.TRUE.equals(p.getStale()))
                 .forEach(p -> closed.add(planJson(p)));
@@ -232,7 +232,7 @@ public class TraderChatService {
     /**
      * 已了结交易：仓位配对计划与开/平那轮的决策，带已实现盈亏与了结方式——"最近几笔赢亏/哪种论点赚钱"
      * 看这个，plans 没有盈亏、overview 只有总权益。
-     * 主人标记忽略（stale）的那笔不进对话教材（口径3），与 plans 同口径。count/wins/totalClosedPnl 只算返回的这几笔。
+     * 委托人标记忽略（stale）的那笔不进对话教材（口径3），与 plans 同口径。count/wins/totalClosedPnl 只算返回的这几笔。
      */
     public String trades(AiTrader t, Integer limit, AgentLang lang) {
         int n = limit == null ? DEFAULT_TRADES : Math.clamp(limit, 1, MAX_TRADES);

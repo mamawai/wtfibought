@@ -819,7 +819,7 @@ export interface StrategySignalState {
 export interface TraderPublicView {
   id: number;
   name: string;
-  /** 它当前用的端点的模型名（现解析）；主人把端点删光了为 null。用 agy 跑的是 agy 的模型名 */
+  /** 它当前用的端点的模型名（现解析）；委托人把端点删光了为 null。用 agy 跑的是 agy 的模型名 */
   model: string | null;
   /** 这只是用 agy + MCP 跑的：页面上标出来 */
   viaAgy: boolean;
@@ -835,7 +835,7 @@ export interface TraderPublicView {
   wakeWindow: string | null;
 }
 
-/** 主人视图：公开视图 + 配置回显（key 只回尾4位） */
+/** 委托人视图：公开视图 + 配置回显（key 只回尾4位） */
 export interface TraderOwnerView {
   pub: TraderPublicView;
   /** 这个 trader 选的端点 id，null=跟随默认端点 */
@@ -923,14 +923,14 @@ export interface TraderMistakeReminder {
   text: string;
   /** 最近一次的具体单子，只写事实；没有为 null */
   latestCase: string | null;
-  /** EXPIRED=最后一次出现之后 7 天没再犯：trader 不再看到，主人页留着 */
+  /** EXPIRED=最后一次出现之后 7 天没再犯：trader 不再看到，委托人页留着 */
   status: 'ACTIVE' | 'EXPIRED';
   /** SEEN=这段日子出现过，CLEAR=这段日子正常；日期 yyyy-MM-dd */
   spans: { state: 'SEEN' | 'CLEAR'; from: string; to: string }[];
   updatedAt: string;
 }
 
-/** 主人页的经验提醒：行情经验、自己的毛病、没做的单子三类 */
+/** 委托人页的经验提醒：行情经验、自己的毛病、没做的单子三类 */
 export interface TraderReminders {
   market: TraderRegimeReminder[];
   mistakes: TraderMistakeReminder[];
@@ -938,7 +938,7 @@ export interface TraderReminders {
 }
 
 /**
- * 尺子（仅主人）：代码按本局配上计划的已平仓位量的几样，trader 看不到。
+ * 尺子（仅委托人）：代码按本局配上计划的已平仓位量的几样，trader 看不到。
  * 入场价是首批最早成交那一档的成交价，1R 是它到首批原始止损的距离
  */
 export interface TraderRuler {
@@ -1059,7 +1059,7 @@ export interface TraderRulerBucket {
 }
 
 /**
- * 仓位规格：主人设的硬参数，模型只能遵守不能评价。
+ * 仓位规格：委托人设的硬参数，模型只能遵守不能评价。
  * 杠杆区间是"允许集合"而非上限——配 50~100 时模型选 20 也会被护栏拒；保证金占比只有上限。
  */
 export interface TraderSpec {
@@ -1124,7 +1124,7 @@ export interface AiTraderPlanView {
   openedWakeTime: number;
   /** [{time,type,change,reason}] */
   revisionsJson: string | null;
-  /** 主人标记忽略：true=AI 统计与整理记忆不再参考；公开战绩照常 */
+  /** 委托人标记忽略：true=AI 统计与整理记忆不再参考；公开战绩照常 */
   stale: boolean | null;
 }
 
@@ -1223,9 +1223,9 @@ export interface AiTraderDecisionView {
   wakeTime: number;
   intervalCode: string;
   /**
-   * TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒 MANUAL=主人手动唤醒（对话轨 wake_trader）
+   * TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒 MANUAL=委托人手动唤醒（对话轨 wake_trader）
    * EVENT=持仓事件唤醒（止损/强平/限价成交当场叫醒，止盈不叫） WATCH=它自己布的盯盘条件命中
-   * DRAWDOWN=权益回落警报唤醒（权益从最高点回落到主人设的比例，提前看一次整盘）
+   * DRAWDOWN=权益回落警报唤醒（权益从最高点回落到委托人设的比例，提前看一次整盘）
    * REVIEW=整理记忆（每天一篇，reasoning=全文，无equity；老的行另有 brief）
    * PRESET=预案命中后平台代它执行的动作（没跑模型，reasoning=条件与执行结果，无equity）
    */
@@ -1312,7 +1312,7 @@ export interface WakeEnd {
 
 /**
  * 一次唤醒的完整过程。实时流按帧归约出来的和 trace 接口原样返回的是同一形状；
- * 两条路都只有主人拿得到，end 跑完才有
+ * 两条路都只有委托人拿得到，end 跑完才有
  */
 export interface WakeTrace {
   v: number;

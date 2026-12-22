@@ -380,7 +380,7 @@ const decisions = () => {
     {
       id: 8999, traderId: 1, roundNo: 3, wakeTime: onHour(t) - 6 * HOUR, intervalCode: '4h',
       kind: 'MANUAL', status: 'OK', equity: 11320,
-      reasoning: '主人问要不要减仓避风险。看了下 BTC 4h 结构没坏，未实现盈利 +226，止损已在保本上方——最坏情况是保本出局，不构成需要减仓的风险。维持不动。',
+      reasoning: '委托人问要不要减仓避风险。看了下 BTC 4h 结构没坏，未实现盈利 +226，止损已在保本上方——最坏情况是保本出局，不构成需要减仓的风险。维持不动。',
       actionsJson: actions([
         { tool: 'get_account', status: 'ok', args: {} },
         { tool: 'indicators', status: 'ok', args: { symbol: 'BTCUSDT', interval: '4h' } },

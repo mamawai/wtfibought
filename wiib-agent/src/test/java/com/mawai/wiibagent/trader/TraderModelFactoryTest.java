@@ -128,7 +128,7 @@ class TraderModelFactoryTest {
         verify(endpointService, times(1)).defaultOf(9L);
     }
 
-    /** 联网搜索两道闸：主人开了开关、端点也开了才算开 */
+    /** 联网搜索两道闸：委托人开了开关、端点也开了才算开 */
     @Test
     void webSearchNeedsTraderSwitchAndEndpoint() {
         UserLlmEndpoint endpoint = endpoint(1, "responses", "grok-4");
@@ -144,7 +144,7 @@ class TraderModelFactoryTest {
         assertThat(factory().roundModel(switchedOn).webSearch()).isFalse();
     }
 
-    /** 用 agy 跑的：给人看的模型名是 agy 的那个；联网只看主人的开关，有没有端点、端点开没开都不管 */
+    /** 用 agy 跑的：给人看的模型名是 agy 的那个；联网只看委托人的开关，有没有端点、端点开没开都不管 */
     @Test
     void agyTraderShowsAgyModelAndSearchesOnOwnSwitchAlone() {
         AiTrader onAgy = trader();

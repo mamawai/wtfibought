@@ -29,7 +29,7 @@ import java.util.function.Supplier;
 
 /**
  * trader 唤醒现场的发布订阅：订阅者管理、扇出、心跳。
- * 按 traderId 订阅，只有主人连得进来（准入在 controller 判）；一次唤醒一个 {@link Run} 句柄，runner 只碰它。
+ * 按 traderId 订阅，只有委托人连得进来（准入在 controller 判）；一次唤醒一个 {@link Run} 句柄，runner 只碰它。
  * 单实例部署，进程内 Map 即可。
  * <p>
  * 进活的口是"实时页订阅"：关着时新来的先接下再马上完成（不回业务错误），前端退避后重连；已经连着的不动。

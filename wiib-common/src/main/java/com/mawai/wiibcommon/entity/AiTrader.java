@@ -37,20 +37,20 @@ public class AiTrader {
     /** 心跳周期：1h/4h */
     private String intervalCode;
 
-    /** 主人的交易指令（目标、边界、偏好，没写到的模型自己定），追加在平台系统提示词之后；每次唤醒现读现拼，改完下一根K线生效 */
+    /** 委托人的交易指令（目标、边界、偏好，没写到的模型自己定），追加在平台系统提示词之后；每次唤醒现读现拼，改完下一根K线生效 */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String customPrompt;
 
     /**
-     * 经验提醒的全文：整理记忆之后、主人删一条之后由代码从 ai_trader_reminder 渲染写入，每天 08:00 没整理的交易员也对一遍；给对话看；
+     * 经验提醒的全文：整理记忆之后、委托人删一条之后由代码从 ai_trader_reminder 渲染写入，每天 08:00 没整理的交易员也对一遍；给对话看；
      * trader 不读它（每轮拿的是按它判断的行情挑过的那部分）。ALWAYS：清空=写 null
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String memory;
 
     /**
-     * 主人留言：trader 动作面板写入，随提示词注入，每注入一次 {@link #ownerNoteRounds} 减 1，
-     * 减到 0 连同本列一起清空。这里是主人阶段性交代的一句话。
+     * 委托人留言：trader 动作面板写入，随提示词注入，每注入一次 {@link #ownerNoteRounds} 减 1，
+     * 减到 0 连同本列一起清空。这里是委托人阶段性交代的一句话。
      * ALWAYS：清空=写 null
      */
     @TableField(updateStrategy = FieldStrategy.ALWAYS)

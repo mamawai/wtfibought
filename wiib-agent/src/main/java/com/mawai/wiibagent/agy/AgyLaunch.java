@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * 起一个 agy 进程要的东西。
  *
- * @param userId       为哪个用户起的：不是主人就起不来（{@link AgyOwner}）
+ * @param userId       为哪个用户起的：不是管理员就起不来（{@link AgyOwner}）
  * @param workspace   工作目录：agy 在这里启动，配置从它下面的 .agents/ 读。同一个目录同一时刻只能有一轮在用
  * @param model        模型名，`agy models` 列出来的那种（自带档位）
  * @param systemPrompt 系统提示词，写成 custom agent 的正文

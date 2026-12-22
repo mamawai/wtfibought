@@ -36,7 +36,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 看法：结论段里的看法行怎么记，对账怎么算（口径同尺子），唤醒回注、主人页、整理记忆三处怎么读
+ * 看法：结论段里的看法行怎么记，对账怎么算（口径同尺子），唤醒回注、委托人页、整理记忆三处怎么读
  */
 class TraderViewsTest {
 
@@ -261,7 +261,7 @@ class TraderViewsTest {
     /**
      * 整理记忆：各币 4h 看法连着同一个方向的各段，每个例行轮算一个点，只给起止、几次和这段价格，不给对错。
      * 三个例行轮里 BTC 每轮都重写：先看跌两次（100 → 101），再看涨一次；ETH 是两轮之间一个单币轮写的不确定，
-     * 后两个例行轮沿用它，算两个点，没有 K 线。主人页那份找得到最长的一段是 BTC 看跌那一小时；窗口里没有看法就是空串
+     * 后两个例行轮沿用它，算两个点，没有 K 线。委托人页那份找得到最长的一段是 BTC 看跌那一小时；窗口里没有看法就是空串
      */
     @Test
     void reviewBlockListsTheRunsAndSummaryFindsTheLongest() {

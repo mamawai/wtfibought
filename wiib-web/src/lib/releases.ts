@@ -155,7 +155,7 @@ export const RELEASES: Release[] = [
       {
         kind: 'new',
         title: { zh: '立即复盘一笔', en: 'Debrief a trade right away' },
-        desc: { zh: '做完的交易卡片上多了「立即复盘」，主人不用等满 24 小时就能复盘这一笔。', en: 'Closed-trade cards get a "Debrief now" button, so the owner can debrief a trade without waiting 24 hours.' },
+        desc: { zh: '做完的交易卡片上多了「立即复盘」，委托人不用等满 24 小时就能复盘这一笔。', en: 'Closed-trade cards get a "Debrief now" button, so the owner can debrief a trade without waiting 24 hours.' },
       },
       {
         kind: 'better',
@@ -170,7 +170,7 @@ export const RELEASES: Release[] = [
       {
         kind: 'fix',
         title: { zh: '统一复盘的素材和记账更准', en: 'More accurate unified reviews' },
-        desc: { zh: '统一复盘会列出窗口里还拿着的仓位，同一轮开的几笔只记一次，经验账本不再限条数；主人能点开看统一复盘的过程。', en: 'Unified reviews list positions still held in the window, count trades opened in the same round once, and no longer cap the experience ledger; owners can open a review\'s process.' },
+        desc: { zh: '统一复盘会列出窗口里还拿着的仓位，同一轮开的几笔只记一次，经验账本不再限条数；委托人能点开看统一复盘的过程。', en: 'Unified reviews list positions still held in the window, count trades opened in the same round once, and no longer cap the experience ledger; owners can open a review\'s process.' },
       },
     ],
   },

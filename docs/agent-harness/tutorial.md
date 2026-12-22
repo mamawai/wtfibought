@@ -22,8 +22,8 @@
 |---|---|:---:|---|---|
 | **trader agent** | ReAct 循环（25 工具，一轮管整盘或只管一个币，几轮可并行） | ✓ | K 线收盘 / 盯盘条件命中 / 持仓事件 / 波动警报 / 权益回落警报 / 手动 | `trader/`（现场流与轨迹见 5.6） |
 | **chat agent** | 单 ReAct 主 agent + 后台子运行 | ✓ | 用户提问 | `chat/`（子运行在 `chat/run/`） |
-| **整理记忆 agent** | ReAct 循环（1 个只读工具） | ✓ | 每天新加坡 08:00 / 主人手动点 | `learning/ReviewRunner` |
-| **指令生成器** | ReAct 循环（9 个工具）+ 单次调用的写稿人 | ✓ | 主人在配置页打开它 | `promptgen/` |
+| **整理记忆 agent** | ReAct 循环（1 个只读工具） | ✓ | 每天新加坡 08:00 / 委托人手动点 | `learning/ReviewRunner` |
+| **指令生成器** | ReAct 循环（9 个工具）+ 单次调用的写稿人 | ✓ | 委托人在配置页打开它 | `promptgen/` |
 | **behavior workflow** | 单次调用，无工具 | ✗ | 对话里的 `analyze_my_behavior` | `behavior/` |
 | **replay coach** | 单次流式调用，无工具 | ✗ | 手动复盘点「AI 提示 / AI 评估」 | `replay/ReplayCoachService` |
 
@@ -266,7 +266,7 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 `run` 里那几个 if 的先后不是随手排的：
 
-- **轨迹在保险丝外层**：模型给出 tool_call 就记，被保险丝拦下、根本没执行的那批也记——要看的是"模型想调什么"，trader 的动作轨迹是主人回看的依据。
+- **轨迹在保险丝外层**：模型给出 tool_call 就记，被保险丝拦下、根本没执行的那批也记——要看的是"模型想调什么"，trader 的动作轨迹是委托人回看的依据。
 - **保险丝在闸门外层**：到上限直接补占位回执收尾，不再问闸门。反过来会出现"逼近上限时闸门先弹了卡，模型已经没配额把这件事告诉用户"。
 - **收尾提示贴本轮回执**：倒数第二次调用（最后一次能执行工具）的回执末尾贴一句预算已尽，闸门合成的那条回执同样要贴——下一次模型调用直接收尾，不撞上限硬切。
 
@@ -315,17 +315,17 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 | 类 | 管什么 |
 |---|---|
-| `i18n/PromptCatalog` | **喂给模型**的东西：系统提示词、工具描述，以及 AI 产出后落库、跟 trader 主人语言走的话（决策 error/reasoning、paused_reason）。词表在 `resources/prompts/{zh,en}/*.yml` |
+| `i18n/PromptCatalog` | **喂给模型**的东西：系统提示词、工具描述，以及 AI 产出后落库、跟 trader 委托人语言走的话（决策 error/reasoning、paused_reason）。词表在 `resources/prompts/{zh,en}/*.yml` |
 | `i18n/LocalizedToolCallbacks` | `@Tool(description=...)` 是编译期常量换不掉，所以自己拼 ToolCallback：名字与 inputSchema 照旧由注解推导，只把 description 换成 `tool.<工具名>` 那条。它还兼了 `FailureAsResult`：**工具失败包成回执回给模型，不抛出**——`ReactLoop` 执行工具不接异常，抛出去整轮就没了。写工具自己都 catch 了，这层兜的是数据工具（K 线首拉失败会原样抛）和参数解析失败 |
 | `i18n/UserLangResolver` | 查用户的 AI 产出语言（lang 列在 sim 的 user 表，走 internal API）。不加缓存——缓存换来的是"刚切完语言还出旧语言" |
 
 三条规矩，读到别的地方会反复撞上：
 
-1. **给模型看的走 `PromptCatalog`，给用户看的走 `MessageCatalog`**。两者语言来源不同：前者跟 trader 主人 / 叶子的语言，后者跟当次请求的界面语言。
+1. **给模型看的走 `PromptCatalog`，给用户看的走 `MessageCatalog`**。两者语言来源不同：前者跟 trader 委托人 / 叶子的语言，后者跟当次请求的界面语言。
 2. **读旧数据认全部语言，校验本轮输出只认当前那门**。这条有两面，别用反：
    - 库里的旧数据是写入时那门语言落的，所以 `ChatRowKind.of`、`ChatTurnStreamer.turnLang`（重新生成定位本轮提问、整理上下文找上一问都用它）、`DecisionText.locateConclusion` 全都逐语言各认一遍。认死一门就会静默失配——补充回答行冒出"重新生成"按钮、整段结论被判成"没写结论块"。
    - 反过来，`ReviewOutputParser.parse` 和 `DecisionText.roundViews` 读的是**模型本轮刚交出来的东西**，只认本轮提示词那一门的标记与固定词：提示词刚让它用英文标记、它交回中文标记，那就是没照格式走，按格式失守降级才对。两门都认会把真失守悄悄放过。
-3. **用户自己写的字不翻译**：`customPrompt`、`ownerNote` 原样注入，前面垫一句"这段是主人亲笔、可能是另一门语言、照意思做但输出语言不变"。
+3. **用户自己写的字不翻译**：`customPrompt`、`ownerNote` 原样注入，前面垫一句"这段是委托人亲笔、可能是另一门语言、照意思做但输出语言不变"。
 
 `@ToolParam` 的参数描述**不跟语言走**（嵌在自动推导的 inputSchema 里，换语言要在 schema 层逐字段改写，复杂度不值），全仓统一写英文。
 
@@ -401,9 +401,9 @@ TraderWakeupRunner   生命周期：算预算、判出局、落决策行、记�
 
 ### 5.4 系统提示词 · `TraderPromptAssembler`
 
-所有轮共用一份：平台模板 → 主人的交易指令 → 固定收尾格式 → 输出语言。类注释里那几条分层是设计文档，对着代码读。两处容易看漏：
+所有轮共用一份：平台模板 → 委托人的交易指令 → 固定收尾格式 → 输出语言。类注释里那几条分层是设计文档，对着代码读。两处容易看漏：
 
-- **主人留言不进系统提示词，进第一段末尾**，而且「注入即消费」：`ownerNoteBlock` 和 `consumeOwnerNote` 写在一起，拆开迟早会变成留言每轮重念，或者减了次数却没念。
+- **委托人留言不进系统提示词，进第一段末尾**，而且「注入即消费」：`ownerNoteBlock` 和 `consumeOwnerNote` 写在一起，拆开迟早会变成留言每轮重念，或者减了次数却没念。
 - **固定收尾格式是系统强制的**：之后的回注、剔除「不算数」的单子，全靠结论块里 `[BTCUSDT]` 这样的段头来切（`DecisionText.splitSegments`），格式丢了下游都退化。
 
 ### 5.5 动手 · `TradeTools`
@@ -433,7 +433,7 @@ acting：进账户闸排队
 | `controller/TraderController` | 谁能连 |
 
 - 工具回执只存前 2000 字（`WakeTrace.PREVIEW_CHARS`），联网搜索的留全文。
-- 两个接口对非主人的拒法故意不一样：现场流直接抛；轨迹回 `null`，和「这条没有轨迹」同一个样子，报错反倒把「有这东西」讲了出去。
+- 两个接口对非委托人的拒法故意不一样：现场流直接抛；轨迹回 `null`，和「这条没有轨迹」同一个样子，报错反倒把「有这东西」讲了出去。
 - 前端的门控必须在父层：`LiveRunCard` 一挂载就建流，卡片内部 `return null` 拦不住。
 
 ### 5.7 对外
@@ -464,7 +464,7 @@ acting：进账户闸排队
 ### 顺带：两个共用件
 
 - `TradePairing`：已平仓位和计划怎么配对。整理记忆、竞技场、统计三处用同一套，各配一套会自相矛盾。
-- `DecisionText`：决策正文怎么读——结论块定位、按币分段、看法行、主人标了「不算数」的段怎么剔。
+- `DecisionText`：决策正文怎么读——结论块定位、按币分段、看法行、委托人标了「不算数」的段怎么剔。
 
 ---
 
@@ -516,7 +516,7 @@ behavior、replay coach 和指令生成器的写稿人直接建 `LlmClient` 用�
 trader 那条链的前端另在两处：
 
 - `pages/MyTrader.tsx`：一个 trader 一页（`/my-trader/:id`，新建是 `/my-trader/new`），页顶切换条在名下几个之间切；trader 配置 + 动作面板 + 提示词预览。预览用的就是后端那份 `closingFormat`，看到的与真喂的一致；`MAX_SYMBOLS` 与后端 `TraderService.MAX_SYMBOLS` 是同一个 3，`MAX_TRADERS` 与 `TraderService.MAX_PER_USER` 也是同一个 3。
-- `pages/ArenaDetail.tsx` + `components/arena/`：记分头 → 六格 `.strip` → 左主栏（净值曲线 / 现场 / 决策时间线）‖ 右侧栏（持仓 / 计划 / 经验提醒）。**现场只给主人的门控在这一层**（见 5.6），`LiveRunCard.tsx` + `WakeTraceView.tsx` + `hooks/useTraderLive.ts` 是 5.6 那条链的前端一侧。
+- `pages/ArenaDetail.tsx` + `components/arena/`：记分头 → 六格 `.strip` → 左主栏（净值曲线 / 现场 / 决策时间线）‖ 右侧栏（持仓 / 计划 / 经验提醒）。**现场只给委托人的门控在这一层**（见 5.6），`LiveRunCard.tsx` + `WakeTraceView.tsx` + `hooks/useTraderLive.ts` 是 5.6 那条链的前端一侧。
 
 ---
 

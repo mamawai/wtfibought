@@ -47,7 +47,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 唤醒回路：一次唤醒 = 一个无状态 ReactLoop 会话（BYOK 模型 + 数据工具 + 绑定子账户的交易工具），
- * 决策全文 + 动作轨迹 + 权益落 ai_trader_decision。主人的 trader 配了 agy 的，这个会话的循环交给 agy 跑，别的都一样。
+ * 决策全文 + 动作轨迹 + 权益落 ai_trader_decision。管理员的 trader 配了 agy 的，这个会话的循环交给 agy 跑，别的都一样。
  * 这里只管一轮的生命周期：算预算、判爆仓、落决策行、记成败；备料在 {@link WakeBriefing}，
  * 走法和每段开场白在 {@link WakeFlows}，挂工具跑循环在 {@link WakeSession}。
  * 整盘轮（例行、手动、不归某一个币的触发）管全部可交易币，单币轮只处理把它叫醒的那个币。
@@ -90,7 +90,7 @@ public class TraderWakeupRunner {
     private final TraderWatchStore watchStore;
     private final UserLangResolver userLangResolver;
     private final PromptCatalog prompts;
-    /** sim 拒因按错误码成文（见 SimTradeClient.describe），同样跟 trader 主人的语言 */
+    /** sim 拒因按错误码成文（见 SimTradeClient.describe），同样跟 trader 委托人的语言 */
     private final MessageCatalog messages;
     /** 一轮开头的备料 */
     private final WakeBriefing briefing;
@@ -218,7 +218,7 @@ public class TraderWakeupRunner {
             watchStore.markWoken(prepared.watchHits());
             unreported.clear(trader.getId(), prepared.reportedEvents());
         } catch (Exception e) {
-            // 不等连败、当场暂停时写的原因（key 无效、agy 登录失效这类得主人去处理的）；不是这类为 null
+            // 不等连败、当场暂停时写的原因（key 无效、agy 登录失效这类得委托人去处理的）；不是这类为 null
             String pauseNow = null;
             // 服务关停叫停的这一轮：不计连败
             boolean cut = e instanceof BoundedRuns.CutException;
@@ -273,7 +273,7 @@ public class TraderWakeupRunner {
                               List<WakeTrigger> taken, long deadline, AiTraderDecision decision, AgentLang lang,
                               TraderLiveHub.Run run) throws Exception {
         WakeFlows.Brief brief = prepared.brief();
-        // 配了 agy 的由 agy 跑循环，不建模型，联网只看主人的开关
+        // 配了 agy 的由 agy 跑循环，不建模型，联网只看委托人的开关
         boolean onAgy = trader.getAgyModel() != null;
         // 走端点的：模型和本轮是否联网按同一次查到的端点定。联网决定工具列表和走法
         TraderModelFactory.RoundModel picked = onAgy ? null : modelFactory.roundModel(trader);

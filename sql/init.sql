@@ -816,7 +816,7 @@ COMMENT ON TABLE ai_trader IS 'AI Trader：用户BYOK自主交易代理（每用
 COMMENT ON COLUMN ai_trader.status IS 'PAUSED/RUNNING/LIQUIDATED';
 COMMENT ON COLUMN ai_trader.symbols IS '交易币种白名单子集，逗号分隔（须在agent的binance.symbols+crypto-futures-symbols范围内）';
 COMMENT ON COLUMN ai_trader.interval_code IS '心跳周期 1h/4h：每根该级别K线收盘例行唤醒一次定期复查；两次心跳之间由盯盘条件命中、持仓事件（止损/强平/限价成交，止盈不叫）、波动警报叫醒。5m、15m已下线（存量迁1h）';
-COMMENT ON COLUMN ai_trader.custom_prompt IS '主人的交易指令：目标/边界/偏好，没写到的模型自己定（平台模板只讲事实），≤4000字符，原样注入系统提示词不翻译，整理记忆时拿它当目标与边界；新建时前端预填平台默认指令（prompts trader.label.defaultInstructions），空=模型自定';
+COMMENT ON COLUMN ai_trader.custom_prompt IS '委托人的交易指令：目标/边界/偏好，没写到的模型自己定（平台模板只讲事实），≤4000字符，原样注入系统提示词不翻译，整理记忆时拿它当目标与边界；新建时前端预填平台默认指令（prompts trader.label.defaultInstructions），空=模型自定';
 COMMENT ON COLUMN ai_trader.review_enabled IS '记忆开关：开着每天08:00整理一次记忆(REVIEW决策行)，也就是经验提醒，唤醒时按trader写下的看法给它看；关掉就不再整理，也不给trader看';
 COMMENT ON COLUMN ai_trader.learned_restriction_hold IS '不再使用，下一次发布删除';
 COMMENT ON COLUMN ai_trader.alert_enabled IS '波动哨兵警报开关：5分钟振幅超过 币基准阈值×灵敏度系数 且持有该币仓位/挂单时临时唤醒；一段行情（振幅穿上基准线到回落）只叫一次';
@@ -824,12 +824,12 @@ COMMENT ON COLUMN ai_trader.alert_threshold_mult IS '警报灵敏度系数≥1.0
 COMMENT ON COLUMN ai_trader.equity_drop_pct IS '权益回落警报的比例%（1~90），NULL=不启用：每根5m收盘查一次权益，从参照点(equity_peak)回落到这个比例就叫醒一轮整盘的（DRAWDOWN决策行），参照点从那一刻的权益重新记；平台只叫醒，不平仓不限制开仓。休眠时段里不报，参照点也不重新记';
 COMMENT ON COLUMN ai_trader.equity_peak IS '权益回落警报的参照点：上次报警之后权益到过的最高点，没报过警就是启用以来的最高点；没启用、还没查过为NULL，关掉警报和重置开新局时清空';
 COMMENT ON COLUMN ai_trader.equity_peak_at IS '权益到参照点(equity_peak)的时刻ms';
-COMMENT ON COLUMN ai_trader.web_search_enabled IS '主人开关：联网搜索。开了且所用端点也开了联网搜索(user_llm_endpoint.web_search)，唤醒时才挂web_search工具、例行轮和波动警报轮才多问一句要不要搜；保存时所用端点没开搜索的存FALSE。用agy跑的不看端点，只看这个开关';
+COMMENT ON COLUMN ai_trader.web_search_enabled IS '委托人开关：联网搜索。开了且所用端点也开了联网搜索(user_llm_endpoint.web_search)，唤醒时才挂web_search工具、例行轮和波动警报轮才多问一句要不要搜；保存时所用端点没开搜索的存FALSE。用agy跑的不看端点，只看这个开关';
 COMMENT ON COLUMN ai_trader.wake_window IS '唤醒时段（新加坡时间，HH:mm-HH:mm，5分钟粒度，两端含，可跨午夜），NULL=全天。例行唤醒、盯盘命中、持仓事件、波动警报、权益回落警报时段外都不叫；手动唤醒不受限；08:00的整理记忆不看时段。时段外静默不唤醒不写SKIPPED行';
 COMMENT ON COLUMN ai_trader.llm_endpoint_id IS '这个trader用的端点(user_llm_endpoint.id)，NULL=跟随用户默认端点；端点删除时清空。用agy跑的（agy_model非空）不用它，清掉agy_model就回到它';
 COMMENT ON COLUMN ai_trader.agy_model IS '用agy（谷歌Antigravity的官方命令行）跑时的模型名：agy models列出来的那种，名字里带档位，如gemini-4-neon-high；NULL=照旧走端点。只有管理员（1号用户）的trader设得上，同时只给一只';
-COMMENT ON COLUMN ai_trader.memory IS '经验提醒的渲染全文：整理记忆之后、主人删一条之后由代码从ai_trader_reminder渲染覆盖写，每天08:00没整理的交易员也对一遍、不一样就重写；对话读它，公开页直接读ai_trader_reminder，trader不读（它每轮拿的是按行情挑过的那部分）；开新局清空';
-COMMENT ON COLUMN ai_trader.owner_note IS '主人留言：trader动作面板写入，随提示词注入，每注入一次owner_note_rounds减1，减到0连同本列一起清空（注入与递减在TraderPromptAssembler同一处）。与memory的分工：memory是整理记忆沉淀的长期笔记，本列是主人阶段性交代的一句话';
+COMMENT ON COLUMN ai_trader.memory IS '经验提醒的渲染全文：整理记忆之后、委托人删一条之后由代码从ai_trader_reminder渲染覆盖写，每天08:00没整理的交易员也对一遍、不一样就重写；对话读它，公开页直接读ai_trader_reminder，trader不读（它每轮拿的是按行情挑过的那部分）；开新局清空';
+COMMENT ON COLUMN ai_trader.owner_note IS '委托人留言：trader动作面板写入，随提示词注入，每注入一次owner_note_rounds减1，减到0连同本列一起清空（注入与递减在TraderPromptAssembler同一处）。与memory的分工：memory是整理记忆沉淀的长期笔记，本列是委托人阶段性交代的一句话';
 COMMENT ON COLUMN ai_trader.owner_note_rounds IS '留言剩余注入轮次，0=无待读留言。1即"念一次就清"，上限24（1h档≈1天）。递减走条件SQL(正文匹配作前置+原子递减)：唤醒读的是调度时刻的快照，以正文匹配保证只递减自己注入的那条';
 COMMENT ON COLUMN ai_trader.unreported_events IS '对账出来、还没成功告诉过模型的事件行，JSON数组[{symbol,text}]（symbol=归哪个币，不归某一个币的为null）：管那个币的那一轮在开场白里报，那一轮成功了才清';
 COMMENT ON COLUMN ai_trader.sim_user_id IS '当前局sim子账户userId，每局独立，重置开新账户';
@@ -875,7 +875,7 @@ CREATE INDEX IF NOT EXISTS idx_atd_trader_time ON ai_trader_decision(trader_id, 
 CREATE INDEX IF NOT EXISTS idx_atd_trader_round_created ON ai_trader_decision(trader_id, round_no, created_at DESC);
 COMMENT ON TABLE ai_trader_decision IS 'AI Trader每次唤醒一行：推理全文+动作(含play_type论点标签)+权益快照——竞技场决策时间线与净值曲线数据源';
 COMMENT ON COLUMN ai_trader_decision.status IS 'OK/ERROR/SKIPPED（信号迟到，离下一根太近没跑）';
-COMMENT ON COLUMN ai_trader_decision.kind IS 'TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒（wake_time=触发时刻非边界） MANUAL=主人手动唤醒（对话轨wake_trader，回路同例行） EVENT=持仓事件唤醒（sim止损/强平/限价成交当场叫醒，止盈不叫） WATCH=模型自己布的盯盘条件命中（ai_trader_watch） DRAWDOWN=权益回落警报唤醒（权益从参照点回落到主人设的比例，提前跑一轮整盘的） REVIEW=整理记忆（每天一篇，整理经验提醒，reasoning=本期改动和整理后的全文，无equity） PRESET=预案命中后代码执行动作（没跑模型，reasoning=条件与执行结果，无equity）';
+COMMENT ON COLUMN ai_trader_decision.kind IS 'TRADE=例行K线唤醒 ALERT=波动哨兵警报唤醒（wake_time=触发时刻非边界） MANUAL=委托人手动唤醒（对话轨wake_trader，回路同例行） EVENT=持仓事件唤醒（sim止损/强平/限价成交当场叫醒，止盈不叫） WATCH=模型自己布的盯盘条件命中（ai_trader_watch） DRAWDOWN=权益回落警报唤醒（权益从参照点回落到委托人设的比例，提前跑一轮整盘的） REVIEW=整理记忆（每天一篇，整理经验提醒，reasoning=本期改动和整理后的全文，无equity） PRESET=预案命中后代码执行动作（没跑模型，reasoning=条件与执行结果，无equity）';
 COMMENT ON COLUMN ai_trader_decision.symbol IS '这一轮只处理的那个币（单币轮：盯盘命中/波动警报/限价成交/止损或强平叫醒的）；看整盘的一轮、整理记忆行、预案行为NULL。各币"自上次唤醒以来"的走势窗口按它算：从最近一条管着这个币的成功唤醒行起';
 COMMENT ON COLUMN ai_trader_decision.memory_after IS '仅REVIEW行：这次整理记忆之后的经验提醒全文快照（没有任何提醒时是空串）；ai_trader.memory是滚动覆盖的生效版本,历史版本只在这里';
 COMMENT ON COLUMN ai_trader_decision.brief IS '仅老REVIEW行：那一篇的简报；不再写，下一次发布删除';
@@ -931,7 +931,7 @@ COMMENT ON COLUMN ai_trader_plan.opened_wake_time IS '开仓所在唤醒边界(m
 COMMENT ON COLUMN ai_trader_plan.revisions_json IS '修订历史追加式JSON [{time,type,change,reason}]：加仓覆盖/移动止盈/移动止损/补立/预案执行——修改必须留痕带理由，价格字段是最近一次开仓或加仓的快照';
 COMMENT ON COLUMN ai_trader_plan.status IS 'LIVE=仓位/挂单存活 CLOSED=已了结归档。归档不删：论点→结局的配对数据是整理记忆的原料（结局按position_id join sim已平仓位，历史无id行按symbol/side/时间就近兜底）';
 COMMENT ON COLUMN ai_trader_plan.closed_wake_time IS '归档时刻(ms)：唤醒开头对账发现仓位已了结的边界/重置时刻，与opened_wake_time围出计划生命期';
-COMMENT ON COLUMN ai_trader_plan.stale IS '主人标记忽略:true=本笔不进论点战绩统计与整理记忆的素材(配对表/了结统计行);权益/排行榜照常。仅CLOSED可标,可随时取消';
+COMMENT ON COLUMN ai_trader_plan.stale IS '委托人标记忽略:true=本笔不进论点战绩统计与整理记忆的素材(配对表/了结统计行);权益/排行榜照常。仅CLOSED可标,可随时取消';
 COMMENT ON COLUMN ai_trader_plan.position_id IS 'sim仓位id:市价开仓/加仓从下单响应落盘,限价单成交后唤醒开头对账补绑;一行计划对应一个仓位生命期,同论点下一笔另起一行;计划↔仓位配对的精确键,NULL(历史行/未成交挂单)走bestMatch时间就近兜底';
 COMMENT ON COLUMN ai_trader_plan.entry_ctx_json IS '最近一次开仓或加仓的上下文快照JSON：orderType/leverage/placedAt/hourBj/stopPct/atr1h/stopAtr/eventMin/eventTitle/funding（EntryContext）；整理记忆时按维度对照用，取不到的字段缺席';
 COMMENT ON COLUMN ai_trader_plan.order_group IS '入场订单组标识';
@@ -971,7 +971,7 @@ COMMENT ON COLUMN ai_trader_watch.note IS '模型给下一轮自己的备注：�
 COMMENT ON COLUMN ai_trader_watch.status IS 'ARMED=在盯 FIRED=命中过（fired_at/fired_price记命中时刻与价） REPLACED=被整组替换或重置作废';
 COMMENT ON COLUMN ai_trader_watch.woke_at IS '模型得知这次命中的时刻ms：当作触发叫醒它、或开场白里补报的，是那一轮的唤醒时刻；一轮进行中插话告诉它的，是插进去那一刻；为空=命中了但还没哪轮告诉过它，下一轮开场白补报';
 COMMENT ON COLUMN ai_trader_watch.action_json IS '预案动作JSON，没带动作为NULL：type=MOVE_STOP(positionId,stopLossPrice)/CLOSE(positionId,closePercent)/CANCEL_ORDER(orderId)，另带布下时那个仓位或挂单的symbol、side。命中时代码当场执行，只会减风险';
-COMMENT ON COLUMN ai_trader_watch.action_result IS '预案执行结果一句话（跟主人语言）；没带动作或还没命中为NULL';
+COMMENT ON COLUMN ai_trader_watch.action_result IS '预案执行结果一句话（跟委托人语言）；没带动作或还没命中为NULL';
 COMMENT ON COLUMN ai_trader_watch.action_ok IS '预案做成了没有；没带动作或还没命中为NULL。移止损和撤单做成了不叫醒，平仓做成了或动作没做成都叫醒';
 COMMENT ON COLUMN ai_trader_watch.falsifies IS '模型布它时标了这条是for_symbol那个币看法的证伪线；命中时叫醒的单币轮问的是复核看法那一版；没标为NULL';
 
@@ -1079,9 +1079,9 @@ COMMENT ON COLUMN ai_trader_reminder.title IS '只有 MISTAKE：这类毛病叫�
 COMMENT ON COLUMN ai_trader_reminder.text IS 'MARKET、UNTAKEN 是经验那句话；MISTAKE 是一句通俗易懂的提醒';
 COMMENT ON COLUMN ai_trader_reminder.latest_case IS '只有 MISTAKE：最近一次犯的经过（日期、币、方向、发生了什么，只写事实）';
 COMMENT ON COLUMN ai_trader_reminder.spans_json IS '只有 MISTAKE：哪几天出现、哪几天正常，代码按整理记忆时的判定记，按先后 [{state:SEEN|CLEAR,from:yyyy-MM-dd,to:yyyy-MM-dd}]，日期是那次整理记忆窗口右端的新加坡日期（右端在整理的时刻之前 24 小时）';
-COMMENT ON COLUMN ai_trader_reminder.status IS 'ACTIVE在用 / EXPIRED毛病最后一次出现之后超过7天没再出现，不给trader看、主人页留着，又出现就回到ACTIVE / DELETED删了（整理记忆时删的或主人删的），哪里都不再出现';
+COMMENT ON COLUMN ai_trader_reminder.status IS 'ACTIVE在用 / EXPIRED毛病最后一次出现之后超过7天没再出现，不给trader看、委托人页留着，又出现就回到ACTIVE / DELETED删了（整理记忆时删的或委托人删的），哪里都不再出现';
 COMMENT ON COLUMN ai_trader_reminder.created_review_id IS '建它的那次整理记忆（ai_trader_decision的REVIEW行id）';
-COMMENT ON COLUMN ai_trader_reminder.updated_review_id IS '最近一次改动它的那次整理记忆；主人删的、没整理的那天过期的不记';
+COMMENT ON COLUMN ai_trader_reminder.updated_review_id IS '最近一次改动它的那次整理记忆；委托人删的、没整理的那天过期的不记';
 
 -- ============================================
 -- 31.2 AI Trader 经验账本（已停用，不再读写，下一次发布删除）
@@ -1115,14 +1115,14 @@ CREATE INDEX IF NOT EXISTS idx_ate_trader_round_status ON ai_trader_experience (
 CREATE INDEX IF NOT EXISTS idx_ate_group ON ai_trader_experience (group_id);
 COMMENT ON TABLE ai_trader_experience IS '已停用（经验账本），不再读写，下一次发布删除';
 COMMENT ON COLUMN ai_trader_experience.play_type IS '所属单子类型（TradeGuard.PLAY_TYPES），NULL=通用';
-COMMENT ON COLUMN ai_trader_experience.kind IS 'GAP=执行缺口（自己写下要做、或主人指令里写了数字的硬线，碰到时没做到） HYPOTHESIS=假设 RULE=规律（名下单子的账够了由代码转正） FINDING=发现（指令本身在花钱，只给主人看不注入）';
+COMMENT ON COLUMN ai_trader_experience.kind IS 'GAP=执行缺口（自己写下要做、或委托人指令里写了数字的硬线，碰到时没做到） HYPOTHESIS=假设 RULE=规律（名下单子的账够了由代码转正） FINDING=发现（指令本身在花钱，只给委托人看不注入）';
 COMMENT ON COLUMN ai_trader_experience.slot IS '格子：ENTRY入场条件/RISK风险限制/EXEC执行缺口，新增只收这三种，转正只看前两种；FAIL_DEF失败判定/FAIL_HANDLE失败处理/PROFIT_HANDLE盈利处理只在旧数据里';
 COMMENT ON COLUMN ai_trader_experience.direction IS 'OPPORTUNITY机会型(某条件下该做)/RESTRICTION限制型(某条件下不做)/EXECUTION执行型(怎么做)；限制型能否作观望理由看ai_trader.learned_restriction_hold';
-COMMENT ON COLUMN ai_trader_experience.status IS 'ACTIVE现役（注入trader） RETIRED退役（不注入，复盘可见退役名单，主人可复活）';
+COMMENT ON COLUMN ai_trader_experience.status IS 'ACTIVE现役（注入trader） RETIRED退役（不注入，复盘可见退役名单，委托人可复活）';
 COMMENT ON COLUMN ai_trader_experience.segment_no IS '当前段，从0起：转正、降级各加一，转正降级只看当前段的名下单子';
 COMMENT ON COLUMN ai_trader_experience.segment_review_id IS '当前段从这篇复盘之后算起（ai_trader_decision的REVIEW行id）：转正、降级时记下；NULL=从头算。按影子单判自动退回时只数这之后进反思的';
 COMMENT ON COLUMN ai_trader_experience.idle_reviews IS '连续几篇复盘没有新单子记进名下/守/破，满10篇代码退役；本期没有已了结单子的复盘不数；钉住的、已转正的限制型不加一，有新单子照样清零';
-COMMENT ON COLUMN ai_trader_experience.pinned IS '主人钉住：不自动降级、不自动退役，复盘删不掉';
+COMMENT ON COLUMN ai_trader_experience.pinned IS '委托人钉住：不自动降级、不自动退役，复盘删不掉';
 COMMENT ON COLUMN ai_trader_experience.source_id IS '来源条目id：复盘新增时写的「来源 #编号」；开新局带入时是上一局的条目';
 COMMENT ON COLUMN ai_trader_experience.cited_open IS 'trader结论里作为开仓依据引用本条的次数（结论块里的#编号，开仓轮计这里）';
 COMMENT ON COLUMN ai_trader_experience.cited_hold IS 'trader结论里在观望轮引用本条的次数';
@@ -1155,10 +1155,10 @@ COMMENT ON COLUMN ai_trader_experience_group.name IS '类名：这一类问题�
 COMMENT ON COLUMN ai_trader_experience_group.kind IS 'HYPOTHESIS假设/RULE规律（合起来的账够了由代码转正，或归进了已转正的条目）/GAP执行缺口类（只放执行缺口，不转正）';
 COMMENT ON COLUMN ai_trader_experience_group.promoted IS '自己按合起来的账转正过；只因为归进了规律才算规律的是false，那几条规律都走了就退回假设';
 COMMENT ON COLUMN ai_trader_experience_group.direction IS '方向，和下面的条目一致：OPPORTUNITY机会型/RESTRICTION限制型/EXECUTION执行型';
-COMMENT ON COLUMN ai_trader_experience_group.status IS 'ACTIVE现役 RETIRED退役：退役时下面的条目随它一起不再生效（条目自己的状态不动），恢复时一起回来；下面的条目都走了就删掉，主人钉住的留着';
+COMMENT ON COLUMN ai_trader_experience_group.status IS 'ACTIVE现役 RETIRED退役：退役时下面的条目随它一起不再生效（条目自己的状态不动），恢复时一起回来；下面的条目都走了就删掉，委托人钉住的留着';
 COMMENT ON COLUMN ai_trader_experience_group.segment_review_id IS '当前段从哪篇复盘之后算起（转正、降级、归进已转正的条目时另起一段）；NULL=从头算。转正降级只看当前段的单子，各条目新增时自带的单子不算';
 COMMENT ON COLUMN ai_trader_experience_group.idle_reviews IS '连续几篇复盘下面的条目都没有新单子，满10篇大类退役；钉住的、已转正的限制型不加一';
-COMMENT ON COLUMN ai_trader_experience_group.pinned IS '主人钉住：不自动降级、不自动退役，复盘删不掉，下面的条目都走了也留着；下面有钉住的条目也算钉住';
+COMMENT ON COLUMN ai_trader_experience_group.pinned IS '委托人钉住：不自动降级、不自动退役，复盘删不掉，下面的条目都走了也留着；下面有钉住的条目也算钉住';
 
 -- ============================================
 -- 31.2.2 经验名下的单子（已停用，不再读写，下一次发布删除）
@@ -1210,7 +1210,7 @@ CREATE INDEX IF NOT EXISTS idx_user_llm_endpoint_user ON user_llm_endpoint(user_
 CREATE UNIQUE INDEX IF NOT EXISTS uq_user_llm_endpoint_default ON user_llm_endpoint(user_id) WHERE is_default;
 COMMENT ON TABLE  user_llm_endpoint IS '用户 BYOK 端点库：一条=协议+URL+key+模型(+思考档位)，一人多条；对话/交易员/复盘教练从中选';
 COMMENT ON COLUMN user_llm_endpoint.reasoning_effort IS '思考档位，任意上游认的值（none/low/medium/high/xhigh…），NULL=不传走模型默认；模型支不支持查不到，由用户自选';
-COMMENT ON COLUMN user_llm_endpoint.web_search IS '服务端联网搜索：请求里声明该协议的服务端搜索工具才搜(opt-in)，勾了的保存前会探测、上游不支持不让存；responses/anthropic/gemini协议可勾(openai归一false)；对话主agent、researcher worker用；trader还要主人开ai_trader.web_search_enabled才用';
+COMMENT ON COLUMN user_llm_endpoint.web_search IS '服务端联网搜索：请求里声明该协议的服务端搜索工具才搜(opt-in)，勾了的保存前会探测、上游不支持不让存；responses/anthropic/gemini协议可勾(openai归一false)；对话主agent、researcher worker用；trader还要委托人开ai_trader.web_search_enabled才用';
 COMMENT ON COLUMN user_llm_endpoint.context_window IS '上下文窗口(token)：对话主模型的上下文用量达到它的90%时，下一轮开始前整理上下文；128000~1000000，默认256000，用户按模型实际窗口填';
 COMMENT ON COLUMN user_llm_endpoint.api_key_enc IS 'AES-256-GCM 密文，密钥来自 WIIB_TRADER_KEY_SECRET';
 COMMENT ON COLUMN user_llm_endpoint.is_default IS '默认端点：没按用途绑定的地方都用它；一人恰一条（首条自动、删默认时最早的顶上）';

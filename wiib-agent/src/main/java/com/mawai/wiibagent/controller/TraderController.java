@@ -64,10 +64,10 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 /**
  * AI Trader：我的 trader 管理（每人最多 3 个；创建/配置/启停/重置）+ 公开竞技场（排行/详情/决策时间线/净值曲线）。
  * 竞技场读接口登录即可看（决策日志天生公开——观赏性是产品核心）；写操作只动自己的 trader：
- * 主人操作都是 /{id}/…，不归当前用户的 id 一律当"trader 不存在"。
+ * 委托人操作都是 /{id}/…，不归当前用户的 id 一律当"trader 不存在"。
  * <p>
  * 唤醒现场（SSE，事件名即 {@code event:}，data 是 JSON，帧的拼装在 {@code WakeTrace}）。
- * 工作流程只给主人看——下面两个接口都拒绝非主人，公开的只到决策正文为止：
+ * 工作流程只给委托人看——下面两个接口都拒绝非委托人，公开的只到决策正文为止：
  * <ul>
  *   <li>{@code GET /{id}/live} 现场流：
  *       run_start → prompt → 每次模型调用 model_start / token… / model_end → tool_result… → run_end；
@@ -114,7 +114,7 @@ public class TraderController {
     }
 
     /**
-     * 主人视图：公开视图 + 配置回显。llmEndpointId=这个 trader 选的端点，null=跟随默认端点；
+     * 委托人视图：公开视图 + 配置回显。llmEndpointId=这个 trader 选的端点，null=跟随默认端点；
      * agyModel=用 agy 跑时的模型名，null=走端点；wakeWindow null=全天；
      * reviewEnabled=记忆开关（关了不整理记忆，唤醒时也不给经验提醒）；webSearchEnabled=联网搜索开关，端点也开了才真搜；
      * equityDropPct=权益回落警报的比例%，null=没启用
@@ -183,7 +183,7 @@ public class TraderController {
     }
 
     /**
-     * llmEndpointId：端点库里的一条，空=跟随用户默认端点；agyModel：用 agy 跑时的模型名，空=走端点，只有主人设得上；
+     * llmEndpointId：端点库里的一条，空=跟随用户默认端点；agyModel：用 agy 跑时的模型名，空=走端点，只有管理员设得上；
      * equityDropPct：权益回落警报的比例%，空=不启用
      */
     public record UpsertRequest(String name, String symbols, String intervalCode, String customPrompt,
@@ -203,7 +203,7 @@ public class TraderController {
         }
     }
 
-    /** 给主人的配置表单选模型用：打开表单时现问一次，不定时去问 */
+    /** 给管理员的配置表单选模型用：打开表单时现问一次，不定时去问 */
     @RequireAdmin
     @GetMapping("/agy/models")
     @Operation(summary = "agy 现在认的模型（仅管理员；现跑一次 agy models，名字里自带思考档位）")
@@ -277,23 +277,23 @@ public class TraderController {
         return err == null ? Result.ok(null) : Result.fail(err);
     }
 
-    // ========== 经验提醒（主人看、删；公开详情里也带一份在用的） ==========
+    // ========== 经验提醒（委托人看、删；公开详情里也带一份在用的） ==========
 
     /** 一条行情经验或没做的单子：regime 是 DOWN / UP / RANGE */
     public record ReminderView(long id, String regime, String text, LocalDateTime updatedAt) {
     }
 
-    /** 一条毛病：status 是 ACTIVE（在提醒）或 EXPIRED（过期，trader 不再看到，只有主人页有）；spans 是代码记的哪几天出现、哪几天正常 */
+    /** 一条毛病：status 是 ACTIVE（在提醒）或 EXPIRED（过期，trader 不再看到，只有委托人页有）；spans 是代码记的哪几天出现、哪几天正常 */
     public record MistakeView(long id, String title, String text, String latestCase, String status,
                               List<TraderReminders.Span> spans, LocalDateTime updatedAt) {
     }
 
-    /** 经验提醒三类：market 是真做过的单子来的行情经验，mistakes 是自己的毛病（主人页含过期的），untaken 是影子单来的没做的单子 */
+    /** 经验提醒三类：market 是真做过的单子来的行情经验，mistakes 是自己的毛病（委托人页含过期的），untaken 是影子单来的没做的单子 */
     public record RemindersView(List<ReminderView> market, List<MistakeView> mistakes, List<ReminderView> untaken) {
     }
 
     @GetMapping("/{id}/reminders")
-    @Operation(summary = "我的 trader 的经验提醒（仅主人；本局没删的：行情经验、自己的毛病含过期的、没做的单子）")
+    @Operation(summary = "我的 trader 的经验提醒（仅委托人；本局没删的：行情经验、自己的毛病含过期的、没做的单子）")
     public Result<RemindersView> reminders(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -319,7 +319,7 @@ public class TraderController {
     }
 
     @DeleteMapping("/{id}/reminder/{rid}")
-    @Operation(summary = "主人删一条经验提醒（之后哪里都不再出现），删完重写全文")
+    @Operation(summary = "委托人删一条经验提醒（之后哪里都不再出现），删完重写全文")
     public Result<Void> deleteReminder(@CurrentUserId long userId, @PathVariable long id, @PathVariable long rid) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -332,10 +332,10 @@ public class TraderController {
         return Result.ok(null);
     }
 
-    // ========== 尺子（主人看） ==========
+    // ========== 尺子（委托人看） ==========
 
     @GetMapping("/{id}/ruler")
-    @Operation(summary = "我的 trader 的尺子（仅主人；代码按本局配上计划的已平仓位算：开仓后 4h/24h 方向对错与随便选的期望、行情三档、止损、盯盘按方向、亏损后再开；另带本局写下的看法对账）")
+    @Operation(summary = "我的 trader 的尺子（仅委托人；代码按本局配上计划的已平仓位算：开仓后 4h/24h 方向对错与随便选的期望、行情三档、止损、盯盘按方向、亏损后再开；另带本局写下的看法对账）")
     public Result<Ruler.Report> ruler(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -344,10 +344,10 @@ public class TraderController {
         return Result.ok(ruler.measure(t));
     }
 
-    // ========== 影子单（主人看） ==========
+    // ========== 影子单（委托人看） ==========
 
     @GetMapping("/{id}/shadows")
-    @Operation(summary = "我的 trader 本局的影子单（仅主人；新的在前。还开着的先去 sim 同步一次，结果定了就抄回来）")
+    @Operation(summary = "我的 trader 本局的影子单（仅委托人；新的在前。还开着的先去 sim 同步一次，结果定了就抄回来）")
     public Result<List<AiTraderShadow>> shadows(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -471,7 +471,7 @@ public class TraderController {
     // ========== 唤醒现场 ==========
 
     @GetMapping(value = "/{id}/live", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    @Operation(summary = "trader 唤醒现场流（只有主人能连；中途连上回放当前状态）")
+    @Operation(summary = "trader 唤醒现场流（只有委托人能连；中途连上回放当前状态）")
     public SseEmitter live(@PathVariable long id, HttpServletResponse response) {
         SseChannel.noProxyBuffering(response);
         AiTrader t = traderService.byId(id);
@@ -486,10 +486,10 @@ public class TraderController {
     }
 
     @GetMapping("/{id}/decisions/{decisionId}/trace")
-    @Operation(summary = "一条决策的过程轨迹（trace_json 原样；只给主人，别人与没有轨迹一样回 null）")
+    @Operation(summary = "一条决策的过程轨迹（trace_json 原样；只给委托人，别人与没有轨迹一样回 null）")
     public Result<JsonNode> decisionTrace(@PathVariable long id, @PathVariable long decisionId) {
         AiTraderDecision d = traderService.trace(decisionId);
-        // 非主人回 null 不报错：轨迹入口本就藏在主人才见得到的按钮后面，报错反倒把"有这东西"讲出去了
+        // 非委托人回 null 不报错：轨迹入口本就藏在委托人才见得到的按钮后面，报错反倒把"有这东西"讲出去了
         if (d == null || d.getTraderId() != id
                 || traderService.byId(id).getUserId() != StpUtil.getLoginIdAsLong()) {
             return Result.ok(null);
