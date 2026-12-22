@@ -1,7 +1,7 @@
 /* ============================================================
    intro.wtfibought.com · 素白（令牌与原子同 wiib-web/src/index.css）
    白底上直接排信息；浅灰圆角块只装"对象"；控件在白底上是浅灰、进了浅灰块变白
-   看板和行情的样式在 board.css，流程图的在 flow.css
+   看板和行情的样式在 board.css，滚动故事的在 flow.css
    ============================================================ */
 
 /* 字体自托管：Geist 可变字重，取自 @fontsource-variable/geist；JetBrains Mono 只给日志 / trace / 工具名。中文回落系统字体，不打包 CJK */
@@ -55,6 +55,8 @@
   --ease-pop: cubic-bezier(.34, 1.56, .64, 1);
   --sh-pop: 0 0 0 1px var(--color-hair), 0 12px 32px -8px rgb(0 0 0 / .18);
   --sh-thumb: 0 1px 2px rgb(0 0 0 / .1), 0 0 0 .5px rgb(0 0 0 / .05);
+  /* 顶栏多高：滚动故事钉在它下面 */
+  --hdr: 60px;
   --fast: 100ms;
   --t: 160ms;
   --slow: 200ms;
@@ -179,17 +181,6 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 .seg button[aria-pressed="true"] { color: var(--color-foreground); }
 @media (hover: hover) { .seg button:hover:not(:disabled) { color: var(--color-foreground); } }
 
-/* 图标钮：选中填墨；.tx 装的是文字（倍速 1.0×） */
-.ib { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--ctl); color: var(--color-muted-foreground); transition: background-color var(--t) var(--ease-control), color var(--t) var(--ease-control), transform var(--fast) var(--ease-control), opacity var(--t); }
-.ib.sm { width: 28px; height: 28px; border-radius: 8px; }
-.ib svg { width: 15px; height: 15px; }
-.ib.sm svg { width: 14px; height: 14px; }
-.ib.tx { width: auto; padding: 0 9px; font-size: 12px; font-weight: 600; }
-.ib:active { transform: scale(.92); transition-duration: 0s; }
-.ib[aria-pressed="true"] { background: var(--color-foreground); color: var(--color-on-ink); }
-.ib:disabled { opacity: .35; cursor: not-allowed; transform: none; }
-@media (hover: hover) { .ib:hover:not(:disabled) { color: var(--color-foreground); } }
-
 /* 小标签：淡色底的胶囊，颜色说状态；里面的 <i> 是状态点 */
 .tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--color-fill2); color: var(--color-muted-foreground); }
 .tag.g { background: var(--color-gain-soft); color: var(--color-gain); }
@@ -220,13 +211,6 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
   .btn.ink:hover:not(:disabled) { background: var(--color-ink-h); }
   .btn.plain:hover:not(:disabled) { background: var(--ctl); color: var(--color-foreground); }
 }
-
-/* 键值表：一行一对，行间一根发丝线 */
-.kv { display: flex; flex-direction: column; }
-.kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-hair); font-size: 14px; }
-.kv > div > span { color: var(--color-muted-foreground); }
-.kv > div > b { font-weight: 500; text-align: right; }
-.kv > div:last-child { border-bottom: 0; }
 
 /* 横幅提示：淡色底的一条 */
 .note { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-radius: 12px; background: var(--color-fill); font-size: 13px; line-height: 1.55; color: var(--color-muted-foreground); }
@@ -301,8 +285,7 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 /* 巨型字标：字号由 JS 按容器宽度算到刚好撑满一行，进视口逐字升起 */
 .foot-word { display: block; margin-top: 64px; font-size: 200px; font-weight: 600; letter-spacing: -.06em; line-height: .8; color: var(--color-fill2); }
 .foot-word i { font-style: normal; color: var(--color-primary); }
-.foot-bottom { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 18px 0 40px; font-size: 12.5px; color: var(--color-muted-foreground); }
-.foot-spec { font-size: 12px; letter-spacing: .1em; }
+.foot-bottom { padding: 18px 0 40px; font-size: 12.5px; color: var(--color-muted-foreground); }
 
 /* ============================================================
    各节
@@ -316,14 +299,12 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 .hero-l { display: flex; flex-direction: column; justify-content: space-between; gap: 36px; min-width: 0; padding: 52px 0 32px; }
 /* 标题那块、事实行都只占字那么宽：背景按它们的位置给烟让路 */
 .hero-copy, .hero-facts { align-self: flex-start; }
-.hero-kicker { font-size: 12.5px; font-weight: 500; letter-spacing: .14em; color: var(--color-muted-foreground); }
-.hero-h { margin-top: 16px; font-size: clamp(64px, 8.2vw, 136px); font-weight: 600; line-height: .94; letter-spacing: -.055em; }
+.hero-h { font-size: clamp(64px, 8.2vw, 136px); font-weight: 600; line-height: .94; letter-spacing: -.055em; }
 .hero-h i { font-style: normal; color: var(--color-primary); }
 .hero-say { margin-top: 26px; font-size: clamp(17px, 1.5vw, 21px); line-height: 1.6; color: var(--color-muted-foreground); text-wrap: balance; }
 .hero-say b { font-weight: 600; color: var(--color-foreground); }
 .cta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
-.hero-facts { display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 13px; color: var(--color-muted-foreground); }
-.hero-facts b { margin-right: 7px; font-weight: 500; color: var(--color-foreground); }
+.hero-facts { display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 14px; font-weight: 500; }
 .hero-r { display: flex; align-items: center; justify-content: center; padding: 44px 0 48px; }
 
 /* 示例 trader 卡：登录卡同款，一圈细线加一片很散的影子 */
@@ -354,7 +335,7 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 .hc-beat .bar { grid-column: 1 / -1; height: 3px; margin-top: 12px; border-radius: 2px; background: var(--color-fill2); overflow: hidden; }
 .hc-beat .bar i { display: block; height: 100%; border-radius: 2px; background: var(--color-foreground); transform: scaleX(0); transform-origin: left; transition: transform 1s linear; }
 .hc-beat.rp .bar i { transition: none; }
-/* 最近三次唤醒：左边一根细线串起来，圆点颜色跟着是什么叫醒它的（同主站时间线：例行灰、盯盘橙、持仓有变化 / 剧烈波动 / 权益回落黄、主人叫醒蓝、复盘空心圈）；
+/* 最近三次唤醒：左边一根细线串起来，圆点颜色跟着是什么叫醒它的（同主站时间线：例行灰、盯盘橙、持仓有变化 / 剧烈波动 / 权益回落黄、手动叫醒蓝、复盘空心圈）；
    固定三行高，回放时一条条滑进来卡片不跳，一行放不下的截成省略号 */
 .hc-rec { height: 168px; overflow: hidden; list-style: none; margin: 16px 0 0; padding: 0; }
 .hc-rec li { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 10px; padding: 9px 0 9px 20px; font-size: 13px; line-height: 18px; }
@@ -373,116 +354,69 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 .hc-rec span { grid-column: 2; color: var(--color-muted-foreground); }
 .hcard .btn.wide { margin-top: 14px; }
 
-/* ===== 首屏下面：一次唤醒六步。当前那步浅灰底、底下细条走进度，做完的变墨；底下一行等宽日志 ===== */
-.wake1 { padding-top: 8px; }
-.lp { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.lp li { min-width: 0; padding: 16px 18px 18px; border-radius: 18px; transition: background-color .3s var(--ease-control); }
-.lp li.on { background: var(--color-fill); }
-.lp-no { display: block; font-size: 30px; font-weight: 300; line-height: 1; letter-spacing: -.04em; color: var(--color-faint); transition: color .3s; }
-.lp-name { display: block; margin-top: 12px; font-size: 15px; font-weight: 600; color: var(--color-muted-foreground); transition: color .3s; }
-.lp small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--color-muted-foreground); }
-.lp .on .lp-no, .lp .on .lp-name, .lp .done .lp-no { color: var(--color-foreground); }
-.lp-bar { display: block; height: 3px; margin-top: 14px; border-radius: 2px; background: var(--color-fill2); overflow: hidden; }
-.lp-bar i { display: block; height: 100%; border-radius: 2px; background: var(--color-foreground); transform: scaleX(0); transform-origin: left; }
-.lp .on .lp-bar i { animation: lp-fill var(--lp-dur) linear forwards; }
-/* 做完的满格；悬停停住的那格也直接满格 */
-.lp .done .lp-bar i, .lp.pinned .on .lp-bar i { animation: none; transform: none; }
-@keyframes lp-fill { to { transform: none; } }
-.lp-trace { display: flex; gap: 14px; margin-top: 10px; padding: 11px 16px; border-radius: 12px; background: var(--color-fill); font: 12px / 1.5 var(--font-mono); white-space: nowrap; overflow: hidden; }
-.lp-trace .tt { flex: none; color: var(--color-faint); }
-.lp-trace .tg { flex: none; font-weight: 600; }
-.lp-trace .tm { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-muted-foreground); }
-#mount-market { margin-top: 56px; }
+/* ===== 章节：只靠留白分节，一节一句大标题；中文只在标点、空格处折行 ===== */
+.sec { padding-top: 176px; }
+.sec-t { margin-bottom: 56px; font-size: clamp(40px, 5.4vw, 88px); font-weight: 600; line-height: 1.04; letter-spacing: -.045em; word-break: keep-all; }
+.lead { max-width: 36em; margin-top: -28px; font-size: 18px; line-height: 1.7; color: var(--color-muted-foreground); text-wrap: pretty; }
+#mount-market { margin-top: 64px; }
+/* 只在手机上出现的（看板不挂时的去处） */
+.only-m { display: none; }
+/* 只给读屏的字 */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ===== 章节：只靠留白分节。左边淡色细体大编号（数位带子，进视口滚到位），右边标题 ===== */
-.sec { padding-top: 128px; }
-.sec-head { display: grid; grid-template-columns: 88px minmax(0, 1fr); column-gap: 24px; margin-bottom: 44px; }
-.sec-no { display: flex; height: 1em; overflow: hidden; font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: -.04em; color: var(--color-faint); }
-.sec-no .dstrip { transition-duration: 1.1s; }
-/* 中文标题只在标点、空格处折行，不把一个词劈成两半 */
-.sec-head h2 { font-size: clamp(28px, 2.7vw, 40px); font-weight: 600; line-height: 1.12; letter-spacing: -.03em; word-break: keep-all; }
-.lead { max-width: 64ch; font-size: 16px; line-height: 1.75; color: var(--color-muted-foreground); text-wrap: pretty; }
+/* ===== 记忆：标题右边一颗「给它挖个坑」，底下整宽一条路（play.js） ===== */
+.play-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.play-h .sec-t { margin-bottom: 0; }
+.road { position: relative; height: 500px; cursor: crosshair; }
+.road canvas { display: block; width: 100%; height: 100%; }
+/* 上下边淡出，不露一道横边 */
+.road canvas { -webkit-mask-image: linear-gradient(transparent, #000 90px, #000 calc(100% - 70px), transparent); mask-image: linear-gradient(transparent, #000 90px, #000 calc(100% - 70px), transparent); }
 
-/* ===== 03 复盘：一条圆点时间线（线多长、填到哪、线头在哪由 intro.js setupTrack 写）+ 下面三块 ===== */
-.trk { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-/* 灰轨 + 墨色填充，从第一个点的圆心画到最后一个点的圆心 */
-.trk-line { position: absolute; left: 5px; top: 4px; height: 2px; border-radius: 2px; background: var(--color-fill2); }
-.trk-line i { position: absolute; inset: 0; border-radius: inherit; background: var(--color-foreground); transform: scaleX(0); transform-origin: left; }
-/* 线头：带光晕的橙点 */
-.trk-head { position: absolute; z-index: 2; left: 0; top: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--color-primary); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--color-primary) 16%, transparent), 0 0 9px color-mix(in srgb, var(--color-primary) 60%, transparent); }
-.tk { position: relative; min-width: 0; padding: 28px 20px 0 0; }
-/* 节点：没走到是空心圈，走到了填墨；一圈底色把线断开 */
-.tk::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--color-background); box-shadow: 0 0 0 4px var(--color-background), inset 0 0 0 2px var(--color-line2); transition: background-color .3s, box-shadow .3s; }
-.tk.lit::before { background: var(--color-foreground); box-shadow: 0 0 0 4px var(--color-background); }
-.tk b { display: block; font-size: 15px; font-weight: 600; color: var(--color-muted-foreground); transition: color .3s; }
-.tk.lit b { color: var(--color-foreground); }
-.tk span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--color-muted-foreground); }
+/* ===== 对话：左边一块圆点屏，猫头鹰蹲在它上沿（顶上留的空是给它的）；右边是它说的话（大字）和几个问题 ===== */
+.talk { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; padding-top: 116px; }
+/* 屏一直是深色，里面的颜色自己带一套 */
+.board { --color-background: #0c0c0d; --color-foreground: #f4f4f6; --color-faint: #5f5f67; --color-primary: #f97316; --color-gain: #3ecf8e; --color-loss: #ff6b6b;
+  height: 400px; border-radius: 28px; overflow: hidden; background: var(--color-background); }
+html.dark .board { --color-background: #17171a; }
+.board canvas { display: block; width: 100%; height: 100%; }
+.owl { position: absolute; left: 0; top: 0; width: 100%; height: 516px; pointer-events: none; }
+.talk-r { display: flex; flex-direction: column; justify-content: center; }
+.talk-a { display: flex; flex-direction: column; justify-content: flex-end; min-height: 200px; }
+.talk-a p { font-size: clamp(26px, 2.9vw, 46px); font-weight: 600; line-height: 1.25; letter-spacing: -.035em; text-wrap: pretty; }
+.talk-ask { display: flex; gap: 8px; margin-top: 20px; }
+.talk-q { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 36px; }
+.talk-q .btn[aria-pressed="true"] { background: var(--color-foreground); color: var(--color-on-ink); }
+/* 在想：三颗点轮着跳 */
+.dots { display: flex; gap: 10px; padding: 12px 0; }
+.dots i { width: 13px; height: 13px; border-radius: 50%; background: var(--color-foreground); animation: dots .9s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: .14s; }
+.dots i:nth-child(3) { animation-delay: .28s; }
+@keyframes dots { 40% { transform: translateY(-10px); } 0%, 80% { transform: none; } }
 
-/* 对象块：头一行（编号 + 墨色小标签 / 圆底图标 + 小标签）→ 标题 → 一段话 → 压在底边的几行事实 */
-.feats { display: grid; gap: 12px; }
-.feats.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.feats.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.rv-feats { margin-top: 52px; }
-.feat { display: flex; flex-direction: column; padding: 24px; }
-.feat-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
-.feat-n { font-size: 13px; color: var(--color-faint); }
-.feat-ic { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--color-raise); }
-.feat-ic svg { width: 17px; height: 17px; }
-.feat-lbl { font-size: 11.5px; font-weight: 500; letter-spacing: .12em; color: var(--color-muted-foreground); }
-.feat h3 { margin-top: 16px; font-size: 19px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em; }
-.feat p { margin-top: 10px; font-size: 14px; line-height: 1.7; color: var(--color-muted-foreground); }
-.feat .kv, .feat-rows { margin-top: auto; padding-top: 18px; }
-.feat .kv > div { font-size: 13px; }
-.feat-rows div { padding: 8px 0; font-size: 13px; }
-.feat-rows div + div { border-top: 1px solid var(--color-hair); }
+/* ===== 别的功能：大字链接排成一片，悬停变墨 ===== */
+.more .wrap { display: flex; flex-wrap: wrap; gap: 14px 44px; }
+.more a { display: inline-flex; align-items: center; gap: 6px; font-size: clamp(24px, 3vw, 48px); font-weight: 500; line-height: 1.2; letter-spacing: -.035em; color: var(--color-faint); transition: color var(--slow) var(--ease-control); }
+.more a svg { width: .6em; height: .6em; }
+@media (hover: hover) { .more a:hover { color: var(--color-foreground); } }
 
-/* 06 引文：大字，关键半句一道主色淡底从左扫过去；多行时每行各扫各的（clone） */
-.pull { margin-top: 80px; }
-.pull p { max-width: 24em; font-size: clamp(22px, 2.2vw, 32px); font-weight: 600; line-height: 1.45; letter-spacing: -.02em; }
-.pull mark {
-  color: inherit; margin: 0 -.1em; padding: 0 .1em; border-radius: .2em;
-  background: linear-gradient(var(--color-primary-soft), var(--color-primary-soft)) no-repeat 0 0 / 0% 100%;
-  -webkit-box-decoration-break: clone; box-decoration-break: clone;
-  transition: background-size .9s cubic-bezier(.77, 0, .175, 1) .35s;
-}
-.pull.in mark { background-size: 100% 100%; }
-
-/* ===== 07 入口：一颗圆底图标 + 名字 + 一句话；悬停整格垫浅灰、图标圆变白、右上箭头挪一下（同主站首页 .ent） ===== */
-.ent { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 40px; }
-.ent a { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; margin: -12px; padding: 12px 40px 12px 12px; border-radius: 16px; transition: background-color var(--t) var(--ease-control); }
-.ent-ic { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--color-fill); transition: background-color var(--t) var(--ease-control); }
-.ent-ic svg { width: 18px; height: 18px; }
-.ent b { display: block; font-size: 16px; font-weight: 600; }
-.ent b + span { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.5; color: var(--color-muted-foreground); }
-.ent .ent-go { position: absolute; top: 14px; right: 14px; width: 15px; height: 15px; color: var(--color-faint); transition: transform var(--t) var(--ease-control), color var(--t) var(--ease-control); }
-@media (hover: hover) {
-  .ent a:hover { background: var(--color-fill); }
-  .ent a:hover .ent-ic { background: var(--color-raise); }
-  .ent a:hover .ent-go { color: var(--color-foreground); transform: translate(2px, -2px); }
-}
-
-/* ===== 收尾：大字 + 说明 + 两颗按钮 ===== */
-.close { padding-top: 168px; }
-.close h2 { max-width: 18ch; font-size: clamp(36px, 4.4vw, 68px); font-weight: 600; line-height: 1.08; letter-spacing: -.04em; word-break: keep-all; }
-.close-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px 40px; margin-top: 28px; }
-.close-row .cta-row { margin-top: 0; }
+/* ===== 收尾：一句大字 + 两颗按钮 ===== */
+.close { padding-top: 200px; }
+.close h2 { font-size: clamp(48px, 8.2vw, 136px); font-weight: 600; line-height: 1; letter-spacing: -.055em; word-break: keep-all; }
+.close .cta-row { margin-top: 40px; }
 
 /* ============================================================
-   响应式：≤1180 窄桌面、<1024 首屏单栏不画山、≤900 手机（看板、行情板、流程图都不挂）
+   响应式：<1024 首屏单栏不画山、≤900 手机（看板、行情板不挂）
    ============================================================ */
-@media (max-width: 1180px) {
-  .lp { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .feats.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 1023px) {
   .hero-in { grid-template-columns: minmax(0, 1fr); gap: 0; min-height: 0; }
   .hero-l { padding: 44px 0 8px; gap: 28px; }
   .hero-r { justify-content: flex-start; padding: 32px 0 64px; }
 }
 @media (max-width: 900px) {
-  /* 手机只放文字：面板、流程图、行情板都不挂 */
-  #mount-dash, #mount-trader, #mount-chat, #mount-alpha, #mount-market { display: none; }
+  /* 手机不挂看板和行情板，看板那一节换成去竞技场的按钮 */
+  #mount-dash, #mount-market { display: none; }
+  .only-m { display: inline-flex; }
+  :root { --hdr: 56px; }
   .wrap { padding-inline: 20px; }
   /* 顶栏：只留 WIIB. 和几颗图标，前往按钮只剩箭头 */
   .top { height: 56px; gap: 12px; }
@@ -494,50 +428,35 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
   .hero-h { font-size: clamp(54px, 17vw, 96px); }
   .hero-say { font-size: 17px; }
   .cta-row .btn { flex: 1 1 0; }
-  /* 事实排两列，每格说法在上、出处在下 */
-  .hero-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; align-self: stretch; }
-  .hero-facts span { display: flex; flex-direction: column; gap: 2px; }
   .hcard { max-width: none; padding: 22px 20px 20px; border-radius: 24px; }
   .hc-pnl { font-size: 54px; }
   /* 卡上时间线：时刻和叫醒原因并排一行，干了什么占满下一行 */
   .hc-rec li { grid-template-columns: auto minmax(0, 1fr); }
   .hc-rec span { grid-column: 1 / -1; }
-  .lp { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lp li { padding: 14px 14px 16px; }
-  .lp-trace { flex-wrap: wrap; gap: 2px 12px; white-space: normal; font-size: 11px; }
-  .lp-trace .tm { flex-basis: 100%; }
-  .sec { padding-top: 88px; }
-  .sec-head { grid-template-columns: minmax(0, 1fr); row-gap: 10px; margin-bottom: 32px; }
-  .sec-no { font-size: 36px; }
-  .sec-head h2 { font-size: 28px; }
-  .lead { font-size: 15px; }
-  /* 复盘时间线竖着排，线从上往下走 */
-  .trk { grid-template-columns: minmax(0, 1fr); row-gap: 22px; }
-  .trk-line { left: 4px; top: 11px; width: 2px; height: auto; }
-  .trk-line i { transform-origin: top; }
-  .tk { padding: 0 0 0 30px; }
-  .tk::before, .trk-head { top: 6px; }
-  .feats.n3, .feats.n4 { grid-template-columns: minmax(0, 1fr); }
-  .rv-feats { margin-top: 36px; }
-  .pull { margin-top: 56px; }
-  .close { padding-top: 112px; }
-  .close-row .cta-row { width: 100%; }
+  .sec { padding-top: 112px; }
+  .sec-t { margin-bottom: 32px; }
+  .lead { margin-top: -12px; font-size: 16px; }
+  .road { height: 400px; }
+  /* 屏在上，话和问题在下 */
+  .talk { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 88px; }
+  .board { height: 240px; border-radius: 22px; }
+  .owl { height: 328px; }
+  .talk-a { justify-content: flex-start; min-height: 136px; }
+  .talk-q { margin-top: 20px; }
+  .close { padding-top: 136px; }
   .site-foot { margin-top: 96px; }
   .foot-top { grid-template-columns: 1fr 1fr; row-gap: 32px; }
   .foot-brand { grid-column: 1 / -1; }
   .foot-word { margin-top: 48px; }
 }
-@media (max-width: 560px) {
-  .ent { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .reveal { opacity: 1; transform: none; transition: none; }
   .letters .ch { opacity: 1; transform: none; filter: none; transition: none; }
-  .pull mark { background-size: 100% 100%; transition: none; }
-  .hc-beat .bar i, .hc-pg button::before, .lp li, .lp-no, .lp-name, .tk::before, .tk b, .ent a, .ent-ic, .ent .ent-go { transition: none; }
-  .btn, .ib, .chip, .seg button, .seg .th, .tabs button, .tabs .bar2, .linkb, a.go, a.go svg { transition: none; }
-  .btn:active, .ib:active, .chip:active { transform: none; }
+  .hc-beat .bar i, .hc-pg button::before, .more a { transition: none; }
+  .dots i { animation: none; }
+  .btn, .chip, .seg button, .seg .th, .tabs button, .tabs .bar2, .linkb, a.go, a.go svg { transition: none; }
+  .btn:active, .chip:active { transform: none; }
   .tag i.live { animation: none; }
   .hdr.ready, .hdr.ready.collapsed, .hmark, .hdr.collapsed .hmark { transition: none; }
 }
@@ -546,5 +465,4 @@ a.go svg { width: 14px; height: 14px; transition: transform var(--t) var(--ease-
 html.shot .reveal { opacity: 1; transform: none; transition: none; }
 html.shot .dstrip { transition: none; }
 html.shot .letters .ch { opacity: 1; transform: none; filter: none; transition: none; }
-html.shot .pull mark { background-size: 100% 100%; transition: none; }
-html.shot .hc-beat .bar i, html.shot .hc-pg button::before, html.shot .lp li, html.shot .lp-no, html.shot .lp-name, html.shot .tk::before, html.shot .tk b { transition: none; }
+html.shot .hc-beat .bar i, html.shot .hc-pg button::before { transition: none; }

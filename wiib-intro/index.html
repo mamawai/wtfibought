@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WhatIfIBought · 让模型替你来交易</title>
-<meta name="description" content="Agentic trading · 让模型替你来交易 每一个思考决策步骤都可见 · 真实行情 真实资金费率 真实杠杆档位 · 所有数据均为模拟资金 不构成投资建议">
+<meta name="description" content="让模型替你来交易，每一个思考决策步骤都可见。真实行情，模拟资金，不构成投资建议">
 <link rel="canonical" href="https://intro.wtfibought.com/">
 <meta name="robots" content="index, follow">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -15,7 +15,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
 <meta property="og:title" content="WhatIfIBought · 让模型替你来交易">
-<meta property="og:description" content="Agentic trading · 让模型替你来交易 每一个思考决策步骤都可见">
+<meta property="og:description" content="让模型替你来交易，每一个思考决策步骤都可见">
 <meta property="og:image" content="https://intro.wtfibought.com/logo.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -43,11 +43,10 @@
   <div class="wrap top">
     <a class="logo" id="logo" href="https://wtfibought.com" aria-label="WhatIfIBought">WHATIFIBOUGHT<i>.</i></a>
     <nav class="nav" id="head-nav">
-      <a href="#s-dash" data-t="navDash"></a>
       <a href="#s-wake" data-t="navWake"></a>
-      <a href="#s-review" data-t="navReview"></a>
+      <a href="#s-dash" data-t="navDash"></a>
+      <a href="#s-mem" data-t="navMem"></a>
       <a href="#s-chat" data-t="navChat"></a>
-      <a href="#s-alpha" data-t="navAlpha"></a>
       <a href="#s-base" data-t="navBase"></a>
     </nav>
     <div class="tools">
@@ -69,7 +68,6 @@
   <div class="wrap hero-in">
     <div class="hero-l">
       <div class="hero-copy" data-clear>
-        <div class="hero-kicker reveal" data-t="heroKicker"></div>
         <h1 class="hero-h letters" aria-label="What if I bought"><span class="ln">What if</span><span class="ln">I bought<i>.</i></span></h1>
         <p class="hero-say reveal" data-delay="2" data-t="heroSub"></p>
         <div class="cta-row reveal" data-delay="3">
@@ -85,161 +83,78 @@
   </div>
 </section>
 
-<!-- ===== 首屏下面：一次唤醒的六步 + 行情 ===== -->
-<div class="wrap wake1">
-  <div class="loop reveal" id="loop"></div>
-  <div id="mount-market" class="reveal" data-delay="1"></div>
-</div>
+<!-- ===== 滚动故事：一屏钉住，小鸟停在行情线头上，往下滚一下走一步（flow.js） ===== -->
+<section class="story" id="s-wake">
+  <div class="stage">
+    <canvas aria-hidden="true"></canvas>
+    <span class="mark" id="last-note" aria-hidden="true"></span>
+    <div class="wrap"><ol class="say" id="say"></ol></div>
+    <div class="ticks" id="ticks"></div>
+  </div>
+</section>
 
-<!-- 章节头：左边淡色大编号（进视口滚到位）· 标题 -->
-
-<!-- ===== 01 看板 ===== -->
+<!-- ===== 看板 ===== -->
 <section class="sec" id="s-dash">
   <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">01</span>
-      <div>
-        <h2 class="reveal" data-t="s1h"></h2>
-      </div>
-    </div>
-    <div id="mount-dash" class="reveal" data-delay="1"></div>
+    <h2 class="sec-t" data-t="dashH"></h2>
+    <div id="mount-dash"></div>
+    <a class="btn lg only-m" href="https://wtfibought.com/arena"><span data-t="arenaGo"></span><svg data-icon="arrow-up-right"></svg></a>
   </div>
 </section>
 
-<!-- ===== 02 流程 ===== -->
-<section class="sec" id="s-wake">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">02</span>
-      <div>
-        <h2 class="reveal" data-t="s2h"></h2>
-      </div>
-    </div>
-    <div id="mount-trader" class="reveal" data-delay="1"></div>
+<!-- ===== 记忆：镜头跟着小鸟走，掉过的坑插块牌子，下一圈飞过去；点地面给它挖坑（play.js） ===== -->
+<section class="sec" id="s-mem">
+  <div class="wrap play-h">
+    <h2 class="sec-t" data-t="memH"></h2>
+    <button type="button" class="btn lg" id="dig" data-t="digGo"></button>
   </div>
+  <div class="road" id="road"><canvas aria-hidden="true"></canvas></div>
 </section>
 
-<!-- ===== 03 复盘：一条圆点时间线随滚动从左到右点亮，下面三块 ===== -->
-<section class="sec" id="s-review">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">03</span>
-      <div>
-        <h2 class="reveal" data-t="s3h"></h2>
-      </div>
-    </div>
-    <div class="trk" id="trk">
-      <i class="trk-line" aria-hidden="true"><i></i></i>
-      <i class="trk-head" aria-hidden="true"></i>
-      <div class="tk"><b data-t="tk1t"></b><span data-t="tk1s"></span></div>
-      <div class="tk"><b data-t="tk2t"></b><span data-t="tk2s"></span></div>
-      <div class="tk"><b data-t="tk3t"></b><span data-t="tk3s"></span></div>
-      <div class="tk"><b data-t="tk4t"></b><span data-t="tk4s"></span></div>
-      <div class="tk"><b data-t="tk5t"></b><span data-t="tk5s"></span></div>
-    </div>
-    <div class="feats n3 rv-feats">
-      <div class="blk feat reveal">
-        <div class="feat-h"><span class="feat-n num">01</span><span class="tag ink sm"><svg data-icon="notebook-pen"></svg>DEBRIEF</span></div>
-        <h3 data-t="r1t"></h3><p data-t="r1p"></p><div class="kv" data-t="r1k"></div>
-      </div>
-      <div class="blk feat reveal" data-delay="1">
-        <div class="feat-h"><span class="feat-n num">02</span><span class="tag ink sm"><svg data-icon="scroll-text"></svg>REVIEW</span></div>
-        <h3 data-t="r2t"></h3><p data-t="r2p"></p><div class="kv" data-t="r2k"></div>
-      </div>
-      <div class="blk feat reveal" data-delay="2">
-        <div class="feat-h"><span class="feat-n num">03</span><span class="tag ink sm"><svg data-icon="clipboard-list"></svg>LEDGER</span></div>
-        <h3 data-t="r3t"></h3><p data-t="r3p"></p><div class="kv" data-t="r3k"></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ===== 04 对话 ===== -->
+<!-- ===== 对话：研究员猫头鹰蹲在圆点屏上讲给你听，问题每次随机出（play.js） ===== -->
 <section class="sec" id="s-chat">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">04</span>
-      <div>
-        <h2 class="reveal" data-t="s4h"></h2>
-      </div>
+  <div class="wrap play-h">
+    <h2 class="sec-t" data-t="chatH"></h2>
+    <button type="button" class="btn lg" id="talk-more" data-t="chatMore"></button>
+  </div>
+  <div class="wrap talk">
+    <div class="board" id="board"><canvas aria-hidden="true"></canvas></div>
+    <div class="talk-r">
+      <div class="talk-a" id="talk-a"></div>
+      <div class="talk-q" id="talk-q"></div>
+      <p class="sr" id="talk-say" aria-live="polite"></p>
     </div>
-    <div id="mount-chat" class="reveal" data-delay="1"></div>
+    <canvas class="owl" id="owl" aria-hidden="true"></canvas>
   </div>
 </section>
 
-<!-- ===== 05 挖因子 ===== -->
-<section class="sec" id="s-alpha">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">05</span>
-      <div>
-        <h2 class="reveal" data-t="sAh"></h2>
-      </div>
-    </div>
-    <div id="mount-alpha" class="reveal" data-delay="1"></div>
-  </div>
-</section>
-
-<!-- ===== 06 底层：四块 + 一句引文 ===== -->
+<!-- ===== 底层：一句话 + 行情板 ===== -->
 <section class="sec" id="s-base">
   <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">06</span>
-      <div>
-        <h2 class="reveal" data-t="s5h"></h2>
-      </div>
-    </div>
-    <div class="feats n4">
-      <div class="blk feat reveal">
-        <div class="feat-h"><span class="feat-ic"><svg data-icon="candlestick-chart"></svg></span><span class="feat-lbl">MARKET</span></div>
-        <h3 data-t="b1t"></h3><p data-t="b1p"></p><div class="feat-rows" data-t="b1k"></div>
-      </div>
-      <div class="blk feat reveal" data-delay="1">
-        <div class="feat-h"><span class="feat-ic"><svg data-icon="scale"></svg></span><span class="feat-lbl">RULES</span></div>
-        <h3 data-t="b2t"></h3><p data-t="b2p"></p><div class="feat-rows" data-t="b2k"></div>
-      </div>
-      <div class="blk feat reveal" data-delay="2">
-        <div class="feat-h"><span class="feat-ic"><svg data-icon="layers"></svg></span><span class="feat-lbl">LEDGER</span></div>
-        <h3 data-t="b3t"></h3><p data-t="b3p"></p><div class="feat-rows" data-t="b3k"></div>
-      </div>
-      <div class="blk feat reveal" data-delay="3">
-        <div class="feat-h"><span class="feat-ic"><svg data-icon="server"></svg></span><span class="feat-lbl">TOPOLOGY</span></div>
-        <h3 data-t="b4t"></h3><p data-t="b4p"></p><div class="feat-rows" data-t="b4k"></div>
-      </div>
-    </div>
-    <!-- 引文：关键半句被一道主色淡底扫过 -->
-    <blockquote class="pull reveal"><p data-t="pullQ"></p></blockquote>
+    <h2 class="sec-t" data-t="baseH"></h2>
+    <p class="lead" data-t="baseP"></p>
+    <div id="mount-market"></div>
   </div>
 </section>
 
-<!-- ===== 07 不止 AI：每格是 App 里对应功能的入口（同主站首页「入口」） ===== -->
-<section class="sec" id="s-more">
+<!-- ===== 别的功能：几个大字入口 ===== -->
+<nav class="sec more" id="s-more">
   <div class="wrap">
-    <div class="sec-head">
-      <span class="sec-no num" aria-hidden="true">07</span>
-      <div><h2 class="reveal" data-t="s6h"></h2></div>
-    </div>
-    <div class="ent reveal">
-      <a href="https://wtfibought.com/coin"><span class="ent-ic"><svg data-icon="candlestick-chart"></svg></span><span><b data-t="m1t"></b><span data-t="m1p"></span></span><svg class="ent-go" data-icon="arrow-up-right"></svg></a>
-      <a href="https://wtfibought.com/backtest"><span class="ent-ic"><svg data-icon="flask-conical"></svg></span><span><b data-t="m2t"></b><span data-t="m2p"></span></span><svg class="ent-go" data-icon="arrow-up-right"></svg></a>
-      <a href="https://wtfibought.com/strategies"><span class="ent-ic"><svg data-icon="line-chart"></svg></span><span><b data-t="m3t"></b><span data-t="m3p"></span></span><svg class="ent-go" data-icon="arrow-up-right"></svg></a>
-      <a href="https://wtfibought.com/ai"><span class="ent-ic"><svg data-icon="message-square"></svg></span><span><b data-t="m4t"></b><span data-t="m4p"></span></span><svg class="ent-go" data-icon="arrow-up-right"></svg></a>
-      <a href="https://wtfibought.com/ranking"><span class="ent-ic"><svg data-icon="trending-up"></svg></span><span><b data-t="m5t"></b><span data-t="m5p"></span></span><svg class="ent-go" data-icon="arrow-up-right"></svg></a>
-      <a href="https://wtfibought.com"><span class="ent-ic"><svg data-icon="smartphone"></svg></span><span><b data-t="m6t"></b><span data-t="m6p"></span></span><svg class="ent-go" data-icon="arrow-up-right"></svg></a>
-    </div>
+    <a href="https://wtfibought.com/coin"><span data-t="m1"></span><svg data-icon="arrow-up-right"></svg></a>
+    <a href="https://wtfibought.com/backtest"><span data-t="m2"></span><svg data-icon="arrow-up-right"></svg></a>
+    <a href="https://wtfibought.com/strategies"><span data-t="m3"></span><svg data-icon="arrow-up-right"></svg></a>
+    <a href="https://wtfibought.com/prediction"><span data-t="m4"></span><svg data-icon="arrow-up-right"></svg></a>
+    <a href="https://wtfibought.com/ranking"><span data-t="m5"></span><svg data-icon="arrow-up-right"></svg></a>
   </div>
-</section>
+</nav>
 
 <!-- ===== 收尾 ===== -->
 <section class="sec close">
   <div class="wrap">
-    <h2 class="reveal" data-t="closeH"></h2>
-    <div class="close-row reveal" data-delay="1">
-      <p class="lead" data-t="closeLead"></p>
-      <div class="cta-row">
-        <a class="btn lg ink" href="https://wtfibought.com"><span data-t="ctaMain"></span><svg data-icon="arrow-right"></svg></a>
-        <a class="btn lg" href="https://github.com/mamawai/wtfibought"><svg data-icon="github"></svg><span data-t="ctaGh"></span></a>
-      </div>
+    <h2 data-t="closeH"></h2>
+    <div class="cta-row">
+      <a class="btn lg ink" href="https://wtfibought.com"><span data-t="ctaMain"></span><svg data-icon="arrow-right"></svg></a>
+      <a class="btn lg" href="https://github.com/mamawai/wtfibought"><svg data-icon="github"></svg><span data-t="ctaGh"></span></a>
     </div>
   </div>
 </section>
@@ -272,17 +187,15 @@
       </div>
     </div>
     <a class="foot-word letters" href="https://wtfibought.com" aria-label="WhatIfIBought"><span class="ln">WHATIFIBOUGHT<i>.</i></span></a>
-    <div class="foot-bottom">
-      <span class="disclaim" data-t="disclaimer"></span>
-      <span class="foot-spec">PAPER TRADING · NO REAL FUNDS · BYOK</span>
-    </div>
+    <div class="foot-bottom"><span data-t="disclaimer"></span></div>
   </div>
 </footer>
-<noscript><p style="padding:20px;font-size:13px">This page needs JavaScript for the animated diagrams and the sample board. 流程图与示例看板需要 JavaScript。</p></noscript>
+<noscript><p style="padding:20px;font-size:13px">This page needs JavaScript. 这个页面需要 JavaScript。</p></noscript>
 
 <script src="flow.js"></script>
 <script src="mock-data.js"></script>
 <script src="board.js"></script>
+<script src="play.js"></script>
 <script src="intro.js"></script>
 </body>
 </html>

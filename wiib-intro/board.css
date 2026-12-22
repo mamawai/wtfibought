@@ -1,5 +1,5 @@
 /* ============================================================
-   示例数据那两块：首屏下面的行情板（.mkt）、01 的 trader 看板（.win 窗口框 + .tw 工作台）
+   示例数据那两块：底层那一节的行情板（.mkt）、trader 看板（.win 窗口框 + .tw 工作台）
    照主站 pages/Home.css（.mk .q）、pages/ArenaDetail.css、components/arena/HeartbeatStrip.css、traderHead.css；
    脚本在 board.js，令牌和公用原子在 intro.css
    ============================================================ */
@@ -110,7 +110,7 @@
 .tw .dec::after { content: ""; position: absolute; left: 0; top: 23px; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--color-line2)); box-shadow: 0 0 0 3px var(--color-background); }
 .tw .dec.dot-o { --c: var(--color-primary); }
 .tw .dec.dot-w { --c: var(--color-warning); }
-/* 复盘：空心圈 */
+/* 整理记忆：空心圈 */
 .tw .dec.rv::after { background: var(--color-background); box-shadow: 0 0 0 3px var(--color-background), inset 0 0 0 2px var(--color-foreground); }
 /* 从做完的交易跳过来的那一条：底色亮一下再退掉 */
 .tw .dec.hl { animation: tw-hl 1.8s var(--ease-control); }
@@ -146,7 +146,7 @@
 .tw .rs p { white-space: pre-line; }
 .tw .lk { display: flex; gap: 16px; margin-top: 8px; font-size: 13px; }
 .tw .lk .linkb[aria-expanded="true"] { color: var(--color-foreground); text-decoration-color: var(--color-foreground); }
-/* 复盘正文：一行一项，照原样换行；长的先露 6 行（同 board.js 的 RV_LINES），底下渐隐 */
+/* 整理记忆的正文：一行一项，照原样换行；长的先露 6 行（同 board.js 的 RV_LINES），底下渐隐 */
 .tw .rvb { margin-top: 12px; padding: 16px 20px; border-radius: 16px; background: var(--color-fill); font-size: 15px; line-height: 1.7; }
 .tw .rvb p { position: relative; white-space: pre-line; }
 .tw .rvb b { font-weight: 600; }
@@ -229,7 +229,7 @@
 @media (hover: hover) { .tw .tip:hover .tb2 { opacity: 1; } }
 .tw .tip:focus-visible .tb2 { opacity: 1; }
 
-/* ---- 右栏：笔记，先露一截，被截掉了（.long）底下渐隐 ---- */
+/* ---- 右栏：记忆，先露一截，被截掉了（.long）底下渐隐 ---- */
 .tw .nt-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .tw .nt-h b { font-size: 15px; font-weight: 600; }
 .tw .nt-h span { font-size: 12px; color: var(--color-muted-foreground); }
@@ -240,7 +240,7 @@
 
 @media (hover: hover) { .tw .back:hover { color: var(--color-foreground); } }
 
-/* 窄桌面单栏：曲线 → 仓位 → 盯盘 → 笔记 → 时间线（时间线最长，压在最后）；行情两栏 */
+/* 窄桌面单栏：曲线 → 仓位 → 盯盘 → 记忆 → 时间线（时间线最长，压在最后）；行情两栏 */
 @media (max-width: 1180px) {
   .mk { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tw .grid2 { grid-template-columns: minmax(0, 1fr); }

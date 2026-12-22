@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
-   intro.wtfibought.com · 示例数据那两块：首屏下面的行情板、01 的 trader 看板
+   intro.wtfibought.com · 示例数据那两块：trader 看板、底层那一节的行情板
    依赖 flow.js 顶上的全站共用段（LANG · T · esc · fmt · fnum · signed · 新加坡时间 · pnlHtml · putText · MOBILE · SHOT · REDUCED · 数位滚动 · ICONS · icons）
    与 mock-data.js（MOCK · MARKET · MOCK_NOW · HOUR · mockSeeded）；renderMarket / renderDash 由 intro.js 的 boot 调
    看板照主站 trader 工作台（ArenaDetail + components/arena），类名尽量同主站，样式在 board.css
@@ -58,13 +58,12 @@ const DL = {
   tradesTitle: { zh: '做完的交易', en: 'Closed trades' },
   filter: {
     all: { zh: '全部', en: 'All' }, acted: { zh: '动过仓位的', en: 'Touched positions' }, woken: { zh: '被叫醒的', en: 'Woken up' },
-    debrief: { zh: '单笔复盘', en: 'Debriefs' }, review: { zh: '统一复盘', en: 'Unified reviews' }
+    review: { zh: '记忆', en: 'Memory' }
   },
   // 是什么叫醒它的（时间线上的标签）
   kind: { TRADE: { zh: '例行 · {iv}', en: 'Routine · {iv}' }, WATCH: { zh: '盯盘触发', en: 'Watch hit' }, ALERT: { zh: '剧烈波动', en: 'Sharp move' } },
   onlySymbol: { zh: '只处理 {s}', en: '{s} only' },
-  debrief: { zh: '单笔复盘', en: 'Debrief' },
-  review: { zh: '统一复盘', en: 'Unified review' },
+  review: { zh: '记忆', en: 'Memory' },
   lookedAt: { zh: '看了', en: 'Read' },
   toolCalls: { zh: '{n}次工具', en: ['{n} tool call', '{n} tool calls'] },
   modelCalls: { zh: '{n}次模型', en: ['{n} model call', '{n} model calls'] },
@@ -78,7 +77,7 @@ const DL = {
     klines: { zh: 'K线', en: 'Candles' }, kline_structure: { zh: 'K线结构', en: 'Structure' }, indicators: { zh: '指标', en: 'Indicators' },
     market_snapshot: { zh: '市场快照', en: 'Market snapshot' }, funding_history: { zh: '资金费', en: 'Funding fee' },
     orderbook_depth: { zh: '盘口', en: 'Order book' },
-    round_detail: { zh: '轮次详情', en: 'Round detail' }, news_archive: { zh: '历史快讯', en: 'News archive' }
+    round_detail: { zh: '轮次详情', en: 'Round detail' }
   },
   // 交易动作那一行的参数
   args: {
@@ -98,7 +97,6 @@ const DL = {
   revisions: { zh: '修订 {n} 次', en: ['revised once', 'revised {n}×'] },
   revType: { moveStop: { zh: '移动止损', en: 'stop moved' } },
   openDecision: { zh: '开仓决策', en: 'Entry decision' }, closeDecision: { zh: '平仓决策', en: 'Exit decision' },
-  debriefAfter: { zh: '平仓后 {d}', en: '{d} after the close' },
   moreTrades: { zh: '本局做完 {n} 笔，示例里只列出其中 {k} 笔', en: '{n} closed this round; the sample lists {k} of them' },
   dur: { dh: { zh: '{d}天{h}时', en: '{d}d {h}h' }, d: { zh: '{d}天', en: '{d}d' }, hm: { zh: '{h}时{m}分', en: '{h}h {m}m' }, h: { zh: '{h}时', en: '{h}h' } },
   hold: {
@@ -137,8 +135,8 @@ const DL = {
   },
   period: { '15m': { zh: '15 分钟', en: '15m' }, '4h': { zh: '4 小时', en: '4h' } },
   help: { zh: '说明', en: 'About this' },
-  notesTitle: { zh: '笔记', en: 'Notes' },
-  memoryShort: { zh: '经验账本', en: 'Ledger' },
+  notesTitle: { zh: '记忆', en: 'Memory' },
+  memoryShort: { zh: '经验提醒', en: 'Reminders' },
   lastAt: { zh: '最近 {time}', en: 'Last {time}' },
   unfold: { zh: '展开完整看板', en: 'Expand the board' },
   fold: { zh: '收起看板', en: 'Collapse the board' }
@@ -196,7 +194,7 @@ function coinIcon(symbol) {
 }
 
 /* ============================================================
-   首屏行情板：同主站首页「市场」，四类各两只，价格数位滚动，慢速随机漂移（示例数据）
+   行情板：同主站首页「市场」，四类各两只，价格数位滚动，慢速随机漂移（示例数据）
    ============================================================ */
 /* 行情板和看板共用的一份示例报价：code → { price 现价, start 示例价, base 算涨跌幅的昨收 }，同一个币两处是同一个价；切语言重画接着用 */
 const QUOTES = new Map(MARKET.flatMap(c => c.rows).map(r => [r.code, { price: r.price, start: r.price, base: r.price / (1 + r.chg / 100) }]));
@@ -246,12 +244,12 @@ function renderMarket() {
 }
 
 /* ============================================================
-   01 的 trader 看板：带地址栏的窗口框，里面照主站 trader 工作台
-   页头 → 心跳块 → 记分条 → 左栏（净值 + 时间线）‖ 右栏（仓位 + 盯盘 + 笔记）；窄桌面单栏，时间线压到最后
+   trader 看板：带地址栏的窗口框，里面照主站 trader 工作台
+   页头 → 心跳块 → 记分条 → 左栏（净值 + 时间线）‖ 右栏（仓位 + 盯盘 + 记忆）；窄桌面单栏，时间线压到最后
    默认折起，只露到页签那一行（单栏时露到净值曲线）
    ============================================================ */
 const RANGES = [3, 7, 0];
-const FILTERS = ['all', 'acted', 'woken', 'debrief', 'review'];
+const FILTERS = ['all', 'acted', 'woken', 'review'];
 /* 例行心跳之外的唤醒 */
 const WOKEN_KINDS = new Set(['WATCH', 'EVENT', 'ALERT', 'DRAWDOWN', 'MANUAL']);
 /* 叫醒原因的标签色：例行灰、盯盘触发橙、剧烈波动黄；决策左边圆点同色 */
@@ -261,7 +259,7 @@ const MANNER_TONE = { takeProfit: 'g', stopLoss: 'r', manual: '' };
 const NOT_ACTING = new Set(['set_watch']);
 /* 推理超过这么多字才收起来，只给「展开全文」 */
 const LONG_CHARS = 84;
-/* 复盘正文超过这么多行，先只露这么多行（board.css 的 .rvb.clip 同一个数） */
+/* 整理记忆那一行的正文超过这么多行，先只露这么多行（board.css 的 .rvb.clip 同一个数） */
 const RV_LINES = 6;
 /* 时间线先露几条，「加载更早」每次再多露几条 */
 const PAGE = 6;
@@ -279,7 +277,6 @@ const DASH = { range: 3, tab: 'timeline', filter: 'all', shown: PAGE, open: fals
   win: null, timer: 0, ro: null, io: null, hover: null, cv: null };
 
 const decById = id => MOCK.decisions.find(d => d.id === id);
-const tradeById = id => MOCK.trades.find(r => r.id === id);
 const planOf = (symbol, side) => MOCK.plans.find(pl => pl.symbol === symbol && pl.side === side);
 const markOf = symbol => QUOTES.get(coinName(symbol)).price;
 const sideText = side => T(side === 'LONG' ? DL.long : DL.short);
@@ -289,7 +286,6 @@ const kindLabel = d => d.kind === 'TRADE' ? fmt(DL.kind.TRADE, { iv: MOCK.trader
 const doneActs = d => (d.acts || []).filter(a => !a.rejected && !NOT_ACTING.has(a.tool));
 function passes(d, f) {
   if (f === 'all') return true;
-  if (f === 'debrief') return d.kind === 'DEBRIEF';
   if (f === 'review') return d.kind === 'REVIEW';
   if (f === 'woken') return WOKEN_KINDS.has(d.kind);
   return doneActs(d).length > 0;
@@ -389,8 +385,8 @@ function headHtml(seen) {
 /* 心跳块：心跳档位 / 下次心跳倒计时（底下一根细条是这一拍走到哪了）/ 上次醒来干了什么 / 在盯几条 */
 function beatHtml() {
   const tr = MOCK.trader, [from, to] = tr.wakeWindow.split('–');
-  // 上次醒来：最近一次真醒来（复盘不算），带上做成的第一个交易动作
-  const last = MOCK.decisions.find(d => d.kind !== 'DEBRIEF' && d.kind !== 'REVIEW');
+  // 上次醒来：最近一次真醒来（整理记忆不算），带上做成的第一个交易动作
+  const last = MOCK.decisions.find(d => d.kind !== 'REVIEW');
   const act = doneActs(last)[0];
   const what = [kindLabel(last), act && `${toolName(act.tool)} ${act.symbol}`].filter(Boolean).join(' · ');
   const sameDay = sgDt(last.at).day === sgDt(DASH.now).day;
@@ -519,25 +515,15 @@ function renderCards() {
 }
 
 /* 一条决策（主站的 DecisionCard，样式 .dec）：标签 / 时刻 / 权益 / 遥测 → 看了什么 → 交易动作一行一个 → 推理折叠；
-   两种复盘是空心圈，正文铺在一块浅灰里，长的先露几行 */
+   整理记忆是空心圈，正文铺在一块浅灰里，长的先露几行 */
 function decisionHtml(d) {
-  const review = d.kind === 'REVIEW' || d.kind === 'DEBRIEF';
+  const review = d.kind === 'REVIEW';
   const tone = KIND_TONE[d.kind];
-  let tags;
-  if (d.kind === 'DEBRIEF') {
-    // 复的是哪一笔：币和方向
-    const r = tradeById(d.position);
-    tags = `<span class="tag ink"><svg data-icon="notebook-pen"></svg>${esc(T(DL.debrief))}</span><span>${r.symbol} ${esc(sideText(r.side))}</span>`;
-  } else if (d.kind === 'REVIEW') {
-    tags = `<span class="tag ink"><svg data-icon="notebook-pen"></svg>${esc(T(DL.review))}</span>`;
-  } else {
-    tags = `<span class="tag${tone ? ' ' + tone : ''}">${esc(kindLabel(d))}</span>${d.symbol ? `<span class="tag">${esc(fmt(DL.onlySymbol, { s: coinName(d.symbol) }))}</span>` : ''}`;
-  }
-  // 统一复盘是单次调用不挂工具，不写「0次工具」
-  const meta = [`${fmtTok(d.tokens)} tok`, `${d.latency.toFixed(1)}s`, d.kind !== 'REVIEW' && fmtN(DL.toolCalls, d.toolCalls), fmtN(DL.modelCalls, d.modelCalls)]
-    .filter(Boolean).join(' · ');
+  const tags = review ? `<span class="tag ink"><svg data-icon="notebook-pen"></svg>${esc(T(DL.review))}</span>`
+    : `<span class="tag${tone ? ' ' + tone : ''}">${esc(kindLabel(d))}</span>${d.symbol ? `<span class="tag">${esc(fmt(DL.onlySymbol, { s: coinName(d.symbol) }))}</span>` : ''}`;
+  const meta = [`${fmtTok(d.tokens)} tok`, `${d.latency.toFixed(1)}s`, fmtN(DL.toolCalls, d.toolCalls), fmtN(DL.modelCalls, d.modelCalls)].join(' · ');
   const text = T(d.reasoning), open = DASH.reasons.has(d.id);
-  // 推理长了整段收起；复盘正文长了先露 RV_LINES 行，底下渐隐
+  // 推理长了整段收起；整理记忆的正文长了先露 RV_LINES 行，底下渐隐
   const long = review ? text.split('\n').length > RV_LINES : text.length > LONG_CHARS;
   const body = review ? `<div class="rvb${long && !open ? ' clip' : ''}"><p>${reviewHtml(text)}</p></div>`
     : !long || open ? `<div class="rs">${blocksHtml(text)}</div>` : '';
@@ -562,7 +548,7 @@ function blocksHtml(text) {
   flush();
   return blocks.map(b => `<div class="part">${b.sym ? `<span class="tag sm">${b.sym}</span>` : ''}<p>${esc(b.body)}</p></div>`).join('');
 }
-/* 复盘正文：一行一项照原样换行，段标题（【单笔复盘】【归类】【代码记账】…）加粗 */
+/* 记忆的正文：一行一项照原样换行，段标题（【本期改动】【行情经验】…）加粗 */
 const reviewHtml = text => text.split('\n').map(line => esc(line).replace(/^(【[^】]+】|\[[A-Z][A-Z ]*\])/, '<b>$1</b>')).join('\n');
 
 /* 一条交易动作：开仓是一块小面板，平仓写成交价和这次的盈亏，改止损写原来 → 现在，布盯盘写几条；
@@ -602,9 +588,9 @@ function revisionsHtml(revs, label) {
    止损止盈带走的没有平仓那一轮 */
 function tradeHtml(r) {
   const long = r.side === 'LONG';
-  const open = decById(r.open), close = r.close && decById(r.close), debrief = decById(r.debrief);
+  const open = decById(r.open), close = r.close && decById(r.close);
   const closeAct = close && close.acts.find(a => a.tool === 'close_position');
-  const jump = (label, d, detail) => `<button type="button" class="btn sm" data-jump="${d.id}"><span>${esc(label)} · ${esc(detail || fmtDt(d.at))}</span><svg data-icon="arrow-right"></svg></button>`;
+  const jump = (label, d) => `<button type="button" class="btn sm" data-jump="${d.id}"><span>${esc(label)} · ${fmtDt(d.at)}</span><svg data-icon="arrow-right"></svg></button>`;
   return `<div class="tc">
     <div class="tc-h">${coinIcon(r.symbol)}<b>${r.symbol}</b>
       <span class="tag ${long ? 'g' : 'r'}">${esc(sideText(r.side))} ${r.lev}x</span>
@@ -622,7 +608,6 @@ function tradeHtml(r) {
     <div class="jp">
       ${jump(T(DL.openDecision), open)}
       ${close ? jump(T(DL.closeDecision), close) : ''}
-      ${jump(T(DL.debrief), debrief, fmt(DL.debriefAfter, { d: fmtDur(debrief.at - r.closed) }))}
       ${closeAct ? `<span>—— ${esc(T(closeAct.reason))}</span>` : ''}
     </div>
   </div>`;
@@ -698,13 +683,13 @@ function watchSecHtml() {
   </section>`;
 }
 
-/* ---------- 右栏：笔记（经验账本），先露一截，比露出来的长才底下渐隐、给「展开全文」 ---------- */
+/* ---------- 右栏：记忆（经验提醒），先露一截，比露出来的长才底下渐隐、给「展开全文」 ---------- */
 function notesHtml() {
   return `<section class="w-notes">
     <div class="sec-h"><h2>${esc(T(DL.notesTitle))}</h2></div>
     <div class="blk">
       <div class="nt-h"><b>${esc(T(DL.memoryShort))}</b><span>${esc(fmt(DL.lastAt, { time: fmtDt(MOCK.memory.at) }))}</span></div>
-      <div class="nt-b">${esc(T(MOCK.memory))}</div>
+      <div class="nt-b">${reviewHtml(T(MOCK.memory))}</div>
       <button type="button" class="linkb nt-more" data-notes aria-expanded="false">${esc(T(DL.expandFull))}</button>
     </div>
   </section>`;
@@ -854,7 +839,7 @@ function loadMore(b) {
   icons(box);
   if (DASH.shown >= list.length) b.remove();
 }
-/* 做完的交易 → 它的开 / 平仓那一轮或单笔复盘：切回时间线、筛选放开，那一条还没露出来就多露几页到它，滚过去，底色亮一下 */
+/* 做完的交易 → 它的开 / 平仓那一轮：切回时间线、筛选放开，那一条还没露出来就多露几页到它，滚过去，底色亮一下 */
 function jumpTo(id) {
   DASH.filter = 'all';
   DASH.shown = Math.max(DASH.shown, Math.ceil((MOCK.decisions.findIndex(d => d.id === id) + 1) / PAGE) * PAGE);
@@ -930,5 +915,5 @@ addEventListener('resize', () => {
   clearTimeout(dashRz);
   dashRz = setTimeout(() => { if (DASH.win) layoutDash(); }, 150);
 });
-/* 字体到了字宽会变：折线和笔记重量一次 */
+/* 字体到了字宽会变：折线和记忆重量一次 */
 document.fonts.ready.then(() => { if (DASH.win) layoutDash(); });

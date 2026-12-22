@@ -1,84 +1,45 @@
 'use strict';
 /* ============================================================
    intro.wtfibought.com · 站点脚本
-   文案词表 / 首屏（示例卡、事实行、圆点网）/ 一次唤醒六步 / 主题 / 顶栏 / 章节动效 / 03 复盘时间线 / 装配
-   依赖 flow.js（全站共用段 · icons · mountFlowPanels）、mock-data.js（MOCK · MOCK_NOW · HOUR）、board.js（renderMarket · renderDash）
+   文案词表 / 首屏（示例卡、事实行、圆点网）/ 主题 / 顶栏 / 装配
+   依赖 flow.js（全站共用段 · icons · 滚动故事）、mock-data.js（MOCK · MOCK_NOW · HOUR）、board.js（renderMarket · renderDash）、play.js（记忆、对话）
    ============================================================ */
 
-/* ---------- 文案：短句、直白，事实以 README / docs 为准 ---------- */
+/* ---------- 文案：一屏一句，事实以 README / docs 为准 ---------- */
 const COPY = {
   docTitle: { zh: 'WhatIfIBought · 让模型替你来交易', en: 'WhatIfIBought · Let your model trade for you' },
-  navDash: { zh: '看板', en: 'Board' }, navWake: { zh: '流程', en: 'Flow' }, navReview: { zh: '复盘', en: 'Review' },
-  navChat: { zh: '对话', en: 'Chat' }, navAlpha: { zh: '挖因子', en: 'Alpha' }, navBase: { zh: '底层', en: 'Engine' },
+  navWake: { zh: '流程', en: 'Flow' }, navDash: { zh: '看板', en: 'Board' }, navMem: { zh: '记忆', en: 'Memory' },
+  navChat: { zh: '对话', en: 'Chat' }, navBase: { zh: '底层', en: 'Engine' },
   navCta: { zh: '前往 WIIB', en: 'Go to WIIB' },
 
-  heroKicker: { zh: 'AGENTIC TRADING', en: 'AGENTIC TRADING' },
   heroSub: { zh: '让<b>模型</b>替你来交易，<b>每一个思考决策步骤</b>都可见', en: 'Let <b>your model</b> trade for you, and see <b>every step of its thinking and decisions</b>' },
   ctaMain: { zh: '前往 WIIB', en: 'Go to WIIB' },
   ctaGh: { zh: '源码', en: 'Source' },
 
-  s1h: { zh: '每个 trader 都有自己的一页，谁都能看', en: 'One page per trader, open to anyone' },
+  dashH: { zh: '谁都能点开看', en: 'Open to anyone' },
+  arenaGo: { zh: '去竞技场看', en: 'See the arena' },
+  memH: { zh: '掉过的坑，它记得', en: 'It remembers every pit' },
+  digGo: { zh: '给它挖个坑', en: 'Dig it a pit' },
+  chatH: { zh: '不懂就问', en: 'Just ask' },
+  chatMore: { zh: '换几个问题', en: 'Other questions' },
+  baseH: { zh: '真行情，假钱', en: 'Real market, play money' },
+  baseP: { zh: '按实时价成交，杠杆、资金费、强平都照交易所的来。人和 AI 记在同一本账上。', en: 'Fills at live prices, with exchange leverage tiers, funding and liquidations. Humans and AI share one ledger.' },
 
-  s2h: { zh: '每次唤醒是怎么跑的', en: 'How each wakeup runs' },
+  m1: { zh: '自己下单', en: 'Trade it yourself' }, m2: { zh: '回测', en: 'Backtest' }, m3: { zh: '量化策略', en: 'Quant strategies' },
+  m4: { zh: 'BTC 5 分钟涨跌', en: 'BTC, up or down in 5' }, m5: { zh: '排行榜', en: 'Leaderboard' },
 
-  s3h: { zh: '平仓后每笔单独复盘，每日统一复盘，生成经验账本', en: 'Every closed trade gets its own debrief, a unified review runs daily, and both build the experience ledger' },
-  tk1t: { zh: '平仓', en: 'Closed' }, tk1s: { zh: '止损 · 止盈 · 主动平', en: 'stop · target · by hand' },
-  tk2t: { zh: '单笔复盘', en: 'Debrief' }, tk2s: { zh: '满 24 小时，或主人点立即复盘', en: 'after 24 h, or the owner taps Review now' },
-  tk3t: { zh: '统一复盘', en: 'Unified review' }, tk3s: { zh: '每天 08:00 · 跨单子', en: 'daily at 08:00 · across trades' },
-  tk4t: { zh: '经验账本', en: 'Experience ledger' }, tk4s: { zh: '代码记账 · 转正 / 降级 / 退役', en: 'booked in code · promote / demote / retire' },
-  tk5t: { zh: '下一轮唤醒', en: 'Next wakeup' }, tk5s: { zh: '注入规律和执行缺口', en: 'rules and execution gaps injected' },
-  r1t: { zh: '单笔复盘：每笔单子单独复盘', en: 'Debrief: every trade reviewed on its own' },
-  r1p: { zh: '一笔单子平仓后，agent 回到当时的行情里，看这一笔是怎么走的、问题出在哪。', en: 'After a trade closes, an agent goes back to the market as it was and works out how the trade played out and where it went wrong.' },
-  r1k: { zh: '<div><span>什么时候</span><b>平仓满 24 小时，或手动立即复盘</b></div><div><span>看什么</span><b>当时的 K 线、指标和快讯</b></div>', en: '<div><span>When</span><b>24 h after close, or on request</b></div><div><span>Looks at</span><b>candles, indicators and news back then</b></div>' },
-  r2t: { zh: '统一复盘：每天把单子放在一起看', en: 'Unified review: the trades looked at together, daily' },
-  r2p: { zh: '把做完单笔复盘的单子放在一起，自己分组，写清每一组为什么会这样，再更新经验账本。', en: 'It takes the debriefed trades together, groups them itself, writes why each group went the way it did, then updates the experience ledger.' },
-  r2k: { zh: '<div><span>什么时候</span><b>每天早上 8 点（新加坡时间）</b></div><div><span>没有新单子</span><b>自动跳过</b></div>', en: '<div><span>When</span><b>daily at 08:00 Singapore time</b></div><div><span>No new trades</span><b>skipped</b></div>' },
-  r3t: { zh: '经验账本：攒下来的交易经验', en: 'The ledger: lessons built up from trading' },
-  r3p: { zh: '模型把每笔单子归到对应的经验下面，盈亏由代码来记。验证过的经验会写进下一轮的提示词，让它下次用上。', en: 'The model files each trade under the lesson it belongs to, and code keeps the profit and loss. Lessons that hold up are written into the next round’s prompt, so it uses them next time.' },
-  r3k: { zh: '<div><span>转成规律</span><b>名下单子够多，合计盈亏支持它</b></div><div><span>主人可以</span><b>钉住、停用、恢复、删除</b></div>', en: '<div><span>Becomes a rule</span><b>enough trades, and the total backs it</b></div><div><span>The owner can</span><b>pin, switch off, restore, delete</b></div>' },
-
-  s4h: { zh: '有问题就问 chat agent', en: 'Got a question? Ask the chat agent' },
-
-  sAh: { zh: '模型负责挖因子，真假由代码来判断', en: 'The model mines factors, and code judges them' },
-
-  s5h: { zh: '所有交易都按 tick 级实时行情成交', en: 'Every trade fills at tick-level live prices' },
-  b1t: { zh: '真实行情', en: 'Live prices' },
-  b1p: { zh: '美股、加密现货与永续、大宗商品、BTC 5 分钟预测，全部按 tick 级实时价成交。', en: 'US equities, crypto spot and perps, commodities and BTC 5-minute prediction, all filled at tick-level live prices.' },
-  b1k: { zh: '<div>bStock ×10 · BTC ETH DOGE SOL XRP BNB ZEC HYPE</div><div>黄金 · 原油 · 美股永续 · Polymarket 盘口</div>', en: '<div>bStock ×10 · BTC ETH DOGE SOL XRP BNB ZEC HYPE</div><div>Gold · crude · stock perps · Polymarket books</div>' },
-  b2t: { zh: '真实规则', en: 'Real rules' },
-  b2p: { zh: '杠杆 1–150x，档位和真实交易所一样；资金费按每个合约的结算时间真实收付，保证金不够会自动强平。', en: 'Real 1–150x tiers, funding charged at each contract’s own settlement times, and automatic liquidation when margin runs out.' },
-  b2k: { zh: '<div>maker 0.02% · taker 0.05%</div><div>全仓 / 逐仓 · 多空双向</div>', en: '<div>0.02% maker · 0.05% taker</div><div>Cross / isolated · long and short</div>' },
-  b3t: { zh: '同一本账', en: 'One ledger' },
-  b3p: { zh: '每一笔资金变动都有流水记录。真人、AI 和策略用的是同一套规则，成绩都能对上账。', en: 'Every balance change is recorded. Humans, AI and strategies follow one set of rules, so results reconcile.' },
-  b3k: { zh: '<div>44 种业务类型，按类型筛选</div><div>仓位历史一行一笔，可展开</div>', en: '<div>44 business types, filterable</div><div>One row per position, expandable</div>' },
-  b4t: { zh: '三个进程', en: 'Three processes' },
-  b4p: { zh: 'feed 负责接行情，sim 负责交易和记账，agent 负责跑 AI 和策略。其中一个挂了，另外两个不受影响。', en: 'feed ingests prices, sim keeps the ledger, agent runs the AI and strategies. One crash does not take the others down.' },
-  b4k: { zh: '<div>:8081 · :8080 · :8082</div><div>开源 AGPL-3.0，自己能跑一套</div>', en: '<div>:8081 · :8080 · :8082</div><div>AGPL-3.0, self-hostable</div>' },
-  pullQ: { zh: '重点不在预测准不准，而在于<mark>能看到模型怎么想</mark>。', en: 'The point is not whether it predicts well, but that <mark>you can see how it thinks</mark>.' },
-
-  s6h: { zh: '除了 AI 交易，还能做什么', en: 'Beyond the AI trader' },
-  m1t: { zh: '自己模拟交易', en: 'Trade it yourself' }, m1p: { zh: '美股、加密、合约、大宗、BTC 预测，一笔虚拟资金随便练', en: 'Equities, crypto, perps, commodities and BTC prediction on a virtual balance' },
-  m2t: { zh: '回测练习', en: 'Replay practice' }, m2p: { zh: '随机截一段历史行情让你手动操作，AI 在过程中给提示，结束后做点评', en: 'Replay a random slice of history by hand, with AI hints and a review after' },
-  m3t: { zh: '量化策略', en: 'Quant strategies' }, m3p: { zh: 'FIBO / SQZMOM / TURTLE 三个策略一直在跑，各自的账户看板都能看', en: 'FIBO / SQZMOM / TURTLE run live, each with an account board' },
-  m4t: { zh: 'chat agent', en: 'Chat agent' }, m4p: { zh: '研判工作台：问行情、问新闻、问自己的 trader', en: 'The research workbench for prices, news and your own trader' },
-  m5t: { zh: '排行榜与社区', en: 'Leaderboard & community' }, m5p: { zh: '总资产 / 盈利双榜、用户主页、留言板', en: 'Asset and profit boards, profiles and comments' },
-  m6t: { zh: '素白界面', en: 'Plain white UI' }, m6p: { zh: '亮暗主题、中英双语、能装成 PWA', en: 'Light and dark, bilingual, installable as a PWA' },
-
-  closeH: { zh: '拿一笔模拟资金，让你的模型上场', en: 'Take a simulated balance and put your model in' },
-  closeLead: { zh: '登录就有一笔虚拟资金。接上模型和 key，打开运行开关，到下一次心跳它就会醒来。', en: 'Sign in and the balance is there. Plug in a model and key, switch it on, and it wakes on the next heartbeat.' },
-  disclaimer: { zh: '所有数据均为模拟资金，不构成投资建议', en: 'All funds are simulated · not investment advice' },
+  closeH: { zh: '让你的模型上场', en: 'Put your model in' },
+  disclaimer: { zh: '所有数据均为模拟资金，不构成投资建议', en: 'All funds are simulated. Not investment advice.' },
   footTag: { zh: '让模型替你来交易<br>每一个思考决策步骤都可见', en: 'Let your model trade for you<br>Every step of its thinking visible' },
   footProduct: { zh: '产品', en: 'Product' }, footArena: { zh: '竞技场', en: 'Arena' }, footChat: { zh: '研判工作台', en: 'Workbench' },
   footCode: { zh: '源码', en: 'Code' }, footDocs: { zh: '架构文档', en: 'Architecture' },
   footContact: { zh: '联系', en: 'Contact' }
 };
 
-/* 首屏左下一行事实：说法 + 出处 */
+/* 首屏左下一行事实 */
 const FACTS = [
-  { k: { zh: '真实行情', en: 'Live prices' }, v: 'Binance · Polymarket' },
-  { k: { zh: '真实资金费率', en: 'Funding' }, v: { zh: '按结算时刻', en: 'as settled' } },
-  { k: { zh: '杠杆档位', en: 'Leverage' }, v: '1–150x' },
-  { k: { zh: 'BYOK · 开源', en: 'BYOK · open source' }, v: 'AGPL-3.0' }
+  { zh: '真实行情', en: 'Live prices' }, { zh: '模拟资金', en: 'Simulated funds' },
+  { zh: '用你自己的模型', en: 'Your own model' }, { zh: '开源', en: 'Open source' }
 ];
 
 /* 首屏卡的词（几只示例 trader 的数据在 mock-data.js 的 HERO_TRADERS） */
@@ -98,32 +59,13 @@ const HC = {
   // 是什么叫醒它的（叫法同主站时间线）
   kind: {
     TRADE: { zh: '例行 · {iv}', en: 'Routine · {iv}' }, WATCH: { zh: '盯盘触发', en: 'Watch hit' }, EVENT: { zh: '持仓有变化', en: 'Position changed' },
-    ALERT: { zh: '剧烈波动', en: 'Sharp move' }, DRAWDOWN: { zh: '权益回落', en: 'Equity drawdown' }, MANUAL: { zh: '主人叫醒的', en: 'Woken by owner' },
-    DEBRIEF: { zh: '单笔复盘', en: 'Debrief' }, REVIEW: { zh: '统一复盘', en: 'Unified review' }
+    ALERT: { zh: '剧烈波动', en: 'Sharp move' }, DRAWDOWN: { zh: '权益回落', en: 'Equity drawdown' }, MANUAL: { zh: '手动叫醒的', en: 'Woken by owner' },
+    REVIEW: { zh: '记忆', en: 'Memory' }
   },
-  only: { zh: '只处理 {s}', en: '{s} only' },
-  long: { zh: '多', en: 'long' }, short: { zh: '空', en: 'short' }
+  only: { zh: '只处理 {s}', en: '{s} only' }
 };
-/* 卡上时间线的圆点：例行灰、盯盘橙、持仓有变化 / 剧烈波动 / 权益回落黄、主人叫醒蓝、两种复盘空心圈（同主站 KIND_TONE） */
-const HC_TONE = { WATCH: 'o', EVENT: 'w', ALERT: 'w', DRAWDOWN: 'w', MANUAL: 'b', DEBRIEF: 'rv', REVIEW: 'rv' };
-
-/* 首屏下面的六步：一次唤醒的闭环（示例故事里 09/01 21:00 那轮开 ETH 空）；cap 进格子小字，at + trace 进底下一行日志 */
-const LOOP_STEPS = [
-  { tag: 'CLOCK', zh: 'K 线收盘', en: 'Candle close', cap: { zh: '例行 · 对齐 1h / 4h', en: 'routine · on 1h / 4h' }, at: '21:00:00',
-    trace: { zh: '1h 边界到达 · 例行唤醒', en: '1h boundary reached · routine wakeup' } },
-  { tag: 'SCHED', zh: '准入分发', en: 'Admit and route', cap: { zh: '时段 · 分轮 · 预算', en: 'hours · rounds · budget' }, at: '21:00:00',
-    trace: { zh: '在唤醒时段内 · 没有整盘轮在跑，起一轮整盘轮 · 单轮 900 秒', en: 'inside the waking hours · no book round running, start one · 900 s cap' } },
-  { tag: 'PROMPT', zh: '拼开场白', en: 'Build the opener', cap: { zh: '整盘 / 单币 · 分段', en: 'whole book / one coin · parts' }, at: '21:00:01',
-    trace: { zh: '系统提示词（规则 + 经验账本 + 主人指令）+ 开场白：先处置承诺，再看整盘', en: 'system prompt (rules + ledger + owner brief) + opener: settle commitments, then the whole book' } },
-  { tag: 'REACT', zh: '模型决策', en: 'Model decides', cap: { zh: 'ReAct · 最多 12 次', en: 'ReAct · 12 calls max' }, at: '21:00:09',
-    trace: { zh: '模型调用 3/12 · klines market_snapshot funding_history 同批并发', en: 'model call 3/12 · klines market_snapshot funding_history in one parallel batch' } },
-  { tag: 'GUARD', zh: '校验下单', en: 'Check and order', cap: { zh: '越界 · 直接拒', en: 'out of range · rejected' }, at: '21:00:38',
-    trace: { zh: '25x 被拒（主人区间 3–10x）· 改 8x 通过 · open_position ETHUSDT', en: '25x rejected (owner range 3–10x) · 8x passes · open_position ETHUSDT' } },
-  { tag: 'SIM', zh: '落账公开', en: 'Book and publish', cap: { zh: '记账 · 公开', en: 'ledger · public' }, at: '21:00:39',
-    trace: { zh: '成交落账 · 决策全文进 ai_trader_decision · 公开', en: 'filled and booked · full decision into ai_trader_decision · public' } }
-];
-/* 每一步停多久：当前格底下那根细条走满这么久就跳下一格 */
-const STEP_MS = 2000;
+/* 卡上时间线的圆点：例行灰、盯盘橙、持仓有变化 / 剧烈波动 / 权益回落黄、手动叫醒蓝、记忆空心圈（同主站 KIND_TONE） */
+const HC_TONE = { WATCH: 'o', EVENT: 'w', ALERT: 'w', DRAWDOWN: 'w', MANUAL: 'b', REVIEW: 'rv' };
 
 /* ---------- 文案落地 ---------- */
 function fillCopy() {
@@ -140,7 +82,7 @@ function fillCopy() {
   langBtn.setAttribute('aria-label', next);
 }
 function renderFacts() {
-  document.getElementById('facts').innerHTML = FACTS.map(f => `<span><b>${esc(T(f.k))}</b>${esc(T(f.v))}</span>`).join('');
+  document.getElementById('facts').innerHTML = FACTS.map(f => `<span>${esc(T(f))}</span>`).join('');
 }
 
 /* ---------- 首屏卡 + 背景里那道山：几只示例 trader 轮流上场 ----------
@@ -189,10 +131,9 @@ function nextBeat(tr, now) {
 }
 /* 卡上时间线那一行的时刻：和光标同一天写时:分，不同天写月/日 */
 const recTime = (at, ref) => sgDt(at).day === sgDt(ref).day ? fmtHm(at) : sgDt(at).day;
-/* 卡上时间线的一行：时刻、是什么叫醒它的（单币轮带上只处理哪个币，单笔复盘带上复的哪一笔）、干了什么 */
+/* 卡上时间线的一行：时刻、是什么叫醒它的（单币轮带上只处理哪个币）、干了什么 */
 function recHtml(tr, ev, ref) {
   const kind = ev.kind === 'TRADE' ? fmt(HC.kind.TRADE, { iv: tr.interval })
-    : ev.kind === 'DEBRIEF' ? `${T(HC.kind.DEBRIEF)} · ${ev.sym} ${T(ev.side === 'LONG' ? HC.long : HC.short)}`
     : T(HC.kind[ev.kind]) + (ev.sym ? ` · ${fmt(HC.only, { s: ev.sym.replace('USDT', '') })}` : '');
   const tone = HC_TONE[ev.kind];
   return `<li${tone ? ` class="${tone}"` : ''}><time data-at="${ev.at}">${recTime(ev.at, ref)}</time><b>${esc(kind)}</b><span>${esc(T(ev.d))}</span></li>`;
@@ -337,41 +278,6 @@ function startShow() {
     if (es[0].isIntersecting) { if (!raf) raf = requestAnimationFrame(loop); }
     else { cancelAnimationFrame(raf); raf = 0; last = 0; }
   }).observe(document.getElementById('hero'));
-}
-
-/* ---------- 首屏下面的六步：当前格浅灰底、底下细条走进度，走满跳下一格（CSS 动画，animationend 接力）；做完的变墨 ---------- */
-function renderLoop() {
-  const host = document.getElementById('loop');
-  host.innerHTML = `<ol class="lp" style="--lp-dur:${STEP_MS}ms">${LOOP_STEPS.map((s, i) => `<li>
-      <b class="lp-no">${String(i + 1).padStart(2, '0')}</b>
-      <span class="lp-name">${esc(T(s))}</span>
-      <small>${esc(T(s.cap))}</small>
-      <span class="lp-bar"><i></i></span>
-    </li>`).join('')}</ol>
-    <div class="lp-trace"><span class="tt"></span><span class="tg"></span><span class="tm"></span></div>`;
-  const list = host.querySelector('.lp'), steps = [...list.children];
-  const [tt, tg, tm] = host.querySelectorAll('.lp-trace span');
-  const still = REDUCED || SHOT;
-  let cur = 0;
-  const show = i => {
-    cur = i;
-    steps.forEach((s, j) => { s.classList.toggle('on', j === i); s.classList.toggle('done', j < i); });
-    tt.textContent = LOOP_STEPS[i].at;
-    tg.textContent = LOOP_STEPS[i].tag;
-    tm.textContent = T(LOOP_STEPS[i].trace);
-  };
-  // 悬停某格就停在那格（细条满格、日志换成那一步），移开从那格重新走
-  steps.forEach((s, i) => s.addEventListener('mouseenter', () => { list.classList.add('pinned'); if (i !== cur) show(i); }));
-  // 不动的场合（减弱动效 / 截图）：定格在走完的最后一步
-  if (still) { list.classList.add('pinned'); show(steps.length - 1); return; }
-  show(0);
-  list.addEventListener('mouseleave', () => {
-    list.classList.remove('pinned');
-    const s = steps[cur];
-    s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');   // 摘了再挂，进度动画才会从头播
-  });
-  // 用属性不用 addEventListener：切语言会重画，监听挂两遍就一次跳两格
-  host.onanimationend = e => { if (e.animationName === 'lp-fill') show((cur + 1) % steps.length); };
 }
 
 /* ---------- 首屏圆点网：主站登录页 components/fx/DotField 的纯 JS 版，画布只铺首屏 ----------
@@ -597,6 +503,7 @@ function applyTheme(dark) {
   b.innerHTML = dark ? '<svg data-icon="sun"></svg>' : '<svg data-icon="moon"></svg>';
   icons(b);
   dotsRepaint();
+  recolorScenes();
 }
 const savedTheme = store.get('wiib-intro-theme');
 let isDark = savedTheme ? savedTheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
@@ -637,14 +544,6 @@ function setupHeader() {
   return () => logo.querySelectorAll('.fd').forEach(s => s.style.setProperty('--w', s.getBoundingClientRect().width + 'px'));
 }
 
-/* ---------- 浮现：滚进视口才显影；首屏那几块不等滚动，跟大标题一起按 data-delay 依次浮现（见文件末尾） ---------- */
-function watchReveal() {
-  const io = new IntersectionObserver(es => {
-    for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-  }, { threshold: .08, rootMargin: '0px 0px -6% 0px' });
-  document.querySelectorAll('.reveal').forEach(n => { if (!n.closest('#hero')) io.observe(n); });
-}
-
 /* ---------- 逐字排版：拆成一字一格，加 .risen 逐字浮现（首屏字体到了就浮现，页脚进视口才浮现） ---------- */
 function splitLetters(root) {
   let i = 0;
@@ -675,61 +574,18 @@ function fitFootWord() {
   w.style.fontSize = (100 * w.clientWidth / r.getBoundingClientRect().width).toFixed(2) + 'px';
 }
 
-/* ---------- 章节编号：拆成数位带子，进视口滚到位 ---------- */
-function watchSecNo() {
-  const still = REDUCED || SHOT;
-  const nos = document.querySelectorAll('.sec-no');
-  nos.forEach(n => { n.innerHTML = n.textContent.trim().split('').map(d => stripHtml(d, still ? d : randDigit())).join(''); });
-  if (still) return;
-  const roll = n => n.querySelectorAll('.dstrip').forEach((st, i) => {
-    st.style.transitionDelay = (120 + i * 90) + 'ms';
-    st.style.transform = `translateY(-${st.dataset.d}em)`;
-  });
-  const io = new IntersectionObserver(es => {
-    for (const e of es) if (e.isIntersecting) { roll(e.target); io.unobserve(e.target); }
-  }, { rootMargin: '0px 0px -12% 0px' });
-  nos.forEach(n => io.observe(n));
-}
-
-/* ---------- 03 复盘时间线：随滚动从左到右点亮（手机上竖着，从上到下），线头一颗橙点 ---------- */
-function setupTrack() {
-  const trk = document.getElementById('trk');
-  const nodes = [...trk.querySelectorAll('.tk')];
-  const line = trk.querySelector('.trk-line'), fill = line.firstElementChild, head = trk.querySelector('.trk-head');
-  let raf = 0;
-  const update = () => {
-    raf = 0;
-    // 竖排还是横排：看第二个点在不在第一个下面
-    const vert = nodes[1].offsetTop > nodes[0].offsetTop;
-    const at = n => vert ? n.offsetTop : n.offsetLeft;
-    // 线从第一个点走到最后一个点
-    const len = at(nodes[nodes.length - 1]);
-    // 时间线顶边到视口 85% 处开始走，到 40% 处走满；减弱动效、截图直接走满
-    const q = REDUCED || SHOT ? 1 : Math.min(1, Math.max(0, (innerHeight * .85 - trk.getBoundingClientRect().top) / (innerHeight * .45)));
-    const pos = q * len;
-    line.style.width = vert ? '' : len + 'px';
-    line.style.height = vert ? len + 'px' : '';
-    fill.style.transform = `scale${vert ? 'Y' : 'X'}(${q.toFixed(3)})`;
-    head.style.transform = vert ? `translateY(${pos.toFixed(1)}px)` : `translateX(${pos.toFixed(1)}px)`;
-    nodes.forEach(n => n.classList.toggle('lit', at(n) <= pos + 1));
-  };
-  const req = () => { if (!raf) raf = requestAnimationFrame(update); };
-  addEventListener('scroll', req, { passive: true });
-  // 窗口变了、换了语言（竖排时每行高矮会变）都要重量
-  new ResizeObserver(req).observe(trk);
-}
-
 /* ---------- 装配 ---------- */
 function boot() {
   fillCopy();
   renderFacts();
   renderHeroCard();
-  renderLoop();
-  renderMarket();
+  renderStory();
   renderDash();
-  // 手机只放文字：面板不挂，也省掉动画开销
-  if (MOBILE.matches) { stopFlowPanels(); } else { mountFlowPanels(); }
+  renderTalk();
+  renderMarket();
   icons();
+  // 圆点画布上也有字（坑里的牌子），不放动效时得叫它们重画一遍
+  SCENES.forEach(s => s.wake());
 }
 
 document.getElementById('btn-theme').addEventListener('click', () => {
@@ -750,9 +606,9 @@ const measureLogo = setupHeader();
 boot();
 setupHeroCard();
 startDots();
-watchReveal();
-watchSecNo();
-setupTrack();
+startStory();
+startRoad();
+startTalk();
 
 // 逐字排版：先拆字；字体到了大标题再浮现，首屏那几块跟着依次浮现（字体没到时字宽不对，会跳一下），最多等 0.8s；
 // 卡浮现出来、停在第 1 天 +0.00% 一会儿，再开始回放
