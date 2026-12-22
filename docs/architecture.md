@@ -146,7 +146,7 @@ whatifibought/                        # Maven 多 module 聚合 reactor
 │   ├── news/                         # 快讯采集与英文翻译
 │   ├── agy/                          # 把一轮交给官方 agy 命令行跑（工具走 MCP）
 │   ├── handover/                     # 部署时新旧实例交接
-│   ├── i18n/                         # 两门语言的提示词词表与工具描述
+│   ├── i18n/                         # 当前用哪门语言、文案按它取（文案本身在各包的 XxxWords 接口里）
 │   ├── toolkit/                      # LLM 工具类（trader / chat 两处共用，取数底座在 quant 的 market/）
 │   ├── llm/                          # BYOK 端点库（LlmEndpointService / ByokModelBuilder）
 │   │                                 # + 四协议适配（openai 走 Spring AI，responses/anthropic/gemini 自研 ChatModel）

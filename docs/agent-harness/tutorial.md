@@ -1,6 +1,6 @@
 # Agent Harness 阅读指南
 
-**这份文档解决一个问题**：`wiib-agent` 下有三万多行 Java（测试差不多一样多；再加两门语言的提示词词表约 4800 行、前端对话模块约 3900 行），从哪儿开始读、按什么顺序读、读到哪一段该停下来先补背景。
+**这份文档解决一个问题**：`wiib-agent` 下有四万行 Java（两门语言的文案也写在里面；测试三万多行，再加前端对话模块约 3900 行），从哪儿开始读、按什么顺序读、读到哪一段该停下来先补背景。
 
 它不是 API 文档，也不重复 [architecture.md](./architecture.md) 已经讲过的架构。那份文档回答"这套东西是什么"，这份文档回答"**我该按什么顺序把它读懂**"。
 
@@ -47,7 +47,7 @@ flowchart LR
 
 **只想读懂 trader 的捷径**：[architecture.md](./architecture.md) 的「一轮从头到尾」那张图 → 第 3 章 → 第 5 章。
 
-**i18n 单开一章插在中间**：它不是"翻译"这么简单，它改了叶子的缓存键、改了旧数据的识别方式（认的时候要遍历全部语言）。不先过一遍，读 trader 的提示词组装会一直卡在"为什么这里要传个 lang"。
+**i18n 单开一章插在中间**：它不是"翻译"这么简单，它改了叶子的缓存键、改了旧数据的识别方式（认的时候要遍历全部语言）。不先过一遍，读 trader 的提示词组装会一直卡在"`WAKE.xxx()` 是哪儿来的、它怎么知道该出中文还是英文"。
 
 ---
 
@@ -181,7 +181,7 @@ childRuns.attachTurn(sessionId, inbox)   先挂收件箱
 
 - **先挂收件箱再读历史**：挂上之后到的报告进收件箱，`ReactLoop` 下一次调模型前追加到尾部；挂上之前到的已经在库里，随历史读进来。顺序反了就有一个窗口的报告两头都接不到。
 - **上下文连同两样东西一起存**（`ChatContextStore.State`）：上一轮结束时的用量读数，和这份历史是在哪套系统提示词与工具、哪条主模型端点下跑出来的（`LlmClient.fingerprint`）。指纹对不上（改了提示词、切了语言、改了联网搜索、换了主模型端点或 key）就把历史里的原始内容（思考块、搜索块）去掉、按文本重建一次——Anthropic 的思考块和这段前缀绑死，Responses 的加密推理和组织绑死，照旧回放会 400。读上下文失败直接报错，不当成空历史跑（跑完会覆盖掉整段上下文）。
-- **整理上下文只在两轮之间做**（`ContextCompactor`）：判据是随上下文存的用量读数（中断、出错、回退过的没有，连系统提示词和工具定义一起按字数估），到主模型端点窗口的 90%（`compact-trigger-ratio`）就整理。请求 = 整段历史原样 + 末尾一条整理指令（`chat.compact.instruction`），走 `leaves.mainClient()`，请求前缀与上一轮相同、整段命中提示缓存。产物是一条摘要（用户消息）+ 上一问起到末尾的对话：用户消息原样（之后到的子运行报告、唤醒指令都在），回答只留文本，工具过程和原始内容（思考块、搜索密文）丢掉。整理走流式，点停止当场掐断、这次整理作废；整段发出去失败就去掉原始内容、工具回执截到 2000 字再发一次；还不行或模型没给文本就沿用原历史，下一轮再试。工具循环中间不动历史：各家都要求模型输出只往后追加、原样回放。
+- **整理上下文只在两轮之间做**（`ContextCompactor`）：判据是随上下文存的用量读数（中断、出错、回退过的没有，连系统提示词和工具定义一起按字数估），到主模型端点窗口的 90%（`compact-trigger-ratio`）就整理。请求 = 整段历史原样 + 末尾一条整理指令（`CHAT.compactInstruction`），走 `leaves.mainClient()`，请求前缀与上一轮相同、整段命中提示缓存。产物是一条摘要（用户消息）+ 上一问起到末尾的对话：用户消息原样（之后到的子运行报告、唤醒指令都在），回答只留文本，工具过程和原始内容（思考块、搜索密文）丢掉。整理走流式，点停止当场掐断、这次整理作废；整段发出去失败就去掉原始内容、工具回执截到 2000 字再发一次；还不行或模型没给文本就沿用原历史，下一轮再试。工具循环中间不动历史：各家都要求模型输出只往后追加、原样回放。
 - **取什么数由主 agent 自己定**：行情、指标、衍生品序列、日历、大户持仓、跨资产、资金流、快讯、trader 只读全是它手里的工具，同一批 tool_call 并发执行（第 3 章）。以前的路由 + 专家那一层没了——路由本身每轮要烧一次浅模型调用，而"要不要查行情"这个判断深模型顺手就做了。
 - **`childRuns.settle()` 是每条出路的必经**：正常收尾、用户中断、`streamMain` 抛异常都从它走。剩余报告非空就是这轮没答过的，`TurnResult.pending` 为真，前端空闲时发起唤醒轮。摔了先把 working 落库再抛：用户消息此刻只在内存里，不落库的话下一轮就不知道这句问过。
 
@@ -217,8 +217,8 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 读的时候盯这几处：
 
 - **为什么要会话锁分两条路**：`ChatContextStore.save` 是整体覆盖。轮进行中直接写库，会被那轮结束时的保存抹掉；所以轮在跑就只能进收件箱，由轮自己落库。轮结束那次保存（`settle`）也在同一把锁里：报告正赶在摘收件箱和落库之间到，锁外就会被这次保存盖掉。
-- **报告为什么是用户侧消息**：裸 AssistantMessage 模型会当成"我自己说过的话"，整段输入还以 assistant 结尾，于是倾向于答"没有数据"。标注说明它是谁回来的，唤醒指令（`chat.wake.instruction`）再点一遍"这不是你说过的话"。
-- **失败也回灌**：超时、worker 抛异常都拼成一条失败报告（`chat.childRun.status.failed`），主 agent 得知道这件事黄了才能改口；只有**取消**的不回灌。
+- **报告为什么是用户侧消息**：裸 AssistantMessage 模型会当成"我自己说过的话"，整段输入还以 assistant 结尾，于是倾向于答"没有数据"。标注说明它是谁回来的，唤醒指令（`CHAT.wakeInstruction`）再点一遍"这不是你说过的话"。
+- **失败也回灌**：超时、worker 抛异常都拼成一条失败报告（`CHILD_RUN.statusFailed`），主 agent 得知道这件事黄了才能改口；只有**取消**的不回灌。
 - **谁取消**：`/cancel`、重新生成、删会话都 `cancelAll` / `purge`。重新生成必须取消：被顶掉那轮派出去的报告回灌到重跑后的上下文里会答非所问。
 - **唤醒由前端发起**，后端只标 pending 不偷跑：不欠就 `2208`（别的标签页先接走了，或后端重启丢了标记）。唤醒轮不落 user 行，答案带【补充回答】标头，`ChatRowKind` 把这种行与老的补答行归成一类，不给重新生成。
 - **子运行的账单独算**：每个 worker、每次深研判各自现包一个 `UsageTrackingChatModel`，用量只打日志，不进主轮的账本——主轮 done 里报的 token 是主 agent 自己的。子运行跨轮活着，记进主轮那本会串到下一轮（下一轮开头 `leaves.deep().reset()` 换了账本，晚发起的调用就记到新账上）。
@@ -237,7 +237,7 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 - **管辖范围只剩深研判一个工具**（`GUARDED_TOOLS`）。trader 那三个工具只弹表单、真正的执行扳机在用户手指上，再批准一次等于让用户确认两遍。
 - **不受管辖的工具原样放行**。工具方法体自己的 sessionId 不经闸门：`ChatTurnRunner` 把它传给 `ReactLoop.run`，循环执行工具时放进 `ToolContext`（`ToolRunContext.SESSION_KEY`）。
-- **一批里两个以上贵操作整批不跑**（`chat.hitl.oneAtATime`）。闸门放行是整批放、授权却只对一件事：BTC 已批、模型把 ETH 捎在同一批里，按第一个命中就放行的话 ETH 也跟着烧三次深模型。整批回"一次只能一个"，模型拆开重调，BTC 放行、ETH 弹卡。
+- **一批里两个以上贵操作整批不跑**（`HITL.oneAtATime`）。闸门放行是整批放、授权却只对一件事：BTC 已批、模型把 ETH 捎在同一批里，按第一个命中就放行的话 ETH 也跟着烧三次深模型。整批回"一次只能一个"，模型拆开重调，BTC 放行、ETH 弹卡。
 
 再看 `discardApprovals` 那段注释：又要弹卡就说明上一条授权已经用不上了（用户批了 BTC、模型又改口要 ETH），不丢的话它会一直躺到 TTL 结束，之后 10 分钟内模型若又调 BTC 那件事会被它放行，用户以为自己没点过头。
 
@@ -247,7 +247,7 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 `ChatTurnRewinder.rewind` 把模型侧上下文回退到"最后一问已在、回答未出"。展示表这里一行不动——旧答案要留到新答案确实落库之后才删。
 
-**它不在 controller 里**：这段跨 `ChatHistoryService` / `ChatContextStore` / `PromptCatalog` 的回退逻辑一行 HTTP 都没有，独立成类才立得起来单测。controller 那边只剩一句 `rewinder.rewind(...).orElseThrow(2206)`——回不去的几种原因在 HTTP 上是同一个码，不分型。
+**它不在 controller 里**：这段跨 `ChatHistoryService` / `ChatContextStore` 的回退逻辑一行 HTTP 都没有，独立成类才立得起来单测。controller 那边只剩一句 `rewinder.rewind(...).orElseThrow(2206)`——回不去的几种原因在 HTTP 上是同一个码，不分型。
 
 两个陷阱都在私有的 `cutAt`：
 
@@ -311,17 +311,33 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 ---
 
-## 第 4 章 · i18n：三个类改变了很多签名（40 分钟）
+## 第 4 章 · i18n：文案写在哪儿、语言从哪儿来（40 分钟）
+
+**文案就是方法。** 喂给模型的东西（系统提示词、开场白、工具回执），以及 AI 产出后落库、跟 trader 委托人语言走的话（决策 error、paused_reason），都写在各包的 `XxxWords` 接口里：一条文案一个方法，中英文挨着写在方法头上，占位符按参数名填。
+
+```java
+public interface PresetWords {
+    PresetWords PRESET = Texts.of(PresetWords.class);
+
+    @Text(zh = "{{symbol}} {{side}} 止损 {{from}}→{{to}}", en = "{{symbol}} {{side}} stop {{from}}→{{to}}")
+    String movedStop(String symbol, String side, String from, String to);
+}
+
+PRESET.movedStop("BTCUSDT", "LONG", "97000", "98000")   // 用的地方：静态导入 PRESET，不用传语言
+```
+
+**语言在入口定一次。** 出中文还是英文，看这一趟活是替谁干的：入口按用户定好（`userLangResolver.runAs(trader.getUserId(), () -> ...)`），里面不管隔几层，取文案都按它。值放在 `ScopedValue` 里，出了那段代码自动失效；没定就取文案当场抛，不回落中文。**它不会自己跟到新线程**，换线程的地方要带过去：执行器用 `LangScope.THREADS` 建线程（同批工具并发、子运行、深研判两路辩论、行为分析采集、教练），或者把活用 `LangScope.carry` 包一下（`BoundedRuns`）；agy 的请求从 HTTP 线程打进来，由 `AgyRun` 在开轮时记下语言。
 
 | 类 | 管什么 |
 |---|---|
-| `i18n/PromptCatalog` | **喂给模型**的东西：系统提示词、工具描述，以及 AI 产出后落库、跟 trader 委托人语言走的话（决策 error/reasoning、paused_reason）。词表在 `resources/prompts/{zh,en}/*.yml` |
-| `i18n/LocalizedToolCallbacks` | `@Tool(description=...)` 是编译期常量换不掉，所以自己拼 ToolCallback：名字与 inputSchema 照旧由注解推导，只把 description 换成 `tool.<工具名>` 那条。它还兼了 `FailureAsResult`：**工具失败包成回执回给模型，不抛出**——`ReactLoop` 执行工具不接异常，抛出去整轮就没了。写工具自己都 catch 了，这层兜的是数据工具（K 线首拉失败会原样抛）和参数解析失败 |
-| `i18n/UserLangResolver` | 查用户的 AI 产出语言（lang 列在 sim 的 user 表，走 internal API）。不加缓存——缓存换来的是"刚切完语言还出旧语言" |
+| `i18n/LangScope` | 这一趟用哪门语言：`run` / `call` 定，`current` 取，`carry` / `THREADS` 带去别的线程 |
+| `i18n/Texts`、`i18n/Text` | 让 `XxxWords` 接口能用：调哪个方法就取它头上那条、按当前语言选、填占位符。占位符和参数名对不上，装配时就抛 |
+| `i18n/LocalizedToolCallbacks` | `@Tool(description=...)` 是编译期常量换不掉，所以自己拼 ToolCallback：名字与 inputSchema 照旧由注解推导，只把 description 换成工具方法头上的 `@Text`。它还兼了 `FailureAsResult`：**工具失败包成回执回给模型，不抛出**——`ReactLoop` 执行工具不接异常，抛出去整轮就没了。写工具自己都 catch 了，这层兜的是数据工具（K 线首拉失败会原样抛）和参数解析失败 |
+| `i18n/UserLangResolver` | 入口处按用户定语言：查他选的 AI 产出语言（lang 列在 sim 的 user 表，走 internal API），再用 `LangScope` 套上。不加缓存——缓存换来的是"刚切完语言还出旧语言" |
 
 三条规矩，读到别的地方会反复撞上：
 
-1. **给模型看的走 `PromptCatalog`，给用户看的走 `MessageCatalog`**。两者语言来源不同：前者跟 trader 委托人 / 叶子的语言，后者跟当次请求的界面语言。
+1. **给模型看的写在 `XxxWords`，给用户看的走 `MessageCatalog`（`messages/{zh,en}/*.yml`）**。两者语言来源不同：前者跟 trader 委托人 / 叶子的语言，后者跟当次请求的界面语言。
 2. **读旧数据认全部语言，校验本轮输出只认当前那门**。这条有两面，别用反：
    - 库里的旧数据是写入时那门语言落的，所以 `ChatRowKind.of`、`ChatTurnStreamer.turnLang`（重新生成定位本轮提问、整理上下文找上一问都用它）、`DecisionText.locateConclusion` 全都逐语言各认一遍。认死一门就会静默失配——补充回答行冒出"重新生成"按钮、整段结论被判成"没写结论块"。
    - 反过来，`ReviewOutputParser.parse` 和 `DecisionText.roundViews` 读的是**模型本轮刚交出来的东西**，只认本轮提示词那一门的标记与固定词：提示词刚让它用英文标记、它交回中文标记，那就是没照格式走，按格式失守降级才对。两门都认会把真失守悄悄放过。
@@ -397,7 +413,7 @@ TraderWakeupRunner   生命周期：算预算、判出局、落决策行、记�
 
 第二段的开场白在 `decision()` 里现拼：重取的账户和行情，加 `experience()`。后者用 `DecisionText.roundViews` 读出每个币的看法，对应成下跌、上涨、震荡，再向 `TraderReminders.forWake` 要那种行情的经验。没读到看法的币会点名说一句，不给它经验。
 
-`bookOpening` 和 `singleOpening` 对着两种轮的第一段。每一块的文字在 `prompts/zh/trader.yml` 的 `wake:` 下面，代码只管拼，所以读这两个方法时把 yml 开在旁边。
+`bookOpening` 和 `singleOpening` 对着两种轮的第一段。每一块的文字在 `WakeFlowWords`、`WakeWords`、`TriggerWords` 里，代码只管拼，读到 `FLOW.xxx()` 这种就 Ctrl+左键点进去看原文。
 
 ### 5.4 系统提示词 · `TraderPromptAssembler`
 
@@ -548,7 +564,8 @@ trader 那条链的前端另在两处：
 | `EquityDropSentinelTest` | 参照点怎么记、回落到比例叫一次、叫过之后从当时的权益重新记、休眠时段不报也不重新记 |
 | `TradeToolsTest` | 开仓硬校验之外，还有并行那几条：单币轮对别的币被拒、同一个币先动的生效后动的收到提示、重新提交后成交、动作排队 |
 | `TraderPromptAssemblerTest` / `WakeInstructionI18nTest` | 注入面成文、收尾标记两处同源 |
-| `PromptI18nTest` / `PromptParityTest` / `AgentMessageParityTest` | 两门语言词表的 key 对齐与占位符校验 |
+| `WordsTest` / `PromptI18nTest` | 全部文案过一遍：占位符对得上参数、每只工具都有说明、英文里没有中文；拼成整段的提示词同样没有中文，中文侧的关键约束一条不丢 |
+| `AgentMessageParityTest` | 界面文案两门语言的 key 对齐与占位符校验 |
 
 ### 判断一条测试值不值得信
 
