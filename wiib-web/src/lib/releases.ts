@@ -20,6 +20,37 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    version: '3.7.0',
+    date: '2026-12-22',
+    items: [
+      {
+        kind: 'new',
+        title: { zh: '经验提醒', en: 'Experience reminders' },
+        desc: { zh: 'Trader 每天整理一次记忆，把做过的单子写成通俗易懂的提醒，分成行情经验、自己的毛病、没做的单子三类，替掉原来的经验账本、单笔复盘和每日反思。', en: 'Once a day a Trader turns its finished trades into plain-language reminders of three kinds (market lessons, its own mistakes, trades not taken), replacing the experience ledger, per-trade debriefs and the daily reflection.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '先看盘，再看经验', en: 'Market first, reminders second' },
+        desc: { zh: '每一轮先看行情、写下各币看法，再按看法拿到对应行情的提醒，到这一步才能开仓、加仓、反手。', en: 'Each round reads the market and writes a view per coin first, then gets the reminders for that kind of market; only then can it open, add to or reverse a position.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '影子单按真单规则跑', en: 'Shadow orders run like real ones' },
+        desc: { zh: '影子单要写数量，模拟盘按盘口实时成交，手续费和资金费照算，到期时长可以定 1 到 168 小时。', en: 'Shadow orders carry a quantity, fill live against the order book with fees and funding counted, and can expire after anywhere from 1 to 168 hours.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: 'Trader 下单限制放宽', en: 'Looser order rules for Traders' },
+        desc: { zh: '止损可以往近挪也可以往远挪，挂上就会成交的限价单不再被拒，技术指标的周期也能自己定。', en: 'Stops can move farther as well as closer, limit orders that would fill at once are no longer refused, and indicator periods can be chosen.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '合约手续费和资金费调整', en: 'Futures fee and funding changes' },
+        desc: { zh: '合约吃单手续费从 0.04% 改成 0.05%；资金费按结算那一刻的持仓算，之后马上平掉也算数。', en: 'The futures taker fee goes from 0.04% to 0.05%, and funding is settled on what you hold at that moment, even if you close right after.' },
+      },
+    ],
+  },
+  {
     version: '3.6.0',
     date: '2026-12-15',
     items: [
