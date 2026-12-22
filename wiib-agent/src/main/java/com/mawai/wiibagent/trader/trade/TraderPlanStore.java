@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
@@ -18,9 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.ArrayNode;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -45,7 +43,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
  * 就是它的仓位。一行计划对应一个仓位生命期：仓位了结这行就归档，同键还有新仓或挂单的续立一行接着跟，
  * 一个间隙里连开连平了几笔就各补一行归档。
  * <p>
- * 归档不删：论点配结局是整理记忆/竞技场/战绩的原料（{@link TradePairing#pairAll} 按 positionId 精确配）。
+ * 归档不删：论点配结局是整理记忆/竞技场/战绩的原料（{@link com.mawai.wiibagent.trader.TradePairing#pairAll} 按 positionId 精确配）。
  * 计划写入与预案线程共用行锁。
  */
 @Slf4j
@@ -217,7 +215,7 @@ public class TraderPlanStore {
                     for (PlanEntry e : entries) {
                         if (Objects.equals(e.getOrderId(), order.getOrderId())) {
                             e.setStatus("CANCELLED");
-                            e.setClosedAt(TradePairing.msOf(order.getUpdatedAt()));
+                            e.setClosedAt(DbTime.msOf(order.getUpdatedAt()));
                             e.setReason(reason);
                             changes.add(e.getLimitPrice().stripTrailingZeros().toPlainString() + " × "
                                     + e.getQuantity().stripTrailingZeros().toPlainString());
@@ -484,7 +482,7 @@ public class TraderPlanStore {
     /** 成交或撤掉的订单，把状态和时刻记到这一档上，成交的再记成交价和手续费 */
     private static void settle(PlanEntry entry, FuturesOrderResponse order) {
         entry.setStatus(order.getStatus());
-        entry.setClosedAt(TradePairing.msOf(order.getUpdatedAt()));
+        entry.setClosedAt(DbTime.msOf(order.getUpdatedAt()));
         if ("FILLED".equals(order.getStatus())) {
             entry.setFilledPrice(order.getFilledPrice());
             entry.setFee(order.getCommission());
@@ -538,7 +536,7 @@ public class TraderPlanStore {
             }
         }
         return out.values().stream()
-                .sorted(Comparator.comparingLong(c -> TradePairing.msOf(c.getCreatedAt())))
+                .sorted(Comparator.comparingLong(c -> DbTime.msOf(c.getCreatedAt())))
                 .toList();
     }
 
@@ -547,7 +545,7 @@ public class TraderPlanStore {
         AiTraderPlan row = lineage(from, wakeTime, lang);
         row.setStatus(AiTraderPlan.STATUS_CLOSED);
         row.setPositionId(pos.getId());
-        row.setOpenedWakeTime(TradePairing.msOf(pos.getCreatedAt()));
+        row.setOpenedWakeTime(DbTime.msOf(pos.getCreatedAt()));
         row.setClosedWakeTime(wakeTime);
         mapper.insert(row);
     }
@@ -594,7 +592,7 @@ public class TraderPlanStore {
         row.setEntryCtxJson(from.getEntryCtxJson());
         // 逐档记录不跟着抄：续立行只带还挂着的档（carryOver 里放），补归档行留空
         row.setOrderGroup(from.getOrderGroup());
-        row.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(wakeTime), ZoneId.systemDefault()));
+        row.setCreatedAt(DbTime.localOf(wakeTime));
         appendRevision(row, wakeTime, prompts.get(lang, "trader.revise.carry"),
                 prompts.get(lang, "trader.revise.carryChange", Map.of("positionId", String.valueOf(from.getPositionId()))),
                 prompts.get(lang, "trader.revise.carryReason"));
@@ -623,10 +621,10 @@ public class TraderPlanStore {
 
         /** 该键上、计划立案之后创建的 */
         List<FuturesPositionDTO> onKeyAfter(String k, LocalDateTime planCreatedAt) {
-            long since = TradePairing.msOf(planCreatedAt);
+            long since = DbTime.msOf(planCreatedAt);
             return rows().stream()
                     .filter(c -> k.equals(key(c.getSymbol(), c.getSide())))
-                    .filter(c -> TradePairing.msOf(c.getCreatedAt()) >= since)
+                    .filter(c -> DbTime.msOf(c.getCreatedAt()) >= since)
                     .toList();
         }
     }

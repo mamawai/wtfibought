@@ -3,14 +3,16 @@ package com.mawai.wiibagent.learning;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderViews;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.wakeup.WatchText;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -73,7 +75,7 @@ public class ReviewMaterialAssembler {
     static final int MAX_SECTION = 240;
 
     private final AiTraderDecisionMapper decisionMapper;
-    private final AiTraderPlanMapper planMapper;
+    private final TraderPlanStore planStore;
     private final SimTradeClient simTradeClient;
     private final PromptCatalog prompts;
     private final CaseFileBuilder caseFiles;
@@ -124,7 +126,7 @@ public class ReviewMaterialAssembler {
 
     /** 平仓不晚于 toMs（窗口右端以后才平的，等下一篇），也不早于它之前 {@link #MAX_AGE_MS} */
     private static boolean closedBy(FuturesPositionDTO p, long toMs) {
-        long closedAt = TradePairing.msOf(p.getUpdatedAt());
+        long closedAt = DbTime.msOf(p.getUpdatedAt());
         return closedAt <= toMs && closedAt >= toMs - MAX_AGE_MS;
     }
 
@@ -155,9 +157,7 @@ public class ReviewMaterialAssembler {
     }
 
     private List<AiTraderPlan> plans(AiTrader trader) {
-        return planMapper.selectList(new LambdaQueryWrapper<AiTraderPlan>()
-                .eq(AiTraderPlan::getTraderId, trader.getId())
-                .eq(AiTraderPlan::getRoundNo, trader.getRoundNo()));
+        return planStore.listAll(trader.getId(), trader.getRoundNo());
     }
 
     /** 还能进整理记忆的计划行：绑了仓位、已归档、主人没标不算数、还没在整理记忆时看过。键是仓位编号 */
@@ -277,13 +277,13 @@ public class ReviewMaterialAssembler {
             // 它开着的那段时间在场的同币同向真单：已平的、还拿着的都算
             List<String> alongside = new ArrayList<>();
             for (FuturesPositionDTO p : closed) {
-                if (sameWay(p, s) && TradePairing.msOf(p.getCreatedAt()) <= s.getSettledAt()
-                        && TradePairing.msOf(p.getUpdatedAt()) >= s.getPlacedAt()) {
+                if (sameWay(p, s) && DbTime.msOf(p.getCreatedAt()) <= s.getSettledAt()
+                        && DbTime.msOf(p.getUpdatedAt()) >= s.getPlacedAt()) {
                     alongside.add(alongsideText(p, inBatch.contains(p.getId()) ? "shadowAlongsideBatch" : "shadowAlongsideClosed", lang));
                 }
             }
             for (FuturesPositionDTO p : held) {
-                if (!closedIds.contains(p.getId()) && sameWay(p, s) && TradePairing.msOf(p.getCreatedAt()) <= s.getSettledAt()) {
+                if (!closedIds.contains(p.getId()) && sameWay(p, s) && DbTime.msOf(p.getCreatedAt()) <= s.getSettledAt()) {
                     alongside.add(alongsideText(p, "shadowAlongsideHeld", lang));
                 }
             }
@@ -318,7 +318,7 @@ public class ReviewMaterialAssembler {
 
     private String alongsideText(FuturesPositionDTO p, String stateKey, AgentLang lang) {
         return prompts.get(lang, "reviewer.label.shadowAlongsideTrade", Map.of("id", p.getId(),
-                "opened", SGT.shortFormat(TradePairing.msOf(p.getCreatedAt())), "state", prompts.get(lang, "reviewer.label." + stateKey)));
+                "opened", SGT.shortFormat(DbTime.msOf(p.getCreatedAt())), "state", prompts.get(lang, "reviewer.label." + stateKey)));
     }
 
     // ==================== 这一批单子 ====================
@@ -359,7 +359,7 @@ public class ReviewMaterialAssembler {
                     "id", h.pos().getId(),
                     "symbol", h.pos().getSymbol(), "side", h.pos().getSide(),
                     "play", h.plan().getPlayType() == null ? prompts.get(lang, "reviewer.label.caseGeneral") : h.plan().getPlayType(),
-                    "opened", SGT.shortFormat(TradePairing.msOf(h.pos().getCreatedAt())),
+                    "opened", SGT.shortFormat(DbTime.msOf(h.pos().getCreatedAt())),
                     "entry", entryPrice(h.plan(), h.pos(), lang),
                     "state", prompts.get(lang, h.closedInWindow() ? "reviewer.label.heldClosed" : "reviewer.label.heldOpen"))))
                     .append('\n');
@@ -392,15 +392,15 @@ public class ReviewMaterialAssembler {
         List<HeldOutside> out = new ArrayList<>();
         for (FuturesPositionDTO p : closed) {
             closedIds.add(p.getId());
-            long closeMs = TradePairing.msOf(p.getUpdatedAt());
+            long closeMs = DbTime.msOf(p.getUpdatedAt());
             if (!inBatch.contains(p.getId()) && planByPosition.containsKey(p.getId())
-                    && TradePairing.msOf(p.getCreatedAt()) <= toMs && closeMs > since) {
+                    && DbTime.msOf(p.getCreatedAt()) <= toMs && closeMs > since) {
                 out.add(new HeldOutside(p, planByPosition.get(p.getId()), closeMs <= toMs));
             }
         }
         for (FuturesPositionDTO p : open) {
             if (!closedIds.contains(p.getId()) && planByPosition.containsKey(p.getId())
-                    && TradePairing.msOf(p.getCreatedAt()) <= toMs) {
+                    && DbTime.msOf(p.getCreatedAt()) <= toMs) {
                 out.add(new HeldOutside(p, planByPosition.get(p.getId()), false));
             }
         }
@@ -558,7 +558,7 @@ public class ReviewMaterialAssembler {
                 "actions", d == null ? none : tradeActions(d, w.getForSymbol(), midRound ? w.getWokeAt() : null, coins, lang),
                 // 结论是那一轮最后写的，落库时刻就是写完的时刻
                 "written", d == null ? "" : prompts.get(lang, "reviewer.label.watchWritten",
-                        Map.of("time", SGT.shortFormat(TradePairing.msOf(d.getCreatedAt())))),
+                        Map.of("time", SGT.shortFormat(DbTime.msOf(d.getCreatedAt())))),
                 "section", d == null ? none : symbolSection(d.getReasoning(), w.getForSymbol(), none)));
     }
 
@@ -573,8 +573,8 @@ public class ReviewMaterialAssembler {
         for (WatchRounds.Leg leg : WatchRounds.legs(d, symbol, since, coins)) {
             JsonNode a = leg.node();
             String tool = a.path("tool").asString();
-            String status = a.path("status").asString("");
-            String key = a.has("rejected") ? "watchRejected"
+            String status = TradeActions.status(a);
+            String key = TradeActions.REJECTED.equals(status) ? "watchRejected"
                     : TradeActions.ERROR.equals(status) ? "watchFailed"
                     : TradeActions.NOT_ATTEMPTED.equals(status) ? "watchNotAttempted"
                     : TradeActions.LIQUIDATED.equals(status) ? "watchLiquidated"

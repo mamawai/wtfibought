@@ -1,8 +1,6 @@
-package com.mawai.wiibagent.learning;
+package com.mawai.wiibagent.trader.trade;
 
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
-import com.mawai.wiibagent.trader.trade.PlanEntry;
-import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.market.KlineBar;

@@ -27,7 +27,7 @@ import com.mawai.wiibagent.llm.LlmEndpointService;
 import com.mawai.wiibagent.llm.SseChannel;
 import com.mawai.wiibquant.external.sim.SimTradeApi;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.TradeRecordService;
 import com.mawai.wiibagent.trader.TraderActionService;
 import com.mawai.wiibagent.trader.TraderModelFactory;
@@ -565,7 +565,7 @@ public class TraderController {
             return Result.fail(ErrorCode.SYSTEM_ERROR.getCode(), messages.get("trader.notFound"));
         }
         return Result.ok(traderService.equityCurve(t, round).stream()
-                .map(d -> new EquityPoint(TradePairing.msOf(d.getCreatedAt()), d.getEquity()))
+                .map(d -> new EquityPoint(DbTime.msOf(d.getCreatedAt()), d.getEquity()))
                 .toList());
     }
 

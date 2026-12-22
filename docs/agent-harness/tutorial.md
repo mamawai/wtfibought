@@ -1,6 +1,6 @@
 # Agent Harness 阅读指南
 
-**这份文档解决一个问题**：`wiib-agent` 下有两万七千多行 Java（测试另有两万八千行、115 个测试类；再加两门语言的提示词词表约 3900 行、前端对话模块约 3900 行），从哪儿开始读、按什么顺序读、读到哪一段该停下来先补背景。
+**这份文档解决一个问题**：`wiib-agent` 下有三万多行 Java（测试差不多一样多；再加两门语言的提示词词表约 4800 行、前端对话模块约 3900 行），从哪儿开始读、按什么顺序读、读到哪一段该停下来先补背景。
 
 它不是 API 文档，也不重复 [architecture.md](./architecture.md) 已经讲过的架构。那份文档回答"这套东西是什么"，这份文档回答"**我该按什么顺序把它读懂**"。
 
@@ -20,12 +20,12 @@
 
 | 装置 | 形态 | 循环 | 触发 | 代码在 |
 |---|---|:---:|---|---|
-| **trader agent** | ReAct 循环（20 工具，一轮管整盘或只管一个币，几轮可并行） | ✓ | K 线收盘 / 盯盘条件命中 / 持仓事件 / 波动警报 / 权益回落警报 / 手动 | `trader/`（现场流与轨迹见 5.7） |
+| **trader agent** | ReAct 循环（25 工具，一轮管整盘或只管一个币，几轮可并行） | ✓ | K 线收盘 / 盯盘条件命中 / 持仓事件 / 波动警报 / 权益回落警报 / 手动 | `trader/`（现场流与轨迹见 5.6） |
 | **chat agent** | 单 ReAct 主 agent + 后台子运行 | ✓ | 用户提问 | `chat/`（子运行在 `chat/run/`） |
-| **单笔复盘 agent** | ReAct 循环（6 个只读工具） | ✓ | 单子平仓满 24 小时 / 主人在交易卡上点立即复盘 | `learning/DebriefRunner` |
-| **统一复盘 workflow** | 单次调用，无工具 | ✗ | 日线边界（新加坡 08:00）/ 点播 | `learning/ReviewRunner` |
+| **整理记忆 agent** | ReAct 循环（1 个只读工具） | ✓ | 每天新加坡 08:00 / 主人手动点 | `learning/ReviewRunner` |
+| **指令生成器** | ReAct 循环（9 个工具）+ 单次调用的写稿人 | ✓ | 主人在配置页打开它 | `promptgen/` |
 | **behavior workflow** | 单次调用，无工具 | ✗ | 对话里的 `analyze_my_behavior` | `behavior/` |
-| **replay coach** | 单次流式调用，无工具 | ✗ | 手动复盘点「AI 提示 / AI 评估」 | `controller/ReplayCoachController` |
+| **replay coach** | 单次流式调用，无工具 | ✗ | 手动复盘点「AI 提示 / AI 评估」 | `replay/ReplayCoachService` |
 
 （还有一处 `analysis/DeepAnalysisService`：Bull∥Bear + Judge 三次调用的**固定编排**，挂在 chat 主 agent 上当工具用、批准后转后台子运行跑，不是独立装置。）
 
@@ -37,7 +37,7 @@ flowchart LR
     C --> T["③ ReactLoop 读法<br/>（必须在主线之后）"]
     T --> I["④ i18n<br/>（横跨两条链）"]
     I --> TR["⑤ trader agent"]
-    TR --> L["⑥ 复盘两层<br/>选型准则教材"]
+    TR --> L["⑥ 整理记忆"]
     L --> ONE["⑦ 三处一次性调用"]
     ONE --> FE["⑧ 前端"]
     FE --> TEST["⑨ 拿测试当说明书"]
@@ -45,18 +45,20 @@ flowchart LR
 
 **为什么从 chat 开始而不是从 trader**：trader 是业务最重的（要动真账本、有护栏、有调度），chat 是**循环用得最深的**（闸门 + 保险丝 + 中断 + 收件箱全在主 agent 那一个叶子上，外带两轮之间的上下文整理和一套后台子运行）。先啃循环、再看业务，比反过来省力——trader 里那些看着奇怪的写法多半在 chat 里也出现过，而且 chat 那边有注释解释过为什么。
 
+**只想读懂 trader 的捷径**：[architecture.md](./architecture.md) 的「一轮从头到尾」那张图 → 第 3 章 → 第 5 章。
+
 **i18n 单开一章插在中间**：它不是"翻译"这么简单，它改了叶子的缓存键、改了旧数据的识别方式（认的时候要遍历全部语言）。不先过一遍，读 trader 的提示词组装会一直卡在"为什么这里要传个 lang"。
 
 ---
 
 ## 第 1 章 · 热身：两个小文件（20 分钟）
 
-目的是熟悉这个仓库的代码风格和注释密度，别一上来就啃几百上千行的大文件（最大的几个是 `TradeTools` 912 行、`ExperienceLedger` 774 行、`ReviewMaterialAssembler` 592 行）。
+目的是熟悉这个仓库的代码风格和注释密度，别一上来就啃几百上千行的大文件（最大的几个是 `TradeTools`、`WakeObservation`、`TraderService`、`TraderPlanStore`）。
 
-| 文件 | 行数 | 读它干什么 |
-|---|---|---|
-| `chat/gate/ChatConcurrencyGate.java` | 81 | 全包最简单的一个类。看两件事：`tryAcquire` 为什么**先占用户位再占全局位**（反过来会让同一用户的第二次请求先拿走一个全局名额再被拒，中间那一瞬别人被无谓挡住）；为什么返回**枚举而不是 boolean**（拒因得由闸门自己给，让调用方去别处二次推断既是重新发明轮子又有竞态） |
-| `chat/tools/ToolRunContext.java` | 25 | 会话号怎么到工具方法体：`ChatTurnRunner` 把它传给 `ReactLoop.run`，循环执行工具时放进 Spring AI 的 `ToolContext`，工具声明一个 `ToolContext` 参数就读得到（不进 schema，模型看不见）。闸门拿的是同一个会话号，见第 2 章站点 8 |
+| 文件 | 读它干什么 |
+|---|---|
+| `trader/trade/AccountGate.java` | 一把锁加一份最近动作的记录，几十行。看它怎么让几轮在同一个账户上排队，又怎么让后动的那一轮知道别人做过什么（第 5 章要用） |
+| `chat/tools/ToolRunContext.java` | 会话号怎么到工具方法体：`ChatTurnRunner` 把它传给 `ReactLoop.run`，循环执行工具时放进 Spring AI 的 `ToolContext`，工具声明一个 `ToolContext` 参数就读得到（不进 schema，模型看不见）。闸门拿的是同一个会话号，见第 2 章站点 8 |
 
 读完这两个，你应该能感觉到：**这个仓库的注释讲"为什么"不讲"做了什么"**。看到一段费解的代码，先找它头上那句注释，多半解释了它为什么不能写成更直觉的样子。
 
@@ -70,7 +72,7 @@ flowchart LR
 
 | # | 站点 | 位置 | 看什么 |
 |---|---|---|---|
-| 1 | 入口与准入 | `ChatWorkbenchController.chat()` | 四道闸全在建流之前；占线直接拒 |
+| 1 | 入口与准入 | `ChatWorkbenchController.chat()` | 准入全在建流之前；占线直接拒 |
 | 2 | 配置从哪来 | `llm/LlmEndpointService` | 端点库 CRUD、用途绑定、解析、探测 |
 | 3 | 配置怎么变模型 | `ChatModelFactory.modelsFor` / `fingerprint` | 指纹缓存 |
 | 4 | 叶子怎么建 | `ChatAgentFactory.leavesFor` / `leafKey` / `build` | 模型与语言在建叶子这一刻绑死 |
@@ -88,21 +90,21 @@ flowchart LR
 POST /api/ai/workbench/chat
   ├─ 消息非空 / ≤10000 字
   ├─ leavesFor(userId)         端点一条都没有 → 2201 ／ 建不出模型 → 2202
-  ├─ concurrencyGate.tryAcquire   该用户已有一轮 → 2203 ／ 全局 10 满 → 2204
+  ├─ concurrencyGate.acquireOrThrow   该用户已有一轮 → 2203（在生成指令 → 2211）／ 全局 10 满 → 2204 ／ 服务正在更新 → 2212
   │                               （占线直接拒，不排队：前端把消息留在本地队列，这轮结束自动续发）
   ├─ sessionId 绑 "wb-{userId}-" 前缀，防跨用户续聊
   └─ 这之后才 new SseEmitter
 ```
 
-四道准入全在 `new SseEmitter` **之前**：一旦返回 SseEmitter，响应就是 `text/event-stream`，再报错只能推 error 事件，前端拿不到结构化错误码、没法自动引导用户去配置。
+准入全在 `new SseEmitter` **之前**：一旦返回 SseEmitter，响应就是 `text/event-stream`，再报错只能推 error 事件，前端拿不到结构化错误码、没法自动引导用户去配置。
 
-错误码段位：`2201` 没配置 / `2202` 建不出模型 / `2203` 你已有一轮在跑 / `2204` 全局满了 / `2206` 这条回答重新生成不了 / `2207` 消息超长 / `2208` 会话不欠唤醒。
+错误码段位：`2201` 没配置 / `2202` 建不出模型 / `2203` 你已有一轮在跑 / `2204` 全局满了 / `2206` 这条回答重新生成不了 / `2207` 消息超长 / `2208` 会话不欠唤醒 / `2211` 正在生成交易指令 / `2212` 服务正在更新。
 
 > 顺带记一个坑：`ErrorCode` 是 Java 枚举，**不校验 code 重复**。撞号了编译过、测试过，只在运行时错乱。加错误码前先扫一遍已占段位（2200 段是工作台，1600 段是 Crypto）。
 
 三个 SSE 端点（`/chat`、`/wake`、`/regenerate`）做完各自的准入后都汇进 `streamTurn()`。`/wake` 的准入多一条：会话不欠唤醒（`childRuns.state(sessionId).pending()` 为假）就 `2208`——别的标签页先接走了，或后端重启丢了标记。这个方法里看两样：
 
-- **名额泄漏是这套设计里唯一不可恢复的失败模式**——漏满 10 个，服务对所有人永久拒绝。所以 `release` 收在**提交出去那个 lambda 的 finally**，外面再补一个 catch 兜"任务提交失败"（那种情况 lambda 的 finally 根本不执行）。
+- **名额泄漏是这套设计里唯一不可恢复的失败模式**——漏满 10 个，服务对所有人永久拒绝。所以 `release` 收在**跑这一轮的虚拟线程的 finally** 里。用户位记在 Redis（部署时新旧两个实例都看得到），全局名额在进程内。
 - **名额只管轮，不管子运行**：子运行跑在名额之外（否则一个深研判占着名额几分钟，用户什么都问不了），所以行情配额要另有一道全局闸 `max-concurrent-children`（站点 7）。
 
 ### 站点 2~3 · 配置怎么变成模型
@@ -120,7 +122,7 @@ POST /api/ai/workbench/chat
 
 ### 站点 4 · 叶子
 
-`ChatAgentFactory.leavesFor` 的缓存策略与 `ChatModelFactory` 同款（LRU 32、锁外建）。键是 `leafKey` = **配置指纹 + 语言码 + 主模型端点的上下文窗口**：
+`ChatAgentFactory.leavesFor` 的缓存策略与 `ChatModelFactory` 同款（LRU 32、锁外建）。键是 `leafKey` = **配置指纹 + 语言码 + 主模型端点的上下文窗口 + 端点名**（端点名写在展示用的模型标签里）：
 
 - **userId 进指纹不是为了缓存粒度，是数据隔离**：叶子里有按用户烤死的工具（主 agent 的 trader_* 工具读的是"这个人名下的 trader"，子运行按用户计上限），两人共用一份叶子就会看到别人的持仓。隔离要靠键本身，不能指望密文的随机性。
 - **语言、上下文窗口只加在叶子这一层，不进模型指纹**：系统提示词与工具描述按语言烤进叶子里，窗口也带在叶子上（`Leaves.contextWindow`，计量条与整理线都按它算），变了叶子必须重建；但模型实例与这两样无关，不该为它们重建 SDK 客户端与连接池。
@@ -298,7 +300,7 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 ### ⑥ 分段
 
-`stages`（可空）：模型给出纯文本就是这一段答完，循环问它要下一段，有就把那条 user 消息追加进历史接着调模型，前几段的往返全留在上下文里；没有才结束。只剩最后一次调用、或预算在工具边用尽（占位回执收束）时也问，下一段照样追加、带"已用尽"标记让它只收尾，所以模型调用数最多比上限多出段数减一。叫停了就不进下一段。trader 唤醒用它分"处置 / 布防与收尾"两段（第 5 章）。测试：`ReactLoopTest` 的三条分段用例。
+`stages`（可空）：模型给出纯文本就是这一段答完，循环问它要下一段，有就把那条 user 消息追加进历史接着调模型，前几段的往返全留在上下文里；没有才结束。只剩最后一次调用、或预算在工具边用尽（占位回执收束）时也问，下一段照样追加、带"已用尽"标记让它只收尾，所以模型调用数最多比上限多出段数减一。叫停了就不进下一段。trader 唤醒用它分"看盘写看法 / 交易决策"两段（第 5 章）。测试：`ReactLoopTest` 的三条分段用例。
 
 ### 附：其他值得知道的事实
 
@@ -321,8 +323,8 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 1. **给模型看的走 `PromptCatalog`，给用户看的走 `MessageCatalog`**。两者语言来源不同：前者跟 trader 主人 / 叶子的语言，后者跟当次请求的界面语言。
 2. **读旧数据认全部语言，校验本轮输出只认当前那门**。这条有两面，别用反：
-   - 库里的旧数据是写入时那门语言落的，所以 `ChatRowKind.of`、`ChatTurnStreamer.turnLang`（重新生成定位本轮提问、整理上下文找上一问都用它）、`DecisionText.locateConclusion`、`ExperienceLedger.isRendered` 全都逐语言各认一遍。认死一门就会静默失配——补充回答行冒出"重新生成"按钮、整段结论被判成"没写结论块"。
-   - 反过来，`ExperienceOpParser.parse` 校验的是**模型本轮刚交出来的东西**，只认本轮提示词那一门的标记与行首固定词：提示词刚让它用英文标记、它交回中文标记，那就是没照格式走，按格式失守降级才对。两门都认会把真失守悄悄放过。
+   - 库里的旧数据是写入时那门语言落的，所以 `ChatRowKind.of`、`ChatTurnStreamer.turnLang`（重新生成定位本轮提问、整理上下文找上一问都用它）、`DecisionText.locateConclusion` 全都逐语言各认一遍。认死一门就会静默失配——补充回答行冒出"重新生成"按钮、整段结论被判成"没写结论块"。
+   - 反过来，`ReviewOutputParser.parse` 和 `DecisionText.roundViews` 读的是**模型本轮刚交出来的东西**，只认本轮提示词那一门的标记与固定词：提示词刚让它用英文标记、它交回中文标记，那就是没照格式走，按格式失守降级才对。两门都认会把真失守悄悄放过。
 3. **用户自己写的字不翻译**：`customPrompt`、`ownerNote` 原样注入，前面垫一句"这段是主人亲笔、可能是另一门语言、照意思做但输出语言不变"。
 
 `@ToolParam` 的参数描述**不跟语言走**（嵌在自动推导的 inputSchema 里，换语言要在 schema 层逐字段改写，复杂度不值），全仓统一写英文。
@@ -331,226 +333,138 @@ pending → done / status 都带着 → 前端本地空闲时 POST /wake → 唤
 
 ## 第 5 章 · trader agent（2.5 小时）
 
-业务最重的一套。循环用法比 chat 简单——一个 `ReactLoop`，没有多专家编排；难在**注入面**。
+业务最重的一套。循环用法比 chat 简单，就一个 `ReactLoop`；难在一轮里要备多少料、几轮怎么同时动一个账户。先看 [architecture.md](./architecture.md) 的「一轮从头到尾」，再按下面的顺序读。
+
+### 先认几个叫法
+
+| 叫法 | 意思 | 代码里 |
+|---|---|---|
+| 整盘轮 / 单币轮 | 管全部可交易币的一轮 / 只处理把它叫醒的那个币的一轮 | `WakeScope` |
+| 触发 | 不是到点醒、而是被一件事叫醒的那件事：波动警报、持仓事件、盯盘命中、权益回落 | `WakeTrigger` 的四个实现 |
+| 插话 | 一轮进行中又来了事，作为新消息接进它的对话 | `WakeRound` 收着，`TraderWakeupRunner.interject` 成文 |
+| 预案 | 带动作的盯盘条件，命中时代码直接做掉（移止损、平仓、撤单） | `PresetExecutor` |
+| 影子单 | 它想过但没真做的单子，在模拟盘里跑出结果 | 工具是 `ShadowTool`，存取是 `TraderShadowStore` |
+| 承诺 | 它自己留下的事：持仓和挂单的失效条件、在盯的条件、写下的等待 | `WakeObservation.commitments` |
+| 局 | 重置一次开新的一局，换一个模拟盘子账户 | `round_no` |
 
 ### 5.1 谁来敲门 · `TraderScheduler`
 
-5m K 线收盘事件是唯一时钟（心跳档位只有 1h / 4h，5m、15m、1d 已下线）。全部唤醒入口都在这个类里做准入治理。
+5m K 线收盘是唯一的时钟，对齐到各 trader 的心跳档位（1h / 4h）发例行轮。从 `onKlineClosed` 读起：
 
-一个 trader 可以同时跑几轮（`Desk.rounds`）：一轮整盘的（`WakeScope.book`，管全部可交易币），外加每个可交易币各一轮只处理它的单币轮（`WakeScope.of(trader, symbol)`）。每一轮有一个把手 `WakeRound`，调度器往里放这一轮进行中又到来的事，运行器的循环每次调模型前取走、插进对话。
-
-| 入口 | 方法 | 治理 |
+| 入口 | 方法 | 要点 |
 |---|---|---|
-| 例行 | `onKlineClosed` → `fireInterval` → `fireRoutine` | 对齐 interval 边界 → `WakeWindow` 时段过滤（时段外静默跳过，**不写 SKIPPED**）→ 边界去重 → 有整盘轮在跑就 `offerRoutine` 插进它，没有就起一轮整盘的；有单币轮在跑不影响，例行不再被跳过 |
-| 波动警报 / 持仓事件 / 盯盘条件命中 / 权益回落警报 | `onTrigger` → `dispatch` | 重新查库判仍是 RUNNING / 时段 → 先交给正在处理这个币的单币轮，没有就交给在跑的整盘轮（都是 `WakeRound.offer`，插话），都没有新起一轮单币轮；不归某一个可交易币的（全仓爆仓、权益回落警报）交给整盘轮，没有就起一轮整盘的；没叫的持仓事件和盯盘命中由下一次唤醒的【自上次唤醒以来】兜底 |
-| 手动 | `tryManualWake` | `manualWakeBlockedReason` 预检（面板显示的拒因就是真点下去会拿到的那句）→ 是一轮整盘的，已经有整盘轮在跑才拦，单币轮在跑不拦 |
-| 重置 / 删除 | `tryOccupy` / `release` | 有任何一轮在跑就占不上；占着的时候它起不了新轮，这期间来的触发先放着，放手后再分发；`TraderService` 同时还要拿到复盘位（见第 6 章），任一个在用就回绝 |
+| 例行 | `onKlineClosed` → `fireInterval` → `fireRoutine` | 唤醒时段外静默跳过；几个币同一刻收盘只发一次；有整盘轮在跑就插进它 |
+| 四种触发 | `onTrigger` → `dispatch` | 重新查库看还在不在运行，再按币交给在跑的轮，没有就起一轮 |
+| 手动 | `tryManualWake` | 面板显示的拒因就是真点下去会拿到的那句 |
+| 重置 / 删除 | `tryOccupy` / `release` | 有任何一轮在跑就占不上；占着的时候来的触发先放着 |
 
-一轮结束在 `start` 的 finally 里摘登记：这一轮已经在写结论、没再调模型，插进去的它读不到——到点的例行重新发，触发重新分发，不丢。
+「有没有轮在跑、这件事交给谁」全在 `Desks` 里判：一个 trader 一份现场，读写都锁它。`Desks` 后半段和调度器里带 `Old`、`held`、`peer` 的方法是部署时新旧实例交接用的，第一遍跳过。
 
-**不做兜底补漏**：WS/事件断流丢的 K 线就丢了——陈旧信号唤醒没有意义。
+触发从哪来，各看一个类的类注释就够：`VolatilitySentinel`（波动警报）、`WatchSentinel`（盯盘命中）、`TradeEventListener`（止损、强平、限价成交）、`EquityDropSentinel`（权益回落）。
 
-**日线边界在这里只是一根普通的边界**：以前 08:00 有一次全体停工的日线交接（先唤醒、等交易跑完、全体复盘、再开工），现在没有了。复盘有自己的调度和自己的互斥位（`learning/ReviewScheduler`，第 6 章），不占唤醒位、不挡唤醒，这个类里只剩类注释上一句"复盘不归这里管"。
+**不做兜底补漏**：断流丢的 K 线就丢了，陈旧信号唤醒没有意义。
 
-配套读 `VolatilitySentinel`（探测层，5min 滚动窗口振幅，阈值 180 天历史校准过，类注释里附了重跑校准的 SQL；边沿触发，一段行情每人只报一次，回落到基准八成以下才算结束）、`AlertTrigger`、`TradeEventListener`（sim 在止损/强平/限价成交时发的 `TradeEvent` → `EventTrigger`，决策行 kind=EVENT；止盈触发不叫醒，分档止盈平掉一部分、仓位还在的记一行事件，下一轮开场白报）、`EquityDropSentinel`（主人设了比例的，每根 5m 收盘查一次权益；参照点是上次报警之后到过的最高点，存在 `ai_trader.equity_peak`；回落到比例就发 `EquityDropTrigger`、参照点从当时的权益重新记，kind=DRAWDOWN，叫醒的是一轮整盘的；休眠时段里不报也不重新记；那一轮没跑成的，`TraderWakeupRunner` 记一行未报事件，下一次整盘轮补报）、`WatchSentinel`（模型 `set_watch` 布的条件：触及 / 到时刻看 tick，周期收盘看 5m 收盘落在哪个边界；命中是库里 ARMED→FIRED 的 CAS，赢了才叫 → `WatchTrigger`，kind=WATCH；名单在内存，`WatchesChanged` 事件整份重载）、`PresetExecutor`（条件带了动作就是预案：命中后由代码当场移止损 / 平仓 / 撤单，结果记到条件行、计划修订史和时间线上一行 kind=PRESET；移止损和撤单做成了不叫醒，平仓做成了或动作没做成才叫）、`WakeWindow`（新加坡时间写死 `Asia/Singapore`，不跟 systemDefault 漂）。
+### 5.2 一轮的骨架 · `TraderWakeupRunner.doWake`
 
-### 5.2 四层外生停止条件 · `TraderWakeupRunner` 顶部常量
-
-| 常量 | 值 | 管什么 |
-|---|---|---|
-| `MIN_WAKE_SECONDS` | 30 | 距下一边界不足此数=事件迟到，放弃本轮**不算失败** |
-| `MAX_WAKE_SECONDS` | 900 | 单轮时长硬顶 |
-| `MAX_MODEL_CALLS` | 12 | ReAct 保险丝 |
-| `MAX_CONSECUTIVE_FAILURES` | 5 | 连败自动 PAUSED |
-| `BUST_OUT_FLOOR` | 100（BigDecimal） | 权益跌破初始 1% 判出局终局 |
-
-**模型无权突破任何一条**——四层都是外生的，写在代码里，不在提示词里。提示词里的约束模型可以无视，代码里的不行。
-
-`MAX_MODEL_CALLS` 的值要连着常量注释一起读：给到 12 是因为**并不并行差得远**——会并行的模型一轮发 4~9 个 tool_call，两三次就取完数据；不并行的一轮一个，多币多周期求证根本走不完。（注释里写的是「5 币」，那是上限改 12 那会儿的旧币种档，币种上限后来才收到 3。）撞上限本身不算失败，但收束时最后一条若是纯 tool_call、正文为空，这轮就没有收尾的结论块，下一轮的检验旧论点和复盘素材都跟着缺。所以 `ModelCallLimiter` 除了拒，还会在**最后一次能执行工具**时往回执末尾贴一句收尾提示（`llm.callLimit.lastCall`），让模型下一次调用直接给结论。
-
-同一条回复里的多个 tool_call 由 `ReactLoop` 在虚拟线程上**并发执行**，回执仍按 tool_call 顺序配对；批里出现 `TradeTools.SERIAL_TOOLS` 里的任一动作工具（开平仓、止损止盈、写计划、撤单），整批退回按原顺序串行——账户状态类调用不和同批别的调用交错。
-
-同一笔账还管着币种上限：`TraderService.MAX_SYMBOLS = 3`（一个币扎实求证约 3 次），在**保存配置**时就挡住，不在 `TradeGuard` 里；前端 `components/arena/traderConfig.ts` 的 `MAX_SYMBOLS` 是同一个数，改要一起改。
-
-`BUST_OUT_FLOOR` 只是常量改了名（原 `LIQUIDATION_FLOOR`，类型也换成了 `BigDecimal`），**状态枚举仍是 `AiTrader.STATUS_LIQUIDATED`**、词表里仍写「爆仓」——别顺手一起改。
-
-唤醒预算 `wakeBudgetSeconds` = `min(下一边界 - 5s - now, 900s)`：**唤醒决不占用下一根 K 线**。
-
-### 5.3 一次唤醒的生命周期
-
-`doWake` 是骨架，读的时候注意两个"单独 try"的理由：
-
-- **动作后刷权益单独 try**：会话成功 = 这轮就是成功，刷新只是锦上添花。sim 抖一下若翻进外层 catch，决策全文会被丢掉、整轮判 ERROR 还计连败——连 5 次自动 PAUSED，可每轮其实都下过单了。
-- **`decision.getId() != null` 就直接 return**：决策行已经落库了，异常出在收尾。改写成 ERROR 是错的，而且 MP 自增主键回填后再 insert 必撞主键，异常会直接逃出唤醒回路。
-
-`recordFailure` 里 key 无效**不等连败当场停**：再攒够连败也只是原样重炸几轮，能修的人只有用户自己。
-
-一轮拆成四个类，各管一段：`TraderWakeupRunner` 只管生命周期（算预算、判爆仓、落决策行、记成败），`WakeBriefing` 备料，`WakeFlows` 定这一轮怎么走、每段开场白怎么写，`WakeSession` 挂工具跑循环。
+一轮拆成四个类，各管一段：
 
 ```text
-WakeBriefing.reconcile：在账户闸里现取持仓挂单 + 计划对账（TraderPlanStore.reconcile），对出来的事件按币存进 UnreportedEvents
-  → 判爆仓（先对账再判：爆仓后没有下一轮来归档了）
-  → WakeBriefing.prepare：这一轮该报的事件（单币轮只取那个币的）、最近几轮、盯盘条件、报价、观察包（WakeObservation.assemble），
-     整盘轮带财经日历和主人留言（被触发叫醒的不带留言），单币轮带账户概况，拼成 WakeFlows.Brief
-  → 组装系统提示词（promptAssembler.assemble，所有轮同一份）
-  → WakeFlows.choose 选走法：单币轮一种（处理叫醒它的事 → 开了联网的回头搜 → 给这个币收尾）；
-     整盘轮开了联网走三段，没开的被触发叫醒、有留言或承诺要处置就分两段，其余一段问完
-  → TradeTools 每轮 new（绑 sim 子账户 / 风险规格 / 本轮截止时刻 / 账户闸；单币轮的只认自己那个币），
-     seeOpening 把开场白里给过的账户记成"这一轮看到过的"
-  → WakeSession.run：UsageTrackingChatModel 每轮新建（工厂里的模型实例是跨唤醒缓存的，装饰器不新建会跨轮累加）
-     + LlmClient（系统提示 + 20 工具，主人开了联网搜索、端点也开了的多挂一个 web_search）
-     + ReactLoop（streaming(true)：模型文本逐字推给唤醒现场，见 5.7；ModelCallLimiter 保险丝；ToolCallTraceHook 轨迹；
-       Listener.inbox 每次调模型前取一次 WakeRound.take()，由 TraderWakeupRunner.interject 成文插进对话）
-     + FutureTask 限时执行；finally 里动作轨迹与用量**无论成败都要落**（超时作废那轮，单和 token 都是真发生的）
-  → 成功了才算告诉过模型：watchStore.markWoken 记盯盘命中（开场白里念的记这一轮的 wake_time，插话告诉的记插进去那一刻），UnreportedEvents.clear 清报过的事件行
+TraderWakeupRunner   生命周期：算预算、判出局、落决策行、记成败
+  ├─ WakeBriefing    备料：reconcile 取账户并对计划，prepare 取事件、上一轮结论、盯盘条件、行情
+  │    └─ WakeObservation   开场白里的各个事实块：取数和成文
+  ├─ WakeFlows       这一轮分几段、每段说什么、现在能不能开仓（Flow）
+  └─ WakeSession     挂工具、跑循环，过程推给现场
 ```
 
-插话（`TraderWakeupRunner.interject` + `TriggerText.interjection`）：到点的例行一段，每条触发一段，带那个币现在的持仓、挂单和盯盘条件；整盘的联网轮前两段本来不许开仓，这个币来了触发就当场放开（`Flow.unlock`）。盯盘命中在开场白里已经报过的不再说第二遍。
+读 `doWake` 时留意三处：
 
-`mergeActions` 的合并规则：顺序骨架来自轨迹收集器的全量记录（含数据工具），交易工具用 `TradeTools` 的富记录（带结果/拒因）按序替换轻量占位。
+- **先对账再判出局**：出局之后没有下一轮来归档计划了。
+- **决策行已经落库就直接 return**：异常出在收尾，改写成 ERROR 是错的，再插一行还会撞主键。
+- **成功了才算告诉过它**：盯盘命中和事件行，这一轮成功才标记成「说过了」，失败的下一轮照样报。
 
-`finalReasoning` 往前找**最近一条有正文的**助手消息，而不是死盯最后一条——保险丝收束时末尾是纯 tool_call，死盯就会写出 status=OK 却一个字没有的决策行。
+外部停止条件是顶部那几个常量，值和含义见 architecture.md 的「什么时候停」。它们写在代码里不写在提示词里：提示词里的约束模型可以无视，代码里的不行。
 
-### 5.4 注入面（最该细读的一段）
+### 5.3 分段 · `WakeFlows.Flow`
 
-一次唤醒喂给模型的东西分两块：**系统提示词**（`TraderPromptAssembler.assemble`）和**开场白**。分工是：system 只放"你是谁、怎么答"——模板 / 经验账本 / 主人风格指令 / 固定收尾格式 / 输出语言；开场白只放"这轮发生了什么，回答问题"：为什么醒、这一轮管哪些币、分几段走，都在这里，system 里不按唤醒种类分。成文在 `WakeFlows`，每种走法是一个 `Flow` 的实现。整盘轮先窄后宽：第一段「处置」（`stageOneInstruction`）= 为什么醒 + 观察包（`WakeObservation.assemble`：事件 / 账户 / 上一轮结论 / 承诺块）+ 留言 + 只处置承诺的问题；模型答完纯文本，`Flow.next` 追加第二段「布防与收尾」（`stageTwoInstruction`）= 各币摘要 + 轨迹 / 战绩 + 快照 / 近期走势 / 日历 / 休眠提示 + 看整盘、布防、收尾的问题；这些整盘事实到追加那一刻才算，快照重拉一次。没承诺、没留言、不是被触发叫醒的并成一段（`routineInstruction`）；开了联网的走三段（核查事实 → 要不要搜 → 交易与收尾），到第三段才许开仓、加仓、反手（`Flow.openingAllowed`）。被触发叫醒的整盘轮头换成那件事（`TriggerText.head`），权益回落警报的在第一段问题前面多问一句"你现在持有和挂着的方向，行情是不是已经变了"。单币轮（`singleInstruction`）= 把它叫醒的事 + 只处理哪个币 + 这个币的观察包和行情 + 近期走势（这个币，另附一份 BTC）+ 账户概况（别的币只给数字，`accountOverview`）+ 一行 BTC 大盘参考 + 缩减的战绩块 + 这种触发各自的问题（`TriggerText.questions`）；动作在前，开了联网的第二段回头搜，最后一段给这个币布盯盘、只写它那一段结论；不带财经日历、最近轨迹和主人留言，战绩块没有按论点标签、入场方式、币分的那几行，止盈到达和亏损离场之后只算这个币（`assembleForSymbol`）。决策正文（`finalReasoning`）每段取最近一条有正文的助手消息、空行接起来，联网的走法只留最后一段。模型要"重建"的东西（上一轮等的是什么、仓位为什么不见了、现有杠杆几倍、布的条件离现价多远）全部由代码算好直接给。
+最该细读的一个类。它是一个小状态机，段只有四种：`VIEWS`（看盘写看法）→ `SEARCH`（只有开了联网的整盘轮）→ `DECISION`（交易决策）→ `FINISH`（次数用完，只许收尾）。
 
-`TraderPromptAssembler` 的类注释里那**七条认知设计**是这套东西的设计文档，逐条对着代码读。特别注意第 ⑦ 条（最近改的）：
-
-> **主人留言不进系统提示词，进唤醒开场白末尾**。system 里的字是"背景规则"，跟纪律同层必被纪律压过；进了 user 消息它才是"本轮要回答的问题之一"。举证责任倒置——执行不需要理由，否决只认两种：撞系统硬规则、引用具体数字的独立判断；**纪律条文不是否决依据**。
-
-`ownerNoteBlock` 与 `consumeOwnerNote` 必须一起读：**注入即消费**，递减紧贴注入写在一起。拆成两处迟早掉进两个坑之一——注了没减（留言每轮重念，模型把阶段性交代当长期规则）、减了没注（主人的话直接蒸发且无人知晓）。递减用条件 SQL，以"库里的正文仍是我注入的这条"为前置：trader 是调度时刻的快照，取到这里之间主人可能已在面板改写。
-
-`closingFormat` 是**系统强制块**，不看平台模板开关：
-
-> stale 剔段、唤醒回注全靠结论块里的 `[SYMBOL]` 段切分（`DecisionText.splitSegments`），格式丢了下游全退化。所以骨架按 trader 真实币种生成——模型照着填，不用自己猜币码。结论块还是账本引用计数的来源：里面出现的 `#编号` 由 `TraderWakeupRunner.recordCitations` 记到对应条目上（开仓轮 / 观望轮分开数）。
-
-其余注入块：
-
-| 块 | 来源 | 要点 |
+| 方法 | 谁来问 | 什么时候 |
 |---|---|---|
-| 自上次唤醒以来 | `events` | 素材就是上一步 `reconcile` 按发生顺序给出的事件：`Closed` 说结局（止损/止盈/主动平、成交价、盈亏、当时的失效条件），`Filled` 说限价单成交计划绑上仓位，`Cancelled` 说挂单撤了计划归档；一份计划对应一个仓位生命期，旧仓了结而同键加仓单还挂着时旧计划归档、论点续立一份新计划接着等；没事件整块缺席。事件对出来先按币存进 `ai_trader.unreported_events`（`UnreportedEvents`），整盘轮全报，单币轮只报自己那个币的，那一轮成功了才清；止盈平掉一部分、仓位还在的，和休眠时段里命中没叫醒的盯盘条件，也在这一块报 |
-| 账户状态 | `accountStateJson` | 持仓带杠杆/标记价/强平价、当前止损与各档止盈（价位和数量）、计划（开仓时的止盈分档 `targets`）与修订历史（时刻可读）、挂单带已挂时长。风险事实代码算好：每个持仓浮盈几 R（`unrealizedR`，R 按计划原始止损）、离最近一档止损百分之几（`stopDistancePct`）、止损打掉亏权益百分之几（`lossAtStopPctOfEquity`，止损挪过成本的是负数），顶层一行全部止损同时打掉的合计（`lossAtAllStopsPctOfEquity`）。持仓另带 `sinceLastWake`（`PositionPath` 算窗口，极值复用 `CaseFileBuilder.market`）：从这个币上次被看到起（`WakeObservation.lastSeen`：本局最近一条管着它的 OK 决策行——看整盘的一轮，或只处理它的那一轮，按决策行的 `symbol` 列认；只处理别的币的轮不算）本地 5m 的首根开盘、最高最低各在何时、末根收盘、涨跌，from / to 是实际覆盖的起止；还没有 OK 行或仓位是那之后才开的，从开仓所在那根算；窗口里没收盘根就不带。一次给足，工具预算才能留给行情求证；盯盘条件不在这块，在承诺块里。账户块下面另有一行今天（新加坡时间 0 点起）净亏损了结的仓位数，按币和方向数，止损单触发的另数，主人标了不算数的不数（`WakeObservation.lossesToday`）；今天没有、或者已平仓位这次没取到，就不出这一行 |
-| 上一轮结论 + 轨迹 | `lastConclusion` / `trajectory` | 轨迹吃 `recentWakes` 查的那份 `List<RecentWake>`；结论按币取最近一段（`latestSegments`，一个币一次查询，按结论块里的 `[SYMBOL]` 找最近几行——几轮并行之后轮次变多，往回翻固定轮数不够用）——模型每轮只写有变化的币，没写的币带着它最近一次写的那段和写下的时刻，找不到的点名"还没有结论段"；总评取上一次看整盘、写了结论块的那一轮（`lastBookConclusion`，单币轮只写自己那个币的段、不写总评），段身不截断。轨迹一行一轮，只列最近 5 轮（时刻/状态/权益/工具名或失败原因），只有整盘轮要，单币轮不查。只回注交易类（TRADE/ALERT/MANUAL/EVENT/WATCH/DRAWDOWN，即 `AiTraderDecision.WAKE_KINDS`），REVIEW 已走账本注入。被主人标记忽略的交易，`RecentWake` 里剔掉它的动作名、取结论段时剔掉它的段，行头的时刻/状态/权益原样留着——那是唤醒事实，不是教材 |
-| 承诺块 + 各币摘要 | `WakeObservation.commitments` / `symbolsSummary` | 承诺块进第一段：持仓与挂单各一行（失效条件原文 + `PositionPath.lastClosedBar` 合成的刚收盘那根心跳周期的开高低收）、在盯的每条条件一行（价格类按标记价算"在价位上方 / 下方 X%"，AT_TIME 算还有几分钟）、上一轮每个币的等待行（按结论块自己那门语言的 `mark.wait` / `waitLong` 认，写"无"的不算；那个币一条条件都没布就注明）。只列事实不下判断——失效条件是自由文本，代码判不了触发没触发。各币摘要进第二段：每个可交易币和 BTCUSDT（不可交易也给一行，标成大盘参考）各自从上次被看到起的开高低收（`PositionPath.symbol`，起点同样按 `lastSeen` 一个币一个算）。承诺块非空、有事件或收盘命中就是"忙"（`Pack.busy`），运行器据此分两段 |
-| 行情快照 | `WakeObservation.snapshot` | 进第二段：每个可交易币和 BTCUSDT 的标记价、1h / 4h / 24h 涨跌（`CaseFileBuilder.changes` 按已收盘 5m 算，本地缺 K 线的那格写"—"）、资金费率；后面跟美股参考（纳指期货、标普期货、VIX 的现价与较昨收涨跌，取 `CrossAssetService` 的缓存，取不到整块不带） |
-| 近期走势 | `RecentPriceAction` | 整盘轮紧跟快照、只在整盘事实区出一次（联网轮后面重拉快照时不带），单币轮接在这个币的行情后面、另附一份 BTC。每个币三行，按本地已收盘 5m 算、窗口截到唤醒前最后一根收盘的 5m：近 6h / 24h / 72h 的净涨跌、高低幅、路径效率（6h / 24h / 72h 分别按 5m / 15m / 1h 一根，15m、1h 由 5m 合成）；近 24h 单根 5m 实体达到 `VolatilitySentinel` 基准阈值的根数，其中后面 6 根都已收盘的根数和这些里随后 6 根内回吐一半以上的根数（表里没有的币不出这一行）；最后一根已收盘 5m 的收盘价（带收盘时刻）在近 12h / 24h / 72h 区间里的百分位、1h ATR14（`EntryContext.atr14`，和 indicators 工具同一个算法）、最近 1h / 3h 涨跌是几倍 ATR。那一段 5m 缺一根、分母为 0 的格写"—"，取数失败整块不带 |
-| 论点战绩 | `PlayStatsAssembler` | 纯代码算，模型只许引用不许自算；stale 过滤在**配对之后**；按论点标签、入场方式、币、开仓时的行情判断、进场位置分桶，另有止盈到达、亏损离场之后、最近 10 笔三行（进场位置和亏损离场之后用 `CaseFileBuilder.timing`：开仓前 12 根 5m 的反向极值到首批首档成交价是首开时 1h ATR 的几倍，平仓满 24 小时的亏损单出场后 4h / 24h 到没到过首批第一档止盈；K 线齐了就缓存）；开场白这份不带重放汇总，复盘素材和指令生成器取的那份样本够了才带（止损原样与放宽各档的结局、管理动作相对拿着不动的差） |
-| 财经日历 | `EconCalendarAssembler` | 只留美国的 High 级事件。三段：刚公布（上一边界以来新落地的实际值，置顶）→ 过去 3 天已公布 → 今天剩余即将公布，只给事实不给指令 |
-| 经验账本 | `ai_trader.memory`（`ExperienceLedger.render` 的渲染文本） | 只注入规律和破满 2 笔的执行缺口，假设转正成规律才注入；规律一行是代码按名下单子记的累计账（照做——限制型写违反——几笔、赚几亏几、合计多少 USDT，引用时情况不符的另记次数），执行缺口一行写碰到几次、做到几次；账本首行带用法说明，限制型规律能否当观望理由看主人的 `learned_restriction_hold` 开关 |
-| 休眠提示 | `sleepNotice` | 时段内末次唤醒才有。明说休眠本身不是任何方向动作的理由——"13 小时看不见"既诱导睡前减仓，也诱导赶在休眠前多开一笔 |
+| `opening()` | `WakeSession` | 开跑前，拿第一段的开场白 |
+| `next()` | `ReactLoop` | 模型纯文本答完一段，或者次数在要工具时用完 |
+| `replied()` | `WakeSession` 的监听器 | 每收到一条回复；第一段写的字攒着，看法从里面读 |
+| `openingAllowed()` | `TradeTools` | 开仓、反手之前 |
 
-### 5.5 动手面
+第二段的开场白在 `decision()` 里现拼：重取的账户和行情，加 `experience()`。后者用 `DecisionText.roundViews` 读出每个币的看法，对应成下跌、上涨、震荡，再向 `TraderReminders.forWake` 要那种行情的经验。没读到看法的币会点名说一句，不给它经验。
 
-`TradeTools` 9 个交易工具（`get_account` / `open_position` / `close_position` / `reverse_position` / `set_stop_loss` / `set_take_profit` / `write_plan` / `cancel_order` / `set_watch`）**不用逐个读**，挑两三个看形状即可；`set_watch` 是模型给自己布盯盘条件（触及价位 / 周期收盘 / 时刻），存 `ai_trader_watch`（`TraderWatchStore`），护栏在 `TradeGuard.validateWatch`；平台在采的币都能布，不限可交易的那几个（比如拿 BTCUSDT 盯大盘）；条件可以带一个预案动作（`WatchAction`：移止损 / 平仓 / 撤单，指的仓位或挂单不必在这个币上，没有开仓）。止损必填、止盈可选：`open_position` 和 `set_take_profit` 的止盈是最多 3 档的 `TargetRung`（价位 + 平掉仓位的百分之几），计划里按同一个形状存。`set_stop_loss` 和预案的移止损两处改止损都走 `StopOrders.move`，只许收紧。数据工具 11 个在 `toolkit/`（`klines` / `indicators` / `kline_structure` / `market_snapshot` / `option_iv` / `funding_history` / `orderbook_depth` / `derivatives_history` / `whale_positions` / `cross_asset_snapshot` / `news_search`），加起来正好 20 个；行情类的可查任意 Binance USDT 永续。`market_snapshot` 只给各数据源的原始读数（`MarketReadings`），不打分、不贴行情标签；`news_search` 带关键词或小时数时查库里的历史快讯。主人在「我的 Trader」开了联网搜索（`ai_trader.web_search_enabled`）、所用端点也开了的 trader 另挂一个 `web_search`（两道都过才算开，见 `TraderModelFactory.webSearchEnabled`；`WebSearchTool`，单独发一次带搜索的请求，用量记在同一轮账上）；那次请求用 trader 自己的系统提示（`trader.wake.searchInstruction`：只留带日期和出处的事实，价格预测、别人的技术分析、喊单和营销不报）。开了联网的轮多一段专门问要不要搜：整盘轮在核查事实之后、交易之前问（`trader.wake.searchQuestion`），单币轮在动作之后回头问（`trader.wake.single.search`），搜到的改变判断可以接着调整。
+`bookOpening` 和 `singleOpening` 对着两种轮的第一段。每一块的文字在 `prompts/zh/trader.yml` 的 `wake:` 下面，代码只管拼，所以读这两个方法时把 yml 开在旁边。
 
-几轮可以同时动一个账户，交易工具这一层有三样东西管着（单测在 `TradeToolsTest`）：
+### 5.4 系统提示词 · `TraderPromptAssembler`
 
-- **单币轮只认自己那个币**（`WakeCtx.onlySymbol`）：对别的币开平仓、改止损、撤单、布盯盘都被拒并说明原因；查行情的工具不限币。
-- **账户闸**（`AccountGate`，`AccountGates` 按 trader 发）：每个写动作走 `TradeTools.acting`，在闸里排队，一次只执行一个；预案执行（`PresetExecutor`）和每轮开头的取账户加对账（`WakeBriefing.reconcile`）进的是同一把闸。做成了的动作在闸里记一笔（谁、哪个币、做了什么），给别的轮的提示用。
-- **后动的先收到提示**（`SeenAccount`）：每一轮记着它上次看到的每个币的持仓、挂单、盯盘条件——开场白里给的、`get_account` 查到的、自己上一次动作的回执、插话里带的都算看到。动手前现查一份和它比，变了这次不执行，回一句"这个币在你上次查看之后变了"加别的轮做了什么和最新状态，它重新提交才执行；平仓和撤单也比。开仓、加仓、反手另外比别的币的仓位。靠比对，不靠消息通知。
+所有轮共用一份：平台模板 → 主人的交易指令 → 固定收尾格式 → 输出语言。类注释里那几条分层是设计文档，对着代码读。两处容易看漏：
 
-`set_watch` 的每组条件挂在一个可交易币名下（`forSymbol`，存 `ai_trader_watch.for_symbol`；单币轮里默认就是自己那个币），按（为哪个币布的，盯哪个币的价格）整组替换，命中时叫醒的是那个币的单币轮。
+- **主人留言不进系统提示词，进第一段末尾**，而且「注入即消费」：`ownerNoteBlock` 和 `consumeOwnerNote` 写在一起，拆开迟早会变成留言每轮重念，或者减了次数却没念。
+- **固定收尾格式是系统强制的**：之后的回注、剔除「不算数」的单子，全靠结论块里 `[BTCUSDT]` 这样的段头来切（`DecisionText.splitSegments`），格式丢了下游都退化。
 
-三个设计点：
+### 5.5 动手 · `TradeTools`
 
-- **事实裁定归代码**：`TradeGuard.validateOpen` 越界**拒绝不截断**。平台悄悄把杠杆从 50 改成 20，模型不知道自己被改了，后续所有止损计算全错。拒因用主人的语言给回去，模型可以修正后重试。
-- **计划即承诺**：开仓必须给论点标签、数据引用、失效条件，落 `ai_trader_plan`，每次唤醒原样回注。怎么退出由模型自己判断，主人的交易指令里有要求的按主人的。计划归档不删，是复盘的原料。
-- **调仓不设闸门**：加仓/减仓由模型自己拍板、当场成交，没有人工确认那一跳。中间插一道审批，agent 就退化成建议器；风险由 `TradeGuard` 的硬护栏和自动止损兜，不靠人点头。
+9 个动账户的工具在这里，记影子单的单独在 `ShadowTool`（不动账户，不用排队）。不用逐个读，挑 `closePosition` 和 `openPosition` 看形状就够。写动作的骨架：
 
-`toolkit/IndicatorToolkit` 的类注释里有一句话值得记住：**这里只出中性的原始事实与公开标准指标，不替 trader 做任何形态/结构判读**——用户的交易思路是从提示词灌进来的（缠论、道氏、量价各家都有），代码每多算一层结论就等于替它选了一派。
+```text
+acting：进账户闸排队
+  → 本轮超时了没有 → 找到仓位 / 查白名单 → 这个币归不归这一轮管 → 现在能不能开仓
+  → 上次看到之后变了没有（changedSince）→ 调模拟盘 → 计划里记一条修订 → 回执
+```
 
-### 5.6 对外面
+- 平仓、反手、移止损、移止盈前面这几步完全一样，收在 `onPosition` 一处，读懂它，这四个工具只剩各自动手的那段。
+- 每一步被拦都是把原因回给模型，不抛异常；所有调用（含被拒的）都进动作轨迹 `ActionTrail`，回给模型的话也从它出。
+- **结果未知和失败是两回事**：下单重试后还是没问到结果，单子可能已经成交。当失败回，模型会再下一单，那就是双仓。
+- 开仓的细活在 `PositionOpener`：护栏、逐档下单、立计划。护栏本身是 `TradeGuard`，全是纯函数。
+- 动作记录的状态词和读法在 `TradeActions`，读历史决策的几处都从它取。
 
-`TraderActionService` 是三个动作（留言 / 手动唤醒 / 点播复盘）的**唯一实现**，执行入口只有动作面板这一条 REST。`TraderChatService` 是对话轨读 trader 的**唯一入口**，只查不写。两个类的类注释就是"两条 agent 链解耦纪律"的落地说明。
+计划怎么和仓位对上，看 `TraderPlanStore.reconcile` 的方法注释：每轮开头拿持仓和挂单对一遍，了结的归档报结局，限价成交的绑上仓位。
 
-### 5.7 现场与轨迹（后加的一条链，跟着读一遍）
+### 5.6 现场与轨迹
 
-唤醒过程能逐帧看，这条链只有三个文件，但**职责切得很干净，值得照着学**：
+| 文件 | 管什么 |
+|---|---|
+| `trader/wakeup/WakeTrace` | 一轮的过程状态，纯数据。每个变更方法返回要外发的帧，`replay` 合成回放帧，`toJson` 是落库形状 |
+| `trader/wakeup/TraderLiveHub` | 订阅、推送、心跳。一轮一个 `Run`，runner 只碰它 |
+| `controller/TraderController` | 谁能连 |
 
-| 文件 | 管什么 | 不认识什么 |
-|---|---|---|
-| `trader/WakeTrace` | 一次唤醒的过程状态（纯数据）。每个变更方法**返回要外发的帧**，`replay` 按当前状态合成回放帧，`toJson` 是落库形状 | 不认识 SSE、ReactLoop、Spring 容器 |
-| `trader/TraderLiveHub` | 订阅者管理、扇出、心跳。按 traderId 订阅，一次唤醒一个 `Run` 句柄，runner 只碰它；一个 trader 同时在跑几轮就有几个 `Run`，每帧带 `run`（这一轮的 id） | 不认识 ReactLoop |
-| `controller/TraderController` | 准入：谁能连 | — |
+- 工具回执只存前 2000 字（`WakeTrace.PREVIEW_CHARS`），联网搜索的留全文。
+- 两个接口对非主人的拒法故意不一样：现场流直接抛；轨迹回 `null`，和「这条没有轨迹」同一个样子，报错反倒把「有这东西」讲了出去。
+- 前端的门控必须在父层：`LiveRunCard` 一挂载就建流，卡片内部 `return null` 拦不住。
 
-帧序列：`run_start` → `prompt` → 每次模型调用的 `model_start` / `token…` / `model_end` → `tool_result…` → `run_end`；分过段的轮在第二段起始那次调用之前多一帧 `stage`（段号 / 起始调用号 / 该段开场白），落库多一个 `stages` 数组。`run_start` 带 `symbol`（单币轮处理的币，整盘轮没有）。几轮同时在跑时各自的帧交错着推，前端 `hooks/useTraderLive.ts` 按 `run` 归约，`LiveRunCard` 一轮一张卡。中途连上按当前状态逐轮回放，空闲只有心跳。
+### 5.7 对外
 
-读的时候盯这几处：
-
-- **两个时间常量的由来**：心跳 20s（nginx 默认 `proxy_read_timeout` 60s 会掐静默连接，留 3 倍余量）、订阅 30 分钟到点让前端重连。与 chat 那边的 `ChatTurnStreamer` 同款理由，可以对照。
-- **准入不在 hub 里，在 controller**：hub 只管"按 traderId 扇出"，谁配连是 controller 判的。
-- **两个接口的拒法故意不一样**：`/{id}/live` 对非主人直接抛（前端 `getSse` 见到 JSON 就按接口报错处理）；`/{id}/decisions/{decisionId}/trace` 对非主人**回 `null`，与"这条老决策没有轨迹"同一个形状**——轨迹入口本就藏在主人才见得到的按钮后面，报错反倒把"有这东西"讲了出去。
-- **工具回执预览截 2000 字**（`WakeTrace.PREVIEW_CHARS`）：轨迹要落库进 `ai_trader_decision.trace_json`，K 线回执几万字原样存进去没有意义。
-- **前端门控必须在父层**：`pages/ArenaDetail.tsx` 里那句注释说得很清楚——`LiveRunCard` 一挂载就建流，卡片内部 `return null` 拦不住。
-
-测试：`TraderLiveHubTest`（扇出与订阅）、`WakeTraceTest`（帧与落库形状）。
+`TraderActionService` 是三个动作（留言、手动唤醒、立即整理记忆）的唯一实现，入口只有动作面板。`TraderChatService` 是对话读 trader 的唯一入口，只查不写。
 
 ---
 
-## 第 6 章 · 复盘两层：要现查的给循环，算得齐的不给（2 小时）
+## 第 6 章 · 整理记忆（45 分钟）
 
-`learning/` 包里住着两套复盘，**同一条"选型准则"的一正一反**：
+`learning/` 包。它只做一件事：每天看一遍这一批做完的单子和影子单，维护 `ai_trader_reminder` 里的经验提醒。
 
-- **单笔复盘**（`DebriefRunner`，决策行 kind=DEBRIEF）：一笔单子平仓满 24 小时后（或主人在交易卡上提前点）只判这一笔。要回到当时去查——入场前的结构、当时的指标、当时的消息，查什么读了这一笔才知道，所以是带只读工具的 `ReactLoop`。
-- **统一复盘**（`ReviewRunner`，kind=REVIEW）：每天新加坡 08:00 一次，只做跨单子的事并落账。一批判好的单子并排摆着，素材代码能算齐，所以是单次调用，没有工具也没有循环。
+| 顺序 | 看哪 | 看什么 |
+|---|---|---|
+| 1 | `ReviewScheduler` | 什么时候跑、占着位子的时候怎么办。带 `Old`、`held` 的方法是部署交接用的，跳过 |
+| 2 | `ReviewRunner.review` | 主流程，从头到尾一个方法。落行、落改动、盖编号、写全文在一个事务里：中途出错整篇回滚，这一批第二天还在 |
+| 3 | `ReviewMaterialAssembler.assemble` | 六块素材怎么来的。收单子的口径在 `unreviewed` 和 `closedBy` |
+| 4 | `CaseFileBuilder` / `CaseFileRenderer` | 一笔单子的事实表：前者用本地 5m K 线算数（在 `trader/trade/`，开场白、战绩、竞技场也用它），后者写成文字 |
+| 5 | `ReviewOutputParser` | 逐行认【记忆更新】。认不出的行丢掉；一行都认不出、也没写「本期无更新」，整篇记失败、记忆不动 |
+| 6 | `TraderReminders` | `apply` 落改动，`mark` 记毛病的日期段，`forWake` 是 trader 那头来取经验的入口 |
 
-两层之间也只经 DB 咬合：单笔复盘把正文和归类行写进 DEBRIEF 决策行，不碰账本；统一复盘读这些行，由代码合并归类、落账，再给计划行盖上自己的编号（`ai_trader_plan.review_id`）。
+三个为什么：
 
-### 6.1 谁来敲门 · `ReviewScheduler`
+- **为什么毛病的日期由代码记**：模型每天只判「还有 / 没有 / 没碰到」，代码把它延成「12-01 到 12-10 出现；12-11 到 12-18 正常」。只写一句「止损太窄」，它会天天看到、天天放大止损。
+- **为什么等 24 小时**：要看出场之后价格是走回来了，还是接着朝不利方向走。这两种要分开记。
+- **为什么失败不计连败**：没有资金风险，不值得把 trader 停掉。
 
-和 `TraderScheduler` 一样拿 5m 收盘当时钟，但互斥位是另一套（复盘位，每个 trader 一把 `Semaphore`），复盘不挡唤醒。读的时候盯这几处：
+### 顺带：两个共用件
 
-- 每根 5m 给每个开着复盘开关、运行中或已爆仓的 trader 起一个虚拟线程（暂停的不管，恢复运行后补上；查 trader 这一步出错只记日志，不抛回事件发布方）：日线边界那一根跑 `unifiedReview`，其余的跑 `debriefIfDue`。不看唤醒时段。
-- 复盘位几家共用（单笔复盘 / 08:00 统一复盘 / 点播复盘 / 交易卡上的立即复盘），抢不到时做法不一样：单笔复盘 `tryOccupy` 失败就算了，下一根 5m 再来；统一复盘 `acquireUninterruptibly` 等占着的那一篇跑完；点播复盘和立即复盘在 `TraderActionService` 里 `tryOccupy` 失败当场回绝。
-- `eligible`：拿到位子之后重新读一遍 trader——等位子这段时间它可能被暂停、关了开关或者删了。
-- 重置和删除在 `TraderService.occupyBoth` 同时拿唤醒位和复盘位，任一个在用就都不占：复盘跑到一半局号变了，会把旧局的账本渲染盖到新局的 memory 上。
-
-### 6.2 单笔复盘 · `DebriefRunner`
-
-| 位置 | 看什么 |
-|---|---|
-| `DebriefRunner.next` | 现在该复盘哪一笔：候选是绑了仓位、已归档、主人没忽略、还没进过统一复盘的计划行；去掉复盘成功过的，剩下有候选才去问 sim；平仓满 24 小时、不超过 7 天（`MAX_AGE_MS`）、还能再试的里面取平仓最早的。平仓时刻以 sim 的已平仓位为准，不用计划行的归档时刻（归档是下一次唤醒才做的） |
-| `DebriefRunner.ready` / `dueAt` | "满 24 小时"按平仓所在那根 5m 的开盘算，再多过一根 5m：事实表要的最后一根 K 线在"那根开盘 + 24 小时"收盘，而扫描可能是别的币的收盘事件触发的，多等的这一根保证它已经落库 |
-| `DebriefRunner.attemptable` | 自动重试规则：第一次失败等 1 小时，第二次失败等 24 小时，第三次还失败就不再自动试。只数到期（`dueAt`）之后的失败，到期之前主人手动点失败的不算。能扛住一天以内的端点故障；自动试满了主人还能手动点 |
-| `DebriefRunner.manualDue` | 主人点「立即复盘」的那一笔能不能做：本局 sim 已平仓位里有它、平仓那根 K 线已经收进来（`manualReady`：平仓那根收盘后再过一根）、有计划行绑着它、主人没忽略、还没复盘成功过；不看重试次数、间隔和 7 天上限。计划还没归档也放行，逐档记录停在上次唤醒对账那一刻，这里按 sim 的订单盖一遍（`TraderPlanStore.overlayEntries`，只改这一份、不写库）。入口是 `TraderActionService.debrief`：先占复盘位再判，拿到位之后按库里最新的交易员判和跑；平仓那一刻就在跑、看得到这个币的唤醒轮还没跑完的当场回绝（`TraderScheduler.runningAt`，那一轮的决策行整轮跑完才落库）；异步执行，没开跑就当场放位 |
-| `DebriefMaterialAssembler` | 纯代码备三块开场素材：这一笔的事实表（和统一复盘同一份 `CaseFileRenderer`）/ 从这笔的起点到平仓后第一个开跑、看过这个币的轮的各轮决策（只收看整盘的轮、预案行和只处理这个币的轮，按实际开始排，标出同时在跑的几轮，动作带记下的时刻；每一轮全部给、不截断：开场白里账户段之前的原文、这一轮开始时这笔仓位、对这笔做的动作和回执、给这个币布的盯盘、各段写的原文、总评、该币的结论段；只去掉别的币的结论段）/ 经验账本的现役条目和开仓那轮引用了其中哪几条 |
-| `DebriefToolkit` | 两个只读工具，按 trader 烤死：`round_detail` 查某一轮当时调过的工具和回执（总览每次调用都列，带这次写了多少字，每条回执只给前 300 字；带 `call` 给那一次调用写的字和落库的那份回执全文预览；带 `opening` 给整篇开场白和各段的段开场白；别的 trader、别的局、非唤醒类的行一律拒）；`trade_history` 列本局已了结的单子，给仓位编号就回那一笔的事实表和它成功的那篇单笔复盘 |
-| `DebriefRunner.run` | 挂的工具只有能查历史时刻的六个：上面两个 + `IndicatorToolkit` 的 K 线三件套（带 `endTime`）+ `NewsToolkit.archiveFor` 的 `news_archive`（起止时刻）。上限 16 次模型调用、1800 秒；`finally` 里落工具调用和用量——超时作废的那次，调过的工具和烧掉的 token 也是真的 |
-| `DebriefRunner.debrief` | 成败都落一行 DEBRIEF（带 `position_id`）；跑的时候在 `RunningDebriefs` 记着这个交易员正在复盘哪个仓位，交易卡按它显示复盘中。不上现场流（复盘和唤醒会同时跑），自己拿一个 `WakeTrace` 落 `trace_json`。没有【归类】段，或者账本有现役条目而段里一行都认不出的，正文照存、记成 ERROR、过后重试 |
-| `debrief.system` 词表 | 四条纪律：数字只许引用事实表和工具回执；分清"当时看得到的"和"之后才发生的"（查历史要填 `endTime`，平仓后的走势只能用来解释结果）；只判这一笔，不提新规矩；归类只看条件对不对得上，不看赚亏。复盘对象那一行写着平仓后过了多久，出场后还没有 K 线的不判断方向错还是被洗掉、不算少赚多少 |
-
-**为什么这一层给工具**：统一复盘不给工具的理由是"给了它就能自己去查一段对自己有利的行情来自证"。单笔复盘的问题恰好反过来——事实表只有路径和结局，"入场前结构是什么样""当时有没有消息"这些代码事先算不齐，不让查就只能编。所以工具给，但全是只读的、都要指明时刻，纪律写进提示词：之后才发生的不能拿来说当时该怎么做。
-
-### 6.3 统一复盘 · `ReviewRunner`
-
-| 位置 | 看什么 |
-|---|---|
-| `ReviewMaterialAssembler.hasNewMaterial` | 有做完单笔复盘、还没进过统一复盘、sim 的已平仓位里还找得到、平仓不晚于窗口右端的单子，或者窗口内有过 `open_position` 动作（被拒的也算）才复盘；都没有**静默跳过不烧钱**，窗口并入下次 |
-| `ReviewMaterialAssembler.assemble` | 纯代码算六块素材：战绩表 / 本局论点战绩（含按入场方式、按币、按开仓时的行情判断、按进场位置分桶，开仓后不动的重放汇总）/ 本批单子（一篇最多 20 笔、取平仓最早的，按单子类型分组全部列出，每笔前面带仓位编号，先是事实表、下面跟这笔的单笔复盘正文；末尾附本批重放汇总、没成交就撤掉的限价单之后穿没穿过限价位——正好碰到不算，穿过的从那一根起按原止损和止盈档往后走）/ 本期行情 / 盯盘布防（期间布的条件、命中、得知命中那轮的动作与该币结论段）/ 经验账本（带名额占用，每条带代码按名下单子记的账，下面列本批单笔复盘把哪几笔归到了它那里）。另带一份本批单子（仓位编号 → 净盈亏、平仓日）、各笔单笔复盘写的归类行、各笔做单笔复盘时还没有的条目、要盖编号的计划行。**收单子看平仓时间**：有成功的 DEBRIEF、计划行没盖过编号、平仓不晚于窗口右端的才收，提前做了单笔复盘的单子等窗口盖住它的那一篇；每笔「单笔复盘」后面写着它是平仓后多久做的，那篇复盘开跑之后账本才新增的现役条目列在正文下面，由这篇给这一笔补归类（`ReviewMaterial.gapLines` 只认列着的那几对，再和单笔复盘的归类行一起 `mergeDebriefs`）；行情、布防、撤单、权益的窗口整体晚 24 小时：`(上一篇的 wake_time − 24h, 本篇的时刻 − 24h]`（`ReviewRunner.WINDOW_LAG_MS`） |
-| `CaseFileBuilder.path` | 一笔交易在 5m K 线上的路径指标：最大浮盈 / 最大逆向（各相当于几 R，R = 入场价到计划原始止损的距离）、到 +0.5R / +1R 用时、首次收回入场价、出场后 4h·24h 最有利价。配上 `EntryContext` 在开仓那一刻存下的 1h ADX / 布林带宽 / ATR / 离最近美国数据多久 / 时段 / 资金费，模型才答得出"赢单和亏单差在哪" |
-| `CaseFileBuilder.replay` | 开仓后不动的重放，单位 R = 入场价到原始止损的距离：从开仓后第一根 5m 逐根走到实际平仓后 24 小时（到那时还没全部了结的记未决；事实表里别的数也都落在这一段里，所以整张表在平仓满 24 小时那一刻就定格，谁再算都是同一份。提前做的单笔复盘只算到复盘那一刻：路径行写出场后的 K 线覆盖了多久（`afterMs`），重放行写首档成交后覆盖了多久（`spanMs`），还有没了结的档时写各档只走到平仓后多久，出场后一根都没有的写没有；重放里首档还没成交（成交那根之后还没有 K 线）的不出重放行），同一根里止损和目标都碰到按止损算；分档入场的限价档（`LadderReplay`）和模拟盘一样，价格穿过限价才算成交，正好碰到不算。给出实际几 R（净盈亏 ÷ 开仓总数量 × R，开仓总数量由 sim 从订单流水聚合）、开仓后 24 小时的最大顺向 / 最大逆向 / 拿满的位置、止损原样与放宽到 1.5 / 2 / 3 倍各自先到目标还是先到止损。`summarize` 把一批合计成一行，复盘素材和指令生成器取的论点战绩在用，trader 每轮开场白不带 |
-| `ReviewRunner.review` | 一次调用进去出来，无工具无循环；模型输出里的编号归类行只认补给"单笔复盘时还没有的条目"的那几对，别的滤掉，落账（`apply`）的是"各笔单笔复盘的归类和这篇补的合并成的归类 + 本篇的新增、发现、删除"；落账后 `TraderPlanStore.markReviewed` 给本批计划行盖上这篇的编号，再由代码结账（`settle`：转正 / 降级 / 闲置退役），把账本渲染写回 memory，结账结果和名额满了没记上的新增追加在复盘正文末尾。时限 600 秒 |
-| `ExperienceOpParser` | 两套段标记：单笔复盘的【单笔复盘】/【归类】（`debriefBody` / `debriefClassifies`，两门语言的标记都认——统一复盘读到的 DEBRIEF 可能是换语言之前写的），统一复盘的【本期复盘】/【经验更新】。行的写法是同一套：归类行 `#id 名下 2238 ｜ 说明`、`#id 引用不符 2250`（执行缺口是 `守 …`、`破 …`，都不沾写 `#id 无`），更新行 `新增 … ｜ 名下 … ｜ 来源 #id`、`发现 …`、`删除 #id`，没有要记的单独写一行「本期无更新」。编号行从严，结构不对整行丢；标记段写成「守 无」「名下 无」算这一段一笔都没有；新增行认不出的尾段只丢那一段。**统一复盘一行都认不出、也没写「本期无更新」时 REVIEW 行照存（记成 ERROR）、账本不动、本批单子不盖编号**——一次格式失守不污染记忆，下次还在 |
-| `ExperienceLedger` | 记账规则全在代码：`mergeDebriefs` 把各笔单笔复盘的归类行合成每条经验一行（条目得是现役的假设、规律或执行缺口，标记对得上条目种类，仓位编号只能是那一笔自己的，同一笔对同一条只认第一行，不合的丢掉）；归类逐笔记进 `ai_trader_experience_trade`（净盈亏取案例行那个数、平仓日按新加坡日期、段号取条目当前段，同一条同一笔只记一次），标记和条目种类对不上、或有一笔不在本批的整行丢；主人标了不算数的单子读账时剔掉（标完 `TraderService.setPlanStale` 当场重渲染 memory），开新局带入时也不复制。`settle` 按挂在这篇复盘上的行认本篇新记的单子（引用不符不算）：入场条件、风险限制的假设当前段名下满 5 笔、来自 3 个平仓日、合计站在它这边（限制型看负数）转正；规律当前段满 5 笔、合计反过来降级（钉住的不降），各起一段；两样都只判本篇有新单子记进名下的，本篇新建的不判转正。连续 10 篇没有新单子退役，钉住的、本篇新建的、已转正的限制型不加一（有新单子照样清零）；本批一笔单子都没有的复盘什么都不动。新增只收入场条件 / 风险限制 / 执行缺口三种格子，现役 10 / 同类 3 / 限制型 2 的上限；删除只对没钉住的假设和执行缺口；退役不删行。`render` 把规律和破满 2 笔的执行缺口渲染成 trader 注入的文本并写回 `ai_trader.memory` |
-| `reviewer.system` 词表 | 不逐笔重做单笔复盘：每个单子类型写一段"分界线"（这一组里赢的和亏的，在入场上下文、进场方式、早期走势上差在哪；看不出就写共同点或「样本不足」），再加机会审计、布防审计、大类审计各一条。尺子是结果和重放出来的反事实，不是守没守规矩。**事实纪律**：数字只许引用事实表、单笔复盘正文和事实表对不上的以事实表为准、主人指令里已有的不进账本且上期教训不许重抄。只提新增、发现、删除；编号归类行只给某笔下面列出的"做单笔复盘时还没有的条目"补，判法同单笔复盘，别的写了也不算数 |
-
-**为什么统一复盘不给工具**：给了它就能自己去查一段对自己有利的行情来自证。素材由代码算齐、模型只负责解读，这是有意的约束。要现查的那部分已经在单笔复盘里查完了，结论就摆在素材里。
-
-**为什么归类放在单笔复盘、落账放在统一复盘**："这笔单子属不属于这条经验说的情况"要看开仓和持仓当时的情况，单笔复盘手里的依据最全，所以归类在那里做；但账本只留一个写入点，转正降级又要按"篇"来数（闲置退役数的是统一复盘的篇数），所以归类行先留在 DEBRIEF 正文里，等统一复盘一次合并落账。
-
-**为什么账本不交给模型整份重写**：原来的滚动继承（只回注上一期、要求模型把仍成立的教训抄过来）让"进化"变成每天重抄一遍；换成代码记账后，模型只把单子归到条目名下、只提议新增，钱、笔数和转正降级都不由它说了算。模型也不给经验下支持或反对的结论：凭一天的单子下的结论会下错，挂上去的单子也未必是真正作证的那几笔；"这笔单子属不属于这条经验说的情况"代码判不了，交给模型，对错由代码按名下单子的盈亏记，看钱不看笔数。转正要 5 笔、3 个不同的平仓日，一天之内升不上去，提出它的那一篇也不转正，要等之后又有新单子记进来；转正后名下又满 5 笔、合计反过来就自动降回假设，判断只看转正之后这一段，转正前攒的盈利不替它挡后来的亏损。
-
-**降级安全**：复盘失败**不计连败**（没有资金风险，不值得暂停机制），只留 ERROR 行。
-
-### 顺带：配对与结论块的两个共用件
-
-`TradePairing` 同时服务三个地方（复盘案例 / 竞技场已了结交易 / 论点战绩统计），所以配对算法只能有一套：`pairAll` + `bestMatch` + `closeMannerKey`。各配一套会自相矛盾。
-
-`DecisionText` 是"结论块格式"的下游，读完第 5.4 节的 `closingFormat` 再回来看：
-
-- `splitSegments`：结论块按 `[SYMBOL]` 切段。
-- `staleFiltered` / `staleFilteredToolNames`：主人标记忽略某笔交易后，**新格式剔掉对应的 `[SYMBOL]` 段；错误格式（模型没按币分段）无段可剔，落在 stale 计划生命期内的轮整行剔除**。没人标忽略时错误格式的行原样保留。唤醒回注 / chat 共用这一套；复盘素材不再读决策时间线，stale 在它那边是"配对之后把计划被忽略的交易整笔从案例与统计里拿掉"。
+- `TradePairing`：已平仓位和计划怎么配对。整理记忆、竞技场、统计三处用同一套，各配一套会自相矛盾。
+- `DecisionText`：决策正文怎么读——结论块定位、按币分段、看法行、主人标了「不算数」的段怎么剔。
 
 ---
 
@@ -560,9 +474,9 @@ WakeBriefing.reconcile：在账户闸里现取持仓挂单 + 计划对账（Trad
 
 | 装置 | 入口 | 要点 |
 |---|---|---|
-| **behavior** | `chat/BehaviorToolkit` → `BehaviorAnalysisService` → `BehaviorAnalysisWorkflow` | 并发拉 sim 的 7 个 internal 端点 → 拼一个 prompt → 调**一次** LLM。**准入层必须经过**（缓存 30min / 失败负缓存 / 并发闸门）——模型一轮里连点三次就是连烧三次。模型由调用方传进来，用的是用户 BYOK 的深模型：平台 behavior 功能位已退休 |
-| **replay coach** | `controller/ReplayCoachController` + `analysis/ReplayCoachPrompts` | 一次 BYOK 流式调用，SSE 协议与工作台同款。**不进会话历史、不记忆、不排队**，只挡"上一次还没跑完又点"；断连即停（没有落库诉求，用户切走了就别再烧他的 token）。两个硬约束在 `ReplayCoachPrompts`：只依据给定数据（盲测局禁止猜日期）、中性不下单 |
-| **deep analysis** | `chat/DeepAnalysisToolkit` → `analysis/DeepAnalysisService` | 严格说是**固定编排**不是单次调用：Bull∥Bear 虚拟线程并行 + Judge 裁决 = 3 次深模型调用，所以它是唯一挂 HITL 闸门的工具。产物落库后由 `analysis/NarrativeVerificationService` 到期（H12）拿真实走势对账——叙事轨也要有战绩 |
+| **behavior** | `chat/tools/BehaviorToolkit` → `BehaviorAnalysisService` → `BehaviorAnalysisWorkflow` | 并发拉 sim 的 7 个 internal 端点 → 拼一个 prompt → 调**一次** LLM。**准入层必须经过**（缓存 30min / 失败负缓存 / 并发闸门）——模型一轮里连点三次就是连烧三次。模型由调用方传进来，用的是用户 BYOK 的深模型：平台 behavior 功能位已退休 |
+| **replay coach** | `replay/ReplayCoachService` + `replay/ReplayCoachPrompts` | 一次 BYOK 流式调用，SSE 协议与工作台同款。**不进会话历史、不记忆、不排队**，只挡"上一次还没跑完又点"；断连即停（没有落库诉求，用户切走了就别再烧他的 token）。两个硬约束在 `ReplayCoachPrompts`：只依据给定数据（盲测局禁止猜日期）、中性不下单 |
+| **deep analysis** | `chat/tools/DeepAnalysisToolkit` → `analysis/DeepAnalysisService` | 严格说是**固定编排**不是单次调用：Bull∥Bear 虚拟线程并行 + Judge 裁决 = 3 次深模型调用，所以它是唯一挂 HITL 闸门的工具。产物落库后由 `analysis/NarrativeVerificationService` 到期（H12）拿真实走势对账——叙事轨也要有战绩 |
 
 behavior、replay coach 和指令生成器的写稿人直接建 `LlmClient` 用（不进 `ReactLoop`），系统提示同样是 builder 必填项，漏了 `build()` 当场抛。
 
@@ -601,8 +515,8 @@ behavior、replay coach 和指令生成器的写稿人直接建 `LlmClient` 用�
 
 trader 那条链的前端另在两处：
 
-- `pages/MyTrader.tsx`（905 行）：一个 trader 一页（`/my-trader/:id`，新建是 `/my-trader/new`），页顶切换条在名下几个之间切；trader 配置 + 动作面板 + 提示词预览。预览用的就是后端那份 `closingFormat`，看到的与真喂的一致；`MAX_SYMBOLS` 与后端 `TraderService.MAX_SYMBOLS` 是同一个 3，`MAX_TRADERS` 与 `TraderService.MAX_PER_USER` 也是同一个 3。
-- `pages/ArenaDetail.tsx`（535 行）+ `components/arena/`（20 个件，共 2044 行）：记分头 → 六格 `.strip` → 左主栏（净值曲线 / 现场 / 决策时间线）‖ 右侧栏（持仓 / 计划 / 经验账本）。**现场只给主人的门控在这一层**（见 5.7），`LiveRunCard.tsx` + `WakeTraceView.tsx` + `hooks/useTraderLive.ts` 是 5.7 那条链的前端一侧。
+- `pages/MyTrader.tsx`：一个 trader 一页（`/my-trader/:id`，新建是 `/my-trader/new`），页顶切换条在名下几个之间切；trader 配置 + 动作面板 + 提示词预览。预览用的就是后端那份 `closingFormat`，看到的与真喂的一致；`MAX_SYMBOLS` 与后端 `TraderService.MAX_SYMBOLS` 是同一个 3，`MAX_TRADERS` 与 `TraderService.MAX_PER_USER` 也是同一个 3。
+- `pages/ArenaDetail.tsx` + `components/arena/`：记分头 → 六格 `.strip` → 左主栏（净值曲线 / 现场 / 决策时间线）‖ 右侧栏（持仓 / 计划 / 经验提醒）。**现场只给主人的门控在这一层**（见 5.6），`LiveRunCard.tsx` + `WakeTraceView.tsx` + `hooks/useTraderLive.ts` 是 5.6 那条链的前端一侧。
 
 ---
 
@@ -613,7 +527,7 @@ trader 那条链的前端另在两处：
 | 测试 | 它替你回答什么 |
 |---|---|
 | `ChatTurnRunnerTest` | 一轮编排的分支：历史进得来落得回去、按钮意图垫指令、输出语言硬收尾、作答失败仍落库、主 agent 直接调 trader 只读与 news 工具 |
-| `ChatWorkbenchAdmissionTest` | 四道准入的顺序，以及名额泄漏那条钉子（要关掉 executor 制造提交失败） |
+| `ChatWorkbenchAdmissionTest` | 每道准入被拒时给哪个错误码，以及一轮跑完把名额还回去 |
 | `ChatWakeTest` / `ChatCancelTest` / `ChatRegenerateTest` | 唤醒补答（轮内排入 / 轮末 pending / 没轮直接落库）/ 中断 / 重新生成三条链路 |
 | `ChildRunRegistryTest` / `DelegateToolkitTest` / `WorkbenchPrefServiceTest` | 子运行的三道派发检查、回灌两条路、取消不回灌、失败回灌、报告截断；delegate 参数错不派、报告是 worker 产出；用户偏好默认值与钳位 |
 | `MainLeafTest` / `ChatWorkbenchHitlTest` | 闸门、保险丝在真叶子上真的传上了；后者跑 HITL 端到端 |
@@ -622,12 +536,13 @@ trader 那条链的前端另在两处：
 | `ReactLoopTest` | 同批工具并发且回执保序、串行工具整批串行、收件箱排在下一次调模型前、拼错工具名回错不抛 |
 | `AnthropicChatModelTest` / `GeminiChatModelTest` / `ResponsesChatModelTest` | 三条自研协议各自的请求体、流式解析、工具声明（不传 tool_choice） |
 | `LlmClientTest` | 韧性分层、options 契约、中断掐流与不反向取消信号（用 mock 模型跑，真到 WebClient 那一段只能真跑验，见附录 B） |
-| `TraderLiveHubTest` / `WakeTraceTest` | 现场扇出与轨迹帧、落库形状（见 5.7） |
+| `TraderLiveHubTest` / `WakeTraceTest` | 现场扇出与轨迹帧、落库形状（见 5.6） |
 | `TraderPlanStoreTest` | 计划对账 `reconcile` 的三条规则（了结报结局并归档/续立、限价成交绑仓、无仓无挂单归档）与 `open`/`cover` 写路径 |
-| `DebriefRunnerTest` / `DebriefMaterialAssemblerTest` / `DebriefToolkitTest` | 单笔复盘：到期与重试的判断（满 24 小时再多一根 5m、1 小时 / 24 小时两次重试）、mock 模型跑通真 ReactLoop 并落 DEBRIEF 行、没有【归类】段记 ERROR；开场三块素材的成文；两个只读工具的越权拒绝与回执截断 |
-| `ReviewMaterialAssemblerTest` / `CaseFileBuilderTest` | 统一复盘六块素材的数字与成文（战绩 / 本批单子的事实表与单笔复盘正文 / 行情 / 盯盘布防 / 账本）、只收做完单笔复盘且没盖过编号的单子、stale 在配对之后过滤、重放走到平仓后 24 小时、`TradePairing` 配对算法 |
-| `ExperienceLedgerTest` / `ReviewRunnerTest` / `ReviewLoopTest` | 账本记账规则（归类逐笔记账 / 转正 / 降级 / 闲置退役 / 上限 / 带入 / 清理）、统一复盘回路的归类合并、落账、盖编号、结账与降级、真 assembler + 真账本 + mock 模型贯通一遍 |
-| `ReviewSchedulerTest` | 复盘位：5m 扫单笔复盘、日线边界改起统一复盘、三家共用一个位子各自抢不到时的做法、拿到位子后重读 trader |
+| `ReviewMaterialAssemblerTest` / `CaseFileBuilderTest` | 六块素材的数字与成文、收哪些单子；一笔单子的路径和出场之后怎么算 |
+| `TraderRemindersTest` | 毛病的日期段怎么延、7 天过期与再犯、按行情挑经验 |
+| `ReviewRunnerTest` / `ReviewLoopTest` / `ReviewOutputParserTest` | 整理记忆回路的成败与事务、真素材 + 真记忆 + mock 模型贯通一遍、输出格式认哪些不认哪些 |
+| `ReviewSchedulerTest` / `DebriefToolkitTest` | 整理记忆的位子抢不到时怎么办；`round_detail` 和 `trade_history` 的越权拒绝与回执截断 |
+| `WakeFlowsTest` | 只有交易决策段能开仓、经验跟在看法后面给、次数用完只给收尾段 |
 | `TraderWakeupLoopTest` | mock 模型跑通真 ReactLoop 唤醒回路 |
 | `TraderSchedulerTest` | 例行不被跳过、触发交给谁的几种情况、插话没被读到另起一轮、整盘轮不重复、权益回落警报撞上别的轮、占位与手动 |
 | `EquityDropSentinelTest` | 参照点怎么记、回落到比例叫一次、叫过之后从当时的权益重新记、休眠时段不报也不重新记 |
@@ -671,7 +586,7 @@ cd wiib-web && npx tsc -b && npm run build
 
 ## 附录 B · 真跑才能验的东西
 
-单测覆盖不到的，需要 `WIIB_REAL_RUN=1` + 真实上游。现有七条真跑测试：`ChatWorkbenchRealRunTest`、`ContextCompactorRealRunTest`、`WorkbenchChatContextMapperRealRunTest`、`TraderConclusionFormatRealRunTest`、`PromptGenRealRunTest`、`ReviewContractRealRunTest`、`DebriefRealRunTest`。
+单测覆盖不到的，需要 `WIIB_REAL_RUN=1` + 真实上游。现有七条真跑测试：`ChatWorkbenchRealRunTest`、`ContextCompactorRealRunTest`、`WorkbenchChatContextMapperRealRunTest`、`TraderConclusionFormatRealRunTest`、`PromptGenRealRunTest`、`ReviewContractRealRunTest`、`AgyRunnerRealRunTest`。
 
 它们各自守的、以及仍需手工验的：
 
@@ -682,8 +597,7 @@ cd wiib-web && npx tsc -b && npm run build
 - 子运行的真实时序：批准深研判后主 agent 当轮结束，几分钟后前端自动唤醒、补充回答带【补充回答】标头，期间发新消息能正常对话；"开两个子 agent 分别查 X 和 Y"看到两条 child 轨并行、报告各自回灌；关掉开关后模型收到拒因并自己作答
 - trader 唤醒里同批数据工具是否真的并发（看工具日志的时间戳）
 - 收尾格式的 `[SYMBOL]` 分段模型到底填不填得对（`TraderConclusionFormatRealRunTest` 就是为它建的）
-- 单笔复盘在真实单子上写得怎么样（`DebriefRealRunTest`：再带一个 `WIIB_DEBRIEF_TRADER_ID=交易员id`，拿它最近两笔平仓满 24 小时的单子各跑一遍，真素材、真工具、真模型，不落库；断言只守"各轮带开场白、有正文、有【归类】段、归类行只写这一笔"，正文有没有拿事后的走势去说当时该怎么做、有没有编数，要人读日志）
-- 统一复盘的两段契约（`ReviewContractRealRunTest`：手造带单笔复盘正文的素材，看模型是不是按【本期复盘】/【经验更新】填表、有没有照规矩不写编号归类行）
+- 整理记忆的输出契约（`ReviewContractRealRunTest`：手造素材，看模型写的【记忆更新】能不能被解析器认出、还在提醒的毛病有没有判一次；两门语言各跑一次）
 - 整理上下文后重新生成会不会踩到"原样留下的上一问"那个陷阱
 - 思考档位传给不支持的模型会怎样——**模型支不支持这个参数查不到**（OpenAI 标准 `/v1/models` 只回 id/object/created/owned_by），只能真跑
 - 两个用户各用各的 key，互相看不到对方会话

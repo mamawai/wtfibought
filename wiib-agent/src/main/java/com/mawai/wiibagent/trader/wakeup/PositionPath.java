@@ -2,8 +2,8 @@ package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +28,7 @@ public class PositionPath {
      * @param wakeTime   这一轮的唤醒时刻（例行=K 线收盘时刻，警报/手动=触发时刻）
      */
     public CaseFileBuilder.MarketWindow build(FuturesPositionDTO pos, Long lastSeenMs, long wakeTime) {
-        long opened = TradePairing.msOf(pos.getCreatedAt());
+        long opened = DbTime.msOf(pos.getCreatedAt());
         long from = lastSeenMs == null ? opened : Math.max(lastSeenMs, opened);
         // 起点落在哪根里面，那根整根算进来；唤醒时刻所在那根还没收盘，不算
         long fromBar = WakeIntervals.align(from, BAR_MS);

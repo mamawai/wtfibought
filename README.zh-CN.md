@@ -17,8 +17,8 @@
 [![Linux.do](https://img.shields.io/badge/Linux.do-community-FFB003?style=flat-square&logo=data:image/svg%2Bxml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48c3ZnIHZlcnNpb249IjEuMiIgYmFzZVByb2ZpbGU9InRpbnktcHMiIHdpZHRoPSIxMjgiIGhlaWdodD0iMTI4IiB2aWV3Qm94PSIwIDAgMTIwIDEyMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+TElOVVggRE8gTG9nbzwvdGl0bGU+PGNsaXBQYXRoIGlkPSJhIj48Y2lyY2xlIGN4PSI2MCIgY3k9IjYwIiByPSI0NyIvPjwvY2xpcFBhdGg+PGNpcmNsZSBmaWxsPSIjZjBmMGYwIiBjeD0iNjAiIGN5PSI2MCIgcj0iNTAiLz48cmVjdCBmaWxsPSIjMWMxYzFlIiBjbGlwLXBhdGg9InVybCgjYSkiIHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIzMCIvPjxyZWN0IGZpbGw9IiNmMGYwZjAiIGNsaXAtcGF0aD0idXJsKCNhKSIgeD0iMTAiIHk9IjQwIiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjQwIi8+PHJlY3QgZmlsbD0iI2ZmYjAwMyIgY2xpcC1wYXRoPSJ1cmwoI2EpIiB4PSIxMCIgeT0iODAiIHdpZHRoPSIxMDAiIGhlaWdodD0iMzAiLz48L3N2Zz4=)](https://linux.do)
 
 [![Java](https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/25/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
-[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1.0-6DB33F?style=flat-square&logo=spring&logoColor=white)](https://docs.spring.io/spring-ai/reference/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.1-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1.1-6DB33F?style=flat-square&logo=spring&logoColor=white)](https://docs.spring.io/spring-ai/reference/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 
@@ -67,7 +67,7 @@ WhatIfIBought 的重头戏是回测练习、量化策略模拟和 AI Trader：
 - **永续合约**：全仓 / 逐仓双模式，多空双向，1-150 倍分档杠杆（对齐 Binance 档位表），maker 0.02% / taker 0.05%，真实资金费率（按各合约自己的结算时刻、Binance 实际结算费率双向收付），自动强平；`HYPEUSDT` 只有永续（Binance 主站无现货对），大宗商品黄金 `XAUUSDT` 与原油 `CLUSDT` 是 TradFi 永续，无现货。
 - **BTC 5 分钟涨跌预测**：接 Polymarket 盘口与 Chainlink BTC 价格线，5 分钟窗口自动结算（结算基准取 Polymarket 开 / 收盘价），动态手续费。
 - **统一保证金与全量账本**：借款买入统一保证金账户，交易日计息与爆仓检查；所有资金变动经 `@Ledger` 切面写入流水表，44 种业务类型各带说明；账单页游标翻页可按类型筛选，合约仓位历史一行一笔、展开看分批平仓明细。
-- **AI Trader 竞技场**：每人最多 3 个 trader，各用各选的端点（BYOK，自己的模型和 key），按选定 K 线级别定时唤醒决策（最多盯 3 个币，单轮模型调用上限 12 次），杠杆区间与保证金占比上限由主人设定、越界下单直接拒绝而不是悄悄截断；每天整理一次记忆，也就是通俗的经验提醒（分行情的经验、自己的毛病、没做的单子），它只当参考、不当规矩。决策时间线、开仓论点与修订史、每天整理记忆的记录与经验提醒、净值曲线全站公开；逐字吐字的唤醒现场与工具回执只有主人能看。
+- **AI Trader 竞技场**：每人最多 3 个 trader，各用各选的端点（BYOK，自己的模型和 key），按选定 K 线级别定时唤醒决策（最多盯 3 个币，单轮模型调用上限 16 次），杠杆区间与保证金占比上限由主人设定、越界下单直接拒绝而不是悄悄截断；每天整理一次记忆，也就是通俗的经验提醒（分行情的经验、自己的毛病、没做的单子），它只当参考、不当规矩。决策时间线、开仓论点与修订史、每天整理记忆的记录与经验提醒、净值曲线全站公开；逐字吐字的唤醒现场与工具回执只有主人能看。
 - **研判工作台**：全员开放的 BYOK 对话，SSE 流式；单个主 agent 自己调行情 / 快讯 / trader 只读等工具取数作答（同一批工具调用并发），长活派给后台子 agent，支持断点续聊，贵操作要用户确认。
 - **三策略实盘**：FIBO（斐波回撤限价挂单）/ SQZMOM（压缩释放做空）/ TURTLE（通道突破），全部由 5m K 线收盘驱动，执行目标为 sim 独立子账户或 Binance USDT-M Testnet 二选一；配套策略监控页、回测引擎与 walk-forward 样本外评估。
 - **排行榜与社区**：双维排序排行榜（总资产 / 交易盈利）+ 每日资产快照与 30 天曲线、用户主页、全站匿名成交流水、两层留言板与通知推送。
@@ -140,13 +140,14 @@ WhatIfIBought 的重头戏是回测练习、量化策略模拟和 AI Trader：
 
 ### Agent Harness
 
-平台里有五处独立的 LLM 用法，形态和停止条件各不相同。它们之间不直接调用，只通过 PostgreSQL 交换数据，加一套新的不用改旧的。取舍原则是：能写死成代码的固定步骤就写死，只有开放决策才交给模型循环——五处里两处是真正的 agent（trader / chat），另外三处是一次性调用。
+平台里有六处独立的 LLM 用法，形态和停止条件各不相同。它们之间不直接调用，只通过 PostgreSQL 交换数据，加一套新的不用改旧的。取舍原则是：能写死成代码的固定步骤就写死，只有开放决策才交给模型循环——六处里四处是真正的 agent（trader / 整理记忆 / chat / 指令生成器），另外两处是一次性调用。
 
 | 装置 | 形态 | 工具 | 循环 | 触发 | 模型来源 | 产出 |
 |---|---|:---:|:---:|---|---|---|
-| **trader agent** | ReAct 循环 | 20 | ✓ 上限 12 次调用 | 每根 K 线收盘 / 波动警报 / 持仓事件 / 盯盘条件命中 | 主人的 key | 真实开平仓 + 决策行 |
-| **reviewer workflow** | 单次调用 | 0 | ✗ | 日线边界 | 同 trader | 经验提醒 |
+| **trader agent** | ReAct 循环 | 25 | ✓ 上限 16 次调用 | 每根 K 线收盘 / 波动警报 / 持仓事件 / 盯盘条件命中 / 权益回落警报 | 主人的 key | 真实开平仓 + 决策行 |
+| **整理记忆 agent** | ReAct 循环 | 1 | ✓ 上限 8 次调用 | 每天新加坡时间 08:00 / 手动 | 同 trader | 经验提醒 |
 | **chat agent** | 单 ReAct 主 agent + 后台子运行 | 25 | ✓ 上限 8 次调用（每个子运行各算各的） | 用户提问 | 用户的 key | 流式回答 |
+| **指令生成器** | ReAct 循环 + 单次调用的写稿人 | 9 | ✓ 上限 12 次调用 | 在 trader 配置页打开它 | 用户的 key | 一版交易指令 |
 | **replay coach** | 单次调用 | 0 | ✗ | 手动复盘里点「AI 提示 / AI 评估」 | 用户的 key | 盘面提示 / 整局操作评估 |
 | **behavior workflow** | 单次调用 | 0 | ✗ | 对话里明说要分析自己 | 用户的 key | 行为画像报告 |
 
@@ -249,7 +250,7 @@ npx vite --config vite.config.mock.ts    # 或纯前端预览，端口 3001，�
 ## 技术栈
 
 - Java 25（启用 Virtual Threads）+ Spring Boot 4.2
-- Spring AI 2.1.0（ReAct 循环手写，不引图引擎）
+- Spring AI 2.1.1（ReAct 循环手写，不引图引擎）
 - PostgreSQL + Redis + MyBatis-Plus
 - Sa-Token
 - React 19 + TypeScript 5.9 + Vite 7 + TailwindCSS 4

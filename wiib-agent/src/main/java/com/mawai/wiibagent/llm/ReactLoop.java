@@ -5,8 +5,10 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.MessageAggregator;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
+import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -21,6 +23,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
@@ -54,8 +57,8 @@ import java.util.stream.Stream;
  *   <li><b>收尾提示贴本轮回执</b>：倒数第二次调用（最后一次能执行工具）的回执末尾贴预算已尽提示，
  *       闸门合成的回执同样要贴——下一次模型调用直接收尾，不撞上限硬切</li>
  * </ul>
- * 流式聚合按帧拼：空 results 的帧丢掉，文本顺序拼接，toolCalls 按 id 取并集先到先得保序，
- * 消息 metadata 与 media 取<b>末帧</b>的——自研模型把原始内容块（思考块 signature、搜索结果密文）
+ * 流式的一帧一帧由框架的 {@link MessageAggregator} 合成一条：文本拼起来，推理、工具调用和上游挂在上面的签名原样留着，
+ * 各帧消息的 metadata 并在一起——自研模型把原始内容块（思考块 signature、搜索结果密文）
  * 挂在收尾帧消息的 metadata 上，回传全靠这一条。
  * <p>
  * 中断信号两个检查点：模型答完之后（不再执行工具）、工具回执入历史之后（不再调模型）。
@@ -352,59 +355,30 @@ public final class ReactLoop {
     }
 
     /**
-     * 在调用线程上逐帧消费并聚合。不用 forEachAsync：那样每帧叠一层栈帧，长回答会 StackOverflowError。
-     * 每帧先看 cancel：信号掐上游那一刻队列里可能还排着几帧，点了停止就不再上屏也不进历史。
+     * 在调用线程上逐帧消费，收齐了交给框架合成一条。不用 forEachAsync：那样每帧叠一层栈帧，长回答会 StackOverflowError。
+     * 每帧先看 cancel：信号掐上游那一刻队列里可能还排着几帧，点了停止就不再上屏也不进历史，合成的只有已经出的那些。
      * try-with-resources：中途抛出或提前退出时取消订阅，上游连接不留着。
      */
     private AssistantMessage streamAndAggregate(List<Message> messages, CompletableFuture<Void> cancel,
                                                 Listener listener) {
-        AssistantMessage aggregated = null;
-        try (Stream<ChatResponse> frames = client.streamingExecute(messages, cancel).toStream()) {
-            Iterator<ChatResponse> iterator = frames.iterator();
+        List<ChatResponse> frames = new ArrayList<>();
+        try (Stream<ChatResponse> stream = client.streamingExecute(messages, cancel).toStream()) {
+            Iterator<ChatResponse> iterator = stream.iterator();
             while (!cancelled(cancel) && iterator.hasNext()) {
                 ChatResponse frame = iterator.next();
                 if (frame.getResults().isEmpty()) {
                     continue;
                 }
                 listener.chunk(frame);
-                aggregated = merge(aggregated, frame.getResults().getFirst().getOutput());
+                frames.add(frame);
             }
         }
-        if (aggregated == null) {
-            if (cancelled(cancel)) {
-                // 用户刚点停止就把流掐断了，一帧都没来。返空消息，循环在检查点①正常退出
-                return AssistantMessage.builder().content("").build();
-            }
+        // 刚开口就被停、一帧都没来的，合成出来是空消息，循环在检查点①正常退出
+        if (frames.isEmpty() && !cancelled(cancel)) {
             throw new IllegalStateException("模型流没有返回任何帧");
         }
-        return aggregated;
-    }
-
-    /** 文本拼接（帧的 text 可为 null）；metadata 与 media 取当前这条的，末帧的原始内容块靠它回传 */
-    private static AssistantMessage merge(AssistantMessage last, AssistantMessage current) {
-        if (last == null) {
-            return current;
-        }
-        return AssistantMessage.builder()
-                .content(Objects.requireNonNullElse(last.getText(), "") + Objects.requireNonNullElse(current.getText(), ""))
-                .properties(current.getMetadata())
-                .toolCalls(mergeToolCalls(last.getToolCalls(), current.getToolCalls()))
-                .media(current.getMedia())
-                .build();
-    }
-
-    /** 按 id 取并集，同 id 先到先得；LinkedHashMap 保住到达顺序 */
-    private static List<AssistantMessage.ToolCall> mergeToolCalls(List<AssistantMessage.ToolCall> last,
-                                                                  List<AssistantMessage.ToolCall> current) {
-        if (last.isEmpty()) {
-            return current;
-        }
-        if (current.isEmpty()) {
-            return last;
-        }
-        Map<String, AssistantMessage.ToolCall> merged = new LinkedHashMap<>();
-        last.forEach(toolCall -> merged.put(toolCall.id(), toolCall));
-        current.forEach(toolCall -> merged.putIfAbsent(toolCall.id(), toolCall));
-        return List.copyOf(merged.values());
+        AtomicReference<ChatResponse> whole = new AtomicReference<>();
+        new MessageAggregator().aggregate(Flux.fromIterable(frames), whole::set).blockLast();
+        return whole.get().getResult().getOutput();
     }
 }

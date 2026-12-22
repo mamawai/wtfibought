@@ -10,9 +10,9 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -41,7 +41,6 @@ class TradeRecordServiceTest {
 
     @BeforeAll
     static void initTableInfoCache() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderPlan.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderDecision.class);
     }
 
@@ -49,11 +48,11 @@ class TradeRecordServiceTest {
     private static final long CLOSE_MS = OPEN_MS + 7_200_000L;
 
     private final SimTradeClient sim = mock(SimTradeClient.class);
-    private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
+    private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final TradeRecordService service =
-            new TradeRecordService(sim, planMapper, decisionMapper, new CaseFileBuilder(historyStore));
+            new TradeRecordService(sim, planStore, decisionMapper, new CaseFileBuilder(historyStore));
 
     private static AiTrader trader() {
         AiTrader t = new AiTrader();
@@ -118,7 +117,7 @@ class TradeRecordServiceTest {
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
         AiTraderPlan plan = plan(OPEN_MS);
         plan.setStopLossPrice(new BigDecimal("95"));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan));
         // R = 5：下一根最高 104 是 +0.8R，第 5 分钟到 +0.5R；平仓那根最低 94 是逆向 1.2R；没设止盈
         when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 new KlineBar(OPEN_MS, OPEN_MS + 299_999L, new BigDecimal("100"), new BigDecimal("101"), new BigDecimal("99"),
@@ -153,7 +152,7 @@ class TradeRecordServiceTest {
     void activeCloseFindsDecisionByPositionIdKeepingLatest() {
         FuturesPositionDTO pos = closedLong(7L, "108");
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(OPEN_MS)));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan(OPEN_MS)));
         String first = "[{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"quantity\":0.5,\"reason\":\"先减半\"},\"status\":\"ok\"}]";
         String last = "[{\"tool\":\"klines\"},{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"quantity\":0.5,\"reason\":\"失效条件触发\"},\"status\":\"pending\"}]";
         String other = "[{\"tool\":\"close_position\",\"args\":{\"positionId\":8,\"quantity\":1,\"reason\":\"别的仓\"},\"status\":\"ok\"}]";
@@ -176,7 +175,7 @@ class TradeRecordServiceTest {
     void sameBoundaryPrefersDecisionThatOpened() {
         FuturesPositionDTO pos = closedLong(1L, "108");
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(OPEN_MS)));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan(OPEN_MS)));
         AiTraderDecision manual = decision(101L, OPEN_MS, "主人叫醒，突破做多", OPENED_BTC_LONG);
         manual.setKind(AiTraderDecision.KIND_MANUAL);
         when(decisionMapper.selectList(any())).thenReturn(
@@ -192,7 +191,7 @@ class TradeRecordServiceTest {
     @Test
     void reverseOpeningDecisionIsRecognizedAndPartialCloseStillLinks() {
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(closedLong(7L, "108")));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(OPEN_MS)));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan(OPEN_MS)));
         String opened = """
                 [{"tool":"reverse_position","status":"ok","result":{
                   "close":{"tool":"close_position","status":"ok","args":{"positionId":6}},
@@ -224,7 +223,7 @@ class TradeRecordServiceTest {
     @Test
     void carriedPlanDoesNotLinkTheReconcilingRoundAsOpening() {
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(closedLong(1L, "108")));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(OPEN_MS)));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan(OPEN_MS)));
         AiTraderDecision ethRound = decision(100L, OPEN_MS, "只处理 ETH",
                 "[{\"tool\":\"open_position\",\"args\":{\"symbol\":\"ETHUSDT\",\"side\":\"LONG\"},\"status\":\"ok\"}]");
         ethRound.setSymbol("ETHUSDT");
@@ -237,7 +236,7 @@ class TradeRecordServiceTest {
     @Test
     void unknownOutcomeOpenStillLinksAsTheOpenDecision() {
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(closedLong(1L, "108")));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(OPEN_MS)));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan(OPEN_MS)));
         when(decisionMapper.selectList(any())).thenReturn(List.of(decision(100L, OPEN_MS, "突破做多",
                 "[{\"tool\":\"open_position\",\"args\":{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\"},\"status\":\"unknown\","
                         + "\"result\":{\"status\":\"unknown\",\"entries\":[{\"status\":\"unknown\"}]}}]")), List.of());
@@ -249,7 +248,7 @@ class TradeRecordServiceTest {
     @Test
     void overlappingRoundsKeepTheCloseDoneLast() {
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(closedLong(7L, "108")));
-        when(planMapper.selectList(any())).thenReturn(List.of());
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of());
         // 先开始的那轮后平；后开始的那轮先平了一半
         String finalClose = "[{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"reason\":\"平完\"},\"status\":\"ok\",\"at\":"
                 + CLOSE_MS + "}]";
@@ -270,7 +269,7 @@ class TradeRecordServiceTest {
     @SuppressWarnings("unchecked")
     void presetCloseCountsAsTheCloseDecision() {
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(closedLong(7L, "108")));
-        when(planMapper.selectList(any())).thenReturn(List.of());
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of());
         AiTraderDecision earlier = decision(101L, OPEN_MS + 900_000L, "先减半",
                 "[{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"reason\":\"先减半\"},\"status\":\"ok\"}]");
         AiTraderDecision preset = decision(105L, CLOSE_MS, "到 108 全平：已执行",
@@ -299,7 +298,7 @@ class TradeRecordServiceTest {
     void rejectedErrorOrNotAttemptedCloseActionsIgnored() {
         FuturesPositionDTO pos = closedLong(7L, "108");
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
-        when(planMapper.selectList(any())).thenReturn(List.of());
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of());
         String real = "[{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"quantity\":1,\"reason\":\"失效条件触发\"},\"status\":\"ok\"}]";
         String rejected = "[{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"quantity\":1,\"reason\":\"再平一次\"},\"rejected\":\"仓位不存在\"}]";
         String error = "[{\"tool\":\"close_position\",\"args\":{\"positionId\":7,\"quantity\":1,\"reason\":\"又来\"},\"status\":\"error\",\"error\":\"sim 500\"}]";
@@ -333,7 +332,7 @@ class TradeRecordServiceTest {
         planY.setId(12L);
         planY.setSignalsUsed("论点Y");
         planY.setPositionId(1L);
-        when(planMapper.selectList(any())).thenReturn(List.of(planX, planY));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(planX, planY));
 
         List<TradeRecordService.TradeRecord> out = service.closedTrades(trader());
 
@@ -348,7 +347,7 @@ class TradeRecordServiceTest {
     void noPlanStillListsTradeWithoutOpenDecision() {
         FuturesPositionDTO pos = closedLong(3L, "108");
         when(sim.getClosedPositions(99L, TradeRecordService.LIMIT)).thenReturn(List.of(pos));
-        when(planMapper.selectList(any())).thenReturn(List.of());
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of());
         when(decisionMapper.selectList(any())).thenReturn(List.of());
 
         List<TradeRecordService.TradeRecord> out = service.closedTrades(trader());
@@ -368,7 +367,7 @@ class TradeRecordServiceTest {
 
         assertThat(service.closedTrades(trader())).isEmpty();
 
-        verify(planMapper, never()).selectList(any());
+        verify(planStore, never()).listAll(anyLong(), anyInt());
         verify(decisionMapper, never()).selectList(any());
     }
 }

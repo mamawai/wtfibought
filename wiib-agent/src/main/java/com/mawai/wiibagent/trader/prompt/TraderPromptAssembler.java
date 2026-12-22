@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.util.Map;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
+
 /**
  * trader 系统提示词组装：平台模板 + 用户自定义段 + 固定收尾格式 + 输出语言。
  * 每次唤醒现读现拼——用户改完 customPrompt，下一根 K 线自然生效，热更新零机制。
@@ -194,10 +196,6 @@ public class TraderPromptAssembler {
                 ? prompts.get(lang, "trader.rhythm.allDay", Map.of("interval", intervalCode))
                 : prompts.get(lang, "trader.rhythm.window",
                         Map.of("window", wakeWindowText, "interval", intervalCode));
-    }
-
-    private static String plain(java.math.BigDecimal v) {
-        return v.stripTrailingZeros().toPlainString();
     }
 
     private String positionRule(AgentLang lang, TraderRiskConfig risk) {

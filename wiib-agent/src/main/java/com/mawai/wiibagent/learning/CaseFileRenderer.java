@@ -1,10 +1,13 @@
 package com.mawai.wiibagent.learning;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TargetRung;
+import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -20,9 +23,9 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -95,14 +98,9 @@ public class CaseFileRenderer {
         return sb.toString();
     }
 
-    /** 开仓时行情判断在词表 trader.label.marketState 下的键：trending / ranging / unsure，老计划没写是 none */
-    public static String marketKey(String state) {
-        return state == null ? "none" : state.toLowerCase(Locale.ROOT);
-    }
-
     /** 开仓时行情判断的叫法（单边、震荡、说不准），老计划没写的写"没写" */
     String marketState(String state, AgentLang lang) {
-        return prompts.get(lang, "trader.label.marketState." + marketKey(state));
+        return prompts.get(lang, "trader.label.marketState." + TradeGuard.marketKey(state));
     }
 
     /** 开仓时写下的一段话，老计划没写的写"没写" */
@@ -152,9 +150,9 @@ public class CaseFileRenderer {
                 Map.entry("id", pos.getId()),
                 Map.entry("symbol", pos.getSymbol()),
                 Map.entry("side", pos.getSide()),
-                Map.entry("opened", SGT.shortFormat(TradePairing.msOf(pos.getCreatedAt()))),
-                Map.entry("closed", SGT.shortFormat(TradePairing.msOf(pos.getUpdatedAt()))),
-                Map.entry("held", humanize(prompts, TradePairing.msOf(pos.getUpdatedAt()) - TradePairing.msOf(pos.getCreatedAt()), lang)),
+                Map.entry("opened", SGT.shortFormat(DbTime.msOf(pos.getCreatedAt()))),
+                Map.entry("closed", SGT.shortFormat(DbTime.msOf(pos.getUpdatedAt()))),
+                Map.entry("held", humanize(prompts, DbTime.msOf(pos.getUpdatedAt()) - DbTime.msOf(pos.getCreatedAt()), lang)),
                 Map.entry("entry", price(pos.getEntryPrice())),
                 Map.entry("stop", plan == null ? none : price(plan.getStopLossPrice())),
                 Map.entry("target", targets(TargetRung.of(plan), lang)),
@@ -197,7 +195,7 @@ public class CaseFileRenderer {
      */
     private String ctxLine(JsonNode ctx, FuturesPositionDTO pos, AgentLang lang) {
         String none = prompts.get(lang, "reviewer.label.none");
-        long pendingMs = TradePairing.msOf(pos.getCreatedAt()) - ctx.path("placedAt").asLong();
+        long pendingMs = DbTime.msOf(pos.getCreatedAt()) - ctx.path("placedAt").asLong();
         String pending = "LIMIT".equals(ctx.path("orderType").asString(null)) && ctx.has("placedAt") && pendingMs >= 0
                 ? prompts.get(lang, "reviewer.label.casePending", Map.of("held", humanize(prompts, pendingMs, lang)))
                 : "";
@@ -244,10 +242,6 @@ public class CaseFileRenderer {
     }
 
     // ==================== 数字写法 ====================
-
-    static String plain(BigDecimal v) {
-        return v == null ? "?" : v.stripTrailingZeros().toPlainString();
-    }
 
     /** 价位：按 priceScale 四舍五入，末尾的 0 去掉 */
     static String price(BigDecimal v) {

@@ -6,6 +6,7 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import org.junit.jupiter.api.Test;
@@ -220,7 +221,7 @@ class TraderChatServiceTest {
     private static AiTraderDecision decision(long wakeTime, String reasoning, String actionsJson) {
         AiTraderDecision d = new AiTraderDecision();
         d.setWakeTime(wakeTime);
-        d.setCreatedAt(TradePairing.localOf(wakeTime));
+        d.setCreatedAt(DbTime.localOf(wakeTime));
         d.setKind(AiTraderDecision.KIND_TRADE);
         d.setStatus(AiTraderDecision.STATUS_OK);
         d.setReasoning(reasoning);
@@ -284,7 +285,7 @@ class TraderChatServiceTest {
         AiTraderDecision single = decision(1_785_000_300_000L,
                 "[本轮结论]\n[BTCUSDT]\n动作：跟着那笔多单移止损\n等待：无", "[]");
         single.setSymbol("BTCUSDT");
-        single.setCreatedAt(TradePairing.localOf(1_785_000_900_000L));
+        single.setCreatedAt(DbTime.localOf(1_785_000_900_000L));
         when(traderService.decisions(eq(7L), anyInt(), any(), any(), any(), any(), any())).thenReturn(List.of(single));
 
         JsonNode out = parse(service.decisions(running(), null, null, AgentLang.ZH)).get("decisions");

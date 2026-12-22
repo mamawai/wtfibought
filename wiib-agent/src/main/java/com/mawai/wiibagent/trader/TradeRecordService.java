@@ -7,10 +7,11 @@ import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.toolkit.DbTime;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TradeActions;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -47,7 +48,7 @@ public class TradeRecordService {
             AiTraderDecision.WAKE_KINDS.stream(), Stream.of(AiTraderDecision.KIND_PRESET)).toList();
 
     private final SimTradeClient simTradeClient;
-    private final AiTraderPlanMapper planMapper;
+    private final TraderPlanStore planStore;
     private final AiTraderDecisionMapper decisionMapper;
     /** 持仓期间的路径事实，和 trade_history 给交易员的是同一份 */
     private final CaseFileBuilder caseFiles;
@@ -69,10 +70,8 @@ public class TradeRecordService {
             return List.of();
         }
         // 全量拉本局计划在内存配对（与整理记忆同口径：一局的计划量有限），配对走 pairAll 统一入口
-        List<AiTraderPlan> plans = planMapper.selectList(new LambdaQueryWrapper<AiTraderPlan>()
-                .eq(AiTraderPlan::getTraderId, t.getId())
-                .eq(AiTraderPlan::getRoundNo, t.getRoundNo()));
-        Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(closed, plans);
+        Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(closed,
+                planStore.listAll(t.getId(), t.getRoundNo()));
         Map<Long, AiTraderDecision> openByPlan = openDecisions(t, planByPos.values());
         Map<Long, DecisionRef> closeByPos = closeDecisions(t, closed);
         // 配上计划的才有持仓期间的路径事实
@@ -88,7 +87,7 @@ public class TradeRecordService {
             String mannerKey = TradePairing.closeMannerKey(pos);
             out.add(new TradeRecord(pos.getId(), pos.getSymbol(), pos.getSide(), pos.getLeverage(),
                     pos.getEntryPrice(), pos.getClosedPrice(), pos.getClosedPnl(),
-                    TradePairing.msOf(pos.getCreatedAt()), TradePairing.msOf(pos.getUpdatedAt()),
+                    DbTime.msOf(pos.getCreatedAt()), DbTime.msOf(pos.getUpdatedAt()),
                     mannerKey, plan, heldByPos.get(pos.getId()),
                     open == null ? null
                             : new DecisionRef(open.getId(), open.getWakeTime(), open.getKind(), open.getReasoning(), null),
@@ -154,9 +153,9 @@ public class TradeRecordService {
      * 仓位早已平掉后再对它下的一条失败 close_position 也会落进窗口，不筛掉就会顶掉真正的平仓决策。
      */
     private Map<Long, DecisionRef> closeDecisions(AiTrader t, List<FuturesPositionDTO> closed) {
-        long from = closed.stream().mapToLong(p -> TradePairing.msOf(p.getCreatedAt())).min().orElse(0)
+        long from = closed.stream().mapToLong(p -> DbTime.msOf(p.getCreatedAt())).min().orElse(0)
                 - CLOSE_LOOKBACK_MS;
-        long to = closed.stream().mapToLong(p -> TradePairing.msOf(p.getUpdatedAt())).max().orElse(0);
+        long to = closed.stream().mapToLong(p -> DbTime.msOf(p.getUpdatedAt())).max().orElse(0);
         List<AiTraderDecision> rows = decisionMapper.selectList(new LambdaQueryWrapper<AiTraderDecision>()
                 .eq(AiTraderDecision::getTraderId, t.getId())
                 .eq(AiTraderDecision::getRoundNo, t.getRoundNo())
@@ -194,8 +193,8 @@ public class TradeRecordService {
     /** 这条动作做成了平仓的话，平的是哪个仓位；不是平仓、没做成都给 null。旧轨迹的 pending/无状态沿用成功语义 */
     private static Long closedPosition(JsonNode a) {
         JsonNode args = a.path("args");
-        String status = a.path("status").asString("pending");
-        if (a.has("rejected") || !(TradeActions.OK.equals(status) || "pending".equals(status)) || !args.hasNonNull("positionId")) {
+        String status = TradeActions.status(a);
+        if (!(TradeActions.OK.equals(status) || "pending".equals(status)) || !args.hasNonNull("positionId")) {
             return null;
         }
         String tool = a.path("tool").asString("");

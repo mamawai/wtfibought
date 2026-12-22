@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.i18n;
 
-import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
@@ -59,7 +58,7 @@ class PromptCatalogTest {
         List<String> states = new ArrayList<>(TradeGuard.MARKET_STATES);
         states.add(null);
         for (String state : states) {
-            String key = "trader.label.marketState." + CaseFileRenderer.marketKey(state);
+            String key = "trader.label.marketState." + TradeGuard.marketKey(state);
             assertThat(production.bundle.find(AgentLang.ZH, key)).as(key).isNotBlank();
             assertThat(production.bundle.find(AgentLang.EN, key)).as("英文词表缺 %s，回落成中文了", key)
                     .isNotEqualTo(production.bundle.find(AgentLang.ZH, key));

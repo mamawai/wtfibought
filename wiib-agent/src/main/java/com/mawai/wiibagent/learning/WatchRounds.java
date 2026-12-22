@@ -2,7 +2,7 @@ package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
@@ -66,7 +66,7 @@ public class WatchRounds {
                 .in(AiTraderDecision::getKind, AiTraderDecision.WAKE_KINDS)
                 .and(q -> q.isNull(AiTraderDecision::getSymbol).or().eq(AiTraderDecision::getSymbol, w.getForSymbol()))
                 .le(AiTraderDecision::getWakeTime, w.getWokeAt())
-                .ge(AiTraderDecision::getCreatedAt, TradePairing.localOf(w.getWokeAt()))
+                .ge(AiTraderDecision::getCreatedAt, DbTime.localOf(w.getWokeAt()))
                 .orderByAsc(AiTraderDecision::getSymbol)
                 .last("LIMIT 1")), true);
     }

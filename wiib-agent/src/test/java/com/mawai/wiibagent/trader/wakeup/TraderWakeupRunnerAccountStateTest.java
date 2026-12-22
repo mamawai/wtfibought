@@ -8,7 +8,7 @@ import com.mawai.wiibcommon.entity.FuturesTakeProfit;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 

@@ -2,10 +2,13 @@ package com.mawai.wiibagent.learning;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.TradeActions;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
@@ -44,7 +47,7 @@ public class DebriefToolkit {
             AiTraderDecision.WAKE_KINDS.stream(), Stream.of(AiTraderDecision.KIND_PRESET)).toList();
 
     private final AiTraderDecisionMapper decisionMapper;
-    private final AiTraderPlanMapper planMapper;
+    private final TraderPlanStore planStore;
     private final SimTradeClient simTradeClient;
     private final CaseFileBuilder caseFiles;
     private final CaseFileRenderer caseRenderer;
@@ -125,7 +128,7 @@ public class DebriefToolkit {
         }
         if (d.getLatencyMs() != null) {
             // 一轮实际跑的时段：落库时刻减去跑了多久，到落库时刻
-            long end = TradePairing.msOf(d.getCreatedAt());
+            long end = DbTime.msOf(d.getCreatedAt());
             out.put("ranFrom", SGT.format(end - d.getLatencyMs())).put("ranTo", SGT.format(end));
         }
         if (d.getError() != null) {
@@ -138,7 +141,7 @@ public class DebriefToolkit {
                 for (JsonNode a : MAPPER.readTree(d.getActionsJson())) {
                     ObjectNode row = actions.addObject().put("tool", a.path("tool").asString(null));
                     row.set("args", a.get("args"));
-                    row.put("status", a.has("rejected") ? "rejected" : a.path("status").asString(null));
+                    row.put("status", TradeActions.status(a));
                 }
             }
             return MAPPER.writeValueAsString(out);
@@ -199,9 +202,7 @@ public class DebriefToolkit {
     String tradeHistory(AiTrader t, AgentLang lang, Long positionId) {
         List<FuturesPositionDTO> closed = simTradeClient.getClosedPositions(t.getSimUserId(), PlayStatsAssembler.FETCH_LIMIT);
         Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(closed,
-                planMapper.selectList(new LambdaQueryWrapper<AiTraderPlan>()
-                        .eq(AiTraderPlan::getTraderId, t.getId())
-                        .eq(AiTraderPlan::getRoundNo, t.getRoundNo())));
+                planStore.listAll(t.getId(), t.getRoundNo()));
         List<FuturesPositionDTO> visible = closed.stream()
                 .filter(p -> planByPos.get(p) == null || !Boolean.TRUE.equals(planByPos.get(p).getStale())).toList();
         if (positionId == null) {
@@ -219,8 +220,8 @@ public class DebriefToolkit {
                         .put("side", p.getSide())
                         .put("playType", plan == null ? null : plan.getPlayType())
                         .put("marketState", plan == null ? null : plan.getMarketState())
-                        .put("opened", SGT.format(TradePairing.msOf(p.getCreatedAt())))
-                        .put("closed", SGT.format(TradePairing.msOf(p.getUpdatedAt())))
+                        .put("opened", SGT.format(DbTime.msOf(p.getCreatedAt())))
+                        .put("closed", SGT.format(DbTime.msOf(p.getUpdatedAt())))
                         .put("closeManner", TradePairing.closeMannerKey(p))
                         .put("net", p.getClosedPnl())
                         .put("maxFavorableR", held == null ? null : held.maxFavorableR())

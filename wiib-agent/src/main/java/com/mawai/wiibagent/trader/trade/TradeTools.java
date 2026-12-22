@@ -7,10 +7,9 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.dto.FuturesTakeProfitRequest;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
-import com.mawai.wiibcommon.entity.AiTraderShadow;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.llm.ReactLoop;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
@@ -19,7 +18,6 @@ import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.dao.DuplicateKeyException;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -33,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -50,7 +49,7 @@ import static com.mawai.wiibagent.trader.trade.TradeActions.replyPrefix;
 
 /**
  * 交易工具（非 Spring bean）：每次唤醒 new 一个，绑定该 trader 的 sim 子账户与白名单。
- * 所有调用（含被 TradeGuard 拒绝的）都记入 actions 列表——决策日志的动作轨迹，
+ * 所有调用（含被 TradeGuard 拒绝的）都记进 {@link ActionTrail}——决策日志的动作轨迹，
  * 拒绝原因原样返回给模型，模型可自行修正重试。
  */
 @Slf4j
@@ -65,14 +64,23 @@ public class TradeTools {
      */
     public record WakeCtx(long traderId, int roundNo, String interval, long wakeTime, long deadlineMs,
                           TraderRiskConfig risk, AgentLang lang, String onlySymbol) {
+
+        /** 本轮预算已耗尽：唤醒回路那边正在超时作废，这时候再下单就是给下一轮留没人认领的仓位。 */
+        boolean expired() {
+            return System.currentTimeMillis() > deadlineMs;
+        }
+
+        /** 单币轮只能动自己那个币：这个币不归这一轮管就给拒因，归这一轮管返回 null */
+        String otherSymbol(String symbol, PromptCatalog prompts) {
+            return onlySymbol == null || onlySymbol.equals(symbol) ? null
+                    : prompts.get(lang, "trader.reject.otherSymbol",
+                            Map.of("symbol", onlySymbol, "given", String.valueOf(symbol)));
+        }
     }
 
     /** 改账户状态的工具名：同一批 tool_call 里有它们就整批串行，不和别的调用交错（ReactLoop.serialTools） */
     public static final Set<String> SERIAL_TOOLS = Set.of(
             "open_position", "close_position", "reverse_position", "set_stop_loss", "set_take_profit", "write_plan", "cancel_order", "set_watch");
-
-    /** 记影子单的工具名：它不动账户，不在上面那批里；但进了方法同样一定留动作记录 */
-    public static final String SHADOW_TOOL = "open_shadow";
 
     /** 开仓、反手、补计划三个工具共用的两项参数说明 */
     private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (moving one way), RANGING (going back and forth) or UNSURE (cannot tell)";
@@ -99,14 +107,14 @@ public class TradeTools {
     private final BooleanSupplier openingAllowed;
     /** 这个 trader 的账户闸：几轮同时在跑，写动作在这里排队 */
     private final AccountGate gate;
-    /** 影子单：记、查、结算 */
-    private final TraderShadowStore shadows;
+    /** 本次唤醒的动作轨迹，唤醒回路收走序列化进 ai_trader_decision.actions_json */
+    private final ActionTrail trail;
+    /** 同一轮里记影子单的工具，和这里共用一份动作轨迹 */
+    private final ShadowTool shadowTool;
     /** 这一轮上次看到的账户，动手前拿现状和它比 */
     private final SeenAccount seen = new SeenAccount();
     /** 正在做的这个写动作动了哪几个币：过了动手前的检查才记上，做完按它刷新看到的账户、在闸里记一笔 */
     private final Set<String> touched = new LinkedHashSet<>();
-    /** 本次唤醒的动作轨迹，唤醒回路收走序列化进 ai_trader_decision.actions_json */
-    private final List<ObjectNode> actions = new ArrayList<>();
 
     public TradeTools(SimTradeClient simTradeClient, long simUserId, Set<String> symbolWhitelist, Set<String> watchSymbols,
                       Function<String, BigDecimal> markPrice,
@@ -115,7 +123,6 @@ public class TradeTools {
                       BooleanSupplier openingAllowed, AccountGate gate,
                       TraderShadowStore shadows) {
         this.gate = gate;
-        this.shadows = shadows;
         this.simTradeClient = simTradeClient;
         this.simUserId = simUserId;
         this.symbolWhitelist = symbolWhitelist;
@@ -129,11 +136,18 @@ public class TradeTools {
         this.opener = new PositionOpener(simTradeClient, simUserId, symbolWhitelist, planStore, ctx, prompts,
                 messages, entryContext);
         this.openingAllowed = openingAllowed;
+        this.trail = new ActionTrail(simUserId, ctx, prompts, messages);
+        this.shadowTool = new ShadowTool(symbolWhitelist, markPrice, ctx, prompts, shadows, trail);
     }
 
-    /** 唤醒回路收轨迹：被打断的那批并发 get_account 可能还在往里记，拷一份出去 */
-    public synchronized List<ObjectNode> actions() {
-        return List.copyOf(actions);
+    /** 唤醒回路收轨迹，影子单的也在里面 */
+    public List<ObjectNode> actions() {
+        return trail.all();
+    }
+
+    /** 记影子单的工具，和这里的工具一起挂 */
+    public ShadowTool shadowTool() {
+        return shadowTool;
     }
 
     // ==================== 几轮同时在跑：排队做，动手前比对 ====================
@@ -224,10 +238,46 @@ public class TradeTools {
         return String.join("\n", notices);
     }
 
-    /** 这个币这一轮能不能动：不归这一轮管给拒因，上次查看之后变了给变化说明；都没问题返回 null */
-    private String blocked(String tool, String symbol, Account acct) {
-        String other = otherSymbol(symbol);
-        return other != null ? other : changedSince(tool, symbol, false, acct);
+    /** 这个币这一轮能不能动：不归这一轮管、要开新仓但还不许开给拒因，上次查看之后变了给变化说明；都没问题返回 null */
+    private String blocked(String tool, String symbol, boolean opening, Account acct) {
+        String other = ctx.otherSymbol(symbol, prompts);
+        if (other != null) {
+            return other;
+        }
+        if (opening && !openingAllowed.getAsBoolean()) {
+            return prompts.get(ctx.lang(), "trader.reject.openingStage");
+        }
+        return changedSince(tool, symbol, opening, acct);
+    }
+
+    /**
+     * 平仓、反手、移止损、移止盈都从这里开头：本轮超时、仓位不在了、参数不对、这个币现在不能动（{@link #blocked}）的拒掉，
+     * 都过了才做 body，给它要动的仓位和刚查的账户
+     *
+     * @param badArgs 参数不对的拒因，没问题给 null
+     * @param opening 这个动作会不会开新仓（反手）
+     */
+    private String onPosition(String tool, ObjectNode args, long positionId, Supplier<String> badArgs, boolean opening,
+                              BiFunction<FuturesPositionDTO, Account, String> body) {
+        return acting(tool, args, () -> {
+            if (ctx.expired()) {
+                return trail.expired(tool, args);
+            }
+            try {
+                Account acct = account();
+                FuturesPositionDTO pos = acct.position(positionId);
+                if (pos == null) {
+                    return trail.rejected(tool, args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
+                }
+                String reject = badArgs.get();
+                if (reject == null) {
+                    reject = blocked(tool, pos.getSymbol(), opening, acct);
+                }
+                return reject != null ? trail.rejected(tool, args, reject) : body.apply(pos, acct);
+            } catch (Exception e) {
+                return trail.fail(tool, args, e);
+            }
+        });
     }
 
     /**
@@ -247,9 +297,9 @@ public class TradeTools {
     @Tool(name = "get_account")
     public String getAccount() {
         try {
-            return ok("get_account", null, accountSnapshot());
+            return trail.ok("get_account", null, accountSnapshot());
         } catch (Exception e) {
-            return fail("get_account", null, e);
+            return trail.fail("get_account", null, e);
         }
     }
 
@@ -356,21 +406,21 @@ public class TradeTools {
                 playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis);
         ObjectNode argSummary = openArgs(req);
         return acting("open_position", argSummary, () -> {
-            if (roundExpired()) {
-                return expired("open_position", argSummary);
+            if (ctx.expired()) {
+                return trail.expired("open_position", argSummary);
             }
             // 白名单挡在行情查询之前：模型重试时会丢参数（真实发生过），空 symbol 打到上游
             // 会拉回全市场 premiumIndex 数组炸掉解析，模型收到的就不是可修正的拒因了
             if (symbol == null || !symbolWhitelist.contains(symbol)) {
-                return rejected("open_position", argSummary, prompts.get(ctx.lang(), "trader.reject.symbolNotWhitelisted",
+                return trail.rejected("open_position", argSummary, prompts.get(ctx.lang(), "trader.reject.symbolNotWhitelisted",
                         Map.of("whitelist", symbolWhitelist, "given", String.valueOf(symbol))));
             }
-            String other = otherSymbol(symbol);
+            String other = ctx.otherSymbol(symbol, prompts);
             if (other != null) {
-                return rejected("open_position", argSummary, other);
+                return trail.rejected("open_position", argSummary, other);
             }
             if (!openingAllowed.getAsBoolean()) {
-                return rejected("open_position", argSummary, prompts.get(ctx.lang(), "trader.reject.openingStage"));
+                return trail.rejected("open_position", argSummary, prompts.get(ctx.lang(), "trader.reject.openingStage"));
             }
             try {
                 BigDecimal mark = markPrice.apply(symbol);
@@ -378,16 +428,15 @@ public class TradeTools {
                 BigDecimal equity = simTradeClient.getEquity(simUserId);
                 String reject = opener.validate(req, acct, equity, mark);
                 if (reject != null) {
-                    // rejected() 自己入轨迹，不许再包一层 record——否则拒绝动作双计
-                    return rejected("open_position", argSummary, reject);
+                    return trail.rejected("open_position", argSummary, reject);
                 }
                 String changed = changedSince("open_position", symbol, true, acct);
                 if (changed != null) {
-                    return rejected("open_position", argSummary, changed);
+                    return trail.rejected("open_position", argSummary, changed);
                 }
                 return openResult(argSummary, opener.execute(req, acct, equity, mark));
             } catch (Exception e) {
-                return fail("open_position", argSummary, e);
+                return trail.fail("open_position", argSummary, e);
             }
         });
     }
@@ -398,16 +447,16 @@ public class TradeTools {
     private String openResult(ObjectNode args, ObjectNode receipt) {
         String status = receipt.path("status").asString();
         if (OK.equals(status)) {
-            return ok("open_position", args, receipt);
+            return trail.ok("open_position", args, receipt);
         }
         String reason = receipt.path("reason").asString();
         if (REJECTED.equals(status)) {
-            record(action("open_position", args).put("status", ERROR).put("error", reason));
+            trail.record(ActionTrail.action("open_position", args).put("status", ERROR).put("error", reason));
             return replyPrefix(ERROR) + reason;
         }
-        ObjectNode a = action("open_position", args).put("status", status).put("error", reason);
+        ObjectNode a = ActionTrail.action("open_position", args).put("status", status).put("error", reason);
         a.set("result", receipt);
-        record(a);
+        trail.record(a);
         return replyPrefix(status) + MAPPER.writeValueAsString(receipt);
     }
 
@@ -419,35 +468,20 @@ public class TradeTools {
                 .put("positionId", positionId)
                 .put("quantity", quantity)
                 .put("reason", reason);
-        return acting("close_position", args, () -> {
-            if (roundExpired()) {
-                return expired("close_position", args);
-            }
+        return onPosition("close_position", args, positionId, () -> null, false, (pos, _) -> {
+            FuturesCloseRequest req = new FuturesCloseRequest();
+            req.setPositionId(positionId);
+            req.setQuantity(BigDecimal.valueOf(quantity));
+            req.setOrderType("MARKET");
+            req.setClientRequestId(UUID.randomUUID().toString());
             try {
-                // 先查仓位：拒因与 sl/tp 工具同一句，留痕也要靠它的币向找计划
-                Account acct = account();
-                FuturesPositionDTO pos = acct.position(positionId);
-                if (pos == null) {
-                    return rejected("close_position", args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
-                }
-                String blocked = blocked("close_position", pos.getSymbol(), acct);
-                if (blocked != null) {
-                    return rejected("close_position", args, blocked);
-                }
-                FuturesCloseRequest req = new FuturesCloseRequest();
-                req.setPositionId(positionId);
-                req.setQuantity(BigDecimal.valueOf(quantity));
-                req.setOrderType("MARKET");
-                req.setClientRequestId(UUID.randomUUID().toString());
                 FuturesOrderResponse resp = SimOrderRetry.send(() -> simTradeClient.closePosition(simUserId, req));
                 // 平掉的数量进修订史，理由是模型给的；全平后计划到下轮开头对账归档
                 revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.close"),
                         BigDecimal.valueOf(quantity).stripTrailingZeros().toPlainString(), reason);
-                return ok("close_position", args, MAPPER.writeValueAsString(resp));
+                return trail.ok("close_position", args, resp);
             } catch (SimOrderRetry.UnknownOutcome e) {
-                return unknown("close_position", args, e);
-            } catch (Exception e) {
-                return fail("close_position", args, e);
+                return trail.unknown("close_position", args, e);
             }
         });
     }
@@ -471,63 +505,45 @@ public class TradeTools {
                 .put("invalidationCondition", invalidationCondition)
                 .put("marketState", marketState).put("marketView", marketView).put("targetBasis", targetBasis);
         args.set("takeProfits", MAPPER.valueToTree(takeProfits));
-        return acting("reverse_position", args, () -> reverse(positionId, quantity, leverage, stopLossPrice, takeProfits,
-                playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis, args));
+        return onPosition("reverse_position", args, positionId, () -> null, true, (pos, before) -> reverse(pos, before,
+                new TradeGuard.OpenReq(pos.getSymbol(), "LONG".equals(pos.getSide()) ? "SHORT" : "LONG",
+                        List.of(new EntryRung(BigDecimal.valueOf(quantity), null)), leverage,
+                        stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
+                        takeProfits == null ? List.of() : takeProfits, playType, signalsUsed, invalidationCondition,
+                        marketState, marketView, targetBasis), args));
     }
 
-    /** 反手：先全平旧仓，再按新论点反向开仓；两条腿各记各的结果 */
-    private String reverse(long positionId, double quantity, int leverage, Double stopLossPrice, List<TargetRung> takeProfits,
-                           String playType, String signalsUsed, String invalidationCondition,
-                           String marketState, String marketView, String targetBasis, ObjectNode args) {
+    /**
+     * 反手：先全平旧仓，再按新论点反向开仓；两条腿各记各的结果
+     *
+     * @param before 平仓之前的账户
+     * @param req    反向要开的新仓
+     */
+    private String reverse(FuturesPositionDTO pos, Account before, TradeGuard.OpenReq req, ObjectNode args) {
+        args.put("symbol", req.symbol()).put("side", req.side());
+        // 预演平仓：扣掉旧仓，和平仓时 sim 会一起撤掉的同方向分组入场单
+        Account afterClose = new Account(before.positions().stream()
+                .filter(p -> !pos.getId().equals(p.getId())).toList(), before.pending().stream()
+                .filter(o -> !(pos.getSymbol().equals(o.getSymbol())
+                        && ("OPEN_" + pos.getSide()).equals(o.getOrderSide()) && o.getGroupId() != null)).toList());
+        String reject = opener.validate(req, afterClose, simTradeClient.getEquity(simUserId), markPrice.apply(req.symbol()));
+        if (reject != null) {
+            return trail.rejected("reverse_position", args, reject);
+        }
+        if (ctx.expired()) {
+            return trail.expired("reverse_position", args);
+        }
+        ObjectNode close = ActionTrail.action("close_position", MAPPER.createObjectNode().put("positionId", pos.getId())
+                .put("quantity", pos.getQuantity()).put("reason", req.signalsUsed()));
+        ObjectNode open = ActionTrail.action("open_position", openArgs(req)).put("status", NOT_ATTEMPTED);
         ObjectNode legs = MAPPER.createObjectNode();
-        ObjectNode activeLeg = null;
+        legs.set("close", close);
+        legs.set("open", open);
+        ObjectNode activeLeg = close;
         boolean closed = false;
         try {
-            if (roundExpired()) {
-                return expired("reverse_position", args);
-            }
-            Account before = account();
-            FuturesPositionDTO pos = before.position(positionId);
-            if (pos == null) {
-                return rejected("reverse_position", args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
-            }
-            String other = otherSymbol(pos.getSymbol());
-            if (other != null) {
-                return rejected("reverse_position", args, other);
-            }
-            if (!openingAllowed.getAsBoolean()) {
-                return rejected("reverse_position", args, prompts.get(ctx.lang(), "trader.reject.openingStage"));
-            }
-            String changed = changedSince("reverse_position", pos.getSymbol(), true, before);
-            if (changed != null) {
-                return rejected("reverse_position", args, changed);
-            }
-            TradeGuard.OpenReq req = new TradeGuard.OpenReq(pos.getSymbol(), "LONG".equals(pos.getSide()) ? "SHORT" : "LONG",
-                    List.of(new EntryRung(BigDecimal.valueOf(quantity), null)), leverage,
-                    stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
-                    takeProfits == null ? List.of() : takeProfits, playType, signalsUsed, invalidationCondition,
-                    marketState, marketView, targetBasis);
-            args.put("symbol", req.symbol()).put("side", req.side());
-            // 预演平仓：扣掉旧仓，和平仓时 sim 会一起撤掉的同方向分组入场单
-            Account afterClose = new Account(before.positions().stream()
-                    .filter(p -> !Long.valueOf(positionId).equals(p.getId())).toList(), before.pending().stream()
-                    .filter(o -> !(pos.getSymbol().equals(o.getSymbol())
-                            && ("OPEN_" + pos.getSide()).equals(o.getOrderSide()) && o.getGroupId() != null)).toList());
-            String reject = opener.validate(req, afterClose, simTradeClient.getEquity(simUserId), markPrice.apply(req.symbol()));
-            if (reject != null) {
-                return rejected("reverse_position", args, reject);
-            }
-            if (roundExpired()) {
-                return expired("reverse_position", args);
-            }
-            ObjectNode close = action("close_position", MAPPER.createObjectNode().put("positionId", positionId)
-                    .put("quantity", pos.getQuantity()).put("reason", signalsUsed));
-            ObjectNode open = action("open_position", openArgs(req)).put("status", NOT_ATTEMPTED);
-            legs.set("close", close);
-            legs.set("open", open);
-            activeLeg = close;
             FuturesCloseRequest closeReq = new FuturesCloseRequest();
-            closeReq.setPositionId(positionId);
+            closeReq.setPositionId(pos.getId());
             // quantity 留空：sim 在仓位锁内按实际数量全平。
             closeReq.setOrderType("MARKET");
             closeReq.setClientRequestId(UUID.randomUUID().toString());
@@ -535,24 +551,24 @@ public class TradeTools {
             close.set("result", MAPPER.valueToTree(receipt));
             if ("LIQUIDATED".equals(receipt.getStatus())) {
                 close.put("status", LIQUIDATED);
-                return reverseResult(args, legs, PARTIAL,prompts.get(ctx.lang(), "trader.reject.reverseLiquidated"));
+                return reverseResult(args, legs, PARTIAL, prompts.get(ctx.lang(), "trader.reject.reverseLiquidated"));
             }
             close.put("status", OK);
             closed = true;
             revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.close"),
-                    receipt.getQuantity().stripTrailingZeros().toPlainString(), signalsUsed);
+                    receipt.getQuantity().stripTrailingZeros().toPlainString(), req.signalsUsed());
             activeLeg = open;
             Account after = account();
             BigDecimal mark = markPrice.apply(req.symbol());
             // 平完再查一次：护栏按平完之后的权益算占比
             BigDecimal equity = simTradeClient.getEquity(simUserId);
             reject = opener.validate(req, after, equity, mark);
-            if (reject == null && roundExpired()) {
+            if (reject == null && ctx.expired()) {
                 reject = prompts.get(ctx.lang(), "trader.reject.expired");
             }
             if (reject != null) {
                 open.put("status", REJECTED).put("rejected", reject);
-                return reverseResult(args, legs, PARTIAL,reject);
+                return reverseResult(args, legs, PARTIAL, reject);
             }
             ObjectNode opened = opener.execute(req, after, equity, mark);
             open.set("result", opened);
@@ -567,9 +583,6 @@ public class TradeTools {
             activeLeg.put("status", UNKNOWN).put("error", msg);
             return reverseResult(args, legs, UNKNOWN, msg);
         } catch (Exception e) {
-            if (activeLeg == null) {
-                return fail("reverse_position", args, e);
-            }
             String msg = SimTradeClient.describe(e, messages, ctx.lang());
             msg = msg.substring(0, Math.min(msg.length(), 300));
             activeLeg.put("status", ERROR).put("error", msg);
@@ -579,12 +592,12 @@ public class TradeTools {
 
     /** 一次反手的完整开平仓回执。 */
     private String reverseResult(ObjectNode args, ObjectNode legs, String status, String error) {
-        ObjectNode a = action("reverse_position", args).put("status", status);
+        ObjectNode a = ActionTrail.action("reverse_position", args).put("status", status);
         a.set("result", legs);
         if (error != null) {
             a.put("error", error);
         }
-        record(a);
+        trail.record(a);
         String prefix = OK.equals(status) ? "" : replyPrefix(status);
         return prefix + MAPPER.writeValueAsString(a);
     }
@@ -597,54 +610,36 @@ public class TradeTools {
                 .put("positionId", positionId)
                 .put("stopLossPrice", stopLossPrice)
                 .put("reason", reason);
-        return acting("set_stop_loss", args, () -> moveStop(positionId, stopLossPrice, reason, args));
+        return onPosition("set_stop_loss", args, positionId,
+                () -> reason == null || reason.isBlank() ? prompts.get(ctx.lang(), "trader.reject.stopReasonRequired") : null,
+                false, (pos, _) -> moveStop(pos, BigDecimal.valueOf(stopLossPrice), reason, args));
     }
 
-    private String moveStop(long positionId, double stopLossPrice, String reason, ObjectNode args) {
-        if (roundExpired()) {
-            return expired("set_stop_loss", args);
-        }
-        try {
-            Account acct = account();
-            FuturesPositionDTO pos = acct.position(positionId);
-            if (pos == null) {
-                return rejected("set_stop_loss", args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
+    private String moveStop(FuturesPositionDTO pos, BigDecimal newStop, String reason, ObjectNode args) {
+        BigDecimal mark = markPrice.apply(pos.getSymbol());
+        return switch (StopOrders.move(simTradeClient, simUserId, pos, newStop, mark, orderGroup(pos), false, trail::simReason)) {
+            // 止损挂到现价另一侧，下一 tick 就是市价平仓
+            case StopOrders.WrongSide _ -> trail.rejected("set_stop_loss", args, prompts.get(ctx.lang(), "trader.reject.stopWrongSide", Map.of(
+                    "mark", mark.stripTrailingZeros().toPlainString(),
+                    "rule", prompts.get(ctx.lang(), "LONG".equals(pos.getSide()) ? "trader.reject.stopRuleLong" : "trader.reject.stopRuleShort"),
+                    "given", newStop.stripTrailingZeros().toPlainString())));
+            case StopOrders.Moved m -> {
+                reviseStop(pos, m.from(), newStop, syncedText(m.pending()), reason);
+                yield trail.ok("set_stop_loss", args, stopReceipt(m.from(), m.pending()));
             }
-            if (reason == null || reason.isBlank()) {
-                return rejected("set_stop_loss", args, prompts.get(ctx.lang(), "trader.reject.stopReasonRequired"));
+            case StopOrders.PositionFailed f -> {
+                String suffix = syncedText(f.pending()) + prompts.get(ctx.lang(), "trader.revise.positionUnconfirmed");
+                reviseStop(pos, f.from(), newStop, suffix, reason);
+                yield trail.fail("set_stop_loss", args, trail.simReason(f.cause()) + suffix);
             }
-            String blocked = blocked("set_stop_loss", pos.getSymbol(), acct);
-            if (blocked != null) {
-                return rejected("set_stop_loss", args, blocked);
-            }
-            boolean isLong = "LONG".equals(pos.getSide());
-            BigDecimal newStop = BigDecimal.valueOf(stopLossPrice);
-            BigDecimal mark = markPrice.apply(pos.getSymbol());
-            switch (StopOrders.move(simTradeClient, simUserId, pos, newStop, mark, orderGroup(pos), false, this::simReason)) {
-                // 止损挂到现价另一侧，下一 tick 就是市价平仓
-                case StopOrders.WrongSide _ -> {
-                    return rejected("set_stop_loss", args, prompts.get(ctx.lang(), "trader.reject.stopWrongSide", Map.of(
-                            "mark", mark.stripTrailingZeros().toPlainString(),
-                            "rule", prompts.get(ctx.lang(), isLong ? "trader.reject.stopRuleLong" : "trader.reject.stopRuleShort"),
-                            "given", newStop.stripTrailingZeros().toPlainString())));
-                }
-                case StopOrders.Moved m -> {
-                    revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.moveStop"),
-                            (m.from() == null ? prompts.get(ctx.lang(), "trader.revise.none") : m.from().stripTrailingZeros().toPlainString())
-                                    + "→" + newStop.stripTrailingZeros().toPlainString() + syncedText(m.pending()), reason);
-                    return ok("set_stop_loss", args, stopReceipt(m.from(), m.pending()));
-                }
-                case StopOrders.PositionFailed f -> {
-                    String suffix = syncedText(f.pending()) + prompts.get(ctx.lang(), "trader.revise.positionUnconfirmed");
-                    revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.moveStop"),
-                            (f.from() == null ? prompts.get(ctx.lang(), "trader.revise.none") : f.from().stripTrailingZeros().toPlainString())
-                                    + "→" + newStop.stripTrailingZeros().toPlainString() + suffix, reason);
-                    return fail("set_stop_loss", args, simReason(f.cause()) + suffix);
-                }
-            }
-        } catch (Exception e) {
-            return fail("set_stop_loss", args, e);
-        }
+        };
+    }
+
+    /** 移止损记进修订史：原来的止损价（原来没设写"无"）→ 新的，后面接同组挂单改得怎样 */
+    private void reviseStop(FuturesPositionDTO pos, BigDecimal from, BigDecimal to, String suffix, String reason) {
+        revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.moveStop"),
+                (from == null ? prompts.get(ctx.lang(), "trader.revise.none") : from.stripTrailingZeros().toPlainString())
+                        + "→" + to.stripTrailingZeros().toPlainString() + suffix, reason);
     }
 
     @Tool(name = "set_take_profit")
@@ -656,39 +651,23 @@ public class TradeTools {
                 .put("positionId", positionId)
                 .put("reason", reason);
         args.set("takeProfits", MAPPER.valueToTree(rungs));
-        return acting("set_take_profit", args, () -> moveTargets(positionId, rungs, reason, args));
+        return onPosition("set_take_profit", args, positionId,
+                () -> reason == null || reason.isBlank() ? prompts.get(ctx.lang(), "trader.reject.targetReasonRequired")
+                        : TradeGuard.validateTargets(rungs, prompts, ctx.lang()),
+                false, (pos, _) -> moveTargets(pos, rungs, reason, args));
     }
 
-    private String moveTargets(long positionId, List<TargetRung> rungs, String reason, ObjectNode args) {
-        if (roundExpired()) {
-            return expired("set_take_profit", args);
-        }
-        FuturesPositionDTO pos = null;
+    private String moveTargets(FuturesPositionDTO pos, List<TargetRung> rungs, String reason, ObjectNode args) {
         String partial = "";
         try {
-            Account acct = account();
-            pos = acct.position(positionId);
-            if (pos == null) {
-                return rejected("set_take_profit", args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
-            }
-            if (reason == null || reason.isBlank()) {
-                return rejected("set_take_profit", args, prompts.get(ctx.lang(), "trader.reject.targetReasonRequired"));
-            }
-            String invalid = TradeGuard.validateTargets(rungs, prompts, ctx.lang());
-            if (invalid != null) {
-                return rejected("set_take_profit", args, invalid);
-            }
-            String blocked = blocked("set_take_profit", pos.getSymbol(), acct);
-            if (blocked != null) {
-                return rejected("set_take_profit", args, blocked);
-            }
+            String invalid;
             boolean isLong = "LONG".equals(pos.getSide());
             if (!rungs.isEmpty()) {
                 // 哪一档站到现价另一侧都是秒触发，等于换了个名字的市价平仓
                 BigDecimal mark = markPrice.apply(pos.getSymbol());
                 for (TargetRung rung : rungs) {
                     if (isLong ? rung.price().compareTo(mark) <= 0 : rung.price().compareTo(mark) >= 0) {
-                        return rejected("set_take_profit", args, prompts.get(ctx.lang(), "trader.reject.targetWrongSide", Map.of(
+                        return trail.rejected("set_take_profit", args, prompts.get(ctx.lang(), "trader.reject.targetWrongSide", Map.of(
                                 "mark", mark.stripTrailingZeros().toPlainString(),
                                 "rule", prompts.get(ctx.lang(), isLong ? "trader.reject.targetRuleLong" : "trader.reject.targetRuleShort"),
                                 "given", rung.price().stripTrailingZeros().toPlainString())));
@@ -696,7 +675,7 @@ public class TradeTools {
                 }
                 invalid = TradeGuard.targetQuantities(rungs, pos.getQuantity(), pos.getSymbol(), prompts, ctx.lang());
                 if (invalid != null) {
-                    return rejected("set_take_profit", args, invalid);
+                    return trail.rejected("set_take_profit", args, invalid);
                 }
             }
             // 同组还挂着的档：每档按自己的数量折，哪一档折不够步长就整体拒，一张单都不动
@@ -705,7 +684,7 @@ public class TradeTools {
             for (FuturesOrderResponse order : pending) {
                 invalid = TradeGuard.targetQuantities(rungs, order.getQuantity(), pos.getSymbol(), prompts, ctx.lang());
                 if (invalid != null) {
-                    return rejected("set_take_profit", args, invalid);
+                    return trail.rejected("set_take_profit", args, invalid);
                 }
             }
             List<PendingProtection.Change> changes = new ArrayList<>();
@@ -721,17 +700,17 @@ public class TradeTools {
                 FuturesOrderProtectionRequest protection = new FuturesOrderProtectionRequest();
                 protection.setTakeProfits(targets);
                 changes.add(PendingProtection.update(simTradeClient, simUserId, order, protection, order.getTakeProfits(),
-                        this::simReason));
+                        trail::simReason));
             }
             // 挂单处理完，再读持仓现量折算止盈。
             if (PendingProtection.count(changes, PendingProtection.UPDATED) > 0) {
                 partial = syncedText(changes) + prompts.get(ctx.lang(), "trader.revise.positionUnconfirmed");
             }
-            FuturesPositionDTO current = findPosition(positionId);
+            FuturesPositionDTO current = findPosition(pos.getId());
             invalid = current == null ? prompts.get(ctx.lang(), "trader.reject.positionIdNotFound")
                     : TradeGuard.targetQuantities(rungs, current.getQuantity(), current.getSymbol(), prompts, ctx.lang());
             if (invalid != null) {
-                return partial.isEmpty() ? rejected("set_take_profit", args, invalid)
+                return partial.isEmpty() ? trail.rejected("set_take_profit", args, invalid)
                         : targetPositionFailed(pos, rungs, reason, args, invalid, partial);
             }
             List<BigDecimal> rungQty = TargetRung.quantities(rungs, current.getQuantity(), current.getSymbol());
@@ -743,15 +722,15 @@ public class TradeTools {
                 items.add(item);
             }
             FuturesTakeProfitRequest req = new FuturesTakeProfitRequest();
-            req.setPositionId(positionId);
+            req.setPositionId(pos.getId());
             req.setTakeProfits(items);
             simTradeClient.setTakeProfit(simUserId, req);
             revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.moveTarget"),
                     targetsText(TargetRung.of(current)) + "→" + targetsText(rungs) + syncedText(changes), reason);
-            return ok("set_take_profit", args, protectionReceipt(changes));
+            return trail.ok("set_take_profit", args, protectionReceipt(changes));
         } catch (Exception e) {
-            return partial.isEmpty() ? fail("set_take_profit", args, e)
-                    : targetPositionFailed(pos, rungs, reason, args, simReason(e), partial);
+            return partial.isEmpty() ? trail.fail("set_take_profit", args, e)
+                    : targetPositionFailed(pos, rungs, reason, args, trail.simReason(e), partial);
         }
     }
 
@@ -760,7 +739,7 @@ public class TradeTools {
                                         String cause, String partial) {
         revisePlan(pos.getSymbol(), pos.getSide(), prompts.get(ctx.lang(), "trader.revise.moveTarget"),
                 targetsText(rungs) + partial, reason);
-        return fail("set_take_profit", args, cause + partial);
+        return trail.fail("set_take_profit", args, cause + partial);
     }
 
     private String orderGroup(FuturesPositionDTO pos) {
@@ -815,22 +794,22 @@ public class TradeTools {
         try {
             FuturesPositionDTO pos = findPosition(positionId);
             if (pos == null) {
-                return rejected("write_plan", args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
+                return trail.rejected("write_plan", args, prompts.get(ctx.lang(), "trader.reject.positionIdNotFound"));
             }
-            String other = otherSymbol(pos.getSymbol());
+            String other = ctx.otherSymbol(pos.getSymbol(), prompts);
             if (other != null) {
-                return rejected("write_plan", args, other);
+                return trail.rejected("write_plan", args, other);
             }
             if (planStore.liveFor(ctx.traderId(), ctx.roundNo(), pos.getSymbol(), pos.getSide()) != null) {
-                return rejected("write_plan", args,
+                return trail.rejected("write_plan", args,
                         prompts.get(ctx.lang(), "trader.reject.planAlreadyExists"));
             }
             if (playType == null || !TradeGuard.PLAY_TYPES.contains(playType)) {
-                return rejected("write_plan", args, prompts.get(ctx.lang(), "trader.guard.playTypeInvalid",
+                return trail.rejected("write_plan", args, prompts.get(ctx.lang(), "trader.guard.playTypeInvalid",
                         Map.of("types", TradeGuard.PLAY_TYPES)));
             }
             if (invalidationCondition == null || invalidationCondition.isBlank()) {
-                return rejected("write_plan", args,
+                return trail.rejected("write_plan", args,
                         prompts.get(ctx.lang(), "trader.guard.invalidationRequired"));
             }
             // 止损和止盈档都抄仓位现挂的单
@@ -838,7 +817,7 @@ public class TradeTools {
             String read = TradeGuard.validateMarketRead(marketState, marketView, targetBasis, !targets.isEmpty(),
                     prompts, ctx.lang());
             if (read != null) {
-                return rejected("write_plan", args, read);
+                return trail.rejected("write_plan", args, read);
             }
             AiTraderPlan plan = new AiTraderPlan();
             plan.setTraderId(ctx.traderId());
@@ -857,16 +836,14 @@ public class TradeTools {
             // 补立也盖仓位id：入参已经 findPosition 对 sim 校验过，不是模型凭空抄的
             plan.setPositionId(pos.getId());
             // 持有时长按仓位真实开仓时间算，不是补立时刻——补立不能"清零仓龄"
-            plan.setOpenedWakeTime(pos.getCreatedAt() != null
-                    ? pos.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    : ctx.wakeTime());
+            plan.setOpenedWakeTime(pos.getCreatedAt() != null ? DbTime.msOf(pos.getCreatedAt()) : ctx.wakeTime());
             TraderPlanStore.appendRevision(plan, System.currentTimeMillis(), prompts.get(ctx.lang(), "trader.revise.fileNew"),
                     prompts.get(ctx.lang(), "trader.revise.fileNewNote"), signalsUsed);
             // 前置校验已确认无计划，补立就是新立
             planStore.open(plan, simUserId, ctx.lang());
-            return ok("write_plan", args, "{\"ok\":true}");
+            return trail.ok("write_plan", args, "{\"ok\":true}");
         } catch (Exception e) {
-            return fail("write_plan", args, e);
+            return trail.fail("write_plan", args, e);
         }
     }
 
@@ -939,39 +916,6 @@ public class TradeTools {
         }
     }
 
-    /** 单币轮只能动自己那个币：这个币不归这一轮管就给拒因，归这一轮管返回 null */
-    private String otherSymbol(String symbol) {
-        return ctx.onlySymbol() == null || ctx.onlySymbol().equals(symbol) ? null
-                : prompts.get(ctx.lang(), "trader.reject.otherSymbol",
-                        Map.of("symbol", ctx.onlySymbol(), "given", String.valueOf(symbol)));
-    }
-
-    /** 本轮预算已耗尽：唤醒回路那边正在超时作废，这时候再下单就是给下一轮留没人认领的仓位。 */
-    private boolean roundExpired() {
-        return System.currentTimeMillis() > ctx.deadlineMs();
-    }
-
-    private String expired(String tool, ObjectNode args) {
-        return rejected(tool, args, prompts.get(ctx.lang(), "trader.reject.expired"));
-    }
-
-    /** 结果未知：绝不能当普通失败回——模型看见 ERROR 会重下一单，那就是双仓。 */
-    private String unknown(String tool, ObjectNode args, SimOrderRetry.UnknownOutcome e) {
-        String cause = String.valueOf(e.getCause().getMessage());
-        if (cause.length() > 200) {
-            cause = cause.substring(0, 200) + "…";
-        }
-        record(action(tool, args).put("status", UNKNOWN).put("error", cause));
-        log.warn("[TradeTools] {} 结果未知 simUserId={} msg={}", tool, simUserId, cause);
-        return prompts.get(ctx.lang(), "trader.reject.unknown", Map.of("cause", String.valueOf(cause)));
-    }
-
-    /** 护栏拒绝：与 open_position 的 REJECTED 同一语义，进动作轨迹，模型可修正重试。 */
-    private String rejected(String tool, ObjectNode args, String reason) {
-        record(action(tool, args).put("rejected", reason));
-        return replyPrefix(REJECTED) + reason;
-    }
-
     @Tool(name = "cancel_order")
     public String cancelOrder(@ToolParam(description = "One or more order ids from the [Account] block's pendingOrders in your opening message (or get_account)") List<Long> orderIds,
                               @ToolParam(description = "Why these pending orders should be cancelled") String reason) {
@@ -981,14 +925,14 @@ public class TradeTools {
     }
 
     private String cancel(List<Long> orderIds, String reason, ObjectNode args) {
-        if (roundExpired()) {
-            return expired("cancel_order", args);
+        if (ctx.expired()) {
+            return trail.expired("cancel_order", args);
         }
         if (reason == null || reason.isBlank()) {
-            return rejected("cancel_order", args, prompts.get(ctx.lang(), "trader.reject.cancelReasonRequired"));
+            return trail.rejected("cancel_order", args, prompts.get(ctx.lang(), "trader.reject.cancelReasonRequired"));
         }
         if (orderIds == null || orderIds.isEmpty()) {
-            return rejected("cancel_order", args, prompts.get(ctx.lang(), "trader.reject.orderIdsRequired"));
+            return trail.rejected("cancel_order", args, prompts.get(ctx.lang(), "trader.reject.orderIdsRequired"));
         }
         ObjectNode receipt = MAPPER.createObjectNode();
         ArrayNode orders = receipt.putArray("orders");
@@ -999,7 +943,7 @@ public class TradeTools {
         try {
             acct = account();
         } catch (Exception e) {
-            return fail("cancel_order", args, e);
+            return trail.fail("cancel_order", args, e);
         }
         Map<Long, String> symbolOf = new HashMap<>();
         acct.pending().forEach(o -> symbolOf.put(o.getOrderId(), o.getSymbol()));
@@ -1009,7 +953,7 @@ public class TradeTools {
             ObjectNode row = orders.addObject().put("orderId", orderId);
             String symbol = symbolOf.get(orderId);
             if (symbol != null && !blockedOn.containsKey(symbol)) {
-                blockedOn.put(symbol, blocked("cancel_order", symbol, acct));
+                blockedOn.put(symbol, blocked("cancel_order", symbol, false, acct));
             }
             String blocked = symbol == null ? null : blockedOn.get(symbol);
             if (blocked != null) {
@@ -1025,7 +969,7 @@ public class TradeTools {
                         .put("limitPrice", response.getLimitPrice()).put("quantity", response.getQuantity())
                         .put("status", "cancelled");
             } catch (Exception e) {
-                String message = simReason(e);
+                String message = trail.simReason(e);
                 row.put("status", "failed").put("reason", message);
                 failures.add("#" + orderId + " " + message);
             }
@@ -1038,17 +982,17 @@ public class TradeTools {
             }
         }
         if (failures.isEmpty()) {
-            return ok("cancel_order", args, receipt);
+            return trail.ok("cancel_order", args, receipt);
         }
         String error = String.join(" / ", failures);
         // 一张都没发给 sim：全是被拦下的，按拒绝回，模型看过说明可以重新提交
         if (held == failures.size()) {
-            return rejected("cancel_order", args, error);
+            return trail.rejected("cancel_order", args, error);
         }
         if (cancelled.isEmpty()) {
-            return fail("cancel_order", args, error);
+            return trail.fail("cancel_order", args, error);
         }
-        record(action("cancel_order", args).put("status", PARTIAL).put("error", error).set("result", receipt));
+        trail.record(ActionTrail.action("cancel_order", args).put("status", PARTIAL).put("error", error).set("result", receipt));
         return replyPrefix(PARTIAL) + MAPPER.writeValueAsString(receipt);
     }
 
@@ -1065,26 +1009,26 @@ public class TradeTools {
     }
 
     private String arm(String symbol, List<WatchSpec> watches, String forSymbol, ObjectNode args) {
-        if (roundExpired()) {
-            return expired("set_watch", args);
+        if (ctx.expired()) {
+            return trail.expired("set_watch", args);
         }
         if (symbol == null || !watchSymbols.contains(symbol)) {
-            return rejected("set_watch", args, prompts.get(ctx.lang(), "trader.guard.watchSymbolInvalid",
+            return trail.rejected("set_watch", args, prompts.get(ctx.lang(), "trader.guard.watchSymbolInvalid",
                     Map.of("symbols", new TreeSet<>(watchSymbols))));
         }
         // 为哪个币布的：写明了用写明的；没写，单币轮就是这一轮的币，整盘轮就是被盯的币自己
         String owner = forSymbol != null && !forSymbol.isBlank() ? forSymbol
                 : ctx.onlySymbol() != null ? ctx.onlySymbol() : symbol;
         if (!symbolWhitelist.contains(owner)) {
-            return rejected("set_watch", args, prompts.get(ctx.lang(), "trader.guard.watchForInvalid",
+            return trail.rejected("set_watch", args, prompts.get(ctx.lang(), "trader.guard.watchForInvalid",
                     Map.of("given", owner, "whitelist", new TreeSet<>(symbolWhitelist))));
         }
-        String other = otherSymbol(owner);
+        String other = ctx.otherSymbol(owner, prompts);
         if (other != null) {
-            return rejected("set_watch", args, other);
+            return trail.rejected("set_watch", args, other);
         }
         if (watches == null) {
-            return rejected("set_watch", args, prompts.get(ctx.lang(), "trader.guard.watchListRequired"));
+            return trail.rejected("set_watch", args, prompts.get(ctx.lang(), "trader.guard.watchListRequired"));
         }
         try {
             // 现价只有 TOUCH 条件要用，清空或只布收盘/时刻条件不碰行情接口
@@ -1092,7 +1036,7 @@ public class TradeTools {
                     ? markPrice.apply(symbol) : null;
             String reason = TradeGuard.validateWatch(watches, mark, System.currentTimeMillis(), prompts, ctx.lang());
             if (reason != null) {
-                return rejected("set_watch", args, reason);
+                return trail.rejected("set_watch", args, reason);
             }
             // 预案动作对着账户查一遍，落库时带上那个仓位 / 挂单的币和方向
             Account acct = account();
@@ -1105,18 +1049,18 @@ public class TradeTools {
                 ObjectNode action = MAPPER.valueToTree(s.action());
                 reason = bindAction(s.action(), acct, action);
                 if (reason != null) {
-                    return rejected("set_watch", args, reason);
+                    return trail.rejected("set_watch", args, reason);
                 }
                 presets.add(MAPPER.writeValueAsString(action));
             }
             String changed = changedSince("set_watch", owner, false, acct);
             if (changed != null) {
-                return rejected("set_watch", args, changed);
+                return trail.rejected("set_watch", args, changed);
             }
             watchStore.replace(ctx.traderId(), ctx.roundNo(), owner, symbol, watches, presets, ctx.wakeTime());
-            return ok("set_watch", args, "{\"ok\":true,\"armed\":" + watches.size() + "}");
+            return trail.ok("set_watch", args, "{\"ok\":true,\"armed\":" + watches.size() + "}");
         } catch (Exception e) {
-            return fail("set_watch", args, e);
+            return trail.fail("set_watch", args, e);
         }
     }
 
@@ -1132,14 +1076,14 @@ public class TradeTools {
                 return prompts.get(ctx.lang(), "trader.reject.orderIdNotFound");
             }
             stored.put("symbol", order.getSymbol()).put("side", order.getOrderSide());
-            return otherSymbol(order.getSymbol());
+            return ctx.otherSymbol(order.getSymbol(), prompts);
         }
         FuturesPositionDTO pos = acct.positions().stream()
                 .filter(p -> a.positionId().equals(p.getId())).findFirst().orElse(null);
         if (pos == null) {
             return prompts.get(ctx.lang(), "trader.reject.positionIdNotFound");
         }
-        String other = otherSymbol(pos.getSymbol());
+        String other = ctx.otherSymbol(pos.getSymbol(), prompts);
         if (other != null) {
             return other;
         }
@@ -1154,102 +1098,6 @@ public class TradeTools {
         }
         stored.put("symbol", pos.getSymbol()).put("side", pos.getSide());
         return null;
-    }
-
-    // ==================== 影子单 ====================
-
-    /** 记一张影子单：它考虑过但不真做的单子。不动账户：在 sim 里按真单规则成交、结束了抄回来 */
-    @Tool(name = SHADOW_TOOL)
-    public String openShadow(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
-                             @ToolParam(description = "LONG or SHORT") String side,
-                             @ToolParam(description = "Quantity in coins, sized as you would for a real order") Double quantity,
-                             @ToolParam(description = "Limit entry price; omit to enter at the current price", required = false) Double entryPrice,
-                             @ToolParam(description = "Stop-loss price, REQUIRED") Double stopLossPrice,
-                             @ToolParam(description = "Target price, REQUIRED") Double targetPrice,
-                             @ToolParam(description = "One sentence: why you are not taking this trade for real") String whyNot,
-                             @ToolParam(description = "Hours from recording until it expires (1-168, 24 when omitted)", required = false) Integer lifeHours) {
-        ObjectNode args = MAPPER.createObjectNode().put("symbol", symbol).put("side", side).put("quantity", quantity)
-                .put("entryPrice", entryPrice).put("stopLossPrice", stopLossPrice).put("targetPrice", targetPrice)
-                .put("whyNot", whyNot).put("lifeHours", lifeHours);
-        if (roundExpired()) {
-            return expired(SHADOW_TOOL, args);
-        }
-        if (symbol == null || !symbolWhitelist.contains(symbol)) {
-            return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.symbolNotWhitelisted",
-                    Map.of("whitelist", symbolWhitelist, "given", String.valueOf(symbol))));
-        }
-        String other = otherSymbol(symbol);
-        if (other != null) {
-            return rejected(SHADOW_TOOL, args, other);
-        }
-        try {
-            BigDecimal mark = markPrice.apply(symbol);
-            TraderShadowStore.Spec spec = new TraderShadowStore.Spec(symbol, side, decimal(quantity), decimal(entryPrice),
-                    decimal(stopLossPrice), decimal(targetPrice), whyNot, lifeHours);
-            String reject = TraderShadowStore.validate(spec, mark, prompts, ctx.lang());
-            if (reject != null) {
-                return rejected(SHADOW_TOOL, args, reject);
-            }
-            // 影子单不碰账户，不进账户闸；同一个币同一个方向只留一张由库里的唯一索引兜着
-            return placeShadow(spec, mark, args);
-        } catch (Exception e) {
-            return fail(SHADOW_TOOL, args, e);
-        }
-    }
-
-    /**
-     * 这个币这个方向没有没结束的影子单才记；有就拒，把那张说清楚。
-     * 记的结果：记下了回入场价（当场成交的是实际成交价）和到期时刻；按实际成交价止损不够远的没记下，按成交价说拒因；
-     * 模拟盘没回结果的说可能已记下、别重记
-     */
-    private String placeShadow(TraderShadowStore.Spec spec, BigDecimal mark, ObjectNode args) {
-        AiTraderShadow open = shadows.openOne(ctx.traderId(), ctx.roundNo(), spec.symbol(), spec.side());
-        if (open != null) {
-            return alreadyOpen(open, args);
-        }
-        TraderShadowStore.Placed placed;
-        try {
-            placed = shadows.place(ctx.traderId(), ctx.roundNo(), ctx.wakeTime(), spec, mark);
-        } catch (DuplicateKeyException e) {
-            // 同时在跑的另一轮先记上了同一个方向
-            AiTraderShadow other = shadows.openOne(ctx.traderId(), ctx.roundNo(), spec.symbol(), spec.side());
-            return other == null ? fail(SHADOW_TOOL, args, e) : alreadyOpen(other, args);
-        } catch (SimTradeClient.SimBizException e) {
-            return rejected(SHADOW_TOOL, args, simReason(e));
-        }
-        return switch (placed) {
-            case TraderShadowStore.Placed.Ok(AiTraderShadow s) -> ok(SHADOW_TOOL, args, MAPPER.createObjectNode()
-                    .put("shadowId", s.getId()).put("symbol", s.getSymbol()).put("side", s.getSide())
-                    .put("quantity", s.getQuantity()).put("entryPrice", s.getEntryPrice())
-                    .put("stopLossPrice", s.getStopPrice()).put("targetPrice", s.getTargetPrice())
-                    .put("expiresAt", SGT.format(s.getExpiresAt())));
-            case TraderShadowStore.Placed.Rejected(BigDecimal entry) -> {
-                // 当场成交的按实际成交价重查一遍，拒因说的就是那个价
-                TraderShadowStore.Spec atFill = new TraderShadowStore.Spec(spec.symbol(), spec.side(), spec.quantity(), null,
-                        spec.stopPrice(), spec.targetPrice(), spec.whyNot(), spec.lifeHours());
-                String reason = TraderShadowStore.validate(atFill, entry, prompts, ctx.lang());
-                yield rejected(SHADOW_TOOL, args, reason != null ? reason
-                        : prompts.get(ctx.lang(), "trader.guard.stopLossDirection", Map.of("rule", prompts.get(ctx.lang(),
-                        "LONG".equals(spec.side()) ? "trader.guard.stopLossRuleLong" : "trader.guard.stopLossRuleShort"),
-                        "entry", plain(entry))));
-            }
-            case TraderShadowStore.Placed.Unknown(AiTraderShadow s) -> {
-                String msg = prompts.get(ctx.lang(), "trader.reject.shadowUnknown");
-                record(action(SHADOW_TOOL, args).put("status", UNKNOWN).put("error", msg).put("shadowId", s.getId()));
-                yield replyPrefix(UNKNOWN) + msg;
-            }
-        };
-    }
-
-    private String alreadyOpen(AiTraderShadow open, ObjectNode args) {
-        return rejected(SHADOW_TOOL, args, prompts.get(ctx.lang(), "trader.reject.shadowAlreadyOpen", Map.of(
-                "symbol", open.getSymbol(), "side", open.getSide(), "placed", SGT.shortFormat(open.getPlacedAt()),
-                "entry", plain(open.getEntryPrice()), "stop", plain(open.getStopPrice()),
-                "target", plain(open.getTargetPrice()), "expires", SGT.shortFormat(open.getExpiresAt()))));
-    }
-
-    private static String plain(BigDecimal v) {
-        return v.stripTrailingZeros().toPlainString();
     }
 
     private static ObjectNode openArgs(TradeGuard.OpenReq req) {
@@ -1267,67 +1115,5 @@ public class TradeTools {
                 .put("marketState", req.marketState())
                 .put("marketView", req.marketView())
                 .put("targetBasis", req.targetBasis());
-    }
-
-    private static ObjectNode action(String tool, ObjectNode args) {
-        ObjectNode a = MAPPER.createObjectNode().put("tool", tool);
-        if (args != null) {
-            a.set("args", args);
-        }
-        return a;
-    }
-
-    /**
-     * 动作填完整了再入轨迹，经 ReactLoop 调进来的带上这次调用的 id（callId）：
-     * 同一批里两个 get_account 会并发到这儿（别的工具都在 SERIAL_TOOLS 里）。
-     * at 是做完那一刻：写动作都在账户闸里排队，几轮同时在跑时按它排就是在账户上生效的先后
-     */
-    private synchronized void record(ObjectNode action) {
-        if (ReactLoop.TOOL_CALL_ID.isBound()) {
-            action.put("callId", ReactLoop.TOOL_CALL_ID.get());
-        }
-        action.put("at", System.currentTimeMillis());
-        actions.add(action);
-    }
-
-    /** 成功：结果同时写进动作轨迹（摘要）与工具返回值（全文）。 */
-    private String ok(String tool, ObjectNode args, Object payload) {
-        String s = payload instanceof String str ? str : MAPPER.writeValueAsString(payload);
-        ObjectNode action = action(tool, args).put("status", OK);
-        // 轨迹里只存摘要，防止 get_account 大 JSON 把决策行撑爆；开仓回执整条存
-        if (s.length() > 1000 && !"open_position".equals(tool)) {
-            action.put("result", s.substring(0, 1000) + "…");
-        } else {
-            try {
-                action.set("result", MAPPER.readTree(s));
-            } catch (Exception e) {
-                action.put("result", s); // 不是 JSON 的结果原样入轨迹
-            }
-        }
-        record(action);
-        return s;
-    }
-
-    private String fail(String tool, ObjectNode args, Exception e) {
-        return fail(tool, args, simReason(e));
-    }
-
-    private String fail(String tool, ObjectNode args, String msg) {
-        record(action(tool, args).put("status", ERROR).put("error", msg));
-        log.warn("[TradeTools] {} 失败 simUserId={} msg={}", tool, simUserId, msg);
-        return replyPrefix(ERROR) + msg;
-    }
-
-    private String simReason(Exception e) {
-        return simReason(e, messages, ctx.lang());
-    }
-
-    /** sim 那侧的拒因成文 */
-    static String simReason(Exception e, MessageCatalog messages, AgentLang lang) {
-        // sim 拒因按码查词表跟 trader 主人的语言：这句既进模型上下文又进公开时间线，
-        // 跟不上语言的话英文 trader 会读到一句中文（模型立刻跟着混）
-        String msg = SimTradeClient.describe(e, messages, lang);
-        // 上游异常可能拖着整段响应体（曾见全市场premiumIndex数组进拒因），截断防烧token防撑爆轨迹
-        return msg.length() > 300 ? msg.substring(0, 300) + "…" : msg;
     }
 }

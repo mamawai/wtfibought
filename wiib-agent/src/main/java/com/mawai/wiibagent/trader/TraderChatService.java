@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -367,9 +368,4 @@ public class TraderChatService {
             return List.of();
         }
     }
-
-    private static String plain(BigDecimal v) {
-        return v == null ? "" : v.stripTrailingZeros().toPlainString();
-    }
-
 }

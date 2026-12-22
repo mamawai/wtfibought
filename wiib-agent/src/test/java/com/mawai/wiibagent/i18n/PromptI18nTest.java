@@ -15,7 +15,6 @@ import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.ReviewMaterialAssembler;
 import com.mawai.wiibagent.learning.TraderReminders;
@@ -23,13 +22,14 @@ import com.mawai.wiibagent.learning.WatchRounds;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -618,7 +618,7 @@ class PromptI18nTest {
     /** 六块素材全走英文：案例（含路径/计划/上下文）、影子单、行情、盯盘、看法对账、现在的记忆都覆盖到 */
     private ReviewMaterialAssembler.ReviewMaterial enMaterial() {
         AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
-        AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
+        TraderPlanStore planStore = mock(TraderPlanStore.class);
         SimTradeClient sim = mock(SimTradeClient.class);
         KlineHistoryStore store = mock(KlineHistoryStore.class);
 
@@ -633,7 +633,7 @@ class PromptI18nTest {
         plan.setRevisionsJson("[{\"time\":\"x\",\"type\":\"stop_loss\",\"change\":\"99000->99500\",\"reason\":\"lock\"}]");
         plan.setEntryCtxJson("{\"adx1h\":31.2,\"bollBw1h\":2.8,\"atr1h\":300,\"stopAtr\":3.3,\"stopPct\":1.0,\"hourBj\":9,"
                 + "\"orderType\":\"MARKET\",\"leverage\":10}");
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan));
         when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 new KlineBar(FROM + 3600_000, FROM + 3900_000, new BigDecimal("100000"), new BigDecimal("101000"),
                         new BigDecimal("99500"), new BigDecimal("100500"), BigDecimal.ONE)));
@@ -681,7 +681,7 @@ class PromptI18nTest {
         AiTraderDecisionMapper viewRounds = mock(AiTraderDecisionMapper.class);
         when(viewRounds.selectList(any())).thenReturn(List.of(routine));
         TraderViews views = new TraderViews(viewMapper, viewRounds, new DecisionText(prompts), store, watchStore, prompts);
-        return new ReviewMaterialAssembler(decisionMapper, planMapper, sim, prompts, caseFiles, new CaseFileRenderer(prompts),
+        return new ReviewMaterialAssembler(decisionMapper, planStore, sim, prompts, caseFiles, new CaseFileRenderer(prompts),
                 watchStore, new DecisionText(prompts), watchRounds, views, shadowStore,
                 new TraderReminders(remindersMapper(), mock(AiTraderMapper.class), prompts))
                 .assemble(t, FROM, TO, AgentLang.EN);

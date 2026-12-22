@@ -9,6 +9,7 @@ import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.Map;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -24,10 +25,10 @@ public final class WatchText {
     public static String detail(AiTraderWatch w, BigDecimal price, PromptCatalog prompts, AgentLang lang) {
         return prompts.get(lang, "trader.wake.watch." + key(w.getKind()), Map.of(
                 "symbol", w.getSymbol(),
-                "level", num(w.getLevel()),
+                "level", plain(w.getLevel()),
                 "period", String.valueOf(w.getPeriod()),
                 "at", w.getAtTime() == null ? "" : SGT.format(w.getAtTime()),
-                "price", num(price))) + forTag(w, prompts, lang);
+                "price", plain(price))) + forTag(w, prompts, lang);
     }
 
     /** 盯的是别的币的价格时的一句注明：为哪个币布的；盯的就是它自己返回空串 */
@@ -45,7 +46,7 @@ public final class WatchText {
     /** 一条还在盯的价格类条件本身：触及 X 以上 / 1h 收盘站上 X，承诺块用；AT_TIME 另有写法不走这儿 */
     public static String armed(AiTraderWatch w, PromptCatalog prompts, AgentLang lang) {
         return prompts.get(lang, "trader.wake.armed." + key(w.getKind()), Map.of(
-                "level", num(w.getLevel()),
+                "level", plain(w.getLevel()),
                 "period", String.valueOf(w.getPeriod())));
     }
 
@@ -65,8 +66,8 @@ public final class WatchText {
                 "side", a.path("side").asString(),
                 "positionId", a.path("positionId").asString(""),
                 "orderId", a.path("orderId").asString(""),
-                "stop", num(a.path("stopLossPrice").asDecimal(null)),
-                "percent", num(a.path("closePercent").asDecimal(null))));
+                "stop", plain(a.path("stopLossPrice").asDecimal(null)),
+                "percent", plain(a.path("closePercent").asDecimal(null))));
     }
 
     /** 命中后念给模型的备注；预案执行过的，后面跟上做成了什么或者为什么没做成 */
@@ -87,10 +88,5 @@ public final class WatchText {
             case AiTraderWatch.CLOSE_BELOW -> "closeBelow";
             default -> "atTime";
         };
-    }
-
-    /** 价、量的写法：去掉尾零，没有就问号 */
-    static String num(BigDecimal v) {
-        return v == null ? "?" : v.stripTrailingZeros().toPlainString();
     }
 }

@@ -1,11 +1,8 @@
-package com.mawai.wiibagent.learning;
+package com.mawai.wiibagent.trader.trade;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import com.mawai.wiibagent.trader.TradePairing;
-import com.mawai.wiibagent.trader.trade.EntryContext;
-import com.mawai.wiibagent.trader.trade.TargetRung;
-import com.mawai.wiibagent.trader.trade.PlanEntry;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.market.KlineBar;
@@ -26,7 +23,7 @@ import java.util.Map;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 整理记忆的事实表：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、持仓期间到过几档止盈、
+ * 事实表的数：一笔已了结交易在 5m K 线上走出的路径（最大浮盈、最大逆向各几 R、到 +0.5R / +1R 用时、持仓期间到过几档止盈、
  * 第一次收回入场价）、出场之后 4h / 24h 内两个方向各走了多远，加计划与入场上下文。
  * 纯代码，数字全来自本地 kline_history。
  */
@@ -168,9 +165,9 @@ public class CaseFileBuilder {
     }
 
     public TradeCase build(FuturesPositionDTO pos, AiTraderPlan plan) {
-        long openMs = TradePairing.msOf(pos.getCreatedAt());
+        long openMs = DbTime.msOf(pos.getCreatedAt());
         long openBar = floorBar(openMs);
-        long closeBar = floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+        long closeBar = floorBar(DbTime.msOf(pos.getUpdatedAt()));
         // 开仓那根到平仓后 24 小时；平仓满 24 小时后这一段不再变
         List<KlineBar> bars = historyStore.load(pos.getSymbol(), KlineHistoryStore.DEFAULT_INTERVAL, openBar, closeBar + AFTER_LONG_MS);
         return new TradeCase(pos, plan, entryCtx(plan), path(pos, plan, bars, openMs, openBar, closeBar));
@@ -194,13 +191,13 @@ public class CaseFileBuilder {
             }
         }
         uncached.forEach((symbol, list) -> {
-            long from = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow();
-            long to = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow() + BAR_MS;
+            long from = list.stream().mapToLong(p -> floorBar(DbTime.msOf(p.getCreatedAt()))).min().orElseThrow();
+            long to = list.stream().mapToLong(p -> floorBar(DbTime.msOf(p.getUpdatedAt()))).max().orElseThrow() + BAR_MS;
             List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
             for (FuturesPositionDTO pos : list) {
-                long openMs = TradePairing.msOf(pos.getCreatedAt());
+                long openMs = DbTime.msOf(pos.getCreatedAt());
                 long openBar = floorBar(openMs);
-                long closeBar = floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+                long closeBar = floorBar(DbTime.msOf(pos.getUpdatedAt()));
                 List<KlineBar> bars = all.stream().filter(b -> b.openTime() >= openBar && b.openTime() <= closeBar).toList();
                 AiTraderPlan plan = planByPos.get(pos);
                 Held held = Held.of(path(pos, plan, bars, openMs, openBar, closeBar), plan);
@@ -232,16 +229,16 @@ public class CaseFileBuilder {
             }
         }
         uncached.forEach((symbol, list) -> {
-            long from = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getCreatedAt()))).min().orElseThrow()
+            long from = list.stream().mapToLong(p -> floorBar(DbTime.msOf(p.getCreatedAt()))).min().orElseThrow()
                     - REGIME_HALF_MS;
-            long to = list.stream().mapToLong(p -> floorBar(TradePairing.msOf(p.getUpdatedAt()))).max().orElseThrow()
+            long to = list.stream().mapToLong(p -> floorBar(DbTime.msOf(p.getUpdatedAt()))).max().orElseThrow()
                     + AFTER_LONG_MS + BAR_MS;
             List<KlineBar> all = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, from, to);
             Map<Long, KlineBar> byOpen = new HashMap<>();
             all.forEach(b -> byOpen.put(b.openTime(), b));
             for (FuturesPositionDTO pos : list) {
-                long openBar = floorBar(TradePairing.msOf(pos.getCreatedAt()));
-                long closeBar = floorBar(TradePairing.msOf(pos.getUpdatedAt()));
+                long openBar = floorBar(DbTime.msOf(pos.getCreatedAt()));
+                long closeBar = floorBar(DbTime.msOf(pos.getUpdatedAt()));
                 List<KlineBar> before = all.stream()
                         .filter(b -> b.openTime() >= openBar - ENTRY_LOOKBACK_BARS * BAR_MS && b.openTime() < openBar).toList();
                 List<KlineBar> after = all.stream()
@@ -505,7 +502,7 @@ public class CaseFileBuilder {
         boolean isLong = "LONG".equals(pos.getSide());
         BigDecimal entry = pos.getEntryPrice();
         BigDecimal stopDist = dist(entry, plan == null ? null : plan.getStopLossPrice());
-        long closeMs = TradePairing.msOf(pos.getUpdatedAt());
+        long closeMs = DbTime.msOf(pos.getUpdatedAt());
 
         List<KlineBar> inTrade = new ArrayList<>();
         List<KlineBar> afterExit = new ArrayList<>();

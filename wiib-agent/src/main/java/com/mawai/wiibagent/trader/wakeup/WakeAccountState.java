@@ -6,9 +6,9 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.StopOrders;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
@@ -132,7 +132,7 @@ final class WakeAccountState {
                     row.put("unrealizedR", move.divide(oneR, 2, RoundingMode.HALF_UP));
                 }
                 // 开仓时刻按 sim 仓位自己的，不按计划的
-                long opened = TradePairing.msOf(p.getCreatedAt());
+                long opened = DbTime.msOf(p.getCreatedAt());
                 // 开仓时写下的行情判断、看法、目标依据：老计划没写的是 null，没设止盈的目标依据也是 null
                 ObjectNode planJson = MAPPER.createObjectNode()
                         .put("playType", plan.getPlayType())
@@ -192,7 +192,7 @@ final class WakeAccountState {
                         TraderPlanStore.key(o.getSymbol(), o.getOrderSide().substring("OPEN_".length())));
                 if (plan != null) {
                     // 挂出时刻按订单自己的
-                    long placed = TradePairing.msOf(o.getCreatedAt());
+                    long placed = DbTime.msOf(o.getCreatedAt());
                     ObjectNode planJson = MAPPER.createObjectNode()
                             .put("playType", plan.getPlayType())
                             .put("invalidationCondition", plan.getInvalidationCondition())

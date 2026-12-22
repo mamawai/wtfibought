@@ -1,9 +1,10 @@
 package com.mawai.wiibagent.learning;
 
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler.Settled;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
@@ -247,9 +248,8 @@ public class Ruler {
 
     /** 这条动作做成了（全部或一部分）：没被拒、没出错、不是没执行或结果未知；老行没有状态的按做成读 */
     private static boolean done(JsonNode action) {
-        String status = action.path("status").asString(null);
-        return !action.has("rejected")
-                && (status == null || TradeActions.OK.equals(status) || TradeActions.PARTIAL.equals(status));
+        String status = TradeActions.status(action);
+        return TradeActions.OK.equals(status) || TradeActions.PARTIAL.equals(status);
     }
 
     // ==================== 亏损后再开 ====================
@@ -262,11 +262,11 @@ public class Ruler {
         List<FuturesPositionDTO> same = new ArrayList<>();
         List<FuturesPositionDTO> reverse = new ArrayList<>();
         for (FuturesPositionDTO b : positions) {
-            long open = TradePairing.msOf(b.getCreatedAt());
+            long open = DbTime.msOf(b.getCreatedAt());
             List<FuturesPositionDTO> losses = positions.stream().filter(a -> a != b && a.getSymbol().equals(b.getSymbol())
                     && a.getClosedPnl().signum() < 0
-                    && TradePairing.msOf(a.getUpdatedAt()) <= open
-                    && open - TradePairing.msOf(a.getUpdatedAt()) <= REENTRY_MS).toList();
+                    && DbTime.msOf(a.getUpdatedAt()) <= open
+                    && open - DbTime.msOf(a.getUpdatedAt()) <= REENTRY_MS).toList();
             if (losses.stream().anyMatch(a -> a.getSide().equals(b.getSide()))) {
                 same.add(b);
             } else if (!losses.isEmpty()) {

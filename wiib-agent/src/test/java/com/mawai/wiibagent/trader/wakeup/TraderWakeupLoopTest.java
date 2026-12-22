@@ -39,7 +39,6 @@ import com.mawai.wiibquant.market.service.NewsCache;
 import com.mawai.wiibquant.market.service.NewsFlashLocalizer;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.agy.AgyLaunch;
@@ -54,13 +53,14 @@ import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.trader.DecisionText;
-import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.AccountGates;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
@@ -210,7 +210,7 @@ class TraderWakeupLoopTest {
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             mock(CrossAssetToolkit.class), mock(EconCalendarToolkit.class), mock(FundFlowToolkit.class),
             mock(PriceReachToolkit.class),
-            new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
+            new DebriefToolkit(decisionMapper, planStore, simTradeClient,
                     new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
             new LocalizedToolCallbacks(prompts), prompts, runs, agy.runner(runs));
 
@@ -774,7 +774,7 @@ class TraderWakeupLoopTest {
         long prevWake = 1785171600000L - 3600_000L;
         AiTraderDecision prev = new AiTraderDecision();
         prev.setWakeTime(prevWake);
-        prev.setCreatedAt(TradePairing.localOf(prevWake + 60_000L));
+        prev.setCreatedAt(DbTime.localOf(prevWake + 60_000L));
         prev.setKind(AiTraderDecision.KIND_TRADE);
         prev.setStatus(AiTraderDecision.STATUS_OK);
         prev.setEquity(new BigDecimal("10000"));
@@ -1456,15 +1456,15 @@ class TraderWakeupLoopTest {
         closed.setClosedPrice(new BigDecimal("98000"));
         closed.setClosedPnl(new BigDecimal("-20.5"));
         closed.setClosedBy("STOP_LOSS");
-        closed.setCreatedAt(TradePairing.localOf(now - 5 * 3600_000L));
-        closed.setUpdatedAt(TradePairing.localOf(now - 2 * 3600_000L));
+        closed.setCreatedAt(DbTime.localOf(now - 5 * 3600_000L));
+        closed.setUpdatedAt(DbTime.localOf(now - 2 * 3600_000L));
         FuturesPositionDTO ignored = new FuturesPositionDTO();
         ignored.setId(43L);
         ignored.setSymbol("BTCUSDT");
         ignored.setSide("SHORT");
         ignored.setClosedPnl(new BigDecimal("-99"));
-        ignored.setCreatedAt(TradePairing.localOf(now - 4 * 3600_000L));
-        ignored.setUpdatedAt(TradePairing.localOf(now - 3 * 3600_000L));
+        ignored.setCreatedAt(DbTime.localOf(now - 4 * 3600_000L));
+        ignored.setUpdatedAt(DbTime.localOf(now - 3 * 3600_000L));
         when(simTradeClient.getClosedPositions(99L, 200)).thenReturn(List.of(closed, ignored));
         AiTraderPlan plan = new AiTraderPlan();
         plan.setId(21L);

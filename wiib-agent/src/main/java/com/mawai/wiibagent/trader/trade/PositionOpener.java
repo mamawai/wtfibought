@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.trade;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
@@ -163,7 +163,7 @@ class PositionOpener {
                 result.put("status", UNKNOWN);
                 continue;
             } catch (Exception e) {
-                String reason = TradeTools.simReason(e, messages, ctx.lang());
+                String reason = ActionTrail.simReason(e, messages, ctx.lang());
                 result.put("status", REJECTED).put("reason", reason);
                 int withdrawn = withdraw(planned, results, reason);
                 if (planned.stream().anyMatch(p -> !"CANCELLED".equals(p.getStatus()))) {
@@ -183,7 +183,7 @@ class PositionOpener {
             if ("FILLED".equals(resp.getStatus())) {
                 saved.setFilledPrice(resp.getFilledPrice());
                 saved.setFee(resp.getCommission());
-                saved.setClosedAt(TradePairing.msOf(resp.getUpdatedAt()));
+                saved.setClosedAt(DbTime.msOf(resp.getUpdatedAt()));
             }
             if (resp.getPositionId() != null) {
                 positionId = resp.getPositionId();
@@ -218,7 +218,7 @@ class PositionOpener {
                 FuturesOrderResponse cancelled = simTradeClient.cancelOrder(simUserId, entry.getOrderId());
                 entry.setStatus("CANCELLED");
                 entry.setReason(reason);
-                entry.setClosedAt(TradePairing.msOf(cancelled.getUpdatedAt()));
+                entry.setClosedAt(DbTime.msOf(cancelled.getUpdatedAt()));
                 for (JsonNode row : results) {
                     if (row.path("orderId").asLong(-1) == entry.getOrderId()) {
                         ((ObjectNode) row).put("status", "cancelled");

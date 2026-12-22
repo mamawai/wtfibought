@@ -1,7 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;

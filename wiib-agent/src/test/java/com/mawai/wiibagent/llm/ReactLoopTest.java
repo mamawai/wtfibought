@@ -5,6 +5,12 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MessagePart;
+import org.springframework.ai.chat.messages.part.OpaquePayload;
+import org.springframework.ai.chat.messages.part.ReasoningPart;
+import org.springframework.ai.chat.messages.part.StreamingParts;
+import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -12,12 +18,14 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.annotation.Tool;
+import reactor.core.publisher.Flux;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -321,6 +329,35 @@ class ReactLoopTest {
         assertThat(result.modelCalls()).isEqualTo(1);
         assertThat(asked.get()).isZero();
         assertThat(result.messages().getLast().getText()).isEqualTo("第一段答完");
+    }
+
+    /** 流式一帧一帧来（帧的形状和 OpenAiChatModel 出的一样，各部件带序号）：文字拼起来，推理和上游挂在工具调用上的签名在后面的帧里没有，也要留在历史里，下一次原样发回去 */
+    @Test
+    void streamedReasoningAndToolCallPayloadStayInTheHistory() {
+        ToolCallPart signed = new ToolCallPart(call("c1", "echo", "{\"text\":\"hi\"}"),
+                new OpaquePayload("openai.chat", "tool_call_additional_properties", "{\"sig\":\"abc\"}"), Map.of());
+        ChatModel model = mock(ChatModel.class);
+        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
+        AtomicInteger round = new AtomicInteger();
+        when(model.stream(any(Prompt.class))).thenAnswer(_ -> round.incrementAndGet() == 1
+                ? Flux.just(frame(StreamingParts.partial(ReasoningPart.of("先看看"), 0)),
+                        frame(StreamingParts.partial(TextPart.of("我查"), 1)), frame(StreamingParts.partial(TextPart.of("一下"), 1)),
+                        frame(StreamingParts.partial(ToolCallPart.of(call("c1", "echo", "{\"te")), 2)),
+                        frame(StreamingParts.complete(signed, 2)), frame(TextPart.of("")))
+                : Flux.just(frame(TextPart.of("收尾"))));
+
+        ReactLoop.Result result = ReactLoop.builder().client(client(model, new EchoTools())).streaming(true)
+                .limiter(new ModelCallLimiter(5, "未执行", "预算已用完")).build()
+                .run(List.of(new UserMessage("说点什么")), null, null, null);
+
+        AssistantMessage first = (AssistantMessage) result.messages().get(1);
+        assertThat(first.getText()).isEqualTo("我查一下");
+        assertThat(first.getReasoning()).extracting(ReasoningPart::text).containsExactly("先看看");
+        assertThat(first.getParts()).filteredOn(ToolCallPart.class::isInstance).containsExactly(signed);
+    }
+
+    private static ChatResponse frame(MessagePart part) {
+        return response(AssistantMessage.builder().part(part).build());
     }
 
     private static ChatResponse response(AssistantMessage message) {

@@ -20,6 +20,7 @@ import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
+import com.mawai.wiibagent.trader.trade.ShadowTool;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TradeTools;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -233,7 +234,7 @@ class WakeSession {
      * @param webSearch 联网搜索工具，没开联网搜索时为 null，不挂
      */
     List<ToolCallback> wakeTools(AiTrader trader, AgentLang lang, TradeTools tradeTools, WebSearchTool webSearch) {
-        List<Object> toolkits = new ArrayList<>(List.of(tradeTools, indicatorToolkit, marketToolkit, derivativesToolkit,
+        List<Object> toolkits = new ArrayList<>(List.of(tradeTools, tradeTools.shadowTool(), indicatorToolkit, marketToolkit, derivativesToolkit,
                 whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
                 newsToolkit.boundTo(lang), debriefToolkit.tradeHistoryFor(trader, lang)));
         if (webSearch != null) {
@@ -280,7 +281,7 @@ class WakeSession {
                 merged.add(own);
             } else {
                 String tool = t.path("tool").asString();
-                merged.add(TradeTools.SERIAL_TOOLS.contains(tool) || TradeTools.SHADOW_TOOL.equals(tool)
+                merged.add(TradeTools.SERIAL_TOOLS.contains(tool) || ShadowTool.NAME.equals(tool)
                         ? t.put("status", TradeActions.NOT_ATTEMPTED) : t);
             }
         }

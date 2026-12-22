@@ -1,18 +1,17 @@
 package com.mawai.wiibagent.trader.prompt;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
-import com.mawai.wiibagent.learning.CaseFileRenderer;
+import com.mawai.wiibagent.toolkit.DbTime;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TradeGuard;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -63,7 +62,7 @@ public class PlayStatsAssembler {
     private static final long AFTER_EXIT_MS = 24 * 3_600_000L;
 
     private final SimTradeClient simTradeClient;
-    private final AiTraderPlanMapper planMapper;
+    private final TraderPlanStore planStore;
     private final PromptCatalog prompts;
     private final CaseFileBuilder caseFiles;
 
@@ -96,11 +95,9 @@ public class PlayStatsAssembler {
         if (closed.isEmpty()) {
             return List.of();
         }
-        List<AiTraderPlan> plans = planMapper.selectList(new LambdaQueryWrapper<AiTraderPlan>()
-                .eq(AiTraderPlan::getTraderId, t.getId())
-                .eq(AiTraderPlan::getRoundNo, t.getRoundNo()));
         // 配对走 pairAll 统一入口；sim 按 updatedAt 倒序返回，顺序遍历即最近优先
-        Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(closed, plans);
+        Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(closed,
+                planStore.listAll(t.getId(), t.getRoundNo()));
         List<FuturesPositionDTO> picked = new ArrayList<>();
         for (FuturesPositionDTO pos : closed) {
             AiTraderPlan plan = planByPos.get(pos);
@@ -176,9 +173,9 @@ public class PlayStatsAssembler {
     /** 按开仓时写的行情判断一行：单边、震荡、说不准、老计划没写的，这个顺序，空桶不列 */
     private String marketLine(List<Settled> trades, AgentLang lang) {
         Map<String, List<BigDecimal>> byMarket = new LinkedHashMap<>();
-        TradeGuard.MARKET_STATES.forEach(state -> byMarket.put(CaseFileRenderer.marketKey(state), new ArrayList<>()));
-        byMarket.put(CaseFileRenderer.marketKey(null), new ArrayList<>());
-        trades.forEach(s -> byMarket.get(CaseFileRenderer.marketKey(s.plan().getMarketState())).add(s.pos().getClosedPnl()));
+        TradeGuard.MARKET_STATES.forEach(state -> byMarket.put(TradeGuard.marketKey(state), new ArrayList<>()));
+        byMarket.put(TradeGuard.marketKey(null), new ArrayList<>());
+        trades.forEach(s -> byMarket.get(TradeGuard.marketKey(s.plan().getMarketState())).add(s.pos().getClosedPnl()));
         byMarket.values().removeIf(List::isEmpty);
         return prompts.get(lang, "trader.label.playStatsMarketLine", Map.of("rows", bucketRows(byMarket.entrySet(),
                 key -> prompts.get(lang, "trader.label.marketState." + key), lang)));
@@ -218,7 +215,7 @@ public class PlayStatsAssembler {
         long closedBefore = nowMs.getAsLong() - AFTER_EXIT_MS;
         List<CaseFileBuilder.Timing> losses = trades.stream()
                 .filter(s -> s.pos().getClosedPnl().signum() < 0 && s.held().targets() > 0
-                        && TradePairing.msOf(s.pos().getUpdatedAt()) <= closedBefore)
+                        && DbTime.msOf(s.pos().getUpdatedAt()) <= closedBefore)
                 .map(Settled::timing).toList();
         if (losses.isEmpty()) {
             return null;

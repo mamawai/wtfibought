@@ -52,6 +52,11 @@ public final class TradeActions {
         return OK;
     }
 
+    /** 一条动作（或反手的一条腿）的状态：整笔被拒的是 {@link #REJECTED}，没有 status 的旧行是 {@link #OK} */
+    public static String status(JsonNode action) {
+        return action.has("rejected") ? REJECTED : action.path("status").asString(OK);
+    }
+
     public static List<JsonNode> legs(JsonNode action) {
         if ("reverse_position".equals(action.path("tool").asString(null)) && action.has("result")) {
             return List.of(action.get("result").get("close"), action.get("result").get("open"));
@@ -71,7 +76,7 @@ public final class TradeActions {
      */
     public static String label(JsonNode action) {
         String tool = action.path("tool").asString(null);
-        String status = action.has("rejected") ? REJECTED : action.path("status").asString(OK);
+        String status = status(action);
         return OK.equals(status) ? tool : tool + "(" + status + ")";
     }
 

@@ -10,12 +10,12 @@ import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderViews;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
@@ -83,7 +83,6 @@ class ReviewLoopTest {
 
     private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
-    private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final TraderModelFactory modelFactory = mock(TraderModelFactory.class);
@@ -100,11 +99,11 @@ class ReviewLoopTest {
             new DecisionText(prompts), historyStore, watchStore, prompts);
 
     private final ReviewRunner runner = new ReviewRunner(
-            new ReviewMaterialAssembler(decisionMapper, planMapper, simTradeClient, prompts,
+            new ReviewMaterialAssembler(decisionMapper, planStore, simTradeClient, prompts,
                     new CaseFileBuilder(historyStore), new CaseFileRenderer(prompts), watchStore, new DecisionText(prompts),
                     new WatchRounds(decisionMapper), views, shadowStore, reminders),
             decisionMapper, prompts, langResolver, new ReviewOutputParser(prompts), reminders, planStore, shadowStore,
-            new DebriefToolkit(decisionMapper, planMapper, simTradeClient, new CaseFileBuilder(historyStore),
+            new DebriefToolkit(decisionMapper, planStore, simTradeClient, new CaseFileBuilder(historyStore),
                     new CaseFileRenderer(prompts)),
             new LocalizedToolCallbacks(prompts),
             new ReviewSession(modelFactory, prompts, new BoundedRuns(), mock(AgyRunner.class)),
@@ -181,7 +180,7 @@ class ReviewLoopTest {
         plan.setClosedWakeTime(closeMs + 300_000L);
         plan.setPositionId(42L);
         plan.setId(77L);
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(anyLong(), anyInt())).thenReturn(List.of(plan));
         // 5m 路径：第二根冲到 100900（目标距离的 45%），第三根收回入场价下方，之后被打到 98900
         List<KlineBar> bars = new ArrayList<>();
         bars.add(bar(openMs, "100000", "100300", "99900", "100100"));

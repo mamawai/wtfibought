@@ -4,6 +4,7 @@ import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
+import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.trader.trade.AccountGates;
 import com.mawai.wiibagent.trader.trade.StopOrders;
 import com.mawai.wiibagent.trader.trade.PendingProtection;
@@ -253,30 +254,30 @@ public class PresetExecutor implements InFlight {
         BigDecimal current = StopOrders.tightest(pos);
         if (current != null && ("LONG".equals(pos.getSide()) ? stop.compareTo(current) < 0 : stop.compareTo(current) > 0)) {
             return new Done(false, prompts.get(lang, "trader.preset.stopLooser", Map.of(
-                    "stop", WatchText.num(stop), "current", WatchText.num(current))));
+                    "stop", Decimals.plain(stop), "current", Decimals.plain(current))));
         }
         AiTraderPlan plan = planStore.liveFor(trader.getId(), trader.getRoundNo(), pos.getSymbol(), pos.getSide());
         return switch (StopOrders.move(simTradeClient, trader.getSimUserId(), pos, stop, pos.getMarkPrice(),
                 plan == null ? null : plan.getOrderGroup(), true, e -> SimTradeClient.describe(e, messages, lang))) {
             case StopOrders.Moved m -> {
-                String from = m.from() == null ? prompts.get(lang, "trader.revise.none") : WatchText.num(m.from());
+                String from = m.from() == null ? prompts.get(lang, "trader.revise.none") : Decimals.plain(m.from());
                 // 同组还挂着的档改得怎样，跟在修订和结果后面；没有挂单就没有这半句
                 String synced = PendingProtection.summary(m.pending(), prompts, lang);
                 revise(trader, pos, prompts.get(lang, "trader.revise.presetMoveStop"),
-                        from + "→" + WatchText.num(stop) + synced, w.getNote());
+                        from + "→" + Decimals.plain(stop) + synced, w.getNote());
                 yield new Done(true, prompts.get(lang, "trader.preset.movedStop", Map.of(
-                        "symbol", pos.getSymbol(), "side", pos.getSide(), "from", from, "to", WatchText.num(stop))) + synced);
+                        "symbol", pos.getSymbol(), "side", pos.getSide(), "from", from, "to", Decimals.plain(stop))) + synced);
             }
             case StopOrders.PositionFailed f -> {
-                String from = f.from() == null ? prompts.get(lang, "trader.revise.none") : WatchText.num(f.from());
+                String from = f.from() == null ? prompts.get(lang, "trader.revise.none") : Decimals.plain(f.from());
                 String suffix = PendingProtection.summary(f.pending(), prompts, lang)
                         + prompts.get(lang, "trader.revise.positionUnconfirmed");
                 revise(trader, pos, prompts.get(lang, "trader.revise.presetMoveStop"),
-                        from + "→" + WatchText.num(stop) + suffix, w.getNote());
+                        from + "→" + Decimals.plain(stop) + suffix, w.getNote());
                 yield new Done(false, SimTradeClient.describe(f.cause(), messages, lang) + suffix);
             }
             case StopOrders.WrongSide _ -> new Done(false, prompts.get(lang, "trader.preset.stopWrongSide", Map.of(
-                    "stop", WatchText.num(stop), "mark", WatchText.num(pos.getMarkPrice()))));
+                    "stop", Decimals.plain(stop), "mark", Decimals.plain(pos.getMarkPrice()))));
         };
     }
 
@@ -293,10 +294,10 @@ public class PresetExecutor implements InFlight {
         req.setOrderType("MARKET");
         req.setClientRequestId(UUID.randomUUID().toString());
         FuturesOrderResponse resp = SimOrderRetry.send(() -> simTradeClient.closePosition(trader.getSimUserId(), req));
-        revise(trader, pos, prompts.get(lang, "trader.revise.presetClose"), WatchText.num(qty), w.getNote());
+        revise(trader, pos, prompts.get(lang, "trader.revise.presetClose"), Decimals.plain(qty), w.getNote());
         return new Done(true, prompts.get(lang, "trader.preset.closed", Map.of(
                 "symbol", pos.getSymbol(), "side", pos.getSide(),
-                "qty", WatchText.num(qty), "price", WatchText.num(resp.getFilledPrice()))));
+                "qty", Decimals.plain(qty), "price", Decimals.plain(resp.getFilledPrice()))));
     }
 
     private Done cancel(AiTrader trader, AiTraderWatch w, JsonNode action, AgentLang lang) {

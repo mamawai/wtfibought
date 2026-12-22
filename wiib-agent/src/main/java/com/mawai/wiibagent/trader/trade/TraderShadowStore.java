@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
+
 /**
  * 影子单：trader 认真考虑过但没真做的单子。这里管记、查和把结果抄回来，不碰账户。
  * 成交和结果在 sim 的纸面单里按真单规则跑（盘口成交、止损止盈、手续费、资金费、到期按盘口市价平）；
@@ -134,10 +136,6 @@ public class TraderShadowStore {
                     "notional", plain(notional.setScale(2, RoundingMode.HALF_UP)), "min", plain(filter.minNotional())));
         }
         return null;
-    }
-
-    private static String plain(BigDecimal v) {
-        return v.stripTrailingZeros().toPlainString();
     }
 
     // ==================== 记、查 ====================

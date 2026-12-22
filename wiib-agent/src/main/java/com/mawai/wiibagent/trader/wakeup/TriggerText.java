@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -75,8 +76,8 @@ class TriggerText {
     private static Map<String, Object> equityDropFacts(EquityDropTrigger d) {
         return Map.of(
                 "time", SGT.shortFormat(d.triggeredAt()),
-                "equity", WatchText.num(d.equity().setScale(2, RoundingMode.HALF_UP)),
-                "peak", WatchText.num(d.peak().setScale(2, RoundingMode.HALF_UP)),
+                "equity", Decimals.plain(d.equity().setScale(2, RoundingMode.HALF_UP)),
+                "peak", Decimals.plain(d.peak().setScale(2, RoundingMode.HALF_UP)),
                 "peakTime", SGT.shortFormat(d.peakAt()),
                 "drop", d.dropPct().stripTrailingZeros().toPlainString(),
                 "threshold", d.thresholdPct().stripTrailingZeros().toPlainString());
@@ -143,8 +144,8 @@ class TriggerText {
                 "type", e.type(),
                 "symbol", String.valueOf(e.symbol()),
                 "side", String.valueOf(e.side()),
-                "qty", WatchText.num(e.quantity()),
-                "price", WatchText.num(e.price())));
+                "qty", Decimals.plain(e.quantity()),
+                "price", Decimals.plain(e.price())));
     }
 
     /**

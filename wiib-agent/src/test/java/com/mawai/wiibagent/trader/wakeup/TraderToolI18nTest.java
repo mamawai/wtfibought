@@ -35,12 +35,12 @@ import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
 import com.mawai.wiibagent.learning.DebriefToolkit;
 import com.mawai.wiibagent.llm.BoundedRuns;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.trade.AccountGate;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibagent.trader.trade.PriceReach;
 import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
@@ -97,7 +97,7 @@ class TraderToolI18nTest {
     private final PromptCatalog prompts = new PromptCatalog();
     private final BinanceRestClient binance = mock(BinanceRestClient.class);
     private final DebriefToolkit debriefToolkit = new DebriefToolkit(mock(AiTraderDecisionMapper.class),
-            mock(AiTraderPlanMapper.class), mock(SimTradeClient.class),
+            mock(TraderPlanStore.class), mock(SimTradeClient.class),
             new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts));
     private final AiTrader trader = new AiTrader();
 
@@ -129,7 +129,7 @@ class TraderToolI18nTest {
 
     /** 框架按注解自动推导出来的那批工具名（toolsFromObject 走的就是它） */
     private Set<String> annotatedNames() {
-        return Arrays.stream(ToolCallbacks.from(tradeTools,
+        return Arrays.stream(ToolCallbacks.from(tradeTools, tradeTools.shadowTool(),
                         new IndicatorToolkit(new KlineFetcher(binance, 60_000)),
                         new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
                         new DerivativesToolkit(mock(MarketDataService.class)),

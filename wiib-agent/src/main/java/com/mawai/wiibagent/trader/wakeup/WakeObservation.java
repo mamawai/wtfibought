@@ -10,11 +10,13 @@ import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.learning.CaseFileBuilder;
+import com.mawai.wiibagent.toolkit.DbTime;
+import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.StopOrders;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
@@ -221,7 +223,7 @@ public class WakeObservation {
     }
 
     private static String usdt(BigDecimal v) {
-        return WatchText.num(v.setScale(2, RoundingMode.HALF_UP));
+        return Decimals.plain(v.setScale(2, RoundingMode.HALF_UP));
     }
 
     /** 开平仓块里的一件事：哪个币、什么时刻、那一行 */
@@ -246,19 +248,19 @@ public class WakeObservation {
                 Stream.concat(shownClosed.stream(), shownOpen.stream()).toList(), plans);
         List<OwnTrade> trades = new ArrayList<>();
         for (FuturesPositionDTO p : shownClosed) {
-            if (TradePairing.msOf(p.getCreatedAt()) >= from) {
+            if (DbTime.msOf(p.getCreatedAt()) >= from) {
                 trades.add(opened(p, planOf.get(p), false, lang));
             }
-            long closedAt = TradePairing.msOf(p.getUpdatedAt());
+            long closedAt = DbTime.msOf(p.getUpdatedAt());
             if (closedAt >= from) {
                 trades.add(new OwnTrade(p.getSymbol(), closedAt, prompts.get(lang, "trader.wake.ownTrades.closed", Map.of(
                         "symbol", p.getSymbol(), "time", SGT.shortFormat(closedAt), "side", p.getSide(),
                         "manner", TradePairing.closeManner(prompts, p, lang),
-                        "price", WatchText.num(p.getClosedPrice()), "pnl", money(p.getClosedPnl())))));
+                        "price", Decimals.plain(p.getClosedPrice()), "pnl", money(p.getClosedPnl())))));
             }
         }
         for (FuturesPositionDTO p : shownOpen) {
-            if (TradePairing.msOf(p.getCreatedAt()) >= from) {
+            if (DbTime.msOf(p.getCreatedAt()) >= from) {
                 trades.add(opened(p, planOf.get(p), true, lang));
             }
         }
@@ -273,12 +275,12 @@ public class WakeObservation {
 
     /** 开仓那一行：时刻、方向、开仓均价；配上了计划的带计划里的止损、论点、失效条件（加过仓的是加仓时写的；计划落库失败的仓没有） */
     private OwnTrade opened(FuturesPositionDTO p, AiTraderPlan plan, boolean holding, AgentLang lang) {
-        long at = TradePairing.msOf(p.getCreatedAt());
+        long at = DbTime.msOf(p.getCreatedAt());
         return new OwnTrade(p.getSymbol(), at, prompts.get(lang, "trader.wake.ownTrades.opened", Map.of(
                 "symbol", p.getSymbol(), "time", SGT.shortFormat(at), "side", p.getSide(),
-                "entry", WatchText.num(p.getEntryPrice()),
+                "entry", Decimals.plain(p.getEntryPrice()),
                 "plan", plan == null ? "" : prompts.get(lang, "trader.wake.ownTrades.plan", Map.of(
-                        "stop", WatchText.num(plan.getStopLossPrice()), "playType", plan.getPlayType(),
+                        "stop", Decimals.plain(plan.getStopLossPrice()), "playType", plan.getPlayType(),
                         "invalidation", plan.getInvalidationCondition())),
                 "holding", holding ? prompts.get(lang, "trader.wake.ownTrades.holding") : "")));
     }
@@ -329,7 +331,7 @@ public class WakeObservation {
             }
             sb.append(prompts.get(lang, "trader.wake.snapshotRow", Map.of(
                     "symbol", symbol,
-                    "price", WatchText.num(q.path("markPrice").asDecimal(null)),
+                    "price", Decimals.plain(q.path("markPrice").asDecimal(null)),
                     "changes", changesText(symbol, now, lang),
                     "funding", q.path("lastFundingRate").asString(null),
                     "tag", referenceTag(symbol, tradable, lang)))).append('\n');
@@ -341,7 +343,7 @@ public class WakeObservation {
             for (CrossAssetService.Quote e : equities) {
                 sb.append(prompts.get(lang, "trader.wake.equityRow", Map.of(
                         "name", prompts.get(lang, "trader.wake.equity." + EQUITY_NAMES.get(e.symbol())),
-                        "price", WatchText.num(e.price()),
+                        "price", Decimals.plain(e.price()),
                         "change", signed(e.changePct1d()),
                         "time", SGT.format(e.timeMs())))).append('\n');
             }
@@ -374,12 +376,12 @@ public class WakeObservation {
                     Map.entry("symbol", symbol),
                     Map.entry("from", SGT.shortFormat(w.from())),
                     Map.entry("to", SGT.shortFormat(w.to())),
-                    Map.entry("open", WatchText.num(w.open())),
-                    Map.entry("high", WatchText.num(w.high())),
+                    Map.entry("open", Decimals.plain(w.open())),
+                    Map.entry("high", Decimals.plain(w.high())),
                     Map.entry("highAt", SGT.shortFormat(w.highAt())),
-                    Map.entry("low", WatchText.num(w.low())),
+                    Map.entry("low", Decimals.plain(w.low())),
                     Map.entry("lowAt", SGT.shortFormat(w.lowAt())),
-                    Map.entry("close", WatchText.num(w.close())),
+                    Map.entry("close", Decimals.plain(w.close())),
                     Map.entry("changePct", w.changePct().toPlainString())))).append('\n');
         }
         return sb.isEmpty() ? "" : "\n" + prompts.get(lang, "trader.wake.symbolsHeader") + "\n" + sb;
@@ -411,14 +413,14 @@ public class WakeObservation {
     private String quoteLine(String symbol, JsonNode q, long now, AgentLang lang) {
         return prompts.get(lang, "trader.wake.single.quote", Map.of(
                 "symbol", symbol,
-                "price", WatchText.num(q.path("markPrice").asDecimal(null)),
+                "price", Decimals.plain(q.path("markPrice").asDecimal(null)),
                 "changes", changesText(symbol, now, lang),
                 "funding", q.path("lastFundingRate").asString("")));
     }
 
     private String benchmarkLine(JsonNode q, long now, AgentLang lang) {
         return prompts.get(lang, "trader.wake.single.benchmark", Map.of(
-                "price", WatchText.num(q.path("markPrice").asDecimal(null)),
+                "price", Decimals.plain(q.path("markPrice").asDecimal(null)),
                 "changes", changesText(BENCHMARK, now, lang)));
     }
 
@@ -442,7 +444,7 @@ public class WakeObservation {
             others = true;
             sb.append(prompts.get(lang, "trader.wake.single.otherPosition", Map.of(
                     "symbol", p.getSymbol(), "side", p.getSide(),
-                    "quantity", WatchText.num(p.getQuantity()), "entry", WatchText.num(p.getEntryPrice()),
+                    "quantity", Decimals.plain(p.getQuantity()), "entry", Decimals.plain(p.getEntryPrice()),
                     "leverage", p.getLeverage(), "pnl", money(p.getUnrealizedPnl()),
                     "lossAtStop", StopOrders.pctOfEquity(StopOrders.lossAtStops(p), equity)))).append('\n');
         }
@@ -453,7 +455,7 @@ public class WakeObservation {
             others = true;
             sb.append(prompts.get(lang, "trader.wake.single.otherOrder", Map.of(
                     "symbol", o.getSymbol(), "side", o.getOrderSide().substring("OPEN_".length()),
-                    "limit", WatchText.num(o.getLimitPrice()), "quantity", WatchText.num(o.getQuantity()),
+                    "limit", Decimals.plain(o.getLimitPrice()), "quantity", Decimals.plain(o.getQuantity()),
                     "lossAtStop", StopOrders.pctOfEquity(StopOrders.lossAtStops(o), equity)))).append('\n');
         }
         if (!others) {
@@ -543,9 +545,9 @@ public class WakeObservation {
         BigDecimal price = entry.getLimitPrice() == null ? entry.getFilledPrice() : entry.getLimitPrice();
         return prompts.get(lang, filled ? "trader.wake.eventEntryFilled" : "trader.wake.eventEntryCancelled",
                 Map.of("symbol", plan.getSymbol(), "side", plan.getSide(),
-                        "price", WatchText.num(price),
-                        "qty", WatchText.num(entry.getQuantity()),
-                        "detail", filled ? WatchText.num(entry.getFilledPrice()) : String.valueOf(entry.getReason()),
+                        "price", Decimals.plain(price),
+                        "qty", Decimals.plain(entry.getQuantity()),
+                        "detail", filled ? Decimals.plain(entry.getFilledPrice()) : String.valueOf(entry.getReason()),
                         "total", counts.total(), "filled", counts.filled(), "pending", counts.pending()));
     }
 
@@ -735,8 +737,8 @@ public class WakeObservation {
             AiTraderPlan plan = planByKey.get(TraderPlanStore.key(o.getSymbol(), side.substring("OPEN_".length())));
             lines.add(prompts.get(lang, "trader.wake.commitOrder", Map.of(
                     "symbol", o.getSymbol(), "side", side,
-                    "limit", WatchText.num(o.getLimitPrice()),
-                    "pendingFor", WakeAccountState.humanizeHeld(prompts, lang, wakeTime - TradePairing.msOf(o.getCreatedAt())),
+                    "limit", Decimals.plain(o.getLimitPrice()),
+                    "pendingFor", WakeAccountState.humanizeHeld(prompts, lang, wakeTime - DbTime.msOf(o.getCreatedAt())),
                     "invalidation", invalidation(plan),
                     "distance", distance(o.getLimitPrice(), marks.get(o.getSymbol()), lang))));
         }
@@ -776,8 +778,8 @@ public class WakeObservation {
         CaseFileBuilder.MarketWindow w = positionPath.lastClosedBar(symbol, wakeTime, intervalMs);
         return w == null ? "" : prompts.get(lang, "trader.wake.commitBar", Map.of(
                 "interval", interval,
-                "open", WatchText.num(w.open()), "high", WatchText.num(w.high()),
-                "low", WatchText.num(w.low()), "close", WatchText.num(w.close())));
+                "open", Decimals.plain(w.open()), "high", Decimals.plain(w.high()),
+                "low", Decimals.plain(w.low()), "close", Decimals.plain(w.close())));
     }
 
     /** "现价 X，在价位上方 / 下方 Y%"，接在挂单行、价格类条件行后面；没有现价就不带 */
@@ -787,7 +789,7 @@ public class WakeObservation {
         }
         BigDecimal pct = mark.subtract(level).multiply(BigDecimal.valueOf(100)).divide(level, 2, RoundingMode.HALF_UP);
         return prompts.get(lang, pct.signum() < 0 ? "trader.wake.commitBelow" : "trader.wake.commitAbove", Map.of(
-                "mark", WatchText.num(mark), "level", WatchText.num(level), "pct", pct.abs().toPlainString()));
+                "mark", Decimals.plain(mark), "level", Decimals.plain(level), "pct", pct.abs().toPlainString()));
     }
 
     /**

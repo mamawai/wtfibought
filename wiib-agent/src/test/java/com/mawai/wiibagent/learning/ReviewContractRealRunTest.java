@@ -2,6 +2,7 @@ package com.mawai.wiibagent.learning;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.trader.TraderModelFactory;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;

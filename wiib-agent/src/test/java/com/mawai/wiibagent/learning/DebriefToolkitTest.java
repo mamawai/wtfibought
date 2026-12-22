@@ -5,9 +5,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -50,14 +51,13 @@ class DebriefToolkitTest {
     @BeforeAll
     static void initTableInfoCache() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderDecision.class);
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderPlan.class);
     }
 
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
-    private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
+    private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
-    private final DebriefToolkit toolkit = new DebriefToolkit(decisionMapper, planMapper, simTradeClient,
+    private final DebriefToolkit toolkit = new DebriefToolkit(decisionMapper, planStore, simTradeClient,
             new CaseFileBuilder(historyStore), new CaseFileRenderer(new PromptCatalog()));
 
     private static AiTrader trader() {
@@ -124,7 +124,7 @@ class DebriefToolkitTest {
         AiTraderDecision single = round(AiTraderDecision.KIND_ALERT, trace());
         single.setSymbol("SOLUSDT");
         single.setLatencyMs(600_000);
-        single.setCreatedAt(TradePairing.localOf(T0 + 630_000L));
+        single.setCreatedAt(DbTime.localOf(T0 + 630_000L));
         when(decisionMapper.selectOne(any())).thenReturn(single);
 
         assertThat(toolkit.roundDetail(trader(), 901L, null, null)).contains("\"onlySymbol\":\"SOLUSDT\"")
@@ -184,7 +184,7 @@ class DebriefToolkitTest {
         AiTraderPlan stale = new AiTraderPlan();
         stale.setPositionId(43L);
         stale.setStale(true);
-        when(planMapper.selectList(any())).thenReturn(List.of(plan, stale));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan, stale));
         // R = 2000：成交那根只认收盘 100600，下一根最高 101200 是 +0.6R，没到 103000；平仓那根开 99500，最低 98900 是逆向 0.55R
         when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 bar(T0, "100000", "100800", "99800", "100600"),

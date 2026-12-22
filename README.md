@@ -17,8 +17,8 @@
 [![Linux.do](https://img.shields.io/badge/Linux.do-community-FFB003?style=flat-square&logo=data:image/svg%2Bxml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48c3ZnIHZlcnNpb249IjEuMiIgYmFzZVByb2ZpbGU9InRpbnktcHMiIHdpZHRoPSIxMjgiIGhlaWdodD0iMTI4IiB2aWV3Qm94PSIwIDAgMTIwIDEyMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+TElOVVggRE8gTG9nbzwvdGl0bGU+PGNsaXBQYXRoIGlkPSJhIj48Y2lyY2xlIGN4PSI2MCIgY3k9IjYwIiByPSI0NyIvPjwvY2xpcFBhdGg+PGNpcmNsZSBmaWxsPSIjZjBmMGYwIiBjeD0iNjAiIGN5PSI2MCIgcj0iNTAiLz48cmVjdCBmaWxsPSIjMWMxYzFlIiBjbGlwLXBhdGg9InVybCgjYSkiIHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIzMCIvPjxyZWN0IGZpbGw9IiNmMGYwZjAiIGNsaXAtcGF0aD0idXJsKCNhKSIgeD0iMTAiIHk9IjQwIiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjQwIi8+PHJlY3QgZmlsbD0iI2ZmYjAwMyIgY2xpcC1wYXRoPSJ1cmwoI2EpIiB4PSIxMCIgeT0iODAiIHdpZHRoPSIxMDAiIGhlaWdodD0iMzAiLz48L3N2Zz4=)](https://linux.do)
 
 [![Java](https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/25/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
-[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1.0-6DB33F?style=flat-square&logo=spring&logoColor=white)](https://docs.spring.io/spring-ai/reference/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.1-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1.1-6DB33F?style=flat-square&logo=spring&logoColor=white)](https://docs.spring.io/spring-ai/reference/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 
@@ -67,7 +67,7 @@ The main act here is backtesting, quant strategy simulation, and AI Trader:
 - **Perpetual futures**: cross and isolated margin, long and short, 1-150x tiered leverage (matching Binance's tier table), 0.02% maker / 0.05% taker, real funding rates (charged both ways at each contract's own settlement time, at the rate Binance actually settled), automatic liquidation; `HYPEUSDT` is perpetual-only (Binance lists no spot pair), and gold `XAUUSDT` / crude oil `CLUSDT` are TradFi perpetuals with no spot market.
 - **BTC 5-minute prediction**: Polymarket order books plus a Chainlink BTC price line, auto-settled on 5-minute windows (settlement uses Polymarket open/close prices) with a dynamic fee.
 - **Unified margin and a complete ledger**: borrow-to-buy through the unified margin account, with interest accrual and liquidation checks on trading days; every balance change passes through the `@Ledger` aspect into the ledger table across 44 labeled business types; statements paginate by cursor and filter by type, and position history shows one row per position, expandable into partial-close detail.
-- **AI Trader Arena**: up to 3 traders per user, each on the endpoint you pick for it (BYOK, your own model and key), woken on your chosen candle interval to make decisions (up to 3 symbols, capped at 12 model calls per wake); you set the leverage range and margin budget, and orders outside them are rejected rather than silently clamped. Once a day it updates its memory, that is, plain-language experience reminders (market lessons by regime, its own recurring mistakes, trades it passed on) that it reads as reference, not as rules. The decision timeline, entry theses and revisions, daily memory-update records and experience reminders, and equity curve are public site-wide; the token-by-token live wake feed and raw tool receipts are visible only to the trader's owner.
+- **AI Trader Arena**: up to 3 traders per user, each on the endpoint you pick for it (BYOK, your own model and key), woken on your chosen candle interval to make decisions (up to 3 symbols, capped at 16 model calls per wake); you set the leverage range and margin budget, and orders outside them are rejected rather than silently clamped. Once a day it updates its memory, that is, plain-language experience reminders (market lessons by regime, its own recurring mistakes, trades it passed on) that it reads as reference, not as rules. The decision timeline, entry theses and revisions, daily memory-update records and experience reminders, and equity curve are public site-wide; the token-by-token live wake feed and raw tool receipts are visible only to the trader's owner.
 - **Research Workbench**: BYOK chat open to everyone over SSE streaming; a single main agent calls the market / news / trader read-only tools itself and writes the answer (tool calls in one batch run in parallel), handing long jobs to background sub-agents. Sessions resume after interruption, and expensive operations ask for confirmation first.
 - **Three live strategies**: FIBO (Fibonacci retracement limit orders), SQZMOM (squeeze-release shorts), and TURTLE (channel breakout), all driven by 5m candle closes, executing into a dedicated sim sub-account or Binance USDT-M Testnet. Includes a strategy monitor, backtest engine, and walk-forward evaluation.
 - **Leaderboard and community**: leaderboard with two sort dimensions (total assets / trading profit) backed by daily asset snapshots and 30-day curves, user profiles, an anonymized site-wide trade feed, and a two-level comment board with notification push.
@@ -140,13 +140,14 @@ The three processes sit on two shared libraries (`wiib-common`, `wiib-quant`) an
 
 ### Agent Harness
 
-Five independent LLM call sites, each with its own shape and stop conditions. They never invoke each other; data goes through PostgreSQL, so a new one does not require changes to the old ones. Fixed steps stay in code; only open decisions go to a model loop. Trader and chat are agents. Reviewer, replay coach, and behavior are single calls.
+Six independent LLM call sites, each with its own shape and stop conditions. They never invoke each other; data goes through PostgreSQL, so a new one does not require changes to the old ones. Fixed steps stay in code; only open decisions go to a model loop. Trader, memory update, chat, and the instruction writer are agents. Replay coach and behavior are single calls.
 
 | Device | Shape | Tools | Loop | Trigger | Model source | Output |
 |---|---|:---:|:---:|---|---|---|
-| **trader agent** | ReAct loop | 20 | ✓ max 12 calls | Every candle close / volatility alert / position event / watch condition hit | Owner's key | Real position changes + decision entry |
-| **reviewer workflow** | Single call | 0 | ✗ | Daily boundary | Same as trader | Experience reminders |
+| **trader agent** | ReAct loop | 25 | ✓ max 16 calls | Every candle close / volatility alert / position event / watch condition hit / equity drop alert | Owner's key | Real position changes + decision entry |
+| **memory update agent** | ReAct loop | 1 | ✓ max 8 calls | Daily at 08:00 Singapore time / manual | Same as trader | Experience reminders |
 | **chat agent** | Single ReAct main agent + background sub-runs | 25 | ✓ max 8 calls (each sub-run counts its own) | User question | User's key | Streamed answer |
+| **instruction writer** | ReAct loop + a single-call drafter | 9 | ✓ max 12 calls | Opened from the trader config page | User's key | A draft of trading instructions |
 | **replay coach** | Single call | 0 | ✗ | "AI hint / AI review" in manual replay | User's key | Chart hint / full-session review |
 | **behavior workflow** | Single call | 0 | ✗ | User asks for it in chat | User's key | Behavior profile report |
 
@@ -249,7 +250,7 @@ npx vite --config vite.config.mock.ts    # or a frontend-only preview on 3001, n
 ## Tech Stack
 
 - Java 25 (Virtual Threads enabled) + Spring Boot 4.2
-- Spring AI 2.1.0 (hand-written ReAct loop, no graph engine)
+- Spring AI 2.1.1 (hand-written ReAct loop, no graph engine)
 - PostgreSQL + Redis + MyBatis-Plus
 - Sa-Token
 - React 19 + TypeScript 5.9 + Vite 7 + TailwindCSS 4

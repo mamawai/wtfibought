@@ -11,9 +11,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
 
 /**
  * 开仓硬校验：AI 会幻觉出荒谬参数，入口一票否决。拒绝原因按主人的语言原样返回给模型——
@@ -29,6 +32,11 @@ public final class TradeGuard {
 
     /** 开仓时它对行情的判断：单边、震荡、说不准 */
     public static final List<String> MARKET_STATES = List.of("TRENDING", "RANGING", "UNSURE");
+
+    /** 上面几种判断在词表 trader.label.marketState 下的键：trending / ranging / unsure，老计划没写是 none */
+    public static String marketKey(String state) {
+        return state == null ? "none" : state.toLowerCase(Locale.ROOT);
+    }
 
     /** 限价偏离现价上限：防模型幻觉出离谱价格，与用户配置无关，不开放 */
     public static final BigDecimal MAX_LIMIT_DEVIATION = new BigDecimal("0.05");
@@ -438,10 +446,6 @@ public final class TradeGuard {
             qty = qty.divide(filter.stepSize(), 0, RoundingMode.FLOOR).multiply(filter.stepSize());
         }
         return plain(qty);
-    }
-
-    private static String plain(BigDecimal v) {
-        return v.stripTrailingZeros().toPlainString();
     }
 
     private static String describe(List<PosSnap> snaps) {

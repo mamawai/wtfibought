@@ -132,23 +132,29 @@ whatifibought/                        # Maven 多 module 聚合 reactor
 │
 ├── wiib-agent/                       # ② AI 交易员进程（:8082，AI 下单走 sim 子账户，
 │                                     #    策略执行 sim|testnet 可切；量化侧 controller 也由它挂载）
-│   │                                 # 纯 LLM harness：五处装置（非 LLM 代码都在 wiib-quant 库里）
+│   │                                 # 纯 LLM harness：六处装置（非 LLM 代码都在 wiib-quant 库里）
 │   ├── trader/                       # trader agent：调度/唤醒回路/提示词/交易工具/护栏
 │   │                                 # + 计划存取 + 波动哨兵 + 交易员模型工厂
 │   │                                 # + 唤醒现场（TraderLiveHub 扇出 / WakeTrace 轨迹，只给主人）
-│   ├── learning/                     # reviewer workflow：素材组装（硬事实）+ 复盘回路 + 经验账本
+│   ├── learning/                     # 整理记忆 agent：素材组装（硬事实）+ 整理回路 + 经验提醒
 │   ├── chat/                         # chat agent：单 ReAct 主 agent + 后台子运行（run/）+ 对话工具（tools/）
 │   │                                 # + HITL 授权闸门 + 并发闸门（gate/）+ 会话上下文存取（store/）
 │   ├── behavior/                     # 行为分析 workflow
-│   ├── analysis/                     # 深研判（工作台触发）+ 叙事对账 + 手动复盘的 AI 教练提示词
+│   ├── analysis/                     # 深研判（工作台触发）+ 叙事对账
+│   ├── promptgen/                    # 交易指令生成器
+│   ├── replay/                       # 手动复盘的 AI 教练
+│   ├── news/                         # 快讯采集与英文翻译
+│   ├── agy/                          # 把一轮交给官方 agy 命令行跑（工具走 MCP）
+│   ├── handover/                     # 部署时新旧实例交接
+│   ├── i18n/                         # 两门语言的提示词词表与工具描述
 │   ├── toolkit/                      # LLM 工具类（trader / chat 两处共用，取数底座在 quant 的 market/）
 │   ├── llm/                          # BYOK 端点库（LlmEndpointService / ByokModelBuilder）
 │   │                                 # + 四协议适配（openai 走 Spring AI，responses/anthropic/gemini 自研 ChatModel）
 │   │                                 # + ReactLoop 手写 ReAct 循环 / LlmClient
 │   │                                 # + 摘要 / 调用限额 / 上游异常归类（给用户看的一句话）
 │   ├── runtime/                      # 平台功能位模型分配（只剩快讯翻译主备两位，Admin 热更）
-│   └── controller/ task/ mapper/ monitor/ config/
-│                                     # AiAgent/Trader/LlmEndpoint/ReplayCoach 接口 / 快讯采集翻译·叙事对账 / SaToken
+│   └── controller/ mapper/ monitor/ config/
+│                                     # AiAgent/Trader/LlmEndpoint/ReplayCoach/PromptGen 接口 / JVM 监控 / SaToken
 │
 ├── wiib-quant/                       # ③ 量化能力库（非进程，被 wiib-agent 依赖并扫描挂载）
 │   ├── market/                       # 行情数据链路：领域事件 / 采集→特征快照 / 取数缓存

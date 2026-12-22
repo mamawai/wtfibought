@@ -5,11 +5,12 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderViews;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.toolkit.SGT;
@@ -67,13 +68,12 @@ class ReviewMaterialAssemblerTest {
     @BeforeAll
     static void initTableInfoCache() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderDecision.class);
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderPlan.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderReminder.class);
     }
 
     private final PromptCatalog prompts = new PromptCatalog();
     private final AiTraderDecisionMapper decisionMapper = mock(AiTraderDecisionMapper.class);
-    private final AiTraderPlanMapper planMapper = mock(AiTraderPlanMapper.class);
+    private final TraderPlanStore planStore = mock(TraderPlanStore.class);
     private final SimTradeClient simTradeClient = mock(SimTradeClient.class);
     private final KlineHistoryStore historyStore = mock(KlineHistoryStore.class);
     private final TraderWatchStore watchStore = mock(TraderWatchStore.class);
@@ -85,7 +85,7 @@ class ReviewMaterialAssemblerTest {
 
     /** 看法对账块另有 TraderViewsTest，这里不看 */
     private final ReviewMaterialAssembler assembler = new ReviewMaterialAssembler(
-            decisionMapper, planMapper, simTradeClient, prompts, caseFiles, new CaseFileRenderer(prompts), watchStore,
+            decisionMapper, planStore, simTradeClient, prompts, caseFiles, new CaseFileRenderer(prompts), watchStore,
             new DecisionText(prompts), new WatchRounds(decisionMapper), mock(TraderViews.class), shadowStore,
             new TraderReminders(reminderMapper, mock(AiTraderMapper.class), prompts));
 
@@ -183,7 +183,7 @@ class ReviewMaterialAssemblerTest {
         }
         PlanEntry.save(plan, entries);
         FuturesPositionDTO position = closedPos("LONG", "102", "104", "8", opened, opened + H); position.setId(1L);
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(position));
         when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 bar5m(opened, "100", "101", "99", "100"), bar5m(opened + 4 * M5, "100", "106", "97", "105")));
@@ -231,7 +231,7 @@ class ReviewMaterialAssemblerTest {
         plan.setRevisionsJson("[{\"time\":\"x\",\"type\":\"stop_loss\",\"change\":\"95500→96000\",\"reason\":\"锁利\"}]");
         plan.setEntryCtxJson("{\"adx1h\":31.2,\"bollBw1h\":2.8,\"atr1h\":350.5,\"stopAtr\":12.8,\"stopPct\":4.5,\"hourBj\":9,"
                 + "\"orderType\":\"MARKET\",\"leverage\":10,\"eventMin\":-90,\"eventTitle\":\"CPI\",\"funding\":0.0001}");
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
 
         // 目标距离 10000、止损距离 4500
         when(historyStore.load(eq("BTCUSDT"), eq("5m"), anyLong(), anyLong())).thenReturn(List.of(
@@ -301,7 +301,7 @@ class ReviewMaterialAssemblerTest {
         plan.setSide("SHORT");
         plan.setPositionId(44L);
         plan.setStopLossPrice(new BigDecimal("61280"));
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
         when(historyStore.load(eq("BTCUSDT"), eq("5m"), anyLong(), anyLong())).thenReturn(List.of(
                 bar5m(openMs, "60404.1", "60500", "60300", "60350"),
                 bar5m(closeMs + M5, "60313.7", "60400", "59586.3", "59600")));
@@ -325,7 +325,7 @@ class ReviewMaterialAssemblerTest {
         FuturesPositionDTO pos = closedPos("LONG", "100000", "101000", "10", FROM + H, FROM + 2 * H);
         pos.setId(45L);
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos));
-        when(planMapper.selectList(any())).thenReturn(List.of(boundPlan(45L, null, FROM + H)));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(boundPlan(45L, null, FROM + H)));
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
@@ -346,7 +346,7 @@ class ReviewMaterialAssemblerTest {
         AiTraderPlan plan = planOf("BTCUSDT", "PULLBACK", FROM + H, false);
         plan.setPositionId(44L);
         plan.setEntryCtxJson("{\"orderType\":\"LIMIT\",\"leverage\":10,\"placedAt\":" + (openMs - 35 * 60_000L) + "}");
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
 
         String cases = assembler.assemble(trader(), FROM, TO, AgentLang.ZH).casesBlock();
 
@@ -360,7 +360,7 @@ class ReviewMaterialAssemblerTest {
         plan.setEntryPrice(new BigDecimal("99000"));
         plan.setStopLossPrice(new BigDecimal("98000"));
         plan.setTakeProfitsJson("[{\"price\":102000,\"percent\":100}]");
-        when(planMapper.selectList(any())).thenReturn(List.of(plan));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
         // 归档那轮之前的最后一轮：那时单子还挂着，撤单发生在它之后
         long lastSeen = FROM + H + 6 * M5;
         AiTraderDecision before = new AiTraderDecision();
@@ -413,7 +413,7 @@ class ReviewMaterialAssemblerTest {
         stalePlan.setStale(true);
         AiTraderPlan unboundPlan = planOf("BTCUSDT", "RANGE", FROM + 11 * H, false);
         unboundPlan.setId(108L);
-        when(planMapper.selectList(any())).thenReturn(List.of(
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(
                 boundPlan(1L, "PULLBACK", FROM - 40 * H), boundPlan(2L, "PULLBACK", FROM + 3 * H),
                 boundPlan(3L, "BREAKOUT", FROM + 5 * H), boundPlan(4L, "RANGE", FROM + 7 * H),
                 livePlan(5L, "RANGE", FROM + 9 * H), alreadyReviewed, stalePlan, unboundPlan,
@@ -455,7 +455,7 @@ class ReviewMaterialAssemblerTest {
             plans.add(boundPlan(id, "PULLBACK", FROM + id * H));
         }
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(closed);
-        when(planMapper.selectList(any())).thenReturn(plans);
+        when(planStore.listAll(7L, 1)).thenReturn(plans);
 
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
@@ -531,7 +531,7 @@ class ReviewMaterialAssemblerTest {
         PlanEntry.save(withAdd, List.of(first, add));
         AiTraderPlan stale = boundPlan(6L, "REVERSAL", FROM + 2 * H);
         stale.setStale(true);
-        when(planMapper.selectList(any())).thenReturn(List.of(
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(
                 boundPlan(1L, "PULLBACK", FROM + 3 * H), withAdd, livePlan(3L, "PULLBACK", FROM + 6 * H),
                 livePlan(4L, "PULLBACK", FROM - 5 * H), boundPlan(5L, "PULLBACK", TO + H), stale,
                 boundPlan(7L, "RANGE", FROM - 2 * H), boundPlan(8L, "RANGE", TO + H),
@@ -573,7 +573,7 @@ class ReviewMaterialAssemblerTest {
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(stalePos, keptPos));
         AiTraderPlan stale = boundPlan(1L, "REVERSAL", FROM + H);
         stale.setStale(true);
-        when(planMapper.selectList(any())).thenReturn(List.of(stale, boundPlan(2L, "PULLBACK", FROM + 3 * H)));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(stale, boundPlan(2L, "PULLBACK", FROM + 3 * H)));
 
         ReviewMaterialAssembler.ReviewMaterial m = assembler.assemble(trader(), FROM, TO, AgentLang.ZH);
 
@@ -588,7 +588,7 @@ class ReviewMaterialAssemblerTest {
         FuturesPositionDTO old = closedPos("LONG", "100000", "99000", "-50", TO - 9 * 24 * H, TO - 8 * 24 * H);
         old.setId(1L);
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(old));
-        when(planMapper.selectList(any())).thenReturn(List.of(boundPlan(1L, "REVERSAL", TO - 9 * 24 * H)));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(boundPlan(1L, "REVERSAL", TO - 9 * 24 * H)));
 
         assertThat(assembler.hasNewMaterial(trader(), TO)).isFalse();
         assertThat(assembler.assemble(trader(), FROM, TO, AgentLang.ZH).planIds()).isEmpty();
@@ -814,7 +814,7 @@ class ReviewMaterialAssemblerTest {
         held.setStatus("OPEN");
         when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(batch));
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(held));
-        when(planMapper.selectList(any())).thenReturn(List.of(boundPlan(1L, "PULLBACK", FROM + 3 * H)));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(boundPlan(1L, "PULLBACK", FROM + 3 * H)));
         AiTraderDecision round = new AiTraderDecision();
         round.setId(321L);
         round.setWakeTime(FROM + 2 * H);
@@ -946,7 +946,7 @@ class ReviewMaterialAssemblerTest {
         AiTraderPlan sol = new AiTraderPlan();
         sol.setPositionId(5L);
         sol.setSymbol("SOLUSDT");
-        when(planMapper.selectList(any())).thenReturn(List.of(sol));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(sol));
         AiTraderDecision woke = new AiTraderDecision();
         woke.setWakeTime(FROM + 2 * H);
         woke.setKind(AiTraderDecision.KIND_TRADE);

@@ -5,6 +5,7 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -245,7 +246,7 @@ public class DecisionText {
             return reasoning;
         }
         // 这一轮从醒来跑到落库；几轮同时在跑时，开仓前就醒、后来写了这笔的那一轮也落在里面
-        Span span = new Span(d.getWakeTime(), TradePairing.msOf(d.getCreatedAt()));
+        Span span = new Span(d.getWakeTime(), DbTime.msOf(d.getCreatedAt()));
         // 起点语言随便给：locateConclusion 两门语言的标记都会尝试
         Conclusion c = reasoning.isBlank() ? null : locateConclusion(reasoning, AgentLang.ZH);
         if (c != null && segmented(c.body(reasoning))) {

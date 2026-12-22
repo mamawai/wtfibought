@@ -21,6 +21,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
+
 /**
  * 生成器每轮现拼的平台事实（平台模板、默认指令、harness 硬限制、风险档位、现有指令），
  * 采访的 agent 和写稿人共用同一份。数字都由代码算好，模型只引用。
@@ -155,9 +157,5 @@ public class PromptGenFacts {
         };
         int minutes = Integer.parseInt(interval.substring(0, interval.length() - 1)) * unit;
         return BigDecimal.valueOf(NOISE_STOP_PCT_15M * Math.sqrt(minutes / 15.0)).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    private static String plain(BigDecimal value) {
-        return value.stripTrailingZeros().toPlainString();
     }
 }

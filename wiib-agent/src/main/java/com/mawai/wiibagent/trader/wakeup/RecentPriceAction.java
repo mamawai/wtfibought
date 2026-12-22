@@ -1,6 +1,7 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.i18n.PromptCatalog;
+import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -136,7 +137,7 @@ class RecentPriceAction {
     private String position(List<KlineBar> bars, Map<Long, BigDecimal> closes, BigDecimal price, BigDecimal atr,
                             long toBar, String none, AgentLang lang) {
         Map<String, Object> vars = new HashMap<>();
-        vars.put("price", price == null ? none : WatchText.num(price));
+        vars.put("price", price == null ? none : Decimals.plain(price));
         // 最后一根已收盘 5m 在窗口终点收盘
         vars.put("time", SGT.shortFormat(toBar));
         for (long range : RANGES) {

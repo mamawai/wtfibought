@@ -14,7 +14,7 @@ import com.mawai.wiibagent.llm.SseChatModel;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
-import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibcommon.entity.AiTraderReminder;
@@ -97,7 +97,7 @@ class ReviewRunnerTest {
     private ReviewRunner runnerOn(AgyRunner agyRunner) {
         return new ReviewRunner(assembler, decisionMapper, prompts, langResolver, new ReviewOutputParser(prompts), reminders,
                 planStore, shadowStore,
-                new DebriefToolkit(decisionMapper, mock(AiTraderPlanMapper.class), mock(SimTradeClient.class),
+                new DebriefToolkit(decisionMapper, planStore, mock(SimTradeClient.class),
                         new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer(prompts)),
                 new LocalizedToolCallbacks(prompts), new ReviewSession(modelFactory, prompts, new BoundedRuns(), agyRunner),
                 new TransactionTemplate(mock(PlatformTransactionManager.class)));

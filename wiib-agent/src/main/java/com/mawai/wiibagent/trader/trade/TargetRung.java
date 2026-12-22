@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static com.mawai.wiibagent.toolkit.Decimals.plain;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
@@ -84,9 +85,5 @@ public record TargetRung(
         BigDecimal qty = positionQty.multiply(percent).divide(HUNDRED, 8, RoundingMode.FLOOR);
         TradeFilterDefaults.Filter filter = TradeFilterDefaults.futures(symbol);
         return filter == null ? qty : qty.divide(filter.stepSize(), 0, RoundingMode.FLOOR).multiply(filter.stepSize());
-    }
-
-    private static String plain(BigDecimal v) {
-        return v.stripTrailingZeros().toPlainString();
     }
 }

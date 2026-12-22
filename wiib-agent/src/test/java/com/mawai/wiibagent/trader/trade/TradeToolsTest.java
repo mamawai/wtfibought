@@ -10,7 +10,7 @@ import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.enums.ErrorCode;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
 import com.mawai.wiibagent.i18n.PromptCatalog;
-import com.mawai.wiibagent.trader.TradePairing;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.dto.FuturesStopLossRequest;
@@ -192,7 +192,7 @@ class TradeToolsTest {
         assertThat(tools.cancelOrder(List.of(11L, 13L, 12L, 11L), "突破失败")).startsWith("PARTIAL: ").contains("cancelled", "failed", "已成交");
         assertThat(PlanEntry.read(plan)).hasSize(2).allSatisfy(e -> {
             assertThat(e.getStatus()).isEqualTo("CANCELLED"); assertThat(e.getReason()).isEqualTo("突破失败");
-            assertThat(e.getClosedAt()).isEqualTo(TradePairing.msOf(cancelled.getUpdatedAt()));
+            assertThat(e.getClosedAt()).isEqualTo(DbTime.msOf(cancelled.getUpdatedAt()));
         });
         assertThat(MAPPER.readTree(plan.getRevisionsJson())).hasSize(1);
         assertThat(plan.getRevisionsJson()).contains("撤单", "99000 × 0.01 / 98000 × 0.02", "突破失败");
@@ -946,11 +946,11 @@ class TradeToolsTest {
     @Test
     void openShadowGuardAndRecord() {
         // 现价 100000
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, null, "守规矩不追空", null))
+        assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, null, "守规矩不追空", null))
                 .startsWith("REJECTED").contains("targetPrice");
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.0105, null, 102000.0, 97000.0, "守规矩不追空", null))
+        assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.0105, null, 102000.0, 97000.0, "守规矩不追空", null))
                 .startsWith("REJECTED").contains("0.001");
-        assertThat(tools.openShadow("ETHUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守规矩不追空", null))
+        assertThat(tools.shadowTool().openShadow("ETHUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "守规矩不追空", null))
                 .startsWith("REJECTED").contains("不是主人选的可交易币");
         AiTraderShadow open = new AiTraderShadow();
         open.setId(5L);
@@ -967,7 +967,7 @@ class TradeToolsTest {
         when(shadowMapper.selectOne(any())).thenReturn(open);
         when(shadowMapper.selectById(5L)).thenReturn(open);
         when(simTradeClient.queryPaperOrders(any())).thenReturn(List.of(paper(50L, "OPEN", "99000", open.getPlacedAt(), null, false)));
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "等反抽再说", null))
+        assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "等反抽再说", null))
                 .startsWith("REJECTED").contains("已有一张影子单开着").contains("入场 99000");
         verify(shadowMapper, never()).insert(any(AiTraderShadow.class));
 
@@ -977,7 +977,7 @@ class TradeToolsTest {
             return 1;
         }).when(shadowMapper).insert(any(AiTraderShadow.class));
         when(simTradeClient.createPaperOrder(any())).thenReturn(paper(55L, "OPEN", "99980", 1_800_000_000_000L, 72, false));
-        String ok = tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "等反抽再说", 72);
+        String ok = tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "等反抽再说", 72);
 
         ArgumentCaptor<AiTraderShadow> saved = ArgumentCaptor.forClass(AiTraderShadow.class);
         verify(shadowMapper).insert(saved.capture());
@@ -1014,17 +1014,17 @@ class TradeToolsTest {
         // 现价 100000 时止损 100250 够远（来回手续费 2 倍约 200），盘口吃到 100100 就只剩 150
         PaperOrderView rejected = paper(0L, PaperOrderView.REJECTED, "100100", 0L, null, false);
         when(simTradeClient.createPaperOrder(any())).thenReturn(rejected);
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 100250.0, 97000.0, "x", null))
+        assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.01, null, 100250.0, 97000.0, "x", null))
                 .startsWith("REJECTED").contains("100100");
         verify(shadowMapper).deleteById(7L);
 
         when(simTradeClient.createPaperOrder(any())).thenThrow(new SimTradeClient.SimBizException(1601, "价格不可用"));
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "x", null)).startsWith("REJECTED");
+        assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "x", null)).startsWith("REJECTED");
         verify(shadowMapper, times(2)).deleteById(7L);
 
         reset(simTradeClient);
         when(simTradeClient.createPaperOrder(any())).thenThrow(new ResourceAccessException("timeout"));
-        assertThat(tools.openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "x", null)).startsWith("UNKNOWN:");
+        assertThat(tools.shadowTool().openShadow("BTCUSDT", "SHORT", 0.01, null, 102000.0, 97000.0, "x", null)).startsWith("UNKNOWN:");
         verify(shadowMapper, times(2)).deleteById(7L);
         assertThat(tools.actions()).last().satisfies(a -> assertThat(a.path("status").asString()).isEqualTo("unknown"));
     }

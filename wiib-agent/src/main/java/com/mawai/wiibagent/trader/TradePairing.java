@@ -5,7 +5,6 @@ import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibagent.i18n.PromptCatalog;
 
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -14,6 +13,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static com.mawai.wiibagent.toolkit.DbTime.msOf;
 
 /**
  * 已了结交易的归因（纯静态，不装 bean）：已平仓位 ⟵配对⟶ 交易计划，以及一笔是怎么走的（止损/止盈/强平/主动平仓）。
@@ -115,15 +116,5 @@ public final class TradePairing {
         String key = closeMannerKey(p);
         return MANNER_UNKNOWN.equals(key) ? key
                 : prompts.get(lang, "reviewer.label.closeManner." + key);
-    }
-
-    /** 仓位时间字段（LocalDateTime）的统一读法：配对按它排序，展示按它算持有时长 */
-    public static long msOf(java.time.LocalDateTime t) {
-        return t == null ? 0 : t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-    }
-
-    /** msOf 反过来：毫秒换成本机时区的 LocalDateTime，拿去和仓位时间、created_at 这类列比大小 */
-    public static java.time.LocalDateTime localOf(long ms) {
-        return java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(ms), ZoneId.systemDefault());
     }
 }
