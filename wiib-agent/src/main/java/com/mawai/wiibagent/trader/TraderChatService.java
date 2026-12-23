@@ -8,6 +8,7 @@ import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.UserLlmEndpoint;
 import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.toolkit.SGT;
+import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.TradeActions;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
@@ -259,7 +260,7 @@ public class TraderChatService {
                         .put("marketState", r.plan().getMarketState())
                         .put("marketView", r.plan().getMarketView())
                         .put("targetBasis", r.plan().getTargetBasis())
-                        .put("originalStop", r.plan().getStopLossPrice())
+                        .put("originalStop", CaseFileBuilder.originalStop(r.plan()))
                         .set("targets", MAPPER.valueToTree(TargetRung.of(r.plan())));
             }
             if (r.openDecision() != null) {
@@ -338,7 +339,7 @@ public class TraderChatService {
                 .put("marketView", p.getMarketView())
                 .put("targetBasis", p.getTargetBasis())
                 .put("entryPrice", p.getEntryPrice())
-                .put("originalStop", p.getStopLossPrice())
+                .put("originalStop", CaseFileBuilder.originalStop(p))
                 .put("openedAt", time(p.getOpenedWakeTime()));
         row.set("targets", MAPPER.valueToTree(TargetRung.of(p)));
         if (p.getClosedWakeTime() != null) {

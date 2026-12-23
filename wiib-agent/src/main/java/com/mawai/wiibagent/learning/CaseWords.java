@@ -23,7 +23,8 @@ public interface CaseWords {
     /** 事实表的读法：目标、入场安排、路径行、出场之后那一行各是什么意思 */
     @Text(zh = """
             目标写成「价位(平掉仓位的百分之几)」，分批止盈的有几档，没设止盈的写无。分档入场的单子多一行「入场安排」：每档的价位 × \
-            数量，后面是成交或撤单的时刻与理由。路径行以仓位最终均价为参照，它的 R＝最终均价到计划止损的距离。成交那一根、\
+            数量，后面是成交或撤单的时刻与理由。交易行里的止损是首批下单时带的（加仓时换的不算）。路径行以仓位最终均价为参照，\
+            它的 R＝最终均价到这个止损的距离。成交那一根、\
             平仓那一根 5m 里分不清先后：路径行的顺向在这两根只认确定在持仓期间出现过的价（成交那一根是收盘价，\
             平仓那一根是开盘价和出场价，开平在同一根的只有出场价），逆向认整根。路径行下面一行，止损带走的单子叫「止损之后」，\
             别的叫「出场之后」，从平仓那一根 5m 的下一根算起，4 小时、24 小时各一段：「不利方向最远」\
@@ -36,8 +37,9 @@ public interface CaseWords {
           en = """
             A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when \
             no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed \
-            by when it filled or was cancelled and why. The path row is measured from the position's final average entry, and its \
-            R = the distance from that average to the plan's stop. Inside the 5m candle of the fill and the 5m candle of the \
+            by when it filled or was cancelled and why. The stop in the trade row is the one the first batch was placed with (a \
+            stop changed by a later add does not count). The path row is measured from the position's final average entry, and its \
+            R = the distance from that average to that stop. Inside the 5m candle of the fill and the 5m candle of the \
             close, what happened first cannot be told: the favourable side of the path row counts only prices that were certainly \
             seen while the position was open (the close of the fill candle; the open and the exit price in the closing candle; \
             only the exit price when both fall in the same candle), the adverse side counts the whole candle. The row under the \

@@ -108,7 +108,7 @@ public class DebriefToolkit {
                 本局已了结的单子。不给 positionId：清单，新的在前，最多 50 笔，每笔有仓位编号、币、方向、单子类型、
                 开仓时写的行情判断（marketState）、开平时刻（新加坡时间）、
                 了结方式（closeManner：stopLoss/takeProfit/manual/liquidated）、净盈亏，以及持仓期间的路径：
-                maxFavorableR 最大浮盈几 R、maxAdverseR 最大逆向几 R（R＝最终均价到计划止损的距离），
+                maxFavorableR 最大浮盈几 R、maxAdverseR 最大逆向几 R（R＝最终均价到首批下单时所带止损的距离，加仓时换的不算），
                 targets 首批下单时设了几档止盈（加仓时改的不算），targetsHit 按最大浮盈价到过其中几档。
                 不适用的那一项不出现：没配上计划的单子这几项都没有，另外没写行情判断的老单子、一直没到过入场价有利一侧的、
                 首批没设止盈的，各自对应那一项没有。
@@ -119,7 +119,8 @@ public class DebriefToolkit {
                 side, setup type, the market state (marketState) written at entry, open and close times
                 (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated), net P&L, and the path while it was
                 held: maxFavorableR = the largest open profit in R, maxAdverseR = the largest move against the position in R
-                (R = distance from the final average entry to the plan's stop),
+                (R = distance from the final average entry to the stop the initial entry was placed with; a stop changed by a later add
+                does not count),
                 targets = how many take-profit rungs the initial entry set (rungs changed by a later add do not count),
                 targetsHit = how many of them the best price reached.
                 An item that does not apply is absent: all of these for a trade with no plan paired, and otherwise each one for an

@@ -85,6 +85,12 @@ public class NewsFlashLocalizer {
         return newsEventMapper.count(keyword, fromMs, toMs);
     }
 
+    /** 存档里最新一条快讯的发布时刻，写法同 {@link #search} 给的 createTime；存档是空的给 null */
+    public String latestTime() {
+        Long at = newsEventMapper.latestPublishedAt();
+        return at == null ? null : ARCHIVE_TIME.format(Instant.ofEpochMilli(at));
+    }
+
     private static boolean has(String translation) {
         return translation != null && !translation.isBlank();
     }

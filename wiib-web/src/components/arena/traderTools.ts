@@ -1,5 +1,5 @@
 import i18n from '../../i18n';
-import type { AiTraderDecisionView, PlanRevision, TraderPlanEntry, TraderReminders } from '../../types';
+import type { AiTraderDecisionView, AiTraderPlanView, PlanRevision, TraderPlanEntry, TraderReminders } from '../../types';
 
 /** 经验提醒三类加起来一条都没有 */
 export const noReminders = (d: TraderReminders) => d.market.length + d.mistakes.length + d.untaken.length === 0;
@@ -70,6 +70,11 @@ export function planEntries(json: string | null | undefined): TraderPlanEntry[] 
   } catch {
     return [];
   }
+}
+
+/** 首批下单时带的止损：计划上的止损会被加仓换掉，这个不会；没有逐档记录的老计划用计划上的。和后端 CaseFileBuilder.originalStop 同一条规则 */
+export function originalStop(plan: AiTraderPlanView): number | null {
+  return planEntries(plan.entriesJson).find(e => !e.add)?.stop ?? plan.stopLossPrice;
 }
 
 /** 计划的修订记录；没改过或解析不了给空表 */

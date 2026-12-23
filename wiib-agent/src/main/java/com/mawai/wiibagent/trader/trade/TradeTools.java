@@ -535,12 +535,15 @@ public class TradeTools {
     @Text(zh = """
             按 positionId（见开场白【当前账户】的持仓，或 get_account）市价平掉持仓的全部或一部分。
             quantity：要平的币数；传持仓全量即全平。reason：一句话说明为什么现在平，开场白里只给回前 100 字。
-            全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；部分平仓、部分止盈不撤。""",
+            全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；部分平仓、部分止盈不撤。
+            回执里 realizedPnl 是这次平掉的数量按成交价算的价差盈亏，不含手续费；commission 是这次平仓的手续费，开仓时收过的手续费不在这张回执里。""",
           en = """
             Close (part of) an open position by positionId (from the [Account] block in your opening message, or get_account), at market price.
             quantity: coins to close; pass the full position quantity to close it entirely.
             reason: one sentence on why you are closing now; opening messages give back only its first 240 characters.
-            A full close also cancels all unfilled grouped entry orders for this symbol and direction. Partial closes or partial targets leave them resting.""")
+            A full close also cancels all unfilled grouped entry orders for this symbol and direction. Partial closes or partial targets leave them resting.
+            In the receipt, realizedPnl is the price-difference PnL on the quantity closed, before fees; commission is this close's fee,
+            and the fees charged when the position was opened are not in this receipt.""")
     public String closePosition(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "Quantity in coins to close") double quantity,
                                 @ToolParam(description = "One sentence: why close now") String reason) {
@@ -574,7 +577,8 @@ public class TradeTools {
             signalsUsed 同时说明当下反手的数据依据。新仓沿用开仓护栏、全仓模式、计划记录和 facts 回执；
             若反向已有持仓，按普通开仓的加仓语义处理。全平前先预检，平完再按最新账户与价格校验开仓。
             平仓和反向开仓分别执行。partial 表示未完整执行，查看平仓、开仓的回执确认已完成的部分；
-            unknown 表示某笔订单可能已成交，先 get_account 核对，不能直接重下。旧仓全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；盯盘条件仍保留。""",
+            unknown 表示某笔订单可能已成交，先 get_account 核对，不能直接重下。旧仓全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；盯盘条件仍保留。
+            平仓回执里 realizedPnl、commission 的读法同 close_position。""",
           en = """
             Fully close positionId at market, then open the opposite side of the same symbol at market.
             quantity and leverage describe the new position; quantity need not match the old position.
@@ -587,7 +591,8 @@ public class TradeTools {
             partial means execution was incomplete; inspect both leg receipts. unknown means
             an order may have filled, so reconcile with get_account before placing another order.
             The receipt includes each leg and the new order's facts; opening files a plan.
-            A full close also cancels all unfilled grouped entry orders for the old symbol and direction. Watch conditions remain in place.""")
+            A full close also cancels all unfilled grouped entry orders for the old symbol and direction. Watch conditions remain in place.
+            The close leg's realizedPnl and commission read as in close_position.""")
     public String reversePosition(
             @ToolParam(description = "Existing position id to close entirely") long positionId,
             @ToolParam(description = "NEW opposite position size in coins") double quantity,

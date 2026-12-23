@@ -144,4 +144,8 @@ public interface NewsEventMapper {
             </script>
             """)
     int count(@Param("keyword") String keyword, @Param("fromMs") long fromMs, @Param("toMs") long toMs);
+
+    /** 存档里最新一条快讯的发布时刻 ms；存档是空的给 null */
+    @Select("SELECT max(published_at) FROM news_event")
+    Long latestPublishedAt();
 }

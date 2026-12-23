@@ -125,9 +125,10 @@ final class WakeAccountState {
             }
             AiTraderPlan plan = planByKey.get(TraderPlanStore.key(p.getSymbol(), p.getSide()));
             if (plan != null) {
-                // 浮盈是几 R：R = 开仓价到计划原始止损的距离；补立的计划可能没有原始止损
-                BigDecimal oneR = plan.getStopLossPrice() == null ? BigDecimal.ZERO
-                        : p.getEntryPrice().subtract(plan.getStopLossPrice()).abs();
+                // 浮盈是几 R：1R = 持仓均价到首批原始止损的距离；补立的计划可能没有止损
+                BigDecimal originalStop = CaseFileBuilder.originalStop(plan);
+                BigDecimal oneR = originalStop == null ? BigDecimal.ZERO
+                        : p.getEntryPrice().subtract(originalStop).abs();
                 if (oneR.signum() > 0) {
                     BigDecimal move = "LONG".equals(p.getSide())
                             ? p.getMarkPrice().subtract(p.getEntryPrice()) : p.getEntryPrice().subtract(p.getMarkPrice());
@@ -143,7 +144,7 @@ final class WakeAccountState {
                         .put("marketView", plan.getMarketView())
                         .put("targetBasis", plan.getTargetBasis())
                         .put("entryPrice", plan.getEntryPrice())
-                        .put("originalStop", plan.getStopLossPrice())
+                        .put("originalStop", originalStop)
                         .put("openedAt", SGT.shortFormat(opened))
                         .put("heldFor", humanizeHeld(wakeTime - opened));
                 // 开仓时设的止盈分档；没设就没有这一项

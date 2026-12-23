@@ -54,7 +54,7 @@ flowchart TB
 ```mermaid
 flowchart LR
     CLK["5m K 线收盘"] --> SCH{"TraderScheduler<br/>对齐心跳边界发例行轮<br/>其余触发按币分发"}
-    SEN["VolatilitySentinel<br/>5 分钟振幅超阈值，且持有该币"] -->|"波动警报"| SCH
+    SEN["VolatilitySentinel<br/>5 分钟振幅超阈值，且持有该币仓位"] -->|"波动警报"| SCH
     WAT["WatchSentinel<br/>模型用 set_watch 布的条件"] -->|"盯盘命中"| SCH
     EVT["TradeEventListener<br/>止损 / 强平 / 限价成交（止盈不叫）"] -->|"持仓事件"| SCH
     EQ["EquityDropSentinel<br/>权益从最高点回落到委托人设的比例"] -->|"权益回落警报"| SCH

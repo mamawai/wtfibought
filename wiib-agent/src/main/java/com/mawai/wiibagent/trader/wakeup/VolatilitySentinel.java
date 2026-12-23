@@ -45,9 +45,9 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 波动哨兵（探测层）：feed markPrice tick（~1s）→ 每币 5 分钟滚动窗口振幅，超过
- * "币基准阈值 × trader 灵敏度系数"且该 trader 持有该币仓位/挂单时，
+ * "币基准阈值 × trader 灵敏度系数"且该 trader 持有该币仓位时，
  * 广播一条 {@link TriggerFired}，调度器接住后交给处理这个币的那一轮（在跑就插进去，没有就起一轮单币轮）。
- * 例行 K 线唤醒的补充而非替代——只认"世界变了"级别的波动，空仓者不惊动。
+ * 例行 K 线唤醒的补充而非替代——只认"世界变了"级别的波动，没有这个币仓位的不惊动。
  * <p>
  * 边沿触发：振幅从基准线下穿上去算一段行情开始，回落到基准线的八成以下算结束（{@link #REARM_RATIO}，
  * 在基准线附近来回蹭不算几段）。一段行情里每个 trader 最多被叫一次（振幅碰到它自己的阈值那一刻），
@@ -284,7 +284,7 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
         });
     }
 
-    /** 振幅过了基准线：穿越的那一刻查一次库定下名单，之后振幅碰到谁的阈值、谁又持有这个币，就报谁 */
+    /** 振幅过了基准线：穿越的那一刻查一次库定下名单，之后振幅碰到谁的阈值、谁又持有这个币的仓位，就报谁 */
     private void alert(String symbol, BigDecimal amp, BigDecimal price, String direction, long now) {
         // 查库放在 map 外面做，不占着 CHM 的桶锁
         Incident incident = incidents.get(symbol);
@@ -323,12 +323,11 @@ public class VolatilitySentinel implements MessageListener, Intake, Carried {
         return baseThreshold(symbol).multiply(mult);
     }
 
-    /** 持有该币仓位/挂单才惊动：空仓者被惊醒只有追单一个动作可做，正撞纪律枪口。 */
+    /** 持有该币仓位才惊动：没有仓位的（只挂着单的也算）被惊醒只有追价一个动作可做，正撞纪律枪口。 */
     private boolean engaged(AiTrader t, String symbol) {
         try {
-            boolean holdsPosition = simTradeClient.getAllPositions(t.getSimUserId()).stream()
+            return simTradeClient.getAllPositions(t.getSimUserId()).stream()
                     .anyMatch(p -> symbol.equals(p.getSymbol()));
-            return holdsPosition || !simTradeClient.getPendingOrders(t.getSimUserId(), symbol).isEmpty();
         } catch (Exception e) {
             // 查不到就不惊动——警报是补充不是义务
             log.warn("[Sentinel] 持仓查询失败 traderId={} msg={}", t.getId(), e.getMessage());

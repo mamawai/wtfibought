@@ -274,21 +274,25 @@ class CaseFileBuilderTest {
                 .path().targetsHit()).isZero();
     }
 
-    /** 加仓时改过止盈的单子按首批下单时设的止盈档数：首批那一档 102 到过，加仓改成的 106 / 110 不算 */
+    /**
+     * 加仓时换过止损、改过止盈的单子按首批下单时的算：1R 是入场价 100 到首批止损 98，最大浮盈 104 是 +2R，加仓换成的 99 不算；
+     * 首批那一档止盈 102 到过，加仓改成的 106 / 110 不算
+     */
     @Test
-    void targetsHitCountsTheInitialBatchTargetsWhenAnAddMovedThem() {
+    void heldCountsTheInitialBatchStopAndTargetsWhenAnAddMovedThem() {
         when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
                 bar(T0, new double[]{100, 101, 99.5, 100.5}),
                 bar(T0 + M5, new double[]{100.5, 104, 100, 103}),
                 bar(T0 + 2 * M5, new double[]{103, 103.5, 98, 98.5})));
         FuturesPositionDTO pos = position("LONG", "100", "98.5", T0, T0 + 12 * 60_000L);
-        PlanEntry add = entry("103", "1", "98", null, "FILLED", T0 + M5, "0.04"); add.setAdd(true);
+        PlanEntry add = entry("103", "1", "99", null, "FILLED", T0 + M5, "0.04"); add.setAdd(true);
         AiTraderPlan plan = ladder(entry("100", "1", "98", "102", "FILLED", T0, "0.04"), add);
-        plan.setStopLossPrice(new BigDecimal("98"));
+        plan.setStopLossPrice(new BigDecimal("99"));
         plan.setTakeProfitsJson("[{\"price\":106,\"percent\":50},{\"price\":110,\"percent\":50}]");
 
         CaseFileBuilder.Held held = builder.held(List.of(pos), Map.of(pos, plan)).get(1L);
 
+        assertThat(held.maxFavorableR()).isEqualByComparingTo("2.00");
         assertThat(held.targetsHit()).isEqualTo(1);
         assertThat(held.targets()).isEqualTo(1);
     }

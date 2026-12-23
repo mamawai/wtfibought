@@ -6,7 +6,7 @@ import { cn, fmtDateTime, fmtDuration, fmtNum, fmtSigned } from '../../lib/utils
 import type { TradeDecisionRef, TradeRecordView } from '../../types';
 import { PlanEntries } from './PlanEntries';
 import { PlanRevisions } from './PlanRevisions';
-import { marketStateText, planTargets } from './traderTools';
+import { marketStateText, originalStop, planTargets } from './traderTools';
 
 /**
  * 了结方式标签的颜色：止盈绿、止损/强平红、主动平仓灰（模型的手）。
@@ -36,6 +36,7 @@ export function TradeCard({ r, onJump, onToggleStale }: {
   // stale 视觉与开关同门槛（仅委托人）：忽略是委托人对自家教材的私人治理，公开视角的列表与常人无异
   const stale = plan?.stale === true && onToggleStale != null;
   const targets = useMemo(() => planTargets(plan?.takeProfitsJson), [plan?.takeProfitsJson]);
+  const origSl = useMemo(() => plan ? originalStop(plan) : null, [plan]);
   return (
     <div className={cn('tc', stale && 'stale')}>
       <div className="tc-h">
@@ -81,7 +82,7 @@ export function TradeCard({ r, onJump, onToggleStale }: {
           </div>
           <div className="lvs">
             {plan.entryPrice != null && <span>{t('plan.entry')}<b>{px(plan.entryPrice)}</b></span>}
-            {plan.stopLossPrice != null && <span>{t('plan.origSl')}<b>{px(plan.stopLossPrice)}</b></span>}
+            {origSl != null && <span>{t('plan.origSl')}<b>{px(origSl)}</b></span>}
             {/* 止盈分档：每档价位后面跟平掉仓位的百分之几；没设止盈就没有这一格 */}
             {targets.length > 0 && (
               <span>{t('plan.target')}{targets.map((g, i) => <b key={i}>{px(g.price)}<small>({g.percent}%)</small></b>)}</span>

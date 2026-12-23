@@ -114,8 +114,8 @@ class TraderWakeupRunnerAccountStateTest {
     }
 
     /**
-     * 风险事实：浮盈几 R 按计划原始止损算；离止损多远按标记价；止损打掉亏权益百分之几按当前止损单，
-     * 止损挪过成本的是负数；合计一行在顶层
+     * 风险事实：浮盈几 R 按首批下单时带的止损算，加仓换掉计划上那个的不算；离止损多远按标记价；
+     * 止损打掉亏权益百分之几按当前止损单，止损挪过成本的是负数；合计一行在顶层
      */
     @Test
     void positionRowCarriesRiskFacts() {
@@ -124,7 +124,9 @@ class TraderWakeupRunnerAccountStateTest {
         AiTraderPlan plan = new AiTraderPlan();
         plan.setSymbol("BTCUSDT");
         plan.setSide("LONG");
-        plan.setStopLossPrice(new BigDecimal("96"));
+        // 首批带的止损是 96，加仓那一档带的 99 换掉了计划上的
+        plan.setStopLossPrice(new BigDecimal("99"));
+        plan.setEntriesJson("[{\"quantity\":6,\"stop\":96,\"status\":\"FILLED\",\"add\":false},{\"quantity\":4,\"stop\":99,\"status\":\"FILLED\",\"add\":true}]");
         plan.setOpenedWakeTime(BOUNDARY - 3600_000L);
 
         JsonNode out = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true,new BigDecimal("10000"),
@@ -132,6 +134,7 @@ class TraderWakeupRunnerAccountStateTest {
 
         JsonNode btc = out.get("positions").get(0);
         assertThat(btc.get("unrealizedR").decimalValue()).isEqualByComparingTo("1.00");
+        assertThat(btc.get("plan").get("originalStop").decimalValue()).isEqualByComparingTo("96");
         assertThat(btc.get("stopDistancePct").decimalValue()).isEqualByComparingTo("5.77");
         assertThat(btc.get("lossAtStopPctOfEquity").decimalValue()).isEqualByComparingTo("0.20");
         JsonNode eth = out.get("positions").get(1);

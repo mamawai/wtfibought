@@ -72,7 +72,7 @@ public class CaseFileBuilder {
     }
 
     /**
-     * 路径指标。浮盈/逆向按方向取 K 线高低；mfeR / maeR 是它们相当于几 R（R = 入场价到计划原始止损的距离），没计划止损就没有。
+     * 路径指标。浮盈/逆向按方向取 K 线高低；mfeR / maeR 是它们相当于几 R（R = 仓位入场价到首批原始止损的距离，见 {@link CaseFileBuilder#originalStop}），没止损就没有。
      * 成交那一根、平仓那一根里分不清先后，浮盈只认一定在持仓期间出现过的价（见 {@link #seen}）；
      * 一直没到过入场价有利一侧的没有浮盈，mfe 三项为 null。
      * minToHalfR / minTo1R 是开仓后多少分钟第一次走到 +0.5R / +1R；firstBackAt 是入场根之后第一根收盘穿回入场价的时刻，平仓那一根看出场价。
@@ -345,8 +345,8 @@ public class CaseFileBuilder {
         return distance.signum() == 0 ? moved.signum() > 0 : moved.compareTo(distance) >= 0;
     }
 
-    /** 首批原始止损：首批那一档下单时带的止损；没有逐档记录的老计划用计划上的止损 */
-    private static BigDecimal originalStop(AiTraderPlan plan) {
+    /** 首批原始止损：首批那一档下单时带的止损；计划上的止损会被加仓换掉，这个不会。没有逐档记录的老计划用计划上的止损 */
+    public static BigDecimal originalStop(AiTraderPlan plan) {
         return PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).findFirst().map(PlanEntry::getStop)
                 .orElse(plan == null ? null : plan.getStopLossPrice());
     }
@@ -501,7 +501,7 @@ public class CaseFileBuilder {
         }
         boolean isLong = "LONG".equals(pos.getSide());
         BigDecimal entry = pos.getEntryPrice();
-        BigDecimal stopDist = dist(entry, plan == null ? null : plan.getStopLossPrice());
+        BigDecimal stopDist = dist(entry, originalStop(plan));
         long closeMs = DbTime.msOf(pos.getUpdatedAt());
 
         List<KlineBar> inTrade = new ArrayList<>();

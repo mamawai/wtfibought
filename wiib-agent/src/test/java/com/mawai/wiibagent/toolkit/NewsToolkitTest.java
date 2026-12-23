@@ -78,7 +78,7 @@ class NewsToolkitTest {
         assertThat(toolkit.newsSearch(null, null, null)).contains("\"available\":false");
     }
 
-    /** 带关键字就查存档：只给关键字往回看 24 小时，英文取译文；没查到给一份空的，不报"没数据" */
+    /** 带关键字就查存档：只给关键字往回看 24 小时，英文取译文；没查到给一份空的，不报"没数据"，带上存档里最新一条的时刻 */
     @Test
     void keywordSearchesTheArchive() {
         NewsEventItem hit = new NewsEventItem();
@@ -90,6 +90,7 @@ class NewsToolkitTest {
         hit.setPublishedAt(1794283200000L);
         long before = System.currentTimeMillis();
         when(newsEventMapper.search(eq("ZEC"), anyLong(), anyLong(), eq(30))).thenReturn(List.of(hit));
+        when(newsEventMapper.latestPublishedAt()).thenReturn(1794283200000L);
 
         String json = en(() -> toolkit.newsSearch(" ZEC ", null, null));
 
@@ -102,7 +103,7 @@ class NewsToolkitTest {
         verify(newsCache, never()).getFlashes();
 
         assertThat(toolkit.newsSearch("没有这个词", 6, null))
-                .isEqualTo("{\"matched\":0,\"returned\":0,\"flashes\":[]}");
+                .isEqualTo("{\"matched\":0,\"returned\":0,\"archiveLatest\":\"2026-11-10 12:00:00\",\"flashes\":[]}");
     }
 
     /** 这段时间的快讯比一次给得了的多：matched 是一共几条，returned 是给了几条；没取满就不另外数 */

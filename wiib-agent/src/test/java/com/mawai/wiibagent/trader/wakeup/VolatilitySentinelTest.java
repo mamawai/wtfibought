@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.toolkit.SGT;
+import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.handover.Start;
@@ -219,6 +220,28 @@ class VolatilitySentinelTest {
         verify(events, times(1)).publishEvent(firedFor(8L));
         // 名单只在穿越那一刻查库：两段行情两次
         verify(mapper, times(2)).selectList(any());
+    }
+
+    /** 有这个币仓位的才叫：只挂着单、没有仓位的不叫 */
+    @Test
+    void onlyTradersHoldingAPositionAreAlerted() {
+        AiTraderMapper mapper = mock(AiTraderMapper.class);
+        SimTradeClient sim = mock(SimTradeClient.class);
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        VolatilitySentinel sentinel = alerting(sentinel(mapper, sim, events));
+        sentinel.offload = Runnable::run;
+        when(mapper.selectList(any())).thenReturn(List.of(alertTrader(7L, "1.0"), alertTrader(8L, "1.0")));
+        FuturesPositionDTO btc = mock(FuturesPositionDTO.class);
+        when(btc.getSymbol()).thenReturn("BTCUSDT");
+        when(sim.getAllPositions(107L)).thenReturn(List.of(btc));                                     // 7 有仓位
+        when(sim.getPendingOrders(108L, "BTCUSDT")).thenReturn(List.of(new FuturesOrderResponse()));  // 8 只挂着单
+
+        long t0 = 1_786_200_000_000L;
+        sentinel.onPriceTick("BTCUSDT", new BigDecimal("100000"), t0);
+        sentinel.onPriceTick("BTCUSDT", new BigDecimal("100650"), t0 + 1_000); // 0.65%：穿上基准线
+
+        verify(events, times(1)).publishEvent(firedFor(7L));
+        verify(events, never()).publishEvent(firedFor(8L));
     }
 
     /** 回落余量：振幅跌到基准线下但还在八成线上，这段行情没完，再穿上基准线不算新一段；跌破八成线才重新武装 */

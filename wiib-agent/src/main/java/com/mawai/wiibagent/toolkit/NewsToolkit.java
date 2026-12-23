@@ -54,7 +54,8 @@ public class NewsToolkit {
             不带 keyword 和 hours：最新的一批。带 keyword（标题或正文含它，中英文都搜）或 hours（往回看多少小时，1~168，只给 keyword 时按 24）：
             查本地存档，新的在前，最多 30 条。titlesOnly=true 只给标题和时间、不带正文，查存档时最多 100 条。
             回包里 matched 是这段时间符合的一共几条，returned 是这次给了几条，flashes 是给的那几条；
-            matched 比 returned 大，就是更早的没列出来。""",
+            matched 比 returned 大，就是更早的没列出来。查存档时另带 archiveLatest：存档里最新一条快讯的时间（不受 keyword、hours 限制），
+            这个时间之后存档里一条都没有。""",
           en = """
             Important news flashes (title + full body + time). A flash is already the complete
             text — there is no such thing as deep-reading a single one.
@@ -63,7 +64,9 @@ public class NewsToolkit {
             the local archive, newest first, at most 30 flashes. titlesOnly=true gives titles and times only,
             without bodies, and an archive search then returns up to 100.
             In the reply, matched is how many flashes in the window fit, returned is how many this call gives
-            and flashes holds them; matched larger than returned means the earlier ones were left out.""")
+            and flashes holds them; matched larger than returned means the earlier ones were left out. An archive search
+            also returns archiveLatest, the time of the newest flash in the archive (whatever the keyword and hours): the
+            archive holds nothing after that time.""")
     public String newsSearch(
             @ToolParam(required = false, description = "Keyword to match in title or body, Chinese or English, case-insensitive (e.g. ETH)")
             String keyword,
@@ -83,7 +86,7 @@ public class NewsToolkit {
                 out.put("reason", "news feed unavailable");
                 return MAPPER.writeValueAsString(out);
             }
-            return reply(flashes.size(), flashes, titles);
+            return reply(flashes.size(), flashes, titles, null);
         }
         long now = System.currentTimeMillis();
         Found found = archived(hasKeyword ? keyword.strip() : null,
@@ -91,7 +94,7 @@ public class NewsToolkit {
                 titles ? TITLES_LIMIT : ARCHIVE_LIMIT, lang);
         log.info("[NewsTool] news_search 被调用（{}，keyword={} hours={} titlesOnly={}），共 {} 条，给了 {} 条",
                 lang.code(), keyword, hours, titles, found.matched(), found.flashes().size());
-        return reply(found.matched(), found.flashes(), titles);
+        return reply(found.matched(), found.flashes(), titles, localizer.latestTime());
     }
 
     /** 存档里查到的：这段时间一共几条，和这次取出来的那几条（新的在前） */
@@ -104,11 +107,18 @@ public class NewsToolkit {
         return new Found(flashes.size() < limit ? flashes.size() : localizer.count(keyword, fromMs, toMs), flashes);
     }
 
-    /** 回包：matched 这段时间一共几条，returned 这次给了几条，flashes 是给的那几条；titlesOnly 时不带正文 */
-    private static String reply(int matched, List<LocalizedFlash> flashes, boolean titlesOnly) {
+    /**
+     * 回包：matched 这段时间一共几条，returned 这次给了几条，flashes 是给的那几条；titlesOnly 时不带正文
+     *
+     * @param archiveLatest 存档里最新一条的时刻，查存档才给；没给、存档是空的都不带这一项
+     */
+    private static String reply(int matched, List<LocalizedFlash> flashes, boolean titlesOnly, String archiveLatest) {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("matched", matched);
         out.put("returned", flashes.size());
+        if (archiveLatest != null) {
+            out.put("archiveLatest", archiveLatest);
+        }
         ArrayNode arr = out.putArray("flashes");
         for (LocalizedFlash f : flashes) {
             ObjectNode o = arr.addObject().put("title", f.title());

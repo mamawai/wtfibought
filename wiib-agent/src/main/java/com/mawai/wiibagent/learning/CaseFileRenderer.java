@@ -144,7 +144,7 @@ public class CaseFileRenderer {
         return CASE.trade(pos.getId(), pos.getSymbol(), pos.getSide(), SGT.shortFormat(DbTime.msOf(pos.getCreatedAt())),
                 SGT.shortFormat(DbTime.msOf(pos.getUpdatedAt())),
                 humanize(DbTime.msOf(pos.getUpdatedAt()) - DbTime.msOf(pos.getCreatedAt())), price(pos.getEntryPrice()),
-                plan == null ? none : price(plan.getStopLossPrice()), targets(TargetRung.of(plan)), price(pos.getClosedPrice()),
+                plan == null ? none : price(CaseFileBuilder.originalStop(plan)), targets(TargetRung.of(plan)), price(pos.getClosedPrice()),
                 TradePairing.closeManner(pos), signed(pos.getClosedPnl()),
                 pos.getFundingFeeTotal() == null ? none : signed(pos.getFundingFeeTotal()));
     }
