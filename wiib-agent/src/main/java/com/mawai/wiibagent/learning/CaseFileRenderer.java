@@ -19,7 +19,10 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static com.mawai.wiibagent.learning.CaseWords.CASE;
 import static com.mawai.wiibagent.toolkit.Decimals.plain;
@@ -28,7 +31,7 @@ import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、出场之后、1h 收盘、计划（论点标签与论点、失效、开仓时写的行情判断与目标依据、修订史）、入场上下文。
+ * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、出场之后、1h 收盘、计划（论点标签与论点、失效、开仓时写的行情判断与目标依据、修订史）、破例、入场上下文。
  * 数由 {@link CaseFileBuilder} 算好，这里只管写成行；行模板在 {@link CaseWords}。
  */
 @Component
@@ -74,12 +77,25 @@ public class CaseFileRenderer {
                     nullSafe(plan.getSignalsUsed()), nullSafe(plan.getInvalidationCondition()),
                     TradeGuard.marketName(plan.getMarketState()), written(plan.getMarketView()),
                     TargetRung.of(plan).isEmpty() ? CASE.noTarget() : written(plan.getTargetBasis()),
-                    revisions(plan.getRevisionsJson(), none))).append('\n');
+                    revisions(plan.getRevisionsJson(), none))).append('\n').append(departures(plan));
         }
         if (c.entryCtx() != null) {
             sb.append(ctxLine(c.entryCtx(), c.pos())).append('\n');
         }
         return sb.toString();
+    }
+
+    /** 破例那一行：一次下单的几档写的是同一句，并成一句，写明是开仓还是加仓，一档都没成交的注明；没破过例的没有这一行 */
+    private String departures(AiTraderPlan plan) {
+        Map<String, List<PlanEntry>> batches = PlanEntry.read(plan).stream().filter(e -> e.departure() != null)
+                .collect(Collectors.groupingBy(PlanEntry::departure, LinkedHashMap::new, Collectors.toList()));
+        List<String> said = new ArrayList<>();
+        batches.forEach((text, rungs) -> {
+            PlanEntry first = rungs.getFirst();
+            said.add(CASE.departure(SGT.shortFormat(first.getPlacedAt()), first.isAdd() ? CASE.departureAdd() : CASE.departureOpen(),
+                    text, rungs.stream().anyMatch(e -> "FILLED".equals(e.getStatus())) ? "" : CASE.departureUnfilled()));
+        });
+        return said.isEmpty() ? "" : CASE.departures(String.join(" / ", said)) + "\n";
     }
 
     /** 开仓时写下的一段话，老计划没写的写"没写" */

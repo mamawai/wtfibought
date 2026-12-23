@@ -85,6 +85,14 @@ export function entryStatus(status: string): string {
   return i18n.t(`ai:plan.entryStatus.${status.toLowerCase()}`);
 }
 
+/** 破例那一项只写了「无」这一个词：前后可以有标点，两门语言的都认；和后端 PlanEntry.departure 同一条规则 */
+const NOTHING_OFF_PLAN = /^[\s\p{P}\p{S}]*(?:无|none)[\s\p{P}\p{S}]*$/iu;
+
+/** 破例：下单时写的，这笔和它先前写的哪里对不上、为什么还做；写了「无」的、老记录没写的给空串 */
+export function offPlanText(offPlan?: string): string {
+  return offPlan && !NOTHING_OFF_PLAN.test(offPlan) ? offPlan : '';
+}
+
 /** 价位：千分位，小数照原样（小币的价位小数位多） */
 export function px(v: unknown): string {
   return Number(v).toLocaleString('en-US', { maximumFractionDigits: 8 });

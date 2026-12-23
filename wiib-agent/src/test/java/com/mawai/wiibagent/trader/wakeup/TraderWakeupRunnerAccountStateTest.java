@@ -25,7 +25,7 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 账户状态 JSON：挂单段带上各自的挂出时刻与已挂时长；持仓行带杠杆/标记价/强平价；修订史时间是时刻不是毫秒。
+ * 账户状态 JSON：挂单段带上各自的挂出时刻与已挂时长；持仓行带杠杆/标记价/强平价。
  * 挂单回注若只有 playType/失效条件，模型无从知道这张限价单挂了多久——
  * 线上一张限价单挂 5 小时后在瀑布里成交、2 分钟止损，就是这个信息缺口。
  */
@@ -58,7 +58,7 @@ class TraderWakeupRunnerAccountStateTest {
         assertThat(pending.path("plan").path("entries").get(1).path("add").asBoolean()).isTrue();
     }
 
-    /** 挂出时刻按订单自己的 createdAt，不按计划的（同键几张挂单共用一份计划） */
+    /** 挂出时刻按订单自己的 createdAt，不按计划的；同一个币同一个方向的几张挂单共用一份计划，只写在第一张上，持仓行带了的一张都不写 */
     @Test
     void pendingOpenOrderCarriesPlacedAtAndPendingFor() {
         long placed = BOUNDARY - (5 * 60 + 19) * 60_000L;
@@ -78,14 +78,18 @@ class TraderWakeupRunnerAccountStateTest {
         order.setLeverage(50);
         order.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(placed), ZoneId.systemDefault()));
 
-        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
-                List.of(), List.of(order), List.of(plan), BOUNDARY, Map.of());
+        JsonNode pending = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true, new BigDecimal("15833"),
+                List.of(), List.of(order, order), List.of(plan), BOUNDARY, Map.of())).get("pendingOrders");
+        assertThat(pending.get(0).path("placedAt").asString(null)).isEqualTo(FMT.format(Instant.ofEpochMilli(placed)));
+        assertThat(pending.get(0).path("pendingFor").asString(null)).isEqualTo(WAKE.heldHours(5L));
+        assertThat(pending.get(0).path("plan").path("playType").asString(null)).isEqualTo("BREAKOUT");
+        assertThat(pending.get(1).has("plan")).isFalse();
 
-        JsonNode planJson = MAPPER.readTree(json).get("pendingOrders")
-                .get(0).get("plan");
-        assertThat(planJson.path("placedAt").asString(null)).isEqualTo(FMT.format(Instant.ofEpochMilli(placed)));
-        assertThat(planJson.path("pendingFor").asString(null))
-                .isEqualTo(WAKE.heldHours(5L));
+        JsonNode held = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true, new BigDecimal("15833"),
+                List.of(riskPosition(349L, "BTCUSDT", "LONG", "81000", "80500", "79000", "1")), List.of(order), List.of(plan),
+                BOUNDARY, Map.of()));
+        assertThat(held.get("positions").get(0).path("plan").path("playType").asString(null)).isEqualTo("BREAKOUT");
+        assertThat(held.get("pendingOrders").get(0).has("plan")).isFalse();
     }
 
     /** 持仓行带杠杆/标记价/强平价（同币杠杆一致的硬规则要看得见现有杠杆），权益两位小数 */
@@ -206,29 +210,6 @@ class TraderWakeupRunnerAccountStateTest {
         assertThat(planJson.path("openedAt").asString(null)).isEqualTo(FMT.format(Instant.ofEpochMilli(opened)));
         assertThat(planJson.path("heldFor").asString(null))
                 .isEqualTo(WAKE.heldHours(2L));
-    }
-
-    /** 修订史的 time 库里是 epoch 毫秒，注入时转成时刻 */
-    @Test
-    void revisionTimeRenderedAsClock() {
-        FuturesPositionDTO p = new FuturesPositionDTO();
-        p.setId(349L);
-        p.setSymbol("BTCUSDT");
-        p.setSide("LONG");
-        p.setQuantity(new BigDecimal("0.2"));
-        p.setEntryPrice(new BigDecimal("63500"));
-        AiTraderPlan plan = new AiTraderPlan();
-        plan.setSymbol("BTCUSDT");
-        plan.setSide("LONG");
-        plan.setPlayType("REVERSAL");
-        plan.setOpenedWakeTime(BOUNDARY - 3600_000L);
-        plan.setRevisionsJson("[{\"time\":1785169800000,\"type\":\"移动止盈\",\"change\":\"66000→68000\",\"reason\":\"趋势加速\"}]");
-
-        String json = WakeAccountState.accountStateJson(s -> true,new BigDecimal("15833"),
-                List.of(p), List.of(), List.of(plan), BOUNDARY, Map.of());
-
-        assertThat(json).contains(FMT.format(Instant.ofEpochMilli(1785169800000L)))
-                .doesNotContain("1785169800000");
     }
 
     /** 持仓行带 sinceLastWake：按 positionId 对上，时刻是时刻不是毫秒，涨跌两位小数；没算出来的持仓不带 */

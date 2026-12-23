@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -187,6 +188,8 @@ public class TraderWakeupRunner {
         List<WakeTrigger> taken = new CopyOnWriteArrayList<>(triggers);
         // begin 之前出的异常没有这一轮现场
         TraderLiveHub.Run run = null;
+        // 这一轮的走法，建会话时才定下：跑到一半失败的，也从它取写过的看法
+        AtomicReference<WakeFlows.Flow> flow = new AtomicReference<>();
         try {
             // 这个 trader 有预案正在执行就等它做完，下面读到的账户和命中记录才是做完之后的
             presets.awaitIdle(trader.getId());
@@ -203,8 +206,7 @@ public class TraderWakeupRunner {
                     ledger.positions().size(), ledger.pendingOrders().size());
             WakeBriefing.Prepared prepared = briefing.prepare(trader, round.scope(), wakeTime, ledger, equity, triggers,
                     round.busyElsewhere());
-            Ran ran = runSession(trader, round, ledger, prepared, taken, deadline, decision, run);
-            decision.setReasoning(ran.reasoning());
+            decision.setReasoning(runSession(trader, round, ledger, prepared, taken, deadline, decision, run, flow));
             decision.setStatus(AiTraderDecision.STATUS_OK);
             refreshEquity(trader, decision);
             decision.setLatencyMs((int) (System.currentTimeMillis() - start));
@@ -213,7 +215,7 @@ public class TraderWakeupRunner {
             decisionMapper.insert(decision);
             run.end(decision.getId()); // insert后发run_end，目的是为了能够被查询到
             clearFailures(trader);
-            recordViews(trader, decision, ran.decided());
+            recordViews(trader, decision, flow.get());
             // 这一轮成功了，开场白里念过的、中途插进来的盯盘命中，和报过的事件行，才算告诉过模型
             watchStore.markWoken(prepared.watchHits());
             unreported.clear(trader.getId(), prepared.reportedEvents());
@@ -260,22 +262,23 @@ public class TraderWakeupRunner {
             if (run != null) {
                 run.end(decision.getId());
             }
+            if (flow.get() != null) {
+                recordViews(trader, decision, flow.get());
+            }
             if (!cut) {
                 recordFailure(trader, msg, pauseNow);
             }
         }
     }
 
-    /** 会话跑完交回的：决策正文，和进交易决策段那一刻定下的看法（没走到那一段为 null） */
-    private record Ran(String reasoning, TraderViews.Decided decided) {
-    }
-
     /**
-     * 选走法、建交易工具、跑会话。动作轨迹和用量由会话记到 decision 上
+     * 选走法、建交易工具、跑会话，返回决策正文。动作轨迹和用量由会话记到 decision 上
+     *
+     * @param chosen 选定的走法放进这里
      */
-    private Ran runSession(AiTrader trader, WakeRound round, WakeBriefing.Ledger ledger, WakeBriefing.Prepared prepared,
-                           List<WakeTrigger> taken, long deadline, AiTraderDecision decision,
-                           TraderLiveHub.Run run) throws Exception {
+    private String runSession(AiTrader trader, WakeRound round, WakeBriefing.Ledger ledger, WakeBriefing.Prepared prepared,
+                              List<WakeTrigger> taken, long deadline, AiTraderDecision decision,
+                              TraderLiveHub.Run run, AtomicReference<WakeFlows.Flow> chosen) throws Exception {
         WakeFlows.Brief brief = prepared.brief();
         // 配了 agy 的由 agy 跑循环，不建模型，联网只看委托人的开关
         boolean onAgy = trader.getAgyModel() != null;
@@ -286,6 +289,7 @@ public class TraderWakeupRunner {
         String prompt = promptAssembler.assemble(trader);
         // 这一轮怎么走在这里定一次，开场白、后面几段、能不能开仓、正文取哪几段都问它
         WakeFlows.Flow flow = flows.choose(brief, webSearch);
+        chosen.set(flow);
         TradeTools tradeTools = tradeToolsFor(trader, brief.scope(), brief.wakeTime(), deadline, flow);
         // 开场白里给过的账户算这一轮看到过，之后动手前拿现状和它比
         tradeTools.seeOpening(ledger.positions(), ledger.pendingOrders(), prepared.armed(), ledger.lastActionNo());
@@ -303,7 +307,7 @@ public class TraderWakeupRunner {
             // 保险丝收束不算失败（已有动作真实生效），但必须留痕——否则时间线上像正常决策
             decision.setError(STATUS.callLimit(MAX_MODEL_CALLS));
         }
-        return new Ran(outcome.reasoning(), flow.decided());
+        return outcome.reasoning();
     }
 
     /**
@@ -345,10 +349,10 @@ public class TraderWakeupRunner {
         }
     }
 
-    /** 结论块里各币段的看法行落库，写下时刻是决策行落库这一刻；记不上只 warn */
-    private void recordViews(AiTrader trader, AiTraderDecision decision, TraderViews.Decided decided) {
+    /** 这一轮写下的看法落库，写下时刻是决策行落库这一刻；记不上只 warn */
+    private void recordViews(AiTrader trader, AiTraderDecision decision, WakeFlows.Flow flow) {
         try {
-            views.record(trader, decision, nowMs.getAsLong(), decided);
+            views.record(trader, decision, nowMs.getAsLong(), flow.decided());
         } catch (Exception e) {
             log.warn("[Trader] 看法落库失败 traderId={} msg={}", trader.getId(), e.toString());
         }
@@ -370,6 +374,7 @@ public class TraderWakeupRunner {
                 messages,
                 entryContext,
                 flow::openingAllowed,
+                flow::dir4h,
                 gates.of(trader.getId()),
                 shadows
         );

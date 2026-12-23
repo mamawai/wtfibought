@@ -121,7 +121,7 @@ class RecentPriceAction {
     }
 
     /**
-     * 位置一行：最后一根已收盘 5m 的收盘价和收盘时刻，这个价在三段区间里的百分位、1h ATR14 和它占这个价多少、
+     * 位置一行：最后一根已收盘 5m 的收盘价和收盘时刻，这个价在三段区间里的百分位（带那段的最低、最高价）、1h ATR14 和它占这个价多少、
      * 最近 1h / 3h 涨跌是几倍 ATR 和对应的百分比
      */
     private String position(List<KlineBar> bars, Map<Long, BigDecimal> closes, BigDecimal price, BigDecimal atr,
@@ -212,15 +212,16 @@ class RecentPriceAction {
         return new int[]{big, settled, back};
     }
 
-    /** 收盘价在这段高低区间里的百分位，0 是最低价、100 是最高价，取整；那段 5m 不齐（w 为 null）、最高等于最低都算不出，写占位 */
+    /** 收盘价在这段高低区间里的百分位，0 是最低价、100 是最高价，取整，带上这两个价；那段 5m 不齐（w 为 null）、最高等于最低都算不出，写占位 */
     private static String percentile(BigDecimal price, List<KlineBar> w, String none) {
         if (w == null) {
             return none;
         }
         BigDecimal low = low(w);
-        BigDecimal span = high(w).subtract(low);
-        return span.signum() == 0 ? none
-                : price.subtract(low).multiply(BigDecimal.valueOf(100)).divide(span, 0, RoundingMode.HALF_UP).toPlainString() + "%";
+        BigDecimal high = high(w);
+        BigDecimal span = high.subtract(low);
+        return span.signum() == 0 ? none : MOVES.place(price.subtract(low).multiply(BigDecimal.valueOf(100))
+                .divide(span, 0, RoundingMode.HALF_UP).toPlainString(), Decimals.plain(low), Decimals.plain(high));
     }
 
     private static BigDecimal high(List<KlineBar> w) {

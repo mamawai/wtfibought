@@ -112,7 +112,7 @@ public class DebriefToolkit {
                 targets 首批下单时设了几档止盈（加仓时改的不算），targetsHit 按最大浮盈价到过其中几档。
                 不适用的那一项不出现：没配上计划的单子这几项都没有，另外没写行情判断的老单子、一直没到过入场价有利一侧的、
                 首批没设止盈的，各自对应那一项没有。
-                给 positionId：那一笔的事实表（factSheet：交易行、入场安排、价格路径、出场之后（止损带走的叫止损之后）、1h 收盘、计划和入场上下文，各占一行；
+                给 positionId：那一笔的事实表（factSheet：交易行、入场安排、价格路径、出场之后（止损带走的叫止损之后）、1h 收盘、计划、破例（破过的才有）和入场上下文，各占一行；
                 开仓时写的行情看法全文在计划那一行）。""",
               en = """
                 The closed trades of this game. Without positionId: the list, newest first, at most 50, each with position id, symbol,
@@ -125,8 +125,8 @@ public class DebriefToolkit {
                 An item that does not apply is absent: all of these for a trade with no plan paired, and otherwise each one for an
                 older trade that wrote no market state, a trade never on the favourable side of entry, an initial entry with no
                 take-profit.
-                With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, after the exit (after the stop, for a trade taken by its stop), 1h closes, plan and
-                entry context, one row each; the full market view written at entry is in the plan row).""")
+                With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, after the exit (after the stop, for a trade taken by its stop), 1h closes, plan, off plan (only
+                when you went off plan) and entry context, one row each; the full market view written at entry is in the plan row).""")
         public String tradeHistory(
                 @ToolParam(required = false, description = "Position id of a closed trade; give it to get that trade's fact sheet instead of the list")
                 Long positionId) {

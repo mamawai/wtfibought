@@ -1,7 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
 import com.mawai.wiibagent.trader.ChangeLog;
-import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibagent.trader.prompt.PlayStatsAssembler;
@@ -14,6 +13,7 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
+import com.mawai.wiibcommon.entity.AiTraderView;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import lombok.RequiredArgsConstructor;
@@ -53,9 +53,9 @@ class WakeBriefing {
     private final TraderPromptAssembler promptAssembler;
     /** 财经日历注入块；null=无相关事件或取数失败，整块缺席 */
     private final EconCalendarAssembler econCalendar;
-    /** 【上一轮结论】每个币段下面的看法对账 */
+    /** 定下过的看法，和【上一轮结论】下面的看法对账 */
     private final TraderViews traderViews;
-    /** 近 8 小时变动记录 */
+    /** 各币近 24 小时自己的开平仓和变动 */
     private final ChangeLog changeLog;
 
     /** 墙钟注入点：变动记录的截止时刻、日历和账户概况的涨跌按它算 */
@@ -89,7 +89,7 @@ class WakeBriefing {
      * 取账户和对账在同一把账户闸里做：几轮同时在跑时，别的轮刚开的仓不会因为这边的账户是旧的被当成"仓位没了"
      */
     Ledger reconcile(AiTrader trader, long wakeTime) {
-        // 已平仓位这一轮最多拉一次，第一次用到才拉：对账有事时用，开场白里近 24 小时的开平仓和变动记录也从它取
+        // 已平仓位这一轮最多拉一次，第一次用到才拉：对账有事时用，开场白里各币的开平仓和变动也从它取
         Supplier<List<FuturesPositionDTO>> closed = once(
                 () -> simTradeClient.getClosedPositions(trader.getSimUserId(), PlayStatsAssembler.FETCH_LIMIT));
         AccountGate gate = gates.of(trader.getId());
@@ -138,15 +138,14 @@ class WakeBriefing {
         Map<String, BigDecimal> marks = new HashMap<>();
         quotes.forEach((symbol, q) -> marks.put(symbol, q.path("markPrice").asDecimal(null)));
 
-        // 本局已平仓位里算数的，近 24 小时自己的开平仓从它取；没取到就不带那一块
-        List<FuturesPositionDTO> counted = counted(trader, closed, plans);
-        String ownTrades = counted == null ? "" : wakeObservation.ownTrades(scope, counted, positions, plans, wakeTime);
-        String changes = changeLog.recent(trader, scope.symbol(), positions, closed, plans, ledger.asOf());
-        WakeObservation.Pack pack = wakeObservation.assemble(trader, scope, equity, positions, pendingOrders, ownTrades + changes,
+        // 它说过的：定下过的看法，和各币最近一次写下的结论段。开场白的各币记录和交易决策段的动手前对照都用
+        List<AiTraderView> views = traderViews.settled(trader, ledger.asOf());
+        Map<String, WakeObservation.Segment> segments = wakeObservation.latestSegments(trader, wakeTime, scope.symbols(), plans);
+        WakeObservation.Pack pack = wakeObservation.assemble(trader, scope, equity, positions, pendingOrders,
+                changeLog.recent(trader, scope.symbol(), positions, closed, plans, views, ledger.asOf()),
                 ledger.live(), events.stream().map(UnreportedEvents.Line::text).collect(Collectors.joining()),
                 scope.single() ? null : wakeObservation.lastBookConclusion(trader, wakeTime, plans),
-                wakeObservation.latestSegments(trader, wakeTime, scope.symbols(), plans),
-                viewFacts(trader, scope, wakeTime), wakeTime, quiet, armed, marks);
+                segments, viewFacts(trader, scope, wakeTime), wakeTime, quiet, armed, marks);
 
         // 留言进开场白不进 system；取一次就消费一轮。只给按点的例行轮和手动轮：被触发叫醒的轮在 K 线中间，委托人留的话多半是按收盘说的
         String ownerNote = triggers.isEmpty() ? promptAssembler.ownerNoteBlock(trader) : "";
@@ -167,21 +166,8 @@ class WakeBriefing {
         triggerWatchIds.forEach(id -> watchHits.put(id, wakeTime));
         quiet.forEach(w -> watchHits.put(w.getId(), wakeTime));
         return new Prepared(new WakeFlows.Brief(trader, scope, wakeTime, triggers, recent, pack, calendar, ownerNote,
-                quotes, overview, wakeObservation.busyElsewhere(scope, busyElsewhere)), events, watchHits, armedAll);
-    }
-
-    /** 本局已平仓位里算数的：有净盈亏、不是委托人标了不算数的；sim 没取到给 null，不挡唤醒 */
-    private static List<FuturesPositionDTO> counted(AiTrader trader, Supplier<List<FuturesPositionDTO>> closed,
-                                                    List<AiTraderPlan> plans) {
-        try {
-            List<FuturesPositionDTO> all = closed.get();
-            Map<FuturesPositionDTO, AiTraderPlan> planByPos = TradePairing.pairAll(all, plans);
-            return all.stream().filter(p -> p.getClosedPnl() != null
-                    && !(planByPos.get(p) != null && Boolean.TRUE.equals(planByPos.get(p).getStale()))).toList();
-        } catch (Exception e) {
-            log.warn("[WakeBriefing] 已平仓位没取到，本轮不带近 24 小时的开平仓 traderId={} msg={}", trader.getId(), e.toString());
-            return null;
-        }
+                quotes, overview, wakeObservation.busyElsewhere(scope, busyElsewhere),
+                new BeforeActing.Said(segments, views, positions, ledger.live())), events, watchHits, armedAll);
     }
 
     /** 这一轮管的币各自的看法对账（{@link TraderViews#facts}）；算不出给空，不挡唤醒 */

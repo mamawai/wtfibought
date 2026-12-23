@@ -107,7 +107,7 @@ public class AiTraderPlan {
 
     private String orderGroup;
 
-    /** 逐档原始安排与执行状态，首批档的 add 为 false。 */
+    /** 逐档原始安排与执行状态，首批档的 add 为 false；下单时写的论点、4h 方向、行情判断和破例也在每档里，老计划没有；被后来的加仓换掉的失效条件抄在前面几批的档里 */
     private String entriesJson;
 
     /** 这笔单子进了哪一次整理记忆（ai_trader_decision 的 REVIEW 行 id）；null=还没进 */

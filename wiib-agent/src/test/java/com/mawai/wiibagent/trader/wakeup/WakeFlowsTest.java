@@ -68,7 +68,8 @@ class WakeFlowsTest {
         List<WakeTrigger> triggers = symbol == null ? List.of()
                 : List.of(new AlertTrigger(symbol, new BigDecimal("5.2"), new BigDecimal("100000"), AlertTrigger.UP, BOUNDARY));
         return flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, symbol), BOUNDARY, triggers, List.of(),
-                new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", ""), webSearch);
+                new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "",
+                new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of())), webSearch);
     }
 
     /** 模型答完一段：先知会，再要下一段 */
@@ -100,7 +101,7 @@ class WakeFlowsTest {
 
     /**
      * 看法块对上行情：单边看跌是下跌、单边看涨是上涨、震荡是震荡；说不准、单边但 4h 不确定的对不上；没写的币点名。
-     * 经验提醒只在交易决策段给，第一段一个字没有
+     * 经验提醒只在交易决策段给，第一段一个字没有；再往后是动手前对照和它的问题，紧挨着这一段的问题
      */
     @Test
     void experienceFollowsTheViewsAndComesOnlyInTheDecisionPart() {
@@ -128,11 +129,12 @@ class WakeFlowsTest {
         verify(reminders).forWake(t, Map.of("BTCUSDT", DOWN, "ETHUSDT", RANGE, "SOLUSDT", UP));
         assertThat(decision).contains("没从你前面的[本轮看法]块里读到这些币的看法：ZECUSDT。这些币这一轮不给行情经验。\n【经验提醒】一条提醒\n");
         assertThat(decision.indexOf("【经验提醒】")).isGreaterThan(decision.indexOf("{}"))
-                .isLessThan(decision.indexOf(FLOW.routineScope()));
+                .isLessThan(decision.indexOf("【动手前对照】"));
+        assertThat(decision).contains("- 你这一轮写的是震荡，没读到区间的上下沿\n" + FLOW.contrastQuestion() + "\n" + FLOW.routineScope());
     }
 
     /**
-     * 记忆开关关着：不去挑经验提醒，交易决策段只有刷新的账户、行情和问题。
+     * 记忆开关关着、又没有可对照的：不去挑经验提醒，交易决策段只有刷新的账户、行情和问题。
      * 定下的看法照样记着，带进交易决策段那一刻和当时的标记价
      */
     @Test
@@ -145,9 +147,9 @@ class WakeFlowsTest {
         String decision = answer(flow, "[本轮看法]\n[BTCUSDT]\n看法：4h 看跌，24h 看跌，行情 单边");
 
         verify(reminders, never()).forWake(any(), any());
-        assertThat(decision).doesNotContain("经验").doesNotContain("没从你前面");
+        assertThat(decision).doesNotContain("经验").doesNotContain("没从你前面").doesNotContain("动手前对照");
         assertThat(flow.decided()).isEqualTo(new TraderViews.Decided(
-                Map.of("BTCUSDT", new DecisionText.View("DOWN", "DOWN", "TRENDING")), BOUNDARY + 1_000L,
+                Map.of("BTCUSDT", new DecisionText.View("DOWN", "DOWN", "TRENDING", null, null, null)), BOUNDARY + 1_000L,
                 Map.of("BTCUSDT", new BigDecimal("45200.3"))));
     }
 

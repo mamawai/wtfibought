@@ -81,7 +81,8 @@ class TraderConclusionFormatRealRunTest {
                     "BTCUSDT", MAPPER.readTree("{\"markPrice\":\"100000\",\"lastFundingRate\":\"0.0001\"}"),
                     "ETHUSDT", MAPPER.readTree("{\"markPrice\":\"3000\",\"lastFundingRate\":\"0.0001\"}"));
             WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(trader, WakeScope.book(trader), boundary, List.of(),
-                    List.of(), new WakeObservation.Pack(observation, Map.of()), null, "", quotes, "", ""), false);
+                    List.of(), new WakeObservation.Pack(observation, Map.of()), null, "", quotes, "", "",
+                    new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of())), false);
             // 无工具的调用：真实提示词会让模型先调工具求证，这里明说工具不可用、直接收束——
             // 验收对象只是格式的服从，不是 ReAct 回路本身
             String noTools = lang == AgentLang.ZH

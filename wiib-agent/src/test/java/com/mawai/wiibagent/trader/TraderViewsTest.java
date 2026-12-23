@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,6 +51,7 @@ class TraderViewsTest {
     @BeforeAll
     static void initTableInfoCache() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderView.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiTraderDecision.class);
     }
 
     private final AiTraderViewMapper mapper = mock(AiTraderViewMapper.class);
@@ -97,9 +99,11 @@ class TraderViewsTest {
     }
 
     /**
-     * 每个币段的看法行各记一行：中文、英文的标记都认；没写看法行的段不记；认不出的项按没写；24h 不会被认成 4h；
+     * 每个币段的看法行各记一行：中文、英文的标记都认；段里没写看法行的照看法块记，看法块里也没有的不记；认不出的项按没写；24h 不会被认成 4h；
      * 行情类型只认「行情」后面那个词，方向那两项里写「说不准」也算不确定。
-     * 4h 方向和进交易决策段时一样（或结论里没写）的，带那一刻和当时的价；改了主意的、那时没写这个币的不带
+     * 4h 方向和进交易决策段时一样（或结论里没写）的，带那一刻和当时的价，改了的不带。
+     * 原因：三项都没再改的用看法块里写的，结论里补的「没改」不算，看法块里没写的才用结论里的；改了哪一项的用结论段里新写的那句；
+     * 动作下面另起的那句不认
      */
     @Test
     void recordsTheViewLineOfEachSegment() {
@@ -111,43 +115,58 @@ class TraderViewsTest {
                 总评：观望
                 [BTCUSDT]
                 看法：4h 看跌，24h 不确定，行情 震荡
+                原因：没改
                 判断：反弹没过前高
                 动作：HOLD
                 等待：无
                 [ETHUSDT]
                 判断：没写看法
                 动作：HOLD
+                [LTCUSDT]
+                判断：漏了看法行
+                动作：开空
                 [SOLUSDT]
                 View: 4h bullish, 24h bearish, market trending
+                Reason: retest held
                 Judgement: breakout held
                 [XRPUSDT]
                 看法：24h 看涨，行情 随便
+                原因：等非农
                 判断：等
                 [DOGEUSDT]
                 看法：4h 看跌，24h 说不准，行情 震荡
+                原因：24h 的支撑没了
                 判断：等
                 [BNBUSDT]
                 View: 4h bearish (still trending down), 24h uncertain, market ranging
                 Judgement: wait
+                Action: closed half
+                Reason: resistance held
                 """);
 
         long decided = T - 120_000L;
         views.record(trader(), d, T, new TraderViews.Decided(Map.of(
-                "BTCUSDT", new DecisionText.View("DOWN", "DOWN", "RANGING"),
-                "SOLUSDT", new DecisionText.View("DOWN", "DOWN", "TRENDING"),
-                "XRPUSDT", new DecisionText.View("UP", "UP", "UNSURE")), decided, Map.of("BTCUSDT", new BigDecimal("45200.3"))));
+                "BTCUSDT", new DecisionText.View("DOWN", "UNSURE", "RANGING", null, null, "只有价格变了"),
+                "LTCUSDT", new DecisionText.View("DOWN", "UP", "TRENDING", null, null, "跌破前低"),
+                "SOLUSDT", new DecisionText.View("DOWN", "DOWN", "TRENDING", null, null, "没改"),
+                "XRPUSDT", new DecisionText.View("UP", "UP", "UNSURE", null, null, null),
+                "DOGEUSDT", new DecisionText.View("DOWN", "DOWN", "RANGING", null, null, "没改")),
+                decided, Map.of("BTCUSDT", new BigDecimal("45200.3"))));
 
         ArgumentCaptor<AiTraderView> rows = ArgumentCaptor.forClass(AiTraderView.class);
-        verify(mapper, times(5)).insert(rows.capture());
-        assertThat(rows.getAllValues()).extracting(AiTraderView::getDecidedAt, AiTraderView::getDecidedPrice).containsExactly(
-                tuple(decided, new BigDecimal("45200.3")),
-                tuple(null, null),
-                tuple(decided, null),
-                tuple(null, null),
-                tuple(null, null));
+        verify(mapper, times(6)).insert(rows.capture());
+        assertThat(rows.getAllValues()).extracting(AiTraderView::getDecidedAt, AiTraderView::getDecidedPrice, AiTraderView::getReason)
+                .containsExactly(
+                        tuple(decided, new BigDecimal("45200.3"), "只有价格变了"),
+                        tuple(decided, null, "跌破前低"),
+                        tuple(null, null, "retest held"),
+                        tuple(decided, null, "等非农"),
+                        tuple(decided, null, "24h 的支撑没了"),
+                        tuple(null, null, null));
         assertThat(rows.getAllValues()).extracting(AiTraderView::getSymbol, AiTraderView::getDir4h, AiTraderView::getDir24h,
                 AiTraderView::getRegime).containsExactly(
                 tuple("BTCUSDT", "DOWN", "UNSURE", "RANGING"),
+                tuple("LTCUSDT", "DOWN", "UP", "TRENDING"),
                 tuple("SOLUSDT", "UP", "DOWN", "TRENDING"),
                 tuple("XRPUSDT", null, "UP", null),
                 tuple("DOGEUSDT", "DOWN", "UNSURE", "RANGING"),
@@ -159,9 +178,28 @@ class TraderViewsTest {
         assertThat(first.getWrittenAt()).isEqualTo(T);
     }
 
+    /** 跑到一半失败的轮没有正文：看法块里写的照记，带进交易决策段那一刻；还没走到那一段就断的，什么都不记 */
+    @Test
+    void failedRoundRecordsWhatTheViewsBlockSaid() {
+        AiTraderDecision d = new AiTraderDecision();
+        d.setId(56L);
+
+        views.record(trader(), d, T, null);
+        verify(mapper, never()).insert(any(AiTraderView.class));
+
+        views.record(trader(), d, T, new TraderViews.Decided(Map.of("BTCUSDT",
+                new DecisionText.View("DOWN", "UNSURE", "RANGING", null, null, "买墙撤了")), T - 60_000L,
+                Map.of("BTCUSDT", new BigDecimal("45200.3"))));
+        ArgumentCaptor<AiTraderView> row = ArgumentCaptor.forClass(AiTraderView.class);
+        verify(mapper).insert(row.capture());
+        assertThat(row.getValue()).extracting(AiTraderView::getDecisionId, AiTraderView::getSymbol, AiTraderView::getDir4h,
+                AiTraderView::getDecidedAt, AiTraderView::getDecidedPrice, AiTraderView::getReason).containsExactly(
+                56L, "BTCUSDT", "DOWN", T - 60_000L, new BigDecimal("45200.3"), "买墙撤了");
+    }
+
     /**
      * 第一段末尾的看法块：写了两块取最后一块，段里认不出看法行的币不在里面；英文轮认英文标记；
-     * 没写这一轮语言的看法块是空表
+     * 没写这一轮语言的看法块是空表。震荡后面的区间几种写法都认，上下沿写反的按没写；看法行下面那句原因原样取
      */
     @Test
     void roundViewsReadTheLastViewsBlock() {
@@ -176,16 +214,21 @@ class TraderViewsTest {
                 [本轮看法]
                 [BTCUSDT]
                 看法：4h 看跌，24h 不确定，行情 单边
+                原因：4h 不确定→看跌，买墙撤了一半
                 [ETHUSDT]
-                看法：4h 不确定，24h 看涨，行情 震荡
+                看法：4h 不确定，24h 看涨，行情 震荡 2,950.5–3,010
+                [XRPUSDT]
+                看法：4h 不确定，24h 不确定，行情 震荡（区间 2.31 ~ 2.18）
+                原因：没改
                 [SOLUSDT]
                 还没想好
                 """)).containsOnly(
-                Map.entry("BTCUSDT", new DecisionText.View("DOWN", "UNSURE", "TRENDING")),
-                Map.entry("ETHUSDT", new DecisionText.View("UNSURE", "UP", "RANGING")));
-        String en = "[ROUND VIEWS]\n[BTCUSDT]\nView: 4h bullish, 24h bullish, market trending";
-        assertThat(en(() -> text.roundViews(en)))
-                .containsOnly(Map.entry("BTCUSDT", new DecisionText.View("UP", "UP", "TRENDING")));
+                Map.entry("BTCUSDT", new DecisionText.View("DOWN", "UNSURE", "TRENDING", null, null, "4h 不确定→看跌，买墙撤了一半")),
+                Map.entry("ETHUSDT", new DecisionText.View("UNSURE", "UP", "RANGING", new BigDecimal("2950.5"), new BigDecimal("3010"), null)),
+                Map.entry("XRPUSDT", new DecisionText.View("UNSURE", "UNSURE", "RANGING", null, null, "没改")));
+        String en = "[ROUND VIEWS]\n[BTCUSDT]\nView: 4h bullish, 24h bullish, market ranging <$44,610>-<$45,890>\nReason: no change";
+        assertThat(en(() -> text.roundViews(en))).containsOnly(Map.entry("BTCUSDT", new DecisionText.View("UP", "UP", "RANGING",
+                new BigDecimal("44610"), new BigDecimal("45890"), "no change")));
         assertThat(text.roundViews(en)).isEmpty();
     }
 

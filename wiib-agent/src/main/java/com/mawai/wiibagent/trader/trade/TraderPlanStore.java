@@ -146,11 +146,12 @@ public class TraderPlanStore {
             appendRevision(current, System.currentTimeMillis(), PLAN.reviseAddOn(), PLAN.reviseAddOnNote(
                     String.valueOf(current.getPlayType()), String.valueOf(current.getInvalidationCondition())),
                     plan.getSignalsUsed());
-            // 本次带来的档追加在后面，标成加仓；首批档原样留着
+            // 本次带来的档追加在后面，标成加仓；前面几批的档原样留着，计划上的失效条件马上换成这次的，它们写的那条抄到自己身上
             if (plan.getEntriesJson() != null) {
                 List<PlanEntry> entries = PlanEntry.read(current);
-                List<PlanEntry> added = PlanEntry.read(plan);
-                entries.addAll(added);
+                entries.stream().filter(e -> e.getInvalidationCondition() == null)
+                        .forEach(e -> e.setInvalidationCondition(current.getInvalidationCondition()));
+                entries.addAll(PlanEntry.read(plan));
                 PlanEntry.save(current, entries);
             }
             current.setPlayType(plan.getPlayType());

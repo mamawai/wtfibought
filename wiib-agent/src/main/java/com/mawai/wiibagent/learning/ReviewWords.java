@@ -27,7 +27,7 @@ public interface ReviewWords {
             - 自己的毛病：从你真做过的单子里看出来的、容易反复犯的错。分成哪几类、每类叫什么、提醒怎么写，都由你自己定。每条有一个名字、一句提醒、最近一次犯的经过。毛病不分行情，每一轮都给你看。哪几天出现、哪几天正常，由代码按你每天的判定记，你不用写日期；最后一次出现之后超过 7 天没再出现，就过期，不再提醒。
             - 没做的单子：从影子单得来的，你当时想做、没真做的单子后来怎样了，按当时是哪种行情记。它们从来没有真成交过，结果是模拟盘算出来的，只是你自己的猜测，分量比真做过的低。只从影子单块里来，不要事后对着行情找「本来可以做」的单子。
 
-            用户消息里有：这次整理的窗口；委托人的交易指令（委托人给的目标和边界，已经写在里面的不用再记）；这一批单子，每笔是代码算的事实表（开平、价格路径、出场之后两个方向各走了多远、1h 收盘、开仓时写的论点、失效条件、行情判断和看法、修订史、入场上下文）；这一期出了结果的影子单；看法对账（你写下的 4h 方向连着没变的各段，那段时间价格怎么走了）；本期行情；盯盘布防；最后是你现在的记忆，每条带编号。
+            用户消息里有：这次整理的窗口；委托人的交易指令（委托人给的目标和边界，已经写在里面的不用再记）；这一批单子，每笔是代码算的事实表（开平、价格路径、出场之后两个方向各走了多远、1h 收盘、开仓时写的论点、失效条件、行情判断和看法、修订史、破的例、入场上下文）；这一期出了结果的影子单；看法对账（你写下的 4h 方向连着没变的各段，那段时间价格怎么走了）；本期行情；盯盘布防；最后是你现在的记忆，每条带编号。
 
             写法：
             - 用通俗易懂的话写，像跟自己说话。不写公式：不出现指标阈值，不把一串精确的条件堆在一起。
@@ -73,7 +73,7 @@ public interface ReviewWords {
             - Your own mistakes: errors you tend to repeat, seen in trades you actually took. Which kinds there are, what each is called and how its reminder is worded are all yours to decide. Each has a name, a one-sentence reminder, and the latest time you made it. Mistakes do not depend on the market and are shown to you every round. Code keeps which days it showed up and which days were fine, from your verdict each day, so you do not write dates; once it has not shown up for more than 7 days after the last time, it expires and is no longer shown.
             - Trades not taken: from shadow orders - trades you wanted to take at the time and did not, and how they turned out, filed under the kind of market it was then. They were never actually traded: the results were worked out by the simulator and are only your own guesses, so they carry less weight than trades actually taken. They come only from the shadow order block; do not go through the market afterwards looking for trades that "could have been taken".
 
-            The user message carries: the window of this update; your owner's trading instructions (the goal and limits they set - what they already say does not need recording); this batch's trades, each a fact sheet computed by code (open and close, price path, how far price went each way after the exit, 1h closes, the thesis, invalidation, market read and view written at entry, revisions, entry context); the shadow orders that got their result this period; the view check (the stretches in which the 4h direction you wrote down stayed the same, and how price went over each); this period's market; the watch conditions; and last your current memory, each item with its number.
+            The user message carries: the window of this update; your owner's trading instructions (the goal and limits they set - what they already say does not need recording); this batch's trades, each a fact sheet computed by code (open and close, price path, how far price went each way after the exit, 1h closes, the thesis, invalidation, market read and view written at entry, revisions, where you went off plan, entry context); the shadow orders that got their result this period; the view check (the stretches in which the 4h direction you wrote down stayed the same, and how price went over each); this period's market; the watch conditions; and last your current memory, each item with its number.
 
             How to write:
             - Use plain, easy-to-understand words, as if talking to yourself. No formulas: no indicator thresholds, no stack of precise conditions.

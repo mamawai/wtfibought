@@ -935,7 +935,7 @@ COMMENT ON COLUMN ai_trader_plan.stale IS '委托人标记忽略:true=本笔不�
 COMMENT ON COLUMN ai_trader_plan.position_id IS 'sim仓位id:市价开仓/加仓从下单响应落盘,限价单成交后唤醒开头对账补绑;一行计划对应一个仓位生命期,同论点下一笔另起一行;计划↔仓位配对的精确键,NULL(历史行/未成交挂单)走bestMatch时间就近兜底';
 COMMENT ON COLUMN ai_trader_plan.entry_ctx_json IS '最近一次开仓或加仓的上下文快照JSON：orderType/leverage/placedAt/hourBj/stopPct/atr1h/stopAtr/eventMin/eventTitle/funding（EntryContext）；整理记忆时按维度对照用，取不到的字段缺席';
 COMMENT ON COLUMN ai_trader_plan.order_group IS '入场订单组标识';
-COMMENT ON COLUMN ai_trader_plan.entries_json IS '逐档原始安排与成交撤单事实，add=false是首批入场';
+COMMENT ON COLUMN ai_trader_plan.entries_json IS '逐档原始安排与成交撤单事实，add=false是首批入场；下单时写的论点（playType/signalsUsed）、4h方向（dir4h）、行情判断和破例（offPlan）也在每档里，老计划没有；计划的失效条件被后来的加仓换掉时，原来那条抄进前面几批的档里（invalidationCondition）';
 COMMENT ON COLUMN ai_trader_plan.review_id IS '这笔单子在哪一次整理记忆时看过（ai_trader_decision的REVIEW行id）；NULL=还没看过';
 
 CREATE TABLE IF NOT EXISTS ai_trader_watch (
@@ -990,10 +990,11 @@ CREATE TABLE IF NOT EXISTS ai_trader_view (
     dir4h       VARCHAR(8),
     dir24h      VARCHAR(8),
     regime      VARCHAR(8),
+    reason      TEXT,
     created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_atv_trader_round_symbol ON ai_trader_view (trader_id, round_no, symbol, written_at);
-COMMENT ON TABLE ai_trader_view IS 'AI Trader 写下的看法：决策行落库后，从结论块各币段的看法行解析出来，一个币一行；没写或认不出的项为NULL，一项都认不出的段不记；老决策行没有看法行';
+COMMENT ON TABLE ai_trader_view IS 'AI Trader 写下的看法：决策行落库后，从结论块各币段的看法行解析出来，一个币一行，段里漏写的、跑到一半失败没有结论块的，取看法块里写的；没写或认不出的项为NULL，一项都认不出的段不记；老决策行没有看法行';
 COMMENT ON COLUMN ai_trader_view.decision_id IS '写下它的那一轮决策行（ai_trader_decision.id）';
 COMMENT ON COLUMN ai_trader_view.written_at IS '写下的时刻ms：那一轮决策行落库那一刻；对账以这一刻所在那根5m的收盘价为基准';
 COMMENT ON COLUMN ai_trader_view.decided_at IS '进交易决策段那一刻ms，写完看法、还没开仓的时候；没走到那一段、看法块里没写这个币、收尾时4h方向又改了的为NULL，老看法也为NULL；为NULL的先后按written_at算';
@@ -1001,6 +1002,7 @@ COMMENT ON COLUMN ai_trader_view.decided_price IS '那一刻的标记价；decid
 COMMENT ON COLUMN ai_trader_view.dir4h IS '4h方向：UP看涨/DOWN看跌/UNSURE不确定，没写为NULL';
 COMMENT ON COLUMN ai_trader_view.dir24h IS '24h方向：UP看涨/DOWN看跌/UNSURE不确定，没写为NULL';
 COMMENT ON COLUMN ai_trader_view.regime IS '行情类型：TRENDING单边/RANGING震荡/UNSURE说不准，没写为NULL';
+COMMENT ON COLUMN ai_trader_view.reason IS '看法行下面那句原因，它自己写的：和上一次写的比改了什么、为什么；没写为NULL，老看法也为NULL';
 
 -- trader 记下的影子单：认真考虑过但没真做的单子，一张一行；成交、结果在 sim 的纸面单里按真单规则跑，结束了抄回来
 CREATE TABLE IF NOT EXISTS ai_trader_shadow (

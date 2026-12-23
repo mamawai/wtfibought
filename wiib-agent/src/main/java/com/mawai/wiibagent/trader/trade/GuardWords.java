@@ -73,6 +73,13 @@ public interface GuardWords {
           en = "with take-profits set, targetBasis is required: what the targets are based on (platform rule)")
     String targetBasisRequired();
 
+    /** 只查写没写，不看写的什么 */
+    @Text(zh = "必须给offPlan：这笔和你上次写的等待、这一轮写的看法哪里对不上、为什么还做，都对得上就只写一个「无」字（平台规则）",
+          en = """
+            offPlan is required: where this trade does not match the waiting line you last wrote or the view you wrote this \
+            round and why you still take it, or just the word none when everything matches (platform rule)""")
+    String offPlanRequired();
+
     @Text(zh = "限价偏离现价{{pct}}%，超过5%上限（平台规则；现价{{mark}}）",
           en = "the limit price is {{pct}}% away from the mark, over the 5% cap (platform rule; mark {{mark}})")
     String limitTooFar(BigDecimal pct, String mark);

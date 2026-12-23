@@ -92,10 +92,13 @@ class WakeInstructionI18nTest {
         flows.nowMs = () -> BOUNDARY + 1_000L;
     }
 
+    /** 本局什么都还没说过、没拿过 */
+    private static final BeforeActing.Said SAID_NOTHING = new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of());
+
     private WakeFlows.Brief brief(AiTrader t, String symbol, List<WakeTrigger> triggers, String observation,
                                   String calendar, String ownerNote) {
         return new WakeFlows.Brief(t, WakeScope.of(t, symbol), BOUNDARY, triggers, List.of(),
-                new WakeObservation.Pack(observation, Map.of()), calendar, ownerNote, Map.of(), "", "");
+                new WakeObservation.Pack(observation, Map.of()), calendar, ownerNote, Map.of(), "", "", SAID_NOTHING);
     }
 
     /** 整盘轮第一段：没开联网是两段的第一段，开了联网是核查事实 */
@@ -122,7 +125,7 @@ class WakeInstructionI18nTest {
     /** 整盘观察包：除了在盯的条件和补报的命中，别的都给空 */
     private WakeObservation.Pack pack(String planEvents, List<AiTraderWatch> firedQuietly,
                                       List<AiTraderWatch> armed, Map<String, BigDecimal> marks) {
-        return wakeObservation.assemble(trader(), WakeScope.book(trader()), new BigDecimal("10000"), List.of(), List.of(), "",
+        return wakeObservation.assemble(trader(), WakeScope.book(trader()), new BigDecimal("10000"), List.of(), List.of(), Map.of(),
                 List.of(), planEvents, null, Map.of(), Map.of(), BOUNDARY, firedQuietly, armed, marks);
     }
 
@@ -286,7 +289,7 @@ class WakeInstructionI18nTest {
         });
     }
 
-    /** 观察包（账户/上一轮结论）的文案：英文侧零中文（含全角【】），中文侧段头齐全；没承诺、没事件就不算忙 */
+    /** 观察包的文案：英文侧零中文（含全角【】），中文侧账户块在前；本局第一轮，这个币的那一段四块都是空的 */
     @Test
     void 观察包中英文案无中文() {
         LangScope.run(AgentLang.EN, () -> {
@@ -298,7 +301,112 @@ class WakeInstructionI18nTest {
 
         WakeObservation.Pack zh = pack("", List.of(), List.of(), Map.of());
         assertThat(zh.text()).contains("【当前账户】").contains("\"equity\":10000.00")
-                .contains("【上一轮结论】本局还没有上一轮结论");
+                .endsWith("""
+
+                        [BTCUSDT] 现在：没有仓位
+                        【近 24 小时你自己的开平仓和变动】
+                        - 24 小时内没有动过仓位，8 小时内没有别的变动
+                        【上一轮结论】这个币还没有结论段
+                        【你的承诺】
+                        - 没有为它布的盯盘条件
+                        """);
+    }
+
+    /**
+     * 各币记录一个币一段，按币码排：段头是现在拿着什么，变动、结论和看法对账、承诺都在自己那段里。
+     * 换掉的老币还有仓位的也有一段，不点名要它写结论。变动这次没取到的，每个币都写明。
+     * 失效条件以每一批自己下单时写的为准：仓位是两批开出来的，一批一条；第三批还挂着，它写的只跟着它的挂单，
+     * 同一批的第二张写同上；账户块里不再重复它
+     */
+    @Test
+    void 各币记录一个币一段() {
+        AiTrader t = trader();
+        t.setSymbols("BTCUSDT,ETHUSDT");
+        FuturesPositionDTO btc = openPos("BTCUSDT", "SHORT", "0.1", "100000.123456");
+        btc.setStopLosses(List.of(new FuturesStopLoss("s", new BigDecimal("103000"), new BigDecimal("0.1"))));
+        FuturesPositionDTO old = openPos("XRPUSDT", "LONG", "50", "2");
+        List<FuturesOrderResponse> adds = List.of(pendingShort(9, "101000"), pendingShort(10, "101200"));
+        AiTraderPlan plan = new AiTraderPlan();
+        plan.setSymbol("BTCUSDT");
+        plan.setSide("SHORT");
+        plan.setInvalidationCondition("1h back above 102500");
+        PlanEntry.save(plan, List.of(batch(7, "FILLED", 5, "1h back above 104000"), batch(8, "FILLED", 3, "1h back above 103000"),
+                batch(9, "PENDING", 1, null), batch(10, "PENDING", 1, null)));
+        when(positionPath.lastClosedBar("BTCUSDT", BOUNDARY, 3_600_000L)).thenReturn(new CaseFileBuilder.MarketWindow("BTCUSDT",
+                BOUNDARY - 3_600_000L, BOUNDARY, new BigDecimal("100200"), new BigDecimal("100900"), BOUNDARY - 1_800_000L,
+                new BigDecimal("99800"), BOUNDARY - 600_000L, new BigDecimal("100000")));
+        AiTraderWatch watch = new AiTraderWatch();
+        watch.setSymbol("BTCUSDT");
+        watch.setForSymbol("BTCUSDT");
+        watch.setKind("TOUCH_ABOVE");
+        watch.setLevel(new BigDecimal("102000"));
+        watch.setNote("give up");
+        WakeObservation.Segment said = new WakeObservation.Segment(BOUNDARY - 3_600_000L, AgentLang.ZH, "判断：ranging\n等待：无");
+        Map<String, List<String>> changes = Map.of("BTCUSDT", List.of("- one", "- two"));
+
+        String text = coins(t, List.of(btc, old), adds, changes, plan, said, watch);
+
+        assertThat(text).doesNotContain("invalidationCondition").endsWith("""
+
+                [BTCUSDT] 现在：SHORT 0.1，均价 100000.1，止损 103000
+                【近 24 小时你自己的开平仓和变动】
+                - one
+                - two
+                【上一轮结论】07-28 00:00 那一轮写下
+                判断：ranging
+                等待：无
+                  view check
+                【你的承诺】
+                - SHORT 仓位，失效条件「1h back above 104000」（07-27 20:00 下单时写的） / 失效条件「1h back above 103000」（07-27 22:00 下单时写的）；\
+                刚收盘这根 1h：开 100200 高 100900 低 99800 收 100000
+                - SHORT 限价 101000 挂单，已挂 10分钟，失效条件「1h back above 102500」；现价 100500，在 101000 下方 0.50%
+                - SHORT 限价 101200 挂单，已挂 10分钟，失效条件和上面的 SHORT 一样；现价 100500，在 101200 下方 0.69%
+                - BTCUSDT 触及 102000 以上（备注：give up）：未命中；现价 100500，在 102000 下方 1.47%
+                [ETHUSDT] 现在：没有仓位
+                【近 24 小时你自己的开平仓和变动】
+                - 24 小时内没有动过仓位，8 小时内没有别的变动
+                【上一轮结论】这个币还没有结论段
+                【你的承诺】
+                - 没有为它布的盯盘条件
+                [XRPUSDT] 现在：LONG 50，均价 2，止损 ?
+                【近 24 小时你自己的开平仓和变动】
+                - 24 小时内没有动过仓位，8 小时内没有别的变动
+                【你的承诺】
+                - LONG 仓位，失效条件「?」
+                - 没有为它布的盯盘条件
+                """);
+        assertThat(coins(t, List.of(), List.of(), null, plan, said, watch)).contains("- 这次没取到\n").doesNotContain("没有动过仓位");
+        WakeObservation.Segment english = new WakeObservation.Segment(BOUNDARY - 3_600_000L, AgentLang.EN, "Judgement: ranging\nWaiting: none");
+        PromptI18nAssertions.assertNoCjk("英文各币记录", en(() -> coins(t, List.of(btc, old), adds, changes, plan, english, watch)));
+    }
+
+    /** 十分钟前挂的一张空单 */
+    private static FuturesOrderResponse pendingShort(long orderId, String limit) {
+        FuturesOrderResponse o = new FuturesOrderResponse();
+        o.setOrderId(orderId);
+        o.setSymbol("BTCUSDT");
+        o.setOrderSide("OPEN_SHORT");
+        o.setLimitPrice(new BigDecimal(limit));
+        o.setQuantity(new BigDecimal("0.1"));
+        o.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(BOUNDARY - 600_000L), ZoneId.systemDefault()));
+        return o;
+    }
+
+    /** 几小时前下的一档；invalidation 为 null 是和计划上现在那条一样 */
+    private static PlanEntry batch(long orderId, String status, int hoursAgo, String invalidation) {
+        PlanEntry e = new PlanEntry();
+        e.setOrderId(orderId);
+        e.setStatus(status);
+        e.setPlacedAt(BOUNDARY - hoursAgo * 3_600_000L);
+        e.setInvalidationCondition(invalidation);
+        return e;
+    }
+
+    private String coins(AiTrader t, List<FuturesPositionDTO> positions, List<FuturesOrderResponse> pending,
+                         Map<String, List<String>> changes, AiTraderPlan plan, WakeObservation.Segment said, AiTraderWatch watch) {
+        return wakeObservation.assemble(t, WakeScope.book(t), new BigDecimal("10000"), positions, pending, changes, List.of(plan), "",
+                null, Map.of("BTCUSDT", said), Map.of("BTCUSDT", "  view check\n"), BOUNDARY, List.of(), List.of(watch),
+                Map.of("BTCUSDT", new BigDecimal("100500"))).text();
     }
 
     /**
@@ -328,7 +436,7 @@ class WakeInstructionI18nTest {
 
         for (AgentLang lang : AgentLang.values()) LangScope.run(lang, () -> {
             String packText = wakeObservation.assemble(t, WakeScope.of(t, "ETHUSDT"), new BigDecimal("10000"), List.of(eth, btc),
-                    List.of(), "", List.of(), "", null, segments, Map.of("ETHUSDT", "  ETH 看法对账\n"), BOUNDARY,
+                    List.of(), Map.of(), List.of(), "", null, segments, Map.of("ETHUSDT", "  ETH 看法对账\n"), BOUNDARY,
                     List.of(), List.of(), Map.of()).text();
             // 看法对账跟在这个币的结论段下面
             assertThat(packText).contains("\"symbol\":\"ETHUSDT\"").doesNotContain("\"symbol\":\"BTCUSDT\"")
@@ -366,88 +474,6 @@ class WakeInstructionI18nTest {
     }
 
     /**
-     * 近 24 小时自己的开平仓：开的、平的各一行，按币分开、各自按时间排。24 小时前开、这期间平的只有平仓那一行；
-     * 这期间开、现在还拿着的注明还持有；配不上计划的开仓行不带止损和论点；更早开平的不列。单币轮只列那个币的；一件都没有就没有这一块。
-     * 开仓之后又成交过的，开仓行是首笔成交价，后面带又成交了几档和均价；计划是后来补立的、里面只有加仓档的，写均价并注明
-     */
-    @Test
-    void 近24小时的开平仓一件一行() {
-        long hour = 3_600_000L;
-        FuturesPositionDTO oldShort = position(1L, "BTCUSDT", "SHORT", "100000", BOUNDARY - 30 * hour);
-        closed(oldShort, BOUNDARY - 20 * hour, "STOP_LOSS", "101500", "-35.2");
-        FuturesPositionDTO btcLong = position(2L, "BTCUSDT", "LONG", "100000", BOUNDARY - 5 * hour);
-        closed(btcLong, BOUNDARY - 3 * hour, "FILLED", "101000", "12");
-        FuturesPositionDTO stale = position(3L, "ETHUSDT", "LONG", "3000", BOUNDARY - 40 * hour);
-        closed(stale, BOUNDARY - 30 * hour, "FILLED", "3100", "50");
-        FuturesPositionDTO ethHeld = position(4L, "ETHUSDT", "LONG", "3000", BOUNDARY - 2 * hour);
-        FuturesPositionDTO btcHeld = position(5L, "BTCUSDT", "SHORT", "101200", BOUNDARY - hour);
-        AiTraderPlan added = plan(2L, "BTCUSDT", "LONG", "98000", "BREAKOUT", "1h 收盘跌回 99000");
-        PlanEntry.save(added, List.of(filledRung("101000", BOUNDARY - 4 * hour), filledRung("99000", BOUNDARY - 5 * hour)));
-        AiTraderPlan refiled = plan(4L, "ETHUSDT", "LONG", "2900", "PULLBACK", "跌破 2950");
-        PlanEntry.save(refiled, List.of(filledRung("2990", BOUNDARY - hour), filledRung("2980", BOUNDARY - hour / 2)));
-        List<AiTraderPlan> plans = List.of(added, refiled);
-        List<FuturesPositionDTO> closedList = List.of(btcLong, oldShort, stale);
-        List<FuturesPositionDTO> open = List.of(ethHeld, btcHeld);
-        AiTrader t = trader();
-        t.setSymbols("BTCUSDT,ETHUSDT");
-
-        assertThat(wakeObservation.ownTrades(WakeScope.book(t), closedList, open, plans, BOUNDARY)).isEqualTo("\n"
-                + "【近 24 小时你自己的开平仓】（代码按仓位记录逐件列出，按币分开、按时间排；净盈亏已计入手续费与资金费；影子单不在这里）\n"
-                + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - 20 * hour) + " SHORT 止损带走 @101500，净盈亏 -35.20 USDT\n"
-                + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - 5 * hour)
-                + " 开 LONG @99000，后来又成交 1 档，均价 100000，计划止损 98000；计划里写的：BREAKOUT / 失效条件：1h 收盘跌回 99000\n"
-                + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - 3 * hour) + " LONG 主动平仓 @101000，净盈亏 12.00 USDT\n"
-                + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - hour) + " 开 SHORT @101200；现在还持有\n"
-                + "- ETHUSDT " + SGT.shortFormat(BOUNDARY - 2 * hour)
-                + " 开 LONG @3000（这是加仓后的均价，首笔成交价没记下），计划止损 2900；计划里写的：PULLBACK / 失效条件：跌破 2950；现在还持有\n");
-        List.of(added, refiled).forEach(p -> p.setInvalidationCondition("lost the level"));
-        PromptI18nAssertions.assertNoCjk("英文开平仓",
-                en(() -> wakeObservation.ownTrades(WakeScope.book(t), closedList, open, plans, BOUNDARY)));
-        assertThat(wakeObservation.ownTrades(WakeScope.of(t, "ETHUSDT"), closedList, open, plans, BOUNDARY))
-                .contains("ETHUSDT").doesNotContain("BTCUSDT");
-        assertThat(wakeObservation.ownTrades(WakeScope.book(t), List.of(stale), List.of(), plans, BOUNDARY)).isEmpty();
-    }
-
-    private static FuturesPositionDTO position(long id, String symbol, String side, String entry, long openedAt) {
-        FuturesPositionDTO p = new FuturesPositionDTO();
-        p.setId(id);
-        p.setSymbol(symbol);
-        p.setSide(side);
-        p.setEntryPrice(new BigDecimal(entry));
-        p.setCreatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(openedAt), ZoneId.systemDefault()));
-        p.setUpdatedAt(p.getCreatedAt());
-        return p;
-    }
-
-    private static void closed(FuturesPositionDTO p, long closedAt, String closedBy, String price, String pnl) {
-        p.setStatus("CLOSED");
-        p.setClosedBy(closedBy);
-        p.setClosedPrice(new BigDecimal(price));
-        p.setClosedPnl(new BigDecimal(pnl));
-        p.setUpdatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(closedAt), ZoneId.systemDefault()));
-    }
-
-    /** 计划里成交了的一档 */
-    private static PlanEntry filledRung(String price, long at) {
-        PlanEntry e = new PlanEntry();
-        e.setStatus("FILLED");
-        e.setFilledPrice(new BigDecimal(price));
-        e.setClosedAt(at);
-        return e;
-    }
-
-    private static AiTraderPlan plan(long positionId, String symbol, String side, String stop, String playType, String invalidation) {
-        AiTraderPlan p = new AiTraderPlan();
-        p.setPositionId(positionId);
-        p.setSymbol(symbol);
-        p.setSide(side);
-        p.setStopLossPrice(new BigDecimal(stop));
-        p.setPlayType(playType);
-        p.setInvalidationCondition(invalidation);
-        return p;
-    }
-
-    /**
      * 账户块下面那一行权益轨迹：24h / 72h 前取那一刻或更早最近的一次唤醒记下的权益，本局那时还没开始写占位；最高连现在一起比。
      * 本局 30 小时前醒过一次（9,500），20 小时前 10,400 是最高，2 小时前 9,900，现在 10,000
      */
@@ -473,31 +499,12 @@ class WakeInstructionI18nTest {
         return d;
     }
 
-    /** 承诺块：在盯的价格条件带"离现价多远"，中英各自成文；布了条件就算忙 */
+    /** 带预案的条件：承诺里那条后面写明命中后平台会做什么、叫不叫醒；执行过的，补报时备注后面跟着结果 */
     @Test
-    void 承诺块列出在盯的条件与离现价多远() {
-        AiTraderWatch w = new AiTraderWatch();
-        w.setSymbol("BTCUSDT");
-        w.setKind("TOUCH_ABOVE");
-        w.setLevel(new BigDecimal("65000"));
-        w.setNote("breakout, chase long"); // 备注是模型自己写的，英文 trader 写英文，不算平台文案
-        w.setCreatedWakeTime(BOUNDARY - 3_600_000L);
-        Map<String, BigDecimal> marks = Map.of("BTCUSDT", new BigDecimal("64000"));
-
-        WakeObservation.Pack zh = pack("", List.of(), List.of(w), marks);
-        assertThat(zh.text()).contains("【你的承诺】")
-                .contains("- BTCUSDT 触及 65000 以上（备注：breakout, chase long）：未命中；现价 64000，在 65000 下方 1.54%");
-
-        WakeObservation.Pack en = en(() -> pack("", List.of(), List.of(w), marks));
-        PromptI18nAssertions.assertNoCjk("英文承诺块", en.text());
-        assertThat(en.text()).contains("[Your commitments]").contains("1.54% below 65000");
-    }
-
-    /** 带预案的条件：承诺块里那条后面写明命中后平台会做什么、叫不叫醒；执行过的，补报时备注后面跟着结果 */
-    @Test
-    void 预案在承诺块写明动作命中后带上执行结果() {
+    void 预案在承诺里写明动作命中后带上执行结果() {
         AiTraderWatch armed = new AiTraderWatch();
         armed.setSymbol("BTCUSDT");
+        armed.setForSymbol("BTCUSDT");
         armed.setKind("TOUCH_BELOW");
         armed.setLevel(new BigDecimal("63000"));
         armed.setNote("market breaks, cut the alt");
@@ -600,7 +607,7 @@ class WakeInstructionI18nTest {
         Map<String, JsonNode> quotes = Map.of(
                 "ZECUSDT", MAPPER.readTree("{\"markPrice\":\"512.30\",\"lastFundingRate\":\"-0.0002\"}"));
         WakeFlows.Flow flow = flows.choose(new WakeFlows.Brief(t, WakeScope.book(t), BOUNDARY, List.of(), List.of(),
-                new WakeObservation.Pack("", Map.of()), "【财经日历】\n", "", quotes, "", ""), true);
+                new WakeObservation.Pack("", Map.of()), "【财经日历】\n", "", quotes, "", "", SAID_NOTHING), true);
 
         String opening = flow.opening();
         String header = MOVES.header();
@@ -621,7 +628,7 @@ class WakeInstructionI18nTest {
         AlertTrigger eth = new AlertTrigger("ETHUSDT", new BigDecimal("5.2"), new BigDecimal("3010"), AlertTrigger.UP, BOUNDARY);
 
         String opening = flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, "ETHUSDT"), BOUNDARY, List.of(eth),
-                List.of(), new WakeObservation.Pack("", Map.of()), null, "", quotes, "【账户概况】\n", ""), false).opening();
+                List.of(), new WakeObservation.Pack("", Map.of()), null, "", quotes, "【账户概况】\n", "", SAID_NOTHING), false).opening();
 
         assertThat(opening.indexOf("ETHUSDT 标记价 3010")).isLessThan(opening.indexOf("【近期走势】"));
         assertThat(opening.indexOf("\n- ETHUSDT 走势：")).isGreaterThan(opening.indexOf("【近期走势】"))
@@ -636,7 +643,7 @@ class WakeInstructionI18nTest {
         Map<String, JsonNode> quotes = Map.of(
                 "BTCUSDT", MAPPER.readTree("{\"markPrice\":\"100000\",\"lastFundingRate\":\"0.0001\"}"));
         String book = flows.choose(new WakeFlows.Brief(trader(), WakeScope.book(trader()), BOUNDARY, List.of(),
-                List.of(), new WakeObservation.Pack(obs, Map.of()), null, "", quotes, "", ""), false).opening();
+                List.of(), new WakeObservation.Pack(obs, Map.of()), null, "", quotes, "", "", SAID_NOTHING), false).opening();
         assertThat(book.indexOf(obs)).isGreaterThan(book.indexOf("新一根 1h K线已收盘"));
         assertThat(book.indexOf(obs)).isLessThan(book.indexOf("行情快照"));
 
@@ -650,20 +657,25 @@ class WakeInstructionI18nTest {
     void 中文整盘轮第一段逐字不变() {
         assertThat(bookOpening(trader(), List.of(), "", "", false))
                 .startsWith("新一根 1h K线已收盘（" + TIME_FMT.format(Instant.ofEpochMilli(BOUNDARY)) + "）。")
-                .endsWith("本轮分两段，这是第一段。先对着【上一轮结论】里各币下面的看法对账，读上面的事实，"
-                        + "给每个可交易币定下看法（4h、24h 方向和行情类型）。"
+                .endsWith("本轮分两段，这是第一段。先一个币一个币来：看【各币记录】里它那一段，看法是怎么改过来的、当时写的原因、"
+                        + "上一轮结论和下面的看法对账，再对着这一轮的行情，给它定下看法（4h、24h 方向和行情类型）。"
                         + "再处置你自己留下的事：【自上次唤醒以来】里的结局先对账，命中的盯盘条件，布它时你写的备注现在还该照做吗；"
-                        + "【你的承诺】只处置有变化的——失效条件被触发或快到的、挂单该撤的、等的条件到了的，没变化的不用逐条复述；"
+                        + "承诺和等待只处置有变化的——失效条件被触发或快到的、挂单该撤的、上次写的等待到了的，没变化的不用逐条复述；"
                         + "委托人的留言按它段内的说明办。"
                         + "开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。这一段不写[本轮结论]块。"
-                        + "下一段会给刷新后的账户和行情、经验提醒（有的话），再由你决定交易、布盯盘并收尾。"
-                        + "最后在回复末尾写本轮看法块，第一行照抄，每个可交易币一段：\n"
-                        + "[本轮看法]\n[BTCUSDT]\n看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准（每项三选一）");
+                        + "下一段会给刷新后的账户和行情、经验提醒和动手前对照（有内容才给），再由你决定交易、布盯盘并收尾。"
+                        + "最后在回复末尾写本轮看法块，第一行照抄，每个可交易币一段：\n" + VIEWS_BLOCK);
         AiTrader two = trader();
         two.setSymbols("ETHUSDT,BTCUSDT");
-        assertThat(bookOpening(two, List.of(), "", "", false)).endsWith("\n[本轮看法]\n[BTCUSDT]\n"
-                + "看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准（每项三选一）\n[ETHUSDT]\n看法：…（同上格式）");
+        assertThat(bookOpening(two, List.of(), "", "", false))
+                .endsWith("\n" + VIEWS_BLOCK + "\n[ETHUSDT]\n看法：…（同上格式）\n原因：…");
     }
+
+    /** BTCUSDT 一个币的看法块样子 */
+    private static final String VIEWS_BLOCK = "[本轮看法]\n[BTCUSDT]\n"
+            + "看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准（每项三选一；写震荡的，后面接上你看的区间，只写两个价 〈下沿〉-〈上沿〉）\n"
+            + "原因：一句话，和上一次写的看法比。没改的，写「没改」；改了的，写改了哪一项、除了价格还有什么变了，"
+            + "只有价格变了就写「只有价格变了」和到了哪个价；以前没写过的，写依据";
 
     /** 中文交易决策段（整盘轮、单币轮）和预算用完的收尾逐字钉死：没有经验提醒时只有刷新的账户、行情和问题 */
     @Test
@@ -672,29 +684,33 @@ class WakeInstructionI18nTest {
                 + "（UTC+8）。前面已经执行的动作仍然有效，以最新账户为准。\n{}\n";
         assertThat(decision(flows.choose(brief(trader(), null, List.of(), "", null, ""), false)))
                 .isEqualTo(head + "本轮看整盘，覆盖每个可交易币及现有持仓、挂单和承诺。\n"
-                        + "结合最新事实、委托人留言和计划决定是否交易，可以开仓、加仓、反手或继续等待：仓位了结的，重进还是观望；"
-                        + "前面没定下的挂单去留，也在这里定。用到外部材料的，按外部材料规则判断证据，采用时说明来源、时间和它改变了哪一点。"
+                        + "结合最新事实、委托人留言和计划决定怎么做：开仓、加仓、反手、平仓或减仓、改止损止盈、撤单，或者照旧拿着、继续等待，都可以；"
+                        + "仓位了结的，重进还是观望；前面没定下的挂单去留，也在这里定。用到外部材料的，按外部材料规则判断证据，采用时说明来源、时间和它改变了哪一点。"
                         + "需要改变盯盘条件时用 set_watch，一次替换该币整组条件，要保留的旧条件一起带上；每个方向只能布一条；"
-                        + "还在盯的条件不用重布。最后用[本轮结论]固定格式收尾，只写有变化的币，看法行写你在本轮看法块里定下的，"
-                        + "这一段改了主意的写改后的、在判断行说明改了什么；概括本轮各段实际执行的动作，已做的不要重做。");
+                        + "还在盯的条件不用重布。最后用[本轮结论]固定格式收尾，只写有变化的币，看法行写你在本轮看法块里定下的，不用再写原因；"
+                        + "写完看法块之后又改了看法的，写改后的，紧接着下面加一行「原因：」写改了哪一项、为什么。"
+                        + "概括本轮各段实际执行的动作，已做的不要重做。");
         assertThat(decision(flows.choose(brief(trader(), "BTCUSDT", List.of(alert()), "", null, ""), false)))
-                .isEqualTo(head + "这一段：结合把你叫醒的事、你前面写下的看法和最新事实，决定 BTCUSDT 开仓、加仓、反手还是继续等。\n"
+                .isEqualTo(head + "这一段：结合把你叫醒的事、你前面写下的看法和最新事实，决定 BTCUSDT 怎么做："
+                        + "开仓、加仓、反手、平仓或减仓、改止损止盈、撤单，或者照旧拿着、继续等待，都可以。\n"
                         + "收尾：BTCUSDT 的盯盘条件要变就用 set_watch 重布（一次整组替换该币全部条件，要留的旧条件一并带上；"
                         + "每个方向只能布一条）；不用变就不动。"
                         + "最后用[本轮结论]固定格式收尾：BTCUSDT 本轮有变化（看法变了、判断变了、对它做了动作、或者等待条件变了）"
-                        + "就写 [BTCUSDT] 这一段，看法行写你在本轮看法块里定下的，这一段改了主意的写改后的、在判断行说明改了什么，"
-                        + "概括本轮实际执行的动作；没变化就不写这一段，[本轮结论]下面只写一行「BTCUSDT 无变化」，"
-                        + "它最近一次写下的那段原样沿用。别的币的段都不写。");
+                        + "就写 [BTCUSDT] 这一段，看法行写你在本轮看法块里定下的，不用再写原因；写完看法块之后又改了看法的，写改后的，"
+                        + "紧接着下面加一行「原因：」写改了哪一项、为什么。概括本轮实际执行的动作。没变化就不写这一段，"
+                        + "[本轮结论]下面只写一行「BTCUSDT 无变化」，它最近一次写下的那段原样沿用。别的币的段都不写。");
         assertThat(flows.choose(brief(trader(), null, List.of(), "", null, ""), false)
                 .next(true, () -> "{}").orElseThrow().getText())
                 .isEqualTo("本轮模型调用预算已用完，不再调用任何工具，set_watch 也不行。根据已有回执，用[本轮结论]固定格式收尾，"
-                        + "只写有变化的币，看法行写你这一轮对它的看法（已经写了本轮看法块的，照那里定下的写）；"
+                        + "只写有变化的币，看法行写你这一轮对它的看法，紧接着下面加一行「原因：」写和上一次比改了哪一项、为什么"
+                        + "（已经写了本轮看法块的，两行都照那里写）；"
                         + "概括本轮各段实际执行的动作，没核实的保持未知，没执行的交易和盯盘不能写成已完成，要等的条件写进等待行。");
         // 单币轮的收尾只写那个币
         assertThat(flows.choose(brief(trader(), "BTCUSDT", List.of(alert()), "", null, ""), false)
                 .next(true, () -> "{}").orElseThrow().getText())
                 .isEqualTo("本轮模型调用预算已用完，不再调用任何工具，set_watch 也不行。根据已有回执，用[本轮结论]固定格式收尾："
-                        + "BTCUSDT 本轮有变化就写 [BTCUSDT] 这一段，看法行写你这一轮对它的看法（已经写了本轮看法块的，照那里定下的写），"
+                        + "BTCUSDT 本轮有变化就写 [BTCUSDT] 这一段，看法行写你这一轮对它的看法，紧接着下面加一行「原因：」写和上一次比改了哪一项、为什么"
+                        + "（已经写了本轮看法块的，两行都照那里写），"
                         + "概括本轮实际执行的动作；没变化就不写这一段，[本轮结论]下面只写一行「BTCUSDT 无变化」。别的币的段都不写。"
                         + "没核实的保持未知，没执行的交易和盯盘不能写成已完成，要等的条件写进等待行。");
     }
@@ -781,11 +797,11 @@ class WakeInstructionI18nTest {
                         + "这一轮只处理 BTCUSDT：交易和盯盘工具只对它生效，对别的币的动作会被拒；行情和数据工具不限币。"
                         + "别的币的结论和盯盘条件原样保留，由它们自己的那一轮和例行轮管。\n")
                 .endsWith("\n本轮分两段：这一段先处理把你叫醒的事，最后写下这个币的看法；"
-                        + "下一段给刷新后的账户和行情、经验提醒（有的话），再决定开不开仓并收尾。开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。\n"
+                        + "下一段给刷新后的账户和行情、经验提醒和动手前对照（有内容才给），再决定怎么做并收尾。开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。\n"
                         + "上面是这个币的波动警报：它的仓位和挂单怎么处理？这波波动和持仓的计划对得上还是对不上，要不要先用工具求证、求证到哪一步由你定。\n"
                         + "被叫醒本身不是动作的理由，也不是不动的理由。\n"
-                        + "这一段不写[本轮结论]块。最后在回复末尾写本轮看法块，第一行照抄，只写 BTCUSDT：\n"
-                        + "[本轮看法]\n[BTCUSDT]\n看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准（每项三选一）");
+                        + "这一段不写[本轮结论]块。定看法之前，先看【各币记录】里它那一段：看法是怎么改过来的、当时写的原因、上一轮结论和下面的看法对账。"
+                        + "最后在回复末尾写本轮看法块，第一行照抄，只写 BTCUSDT：\n" + VIEWS_BLOCK);
     }
 
     /** 单币轮说的是这个币上次被看到的时刻，和它的窗口同一个起点；整盘轮说上次唤醒 */
@@ -795,16 +811,16 @@ class WakeInstructionI18nTest {
         for (AgentLang lang : AgentLang.values()) LangScope.run(lang, () -> {
             String single = flows.choose(new WakeFlows.Brief(trader(), WakeScope.of(trader(), "BTCUSDT"), BOUNDARY,
                     List.of(alert()), List.of(), new WakeObservation.Pack("", Map.of("BTCUSDT", seen)), null, "",
-                    Map.of(), "", ""), false).opening();
+                    Map.of(), "", "", SAID_NOTHING), false).opening();
             String book = flows.choose(new WakeFlows.Brief(trader(), WakeScope.book(trader()), BOUNDARY, List.of(alert()),
                     List.of(new WakeObservation.RecentWake(seen, AiTraderDecision.STATUS_OK, null, null, List.of(), "BTCUSDT")),
-                    new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", ""), false).opening();
+                    new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "", SAID_NOTHING), false).opening();
             String lastWake = TRIGGER.alertWakeAt(TIME_FMT.format(Instant.ofEpochMilli(seen)), 10);
             assertThat(single).contains(TRIGGER.alertLastSeen("BTCUSDT", lastWake, 60));
             assertThat(book).contains(TRIGGER.alertLastWake(lastWake, 60));
             // 整盘轮本局还没醒过：整句换成 alertNoWake
             String firstBook = flows.choose(new WakeFlows.Brief(trader(), WakeScope.book(trader()), BOUNDARY,
-                    List.of(alert()), List.of(), new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", ""),
+                    List.of(alert()), List.of(), new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "", SAID_NOTHING),
                     false).opening();
             assertThat(firstBook).contains(TRIGGER.alertNoWake(60));
             if (lang == AgentLang.EN) {

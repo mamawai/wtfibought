@@ -11,15 +11,15 @@ public interface MovesWords {
     @Text(zh = """
             【近期走势】（代码按已收盘的 5m K线算，只给数字。路径效率＝这一段的净涨跌÷逐根涨跌绝对值之和，1 是一路朝一个方向，\
             越接近 0 越是来回走，6h / 24h / 72h 分别按 5m / 15m / 1h 一根算；位置是最后一根已收盘 5m \
-            的收盘价在这段高低区间里的百分位，0% 是这段区间的最低价、100% 是最高价；ATR 是 1h ATR14，和 indicators 工具 1h 的 \
+            的收盘价在这段高低区间里的百分位，0% 是这段区间的最低价、100% 是最高价，括号里就是这两个价；ATR 是 1h ATR14，和 indicators 工具 1h 的 \
             atr14 是同一个数，开仓回执里的 ATR 按心跳周期算，心跳是 1h 时也是这个数）""",
           en = """
             [Recent price action] (computed by code from closed 5m candles; numbers only. Path efficiency = the stretch's net \
             change ÷ the sum of each candle's absolute change: 1 means it went one way all along, and the closer to 0 the more it \
             went back and forth; a candle is 5m / 15m / 1h for 6h / 24h / 72h. Position is where the last closed 5m candle's close \
-            sits in the stretch's high-low range: 0% is the stretch's lowest price and 100% its highest. ATR is the 1h ATR14, the \
-            same number as the 1h atr14 of the indicators tool; the ATR in an open receipt is on your heartbeat interval and is \
-            this same number when your heartbeat is 1h)""")
+            sits in the stretch's high-low range: 0% is the stretch's lowest price and 100% its highest, both given in brackets. \
+            ATR is the 1h ATR14, the same number as the 1h atr14 of the indicators tool; the ATR in an open receipt is on your \
+            heartbeat interval and is this same number when your heartbeat is 1h)""")
     String header();
 
     /** 单币轮另附的那份大盘参考的标注（整盘轮里不可交易的那一行用 {@link WakeWords#referenceTag}） */
@@ -58,4 +58,9 @@ public interface MovesWords {
             / {{m3}} ATR ({{c1}} / {{c3}})""")
     String position(String price, String time, String p12, String p24, String p72, String atr, String atrPct, String m1,
             String m3, String c1, String c3);
+
+    /** 位置那一行里的一段：百分位，和这一段的最低、最高价 */
+    @Text(zh = "{{pct}}%（{{low}}-{{high}}）",
+          en = "{{pct}}% ({{low}}-{{high}})")
+    String place(String pct, String low, String high);
 }

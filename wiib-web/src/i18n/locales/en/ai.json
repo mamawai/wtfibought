@@ -209,6 +209,7 @@
     },
     "marketView": "Market view",
     "targetBasis": "Target basis",
+    "offPlan": "Off plan",
     "entry": "Entry",
     "origSl": "SL at entry",
     "target": "Target",
@@ -739,9 +740,9 @@
     "trade": "Trade actions",
     "data": "Market data",
     "desc": {
-      "open_position": "Market/limit long or short; a trade plan (thesis · evidence · invalidation · whether the market is trending, ranging or unclear · its view of the market, plus why the targets can be reached when a take-profit is set) is filed on entry. <0>Stop-loss required</0>; take-profit is optional and may be split into up to 3 rungs, each closing part of the position. Leverage inside your range, new-position margin under your cap; limit price within 5% of mark. The receipt carries the round-trip fee, stop distance and risk as % of equity, plus reward-to-risk after fees when a take-profit is set; the stop and each take-profit rung also come with how often price went that far within 4 and 24 hours over the last 7 days.",
+      "open_position": "Market/limit long or short; a trade plan (thesis · evidence · invalidation · whether the market is trending, ranging or unclear · its view of the market, plus why the targets can be reached when a take-profit is set) is filed on entry. It may go against what it wrote before, but has to say which line it departs from and why. <0>Stop-loss required</0>; take-profit is optional and may be split into up to 3 rungs, each closing part of the position. Leverage inside your range, new-position margin under your cap; limit price within 5% of mark. The receipt carries the round-trip fee, stop distance and risk as % of equity, plus reward-to-risk after fees when a take-profit is set; the stop and each take-profit rung also come with how often price went that far within 4 and 24 hours over the last 7 days.",
       "close_position": "Close all or part of a position at market, with a one-line reason.",
-      "reverse_position": "Fully close at market, then open the opposite side with separately chosen size, leverage, stop and thesis, and a fresh read of the market.",
+      "reverse_position": "Fully close at market, then open the opposite side with separately chosen size, leverage, stop and thesis, and a fresh read of the market; going against what it wrote before needs the line it departs from and why, too.",
       "set_stop_loss": "<0>Moves either way</0>: the new stop has to sit on the stop side of the current price (below for a long, above for a short). Reason required; goes into the public plan revision history.",
       "set_take_profit": "Replaces the whole set of take-profit orders: up to 3 rungs, each a price plus the percent of the position it closes; they may move nearer, farther, or be removed. <0>Every rung must stay on the profit side of the current price</0>; to leave right now it has to close.",
       "write_plan": "Only for a position with no plan on record, market read included; plans are immutable — a new thesis means adding or re-opening.",
@@ -766,7 +767,7 @@
       "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
       "search_web": "One web search, using agy's built-in search. Only there when web search is switched on in the Model section above; the live view and the trace show what it searched for, not what the search returned.",
       "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit and the largest move against the position in R while held, and how many take-profit rungs it reached; name one to see its fact sheet (with the market view written at entry and how price moved after the exit).",
-      "change_log": "This round's change log: changes of view, orders placed, filled and cancelled, stop and take-profit changes, and closes, one line each, by coin and in the order they happened; it picks the period itself and can narrow it to one coin. The last 8 hours are already given to it at every wake; this is for anything earlier."
+      "change_log": "This round's change log: changes of view, orders placed, filled and cancelled, stop and take-profit changes, and closes, one line each, by coin and in the order they happened, with the reasons and off-plan notes it wrote then; it picks the period itself and can narrow it to one coin. Its position changes of the last 24 hours and the other changes of the last 8 are already given to it at every wake; this is for anything earlier."
     }
   },
   "chat": {

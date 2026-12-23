@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
 
 /**
  * trader 在一轮结论里给一个币写下的看法，一个币一行：4h、24h 方向和行情类型。
- * 决策行落库后从结论块各币段的看法行解析出来；没写或认不出的项为空，一项都认不出的段不记。对账在读的时候按 5m 收盘价算
+ * 决策行落库后从结论块各币段的看法行解析出来，段里漏写的、跑到一半失败没有结论块的，取看法块里写的；
+ * 没写或认不出的项为空，一项都认不出的段不记。对账在读的时候按 5m 收盘价算
  */
 @Data
 @TableName("ai_trader_view")
@@ -57,6 +58,9 @@ public class AiTraderView {
 
     /** 行情类型 TRENDING / RANGING / UNSURE，没写为空 */
     private String regime;
+
+    /** 看法行下面那句原因，它自己写的：和上一次写的比改了什么、为什么；没写为空 */
+    private String reason;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

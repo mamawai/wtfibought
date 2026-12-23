@@ -172,7 +172,7 @@
   .p-tw .op-e,.p-tw .op-f,.p-tw .op-v{margin-top:4px;padding-top:4px;border-top:1px dashed var(--color-line2)}
   .p-tw .op-e{display:grid;grid-template-columns:max-content max-content 1fr;gap:0 16px}
   .p-tw .op-f{display:flex;flex-wrap:wrap;gap:0 16px}
-  /* 开仓时写的行情看法、目标依据，一项一行，字段名加深 */
+  /* 开仓时写的行情看法、目标依据、破例，一项一行，字段名加深 */
   .p-tw .op-v b{margin-right:8px;font-weight:500;color:var(--color-foreground)}
   .p-tw .op .ok{color:var(--color-foreground)}
   .p-tw .op .off{color:var(--color-faint)}

@@ -1095,6 +1095,8 @@ export interface TraderPlanEntry {
   fee?: number;
   closedAt?: number;
   reason?: string;
+  /** 破例：下单时写的，这一批和它先前写的哪里对不上、为什么还做；都对得上写的是「无」，老计划没有 */
+  offPlan?: string;
 }
 
 /** 开仓时它对行情的判断 */

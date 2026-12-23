@@ -74,13 +74,14 @@ public final class TradeGuard {
 
     /**
      * 开仓请求（工具参数的结构化镜像）。takeProfits 是止盈分档，空表＝不设止盈。
-     * marketState / marketView / targetBasis 是它开仓时写下的行情判断、行情看法、目标依据。
+     * marketState / marketView / targetBasis 是它开仓时写下的行情判断、行情看法、目标依据；
+     * offPlan 是这笔和它自己先前写的哪里对不上、为什么，都对得上写「无」。
      * 变体构造归测试侧（TradeGuardTest 的 with* 助手）。
      */
     public record OpenReq(String symbol, String side, List<EntryRung> entries, Integer leverage,
                           BigDecimal stopLossPrice, List<TargetRung> takeProfits,
                           String playType, String signalsUsed, String invalidationCondition,
-                          String marketState, String marketView, String targetBasis) {
+                          String marketState, String marketView, String targetBasis, String offPlan) {
 
         /** 各档数量合计 */
         public BigDecimal quantity() {
@@ -170,6 +171,9 @@ public final class TradeGuard {
                 !req.takeProfits().isEmpty());
         if (read != null) {
             return read;
+        }
+        if (req.offPlan() == null || req.offPlan().isBlank()) {
+            return GUARD.offPlanRequired();
         }
         for (EntryRung entry : req.entries()) {
             if (entry.limitPrice() != null) {

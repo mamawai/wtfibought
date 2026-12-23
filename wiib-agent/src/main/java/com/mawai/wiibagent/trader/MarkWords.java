@@ -27,7 +27,7 @@ public interface MarkWords {
           en = "Waiting for")
     String waitingLong();
 
-    /** 等待行写了它就是"没在等什么"，承诺块不念 */
+    /** 等待行写了它就是"没在等什么"，动手前对照不念 */
     @Text(zh = "无",
           en = "none")
     String waitingNone();
@@ -70,4 +70,9 @@ public interface MarkWords {
     @Text(zh = "行情",
           en = "market")
     String viewMarket();
+
+    /** 看法行下面那一行：和上一次写的比改了什么、为什么（ai_trader_view.reason） */
+    @Text(zh = "原因",
+          en = "Reason")
+    String viewReason();
 }

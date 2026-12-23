@@ -11,7 +11,6 @@ import com.mawai.wiibagent.trader.trade.StopOrders;
 import com.mawai.wiibagent.trader.trade.TargetRung;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.PlanEntry;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -19,16 +18,19 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static com.mawai.wiibagent.trader.trade.StopOrders.pctOfEquity;
 
 /**
- * 开场白里的账户状态块：持仓（带计划与修订史）+ 挂单（带挂出时刻与已挂时长）。盯盘条件不在这儿，在承诺块里。
+ * 开场白里的账户状态块：持仓（带计划）+ 挂单（带挂出时刻与已挂时长）。失效条件、盯盘条件和计划改过什么不在这儿，在各币记录里。
  */
 final class WakeAccountState {
 
@@ -62,10 +64,12 @@ final class WakeAccountState {
         out.put("lossIfPendingFillPctOfEquity", pctOfEquity(pendingOrders == null ? BigDecimal.ZERO
                 : pendingOrders.stream().map(StopOrders::lossAtStops).reduce(BigDecimal.ZERO, BigDecimal::add), equity));
         out.set("positions", positionsJson(equity, shownPositions, planByKey, wakeTime, paths));
-        // 挂单同样给足：开仓挂单占坑且带着计划（成交后计划全文随持仓回注，这里给轻量版）。
-        // 挂出时刻与已挂时长必须在：限价单挂了多久只有代码知道，模型据此执行自己写的作废条件
+        // 挂单同样给足。挂出时刻与已挂时长必须在：限价单挂了多久只有代码知道，模型据此执行自己写的作废条件。
+        // 一个币一个方向只有一份计划，持仓行带了的，挂单行不再带
         if (!shownOrders.isEmpty()) {
-            out.set("pendingOrders", pendingOrdersJson(equity, shownOrders, planByKey, wakeTime));
+            Set<String> told = shownPositions.stream().map(p -> TraderPlanStore.key(p.getSymbol(), p.getSide()))
+                    .collect(Collectors.toCollection(HashSet::new));
+            out.set("pendingOrders", pendingOrdersJson(equity, shownOrders, planByKey, told, wakeTime));
         }
         return MAPPER.writeValueAsString(out);
     }
@@ -73,7 +77,7 @@ final class WakeAccountState {
     /**
      * 持仓行：仓位事实 + 当前止损止盈（止盈带每档数量）
      * + 风险事实（浮盈是几 R、离止损多远、止损打掉亏权益百分之几）
-     * + 自上次完成决策以来的波动（paths 按 positionId，没有就不带）+ 所属计划（含修订历史）。
+     * + 自上次完成决策以来的波动（paths 按 positionId，没有就不带）+ 所属计划。
      */
     private static ArrayNode positionsJson(BigDecimal equity,
                                            List<FuturesPositionDTO> positions,
@@ -135,7 +139,6 @@ final class WakeAccountState {
                 ObjectNode planJson = MAPPER.createObjectNode()
                         .put("playType", plan.getPlayType())
                         .put("signalsUsed", plan.getSignalsUsed())
-                        .put("invalidationCondition", plan.getInvalidationCondition())
                         .put("marketState", plan.getMarketState())
                         .put("marketView", plan.getMarketView())
                         .put("targetBasis", plan.getTargetBasis())
@@ -148,15 +151,6 @@ final class WakeAccountState {
                 if (!targets.isEmpty()) {
                     planJson.set("targets", MAPPER.valueToTree(targets));
                 }
-                // 修订历史也回注：无记忆的模型必须看到"上轮为什么动了止损/目标"
-                if (plan.getRevisionsJson() != null && !plan.getRevisionsJson().isBlank()) {
-                    ArrayNode revisions = MAPPER.readValue(plan.getRevisionsJson(), ArrayNode.class);
-                    for (JsonNode r : revisions) {
-                        // 库里存 epoch 毫秒，给模型看要时刻
-                        ((ObjectNode) r).put("time", SGT.shortFormat(r.path("time").asLong(0)));
-                    }
-                    planJson.set("revisions", revisions);
-                }
                 // 分档入场的各档：价位、数量、状态
                 if (plan.getEntriesJson() != null) {
                     planJson.set("entries", PlanEntry.summary(plan));
@@ -168,37 +162,39 @@ final class WakeAccountState {
         return ps;
     }
 
-    /** 挂单行：订单事实 + 开仓挂单所属计划的轻量版。 */
+    /**
+     * 挂单行：订单事实 + 所属计划的轻量版，同一份计划只写在第一张上。
+     *
+     * @param told 计划已经写过的币和方向
+     */
     private static ArrayNode pendingOrdersJson(BigDecimal equity,
                                                List<FuturesOrderResponse> pendingOrders,
-                                               Map<String, AiTraderPlan> planByKey, long wakeTime) {
+                                               Map<String, AiTraderPlan> planByKey, Set<String> told, long wakeTime) {
         ArrayNode po = MAPPER.createArrayNode();
         for (FuturesOrderResponse o : pendingOrders) {
+            long placed = DbTime.msOf(o.getCreatedAt());
             ObjectNode row = MAPPER.createObjectNode()
                     .put("orderId", o.getOrderId())
                     .put("symbol", o.getSymbol())
                     .put("orderSide", o.getOrderSide())
                     .put("quantity", o.getQuantity())
                     .put("limitPrice", o.getLimitPrice())
-                    .put("leverage", o.getLeverage());
+                    .put("leverage", o.getLeverage())
+                    .put("placedAt", SGT.shortFormat(placed))
+                    .put("pendingFor", humanizeHeld(wakeTime - placed));
             // 这张单带的止损止盈，和它成交后被止损打掉亏权益的百分之几
             row.set("stopLosses", MAPPER.valueToTree(o.getStopLosses()));
             row.set("takeProfits", MAPPER.valueToTree(o.getTakeProfits()));
             row.put("lossAtStopPctOfEquity", pctOfEquity(StopOrders.lossAtStops(o), equity));
             if (o.getOrderSide() != null && o.getOrderSide().startsWith("OPEN_")) {
-                AiTraderPlan plan = planByKey.get(
-                        TraderPlanStore.key(o.getSymbol(), o.getOrderSide().substring("OPEN_".length())));
-                if (plan != null) {
-                    // 挂出时刻按订单自己的
-                    long placed = DbTime.msOf(o.getCreatedAt());
+                String key = TraderPlanStore.key(o.getSymbol(), o.getOrderSide().substring("OPEN_".length()));
+                AiTraderPlan plan = planByKey.get(key);
+                if (plan != null && told.add(key)) {
                     ObjectNode planJson = MAPPER.createObjectNode()
                             .put("playType", plan.getPlayType())
-                            .put("invalidationCondition", plan.getInvalidationCondition())
                             .put("marketState", plan.getMarketState())
                             .put("marketView", plan.getMarketView())
-                            .put("targetBasis", plan.getTargetBasis())
-                            .put("placedAt", SGT.shortFormat(placed))
-                            .put("pendingFor", humanizeHeld(wakeTime - placed));
+                            .put("targetBasis", plan.getTargetBasis());
                     if (plan.getEntriesJson() != null) {
                         planJson.set("entries", PlanEntry.summary(plan));
                     }

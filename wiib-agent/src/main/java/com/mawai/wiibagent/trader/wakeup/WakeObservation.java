@@ -31,28 +31,28 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
+import static com.mawai.wiibagent.trader.ChangeLogWords.CHANGE;
 import static com.mawai.wiibagent.trader.MarkWords.MARK;
 import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 开场白里的观察包。{@link #assemble}：上次醒来后的事件 + 账户状态（持仓带自上次完成决策以来的波动）+ 近 24 小时自己的开平仓
- * + 近 8 小时变动记录（{@link ChangeLog}）+ 上一轮结论（每个币最近一次写下的那段，没变化的币沿用旧段）
- * + 承诺块（持仓与挂单的失效条件、布的每条盯盘条件离现价多远 / 还有多久、各币最近一段里的等待行，只列事实）。单币轮只出那个币的。
+ * 开场白里的观察包。{@link #assemble}：上次醒来后的事件 + 账户状态（持仓带自上次完成决策以来的波动）+ 各币记录。
+ * 各币记录一个币一段：现在拿着什么、近 24 小时自己的开平仓和变动（{@link ChangeLog}）、上一轮结论（最近一次写下的那段，没变化的一直沿用）、
+ * 承诺（持仓与挂单的失效条件、布的每条盯盘条件离现价多远 / 还有多久，只列事实）。单币轮只出那个币的。
  * 整盘轮另有 {@link #trajectory}（最近轨迹）、{@link #symbolsSummary}（各币自上次唤醒以来的开高低收）
  * 和 {@link #snapshot}（各币标记价与涨跌、美股参考）；单币轮另有 {@link #coinFacts}（这个币的走势和现价）
  * 和 {@link #accountOverview}（账户概况，别的币只给数字）。
@@ -69,8 +69,6 @@ public class WakeObservation {
     private static final int RECENT_LOOKBACK = 30;
     /** 往回找结论一次取几行：上一次整盘轮写的结论块只看这几行；一个币最近写的那段按这么多行一次往回翻 */
     private static final int CONCLUSION_CANDIDATES = 5;
-    /** 自己的开平仓列近多久的 */
-    private static final long OWN_TRADES_MS = 24 * 3_600_000L;
 
     private final AiTraderDecisionMapper decisionMapper;
     /** stale 教材过滤的共用入口（与时间线/chat 同一套识别逻辑） */
@@ -133,22 +131,22 @@ public class WakeObservation {
     }
 
     /**
-     * 观察包：事件 + 账户 + 近 24 小时自己的开平仓 + 近 8 小时变动记录 + 上一轮结论 + 承诺。排在头部事实之后、第一段的问题之前。
-     * 单币轮只列那个币的持仓、挂单、计划、盯盘条件和它上一次写的结论；权益和合计风险照给。
+     * 观察包：事件 + 账户 + 各币记录。排在头部事实之后、第一段的问题之前。
+     * 单币轮只列那个币的持仓、挂单、计划和它那一段记录；权益和合计风险照给。
      *
      * @param scope        这一轮管哪些币
-     * @param history      账户块下面它做过的事：先是近 24 小时自己的开平仓（{@link #ownTrades}），再是近 8 小时变动记录
+     * @param changes      各币近 24 小时自己的开平仓和变动（{@link ChangeLog#recent}），没动过的币不在里面；这次没取到为 null
      * @param live         对完账还活着的计划
      * @param planEvents   这一轮该报的事件行（{@link UnreportedEvents#due}）拼起来，进"自上次唤醒以来"
      * @param book         上一次看整盘、写了结论块的那一轮（{@link #lastBookConclusion}）；单币轮或者还没有，为 null
      * @param segments     这一轮管的币各自最近一次写下的结论段（{@link #latestSegments}）
      * @param viewFacts    这一轮管的币各自的看法对账（TraderViews.facts），跟在那个币的结论段下面；没写过看法的币没有
      * @param firedQuietly 命中了还没哪轮告诉过它的盯盘条件，进"自上次唤醒以来"补报
-     * @param armed        这一轮管的币还在盯的盯盘条件，进承诺块
-     * @param marks        各币标记价，承诺块算"离价位多远"用；没有的币不带距离
+     * @param armed        这一轮管的币还在盯的盯盘条件，进各币的承诺
+     * @param marks        各币标记价，承诺里算"离价位多远"用；没有的币不带距离
      */
     Pack assemble(AiTrader trader, WakeScope scope, BigDecimal equity, List<FuturesPositionDTO> positions,
-                  List<FuturesOrderResponse> pendingOrders, String history,
+                  List<FuturesOrderResponse> pendingOrders, Map<String, List<String>> changes,
                   List<AiTraderPlan> live, String planEvents,
                   BookConclusion book, Map<String, Segment> segments, Map<String, String> viewFacts, long wakeTime,
                   List<AiTraderWatch> firedQuietly, List<AiTraderWatch> armed, Map<String, BigDecimal> marks) {
@@ -172,13 +170,37 @@ public class WakeObservation {
         sb.append('\n').append(WAKE.accountHeader()).append('\n')
                 .append(WakeAccountState.accountStateJson(shown, equity, positions, pendingOrders, live,
                         wakeTime, paths)).append('\n')
-                .append(equityTrack(trader, equity, wakeTime))
-                .append(history);
-        sb.append('\n').append(scope.single()
-                ? coinConclusion(scope.symbol(), segments.get(scope.symbol()), viewFacts)
-                : lastConclusion(book, segments, viewFacts, scope.symbols()));
-        sb.append(commitments(trader, shownPositions, shownOrders, live, armed, segments, marks, wakeTime));
+                .append(equityTrack(trader, equity, wakeTime));
+        sb.append('\n').append(WAKE.coinsHeader()).append('\n').append(bookIntro(book));
+        // 整盘轮里，换掉的老币还有仓位、挂单、变动或盯盘条件的也各有一段
+        Set<String> coins = new TreeSet<>(scope.symbols());
+        shownPositions.forEach(p -> coins.add(p.getSymbol()));
+        shownOrders.forEach(o -> coins.add(o.getSymbol()));
+        armed.forEach(w -> coins.add(w.getForSymbol()));
+        if (changes != null) {
+            coins.addAll(changes.keySet());
+        }
+        for (String symbol : coins) {
+            List<FuturesPositionDTO> own = shownPositions.stream().filter(p -> symbol.equals(p.getSymbol())).toList();
+            sb.append(WAKE.coinNow(symbol, holding(own))).append('\n')
+                    .append(CHANGE.header()).append('\n')
+                    .append(changes == null ? CHANGE.unavailable()
+                            : String.join("\n", changes.getOrDefault(symbol, List.of(CHANGE.none())))).append('\n')
+                    .append(conclusion(segments.get(symbol), scope.symbols().contains(symbol)))
+                    .append(viewFacts.getOrDefault(symbol, ""))
+                    .append(commitments(trader, symbol, own,
+                            shownOrders.stream().filter(o -> symbol.equals(o.getSymbol())).toList(), live,
+                            armed.stream().filter(w -> symbol.equals(w.getForSymbol())).toList(), marks, wakeTime));
+        }
         return new Pack(sb.toString(), lastSeen);
+    }
+
+    /** 各币那一段的段头里写的：现在拿着什么 */
+    private static String holding(List<FuturesPositionDTO> positions) {
+        return positions.isEmpty() ? WAKE.coinFlat() : positions.stream()
+                .map(p -> WAKE.coinPosition(p.getSide(), Decimals.plain(p.getQuantity()), Decimals.price(p.getEntryPrice()),
+                        Decimals.plain(StopOrders.tightest(p))))
+                .collect(Collectors.joining(" / "));
     }
 
     /**
@@ -220,75 +242,6 @@ public class WakeObservation {
 
     private static String usdt(BigDecimal v) {
         return Decimals.plain(v.setScale(2, RoundingMode.HALF_UP));
-    }
-
-    /** 开平仓块里的一件事：哪个币、什么时刻、那一行 */
-    private record OwnTrade(String symbol, long at, String line) {
-    }
-
-    /**
-     * 账户块下面那一块：近 24 小时自己开的仓、平的仓，一件一行，按币分开、各自按时间排；那期间开的、现在还拿着的注明还持有。
-     * 平仓带 sim 给的净盈亏（已扣手续费和资金费）。一件都没有返回空串。单币轮只列那个币的
-     *
-     * @param closed 本局已平仓位，委托人标了不算数的已经剔掉
-     * @param open   现在的持仓
-     * @param plans  本局全部计划：开仓那一行的止损、论点、失效条件从配上的那份取
-     */
-    String ownTrades(WakeScope scope, List<FuturesPositionDTO> closed, List<FuturesPositionDTO> open, List<AiTraderPlan> plans,
-                     long wakeTime) {
-        long from = wakeTime - OWN_TRADES_MS;
-        Predicate<FuturesPositionDTO> shown = p -> !scope.single() || scope.symbol().equals(p.getSymbol());
-        List<FuturesPositionDTO> shownClosed = closed.stream().filter(shown).toList();
-        List<FuturesPositionDTO> shownOpen = open.stream().filter(shown).toList();
-        Map<FuturesPositionDTO, AiTraderPlan> planOf = TradePairing.pairAll(
-                Stream.concat(shownClosed.stream(), shownOpen.stream()).toList(), plans);
-        List<OwnTrade> trades = new ArrayList<>();
-        for (FuturesPositionDTO p : shownClosed) {
-            if (DbTime.msOf(p.getCreatedAt()) >= from) {
-                trades.add(opened(p, planOf.get(p), false));
-            }
-            long closedAt = DbTime.msOf(p.getUpdatedAt());
-            if (closedAt >= from) {
-                trades.add(new OwnTrade(p.getSymbol(), closedAt, WAKE.ownTradesClosed(p.getSymbol(), SGT.shortFormat(closedAt),
-                        p.getSide(), TradePairing.closeManner(p), Decimals.plain(p.getClosedPrice()), money(p.getClosedPnl()))));
-            }
-        }
-        for (FuturesPositionDTO p : shownOpen) {
-            if (DbTime.msOf(p.getCreatedAt()) >= from) {
-                trades.add(opened(p, planOf.get(p), true));
-            }
-        }
-        if (trades.isEmpty()) {
-            return "";
-        }
-        // 排序是稳的：同一时刻先开后平
-        trades.sort(Comparator.comparing(OwnTrade::symbol).thenComparingLong(OwnTrade::at));
-        return "\n" + WAKE.ownTradesHeader() + "\n"
-                + trades.stream().map(OwnTrade::line).collect(Collectors.joining("\n")) + "\n";
-    }
-
-    /**
-     * 开仓那一行：时刻、方向、首笔成交价，之后又成交过的带上几档和现在的均价；计划里没有开仓那一笔的写均价，注明首笔价没记下。
-     * 配上了计划的带计划里的止损、论点、失效条件（加过仓的是加仓时写的；计划落库失败的仓没有）
-     */
-    private OwnTrade opened(FuturesPositionDTO p, AiTraderPlan plan, boolean holding) {
-        long at = DbTime.msOf(p.getCreatedAt());
-        List<PlanEntry> filled = PlanEntry.read(plan).stream().filter(e -> "FILLED".equals(e.getStatus()))
-                .sorted(Comparator.comparing(PlanEntry::getClosedAt)).toList();
-        String average = Decimals.plain(p.getEntryPrice());
-        String entry = average;
-        String later = "";
-        if (!filled.isEmpty() && filled.getFirst().getClosedAt() - at >= ChangeLog.SAME_EVENT_MS) {
-            // 计划是开仓之后才补立的，里面只有加仓的档，没有开仓那一笔
-            later = WAKE.ownTradesFirstUnknown();
-        } else if (filled.size() > 1) {
-            entry = Decimals.plain(filled.getFirst().getFilledPrice());
-            later = WAKE.ownTradesLater(filled.size() - 1, average);
-        }
-        return new OwnTrade(p.getSymbol(), at, WAKE.ownTradesOpened(p.getSymbol(), SGT.shortFormat(at), p.getSide(), entry, later,
-                plan == null ? "" : WAKE.ownTradesPlan(Decimals.plain(plan.getStopLossPrice()), plan.getPlayType(),
-                        plan.getInvalidationCondition()),
-                holding ? WAKE.ownTradesHolding() : ""));
     }
 
     /** 可交易币按币码排好；大盘参考不在里面的排在最前 */
@@ -633,76 +586,55 @@ public class WakeObservation {
         return null;
     }
 
-    /** 单币轮的上一轮结论：只有这个币最近一次写下的那一段，下面跟它的看法对账；本局没写过就点名 */
-    private String coinConclusion(String symbol, Segment segment, Map<String, String> viewFacts) {
-        StringBuilder sb = new StringBuilder(WAKE.singleLastConclusionHeader(symbol)).append('\n');
+    /** 上一次看整盘那一轮写在各币段前面的引子（总评、委托人留言的对账行），带它的时刻和当时权益；没有给空串。单币轮不写引子，也不给 */
+    private String bookIntro(BookConclusion book) {
+        if (book == null) {
+            return "";
+        }
+        DecisionText.Conclusion c = decisionText.locateConclusion(book.reasoning(), LangScope.current());
+        String intro = DecisionText.intro(c.body(book.reasoning()));
+        return intro.isEmpty() ? "" : WAKE.lastBookIntro(SGT.shortFormat(book.wakeTime()),
+                book.equity().setScale(0, RoundingMode.HALF_UP)) + "\n" + intro + "\n";
+    }
+
+    /** 一个币的上一轮结论：最近一次写下的那段，带写下它的时刻；这一轮管的币本局没写过就点名 */
+    private static String conclusion(Segment segment, boolean inScope) {
         if (segment == null) {
-            sb.append(WAKE.lastSegmentNone(symbol)).append('\n');
-        } else {
-            sb.append(WAKE.lastSegment(symbol, SGT.shortFormat(segment.wakeTime())))
-                    .append('\n').append(segment.body()).append('\n');
+            return inScope ? WAKE.lastSegmentNone() + "\n" : "";
         }
-        return sb.append(viewFacts.getOrDefault(symbol, "")).toString();
+        return WAKE.lastSegment(SGT.shortFormat(segment.wakeTime())) + "\n" + segment.body() + "\n";
     }
 
-    /**
-     * 上一轮结论：上一次看整盘那一轮的引子（总评、委托人留言的对账行），带它的时刻和当时权益；再是每个币最近一次写下的那段，段头带写下它的时刻，
-     * 下面跟它的看法对账。引子只有整盘轮写。本轮没写的币沿用旧段，所以各段的时刻可以不同；翻不到段的币点名；引子和段都没有就说没有
-     *
-     * @param book 上一次看整盘、写了结论块的那一轮，没有为 null
-     */
-    private String lastConclusion(BookConclusion book, Map<String, Segment> segments, Map<String, String> viewFacts,
-                                  Collection<String> symbols) {
-        if (book == null && segments.isEmpty()) {
-            return WAKE.lastConclusionNone() + "\n";
-        }
-        StringBuilder sb = new StringBuilder(WAKE.lastConclusionHeader()).append('\n');
-        if (book != null) {
-            DecisionText.Conclusion c = decisionText.locateConclusion(book.reasoning(), LangScope.current());
-            String intro = DecisionText.intro(c.body(book.reasoning()));
-            if (!intro.isEmpty()) {
-                sb.append(WAKE.lastBookIntro(SGT.shortFormat(book.wakeTime()),
-                        book.equity().setScale(0, RoundingMode.HALF_UP))).append('\n')
-                        .append(intro).append('\n');
-            }
-        }
-        segments.forEach((symbol, s) -> sb.append(WAKE.lastSegment(symbol, SGT.shortFormat(s.wakeTime())))
-                .append('\n').append(s.body()).append('\n').append(viewFacts.getOrDefault(symbol, "")));
-        symbols.stream().sorted().filter(s -> !segments.containsKey(s)).forEach(s ->
-                sb.append(WAKE.lastSegmentNone(s)).append('\n')
-                        .append(viewFacts.getOrDefault(s, "")));
-        return sb.toString();
-    }
-
-    // ==================== 承诺块 ====================
+    // ==================== 承诺 ====================
 
     /**
-     * 承诺块：持仓与挂单各一行（失效条件 + 刚收盘那根心跳周期的开高低收）、在盯的每条条件一行（离现价多远 / 还有多久，带预案的跟上命中后平台会做什么）、
-     * 每个币最近一段结论里的等待行一行（那个币一条条件都没布就说一句）。只列事实，判断留给模型。一条都没有返回空串
+     * 一个币的承诺：持仓一行（失效条件 + 刚收盘那根心跳周期的开高低收）、开仓挂单各一行（离现价多远；失效条件和同方向上一行一样的写同上）、
+     * 为它布的盯盘条件各一行（离现价多远 / 还有多久，带预案的跟上命中后平台会做什么），一条都没布也说一句。只列事实，判断留给模型
      */
-    private String commitments(AiTrader trader, List<FuturesPositionDTO> positions,
+    private String commitments(AiTrader trader, String symbol, List<FuturesPositionDTO> positions,
                                List<FuturesOrderResponse> pendingOrders, List<AiTraderPlan> live, List<AiTraderWatch> armed,
-                               Map<String, Segment> segments, Map<String, BigDecimal> marks, long wakeTime) {
-        long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
-        Map<String, AiTraderPlan> planByKey = new HashMap<>();
-        live.forEach(p -> planByKey.put(TraderPlanStore.key(p.getSymbol(), p.getSide()), p));
-        Map<String, String> lastBars = new HashMap<>();
+                               Map<String, BigDecimal> marks, long wakeTime) {
+        Map<String, AiTraderPlan> planBySide = new HashMap<>();
+        live.stream().filter(p -> symbol.equals(p.getSymbol())).forEach(p -> planBySide.put(p.getSide(), p));
         List<String> lines = new ArrayList<>();
+        // 各方向上一行写的失效条件
+        Map<String, String> told = new HashMap<>();
         for (FuturesPositionDTO p : positions) {
-            AiTraderPlan plan = planByKey.get(TraderPlanStore.key(p.getSymbol(), p.getSide()));
-            lines.add(WAKE.commitPosition(p.getSymbol(), p.getSide(), invalidation(plan),
-                    lastBars.computeIfAbsent(p.getSymbol(), s -> lastBar(s, trader.getIntervalCode(), intervalMs, wakeTime))));
+            String invalidation = invalidation(planBySide.get(p.getSide()), e -> "FILLED".equals(e.getStatus()));
+            told.put(p.getSide(), invalidation);
+            lines.add(WAKE.commitPosition(p.getSide(), invalidation, lastBar(symbol, trader.getIntervalCode(), wakeTime)));
         }
         for (FuturesOrderResponse o : pendingOrders) {
-            String side = o.getOrderSide();
             // 开仓挂单才是承诺（带计划的入场条件）；平仓挂单只在账户块里
-            if (side == null || !side.startsWith("OPEN_")) {
+            if (o.getOrderSide() == null || !o.getOrderSide().startsWith("OPEN_")) {
                 continue;
             }
-            AiTraderPlan plan = planByKey.get(TraderPlanStore.key(o.getSymbol(), side.substring("OPEN_".length())));
-            lines.add(WAKE.commitOrder(o.getSymbol(), side, Decimals.plain(o.getLimitPrice()),
-                    WakeAccountState.humanizeHeld(wakeTime - DbTime.msOf(o.getCreatedAt())), invalidation(plan),
-                    distance(o.getLimitPrice(), marks.get(o.getSymbol()))));
+            String side = o.getOrderSide().substring("OPEN_".length());
+            String invalidation = invalidation(planBySide.get(side), e -> o.getOrderId().equals(e.getOrderId()));
+            lines.add(WAKE.commitOrder(side, Decimals.plain(o.getLimitPrice()),
+                    WakeAccountState.humanizeHeld(wakeTime - DbTime.msOf(o.getCreatedAt())),
+                    invalidation.equals(told.put(side, invalidation)) ? WAKE.commitSameInvalidation(side) : invalidation,
+                    distance(o.getLimitPrice(), marks.get(symbol))));
         }
         for (AiTraderWatch w : armed) {
             String tags = WatchText.forTag(w) + WatchText.falsifyTag(w);
@@ -716,24 +648,33 @@ public class WakeObservation {
                         + WatchText.action(w));
             }
         }
-        // 一个币有没有布条件，看的是为它布的
-        Set<String> armedSymbols = armed.stream().map(AiTraderWatch::getForSymbol).collect(Collectors.toSet());
-        waitLines(segments).forEach((symbol, wait) ->
-                lines.add(WAKE.commitWait(symbol, wait)
-                        + (armedSymbols.contains(symbol) ? "" : WAKE.commitWaitUnarmed())));
-        if (lines.isEmpty()) {
-            return "";
+        if (armed.isEmpty()) {
+            lines.add(WAKE.commitUnarmed());
         }
-        return "\n" + WAKE.commitHeader() + "\n" + String.join("\n", lines) + "\n";
+        return WAKE.commitHeader() + "\n" + String.join("\n", lines) + "\n";
     }
 
-    private static String invalidation(AiTraderPlan plan) {
-        return plan == null || plan.getInvalidationCondition() == null ? "?" : plan.getInvalidationCondition();
+    /**
+     * 失效条件：每一批以它自己下单时写的为准，几批写的不一样的一批一条；逐档记录里没有的用计划上那条，没有计划的写问号
+     *
+     * @param own 看计划里的哪几档：持仓是成交了的，挂单是它自己那一档
+     */
+    private static String invalidation(AiTraderPlan plan, Predicate<PlanEntry> own) {
+        if (plan == null) {
+            return WAKE.commitInvalidation("?");
+        }
+        // 写的那句 → 最早是哪一刻下单时写的
+        Map<String, Long> written = new LinkedHashMap<>();
+        PlanEntry.read(plan).stream().filter(own).forEach(e -> written.putIfAbsent(e.invalidation(plan), e.getPlacedAt()));
+        return written.size() < 2
+                ? WAKE.commitInvalidation(written.keySet().stream().findFirst().orElse(plan.getInvalidationCondition()))
+                : written.entrySet().stream().map(e -> WAKE.commitBatchInvalidation(e.getKey(), SGT.shortFormat(e.getValue())))
+                        .collect(Collectors.joining(" / "));
     }
 
     /** 刚收盘那根心跳周期的开高低收，接在持仓行后面；本地没有那段 5m 就不带 */
-    private String lastBar(String symbol, String interval, long intervalMs, long wakeTime) {
-        CaseFileBuilder.MarketWindow w = positionPath.lastClosedBar(symbol, wakeTime, intervalMs);
+    private String lastBar(String symbol, String interval, long wakeTime) {
+        CaseFileBuilder.MarketWindow w = positionPath.lastClosedBar(symbol, wakeTime, WakeIntervals.MS.get(interval));
         return w == null ? "" : WAKE.commitBar(interval, Decimals.plain(w.open()), Decimals.plain(w.high()),
                 Decimals.plain(w.low()), Decimals.plain(w.close()));
     }
@@ -749,22 +690,18 @@ public class WakeObservation {
                 : WAKE.commitAbove(Decimals.plain(mark), Decimals.plain(level), pct.abs().toPlainString());
     }
 
-    /**
-     * 每个币最近一段结论里的"等待"行（写了"无"的不算）：按那段自己那门语言的标记认。
-     * 一行等待都没写返回空表；顺序照币码
-     */
-    private Map<String, String> waitLines(Map<String, Segment> segments) {
-        Map<String, String> out = new LinkedHashMap<>();
-        segments.forEach((symbol, s) -> LangScope.run(s.lang(), () -> {
-            // 长的排前面：等待条件 / Waiting for 要先于 等待 / Waiting 认
-            Matcher m = Pattern.compile("(?m)^\\s*(?:" + Pattern.quote(MARK.waitingLong())
-                    + "|" + Pattern.quote(MARK.waiting()) + ")\\s*[:：]\\s*(.+?)\\s*$").matcher(s.body());
-            if (m.find() && !m.group(1).replaceAll("[。.\\s]+$", "")
-                    .equalsIgnoreCase(MARK.waitingNone())) {
-                out.put(symbol, m.group(1));
+    /** 一段结论里的等待，压成一行，按那段自己那门语言的标记认；没写、或者写了"无"的给 null */
+    static String waiting(Segment segment) {
+        return LangScope.call(segment.lang(), () -> {
+            // 等待是一段的最后一项，分了几行写的都算它的，到空行为止。长的标记排前面：等待条件 / Waiting for 要先于 等待 / Waiting 认
+            Matcher m = Pattern.compile("(?ms)^\\s*(?:" + Pattern.quote(MARK.waitingLong())
+                    + "|" + Pattern.quote(MARK.waiting()) + ")\\s*[:：]\\s*(.+?)(?:\\R\\h*\\R|\\z)").matcher(segment.body());
+            if (!m.find()) {
+                return null;
             }
-        }));
-        return out;
+            String text = m.group(1).strip().replaceAll("\\s+", " ");
+            return text.replaceAll("[。.]+$", "").equalsIgnoreCase(MARK.waitingNone()) ? null : text;
+        });
     }
 
     /**

@@ -360,7 +360,9 @@ PRESET.movedStop("BTCUSDT", "LONG", "97000", "98000")   // 用的地方：静态
 | 插话 | 一轮进行中又来了事，作为新消息接进它的对话 | `WakeRound` 收着，`TraderWakeupRunner.interject` 成文 |
 | 预案 | 带动作的盯盘条件，命中时代码直接做掉（移止损、平仓、撤单） | `PresetExecutor` |
 | 影子单 | 它想过但没真做的单子，在模拟盘里跑出结果 | 工具是 `ShadowTool`，存取是 `TraderShadowStore` |
-| 承诺 | 它自己留下的事：持仓和挂单的失效条件、在盯的条件、写下的等待 | `WakeObservation.commitments` |
+| 各币记录 | 开场白里账户下面那一大块，一个币一段：现在拿着什么、自己的开平仓和变动、上一轮结论、承诺 | `WakeObservation.assemble` |
+| 承诺 | 它自己留下、还算数的事：持仓和挂单的失效条件、在盯的条件 | `WakeObservation.commitments` |
+| 破例 | 这笔和它自己先前写的哪里对不上、为什么还做；开仓、加仓、反手必填，都对得上写「无」 | 工具参数 `offPlan`，存在 `PlanEntry` 上 |
 | 局 | 重置一次开新的一局，换一个模拟盘子账户 | `round_no` |
 
 ### 5.1 谁来敲门 · `TraderScheduler`
@@ -386,17 +388,22 @@ PRESET.movedStop("BTCUSDT", "LONG", "97000", "98000")   // 用的地方：静态
 
 ```text
 TraderWakeupRunner   生命周期：算预算、判出局、落决策行、记成败
-  ├─ WakeBriefing    备料：reconcile 取账户并对计划，prepare 取事件、上一轮结论、盯盘条件、行情
+  ├─ WakeBriefing    备料：reconcile 取账户并对计划，prepare 取事件、它说过的看法和结论、盯盘条件、行情
+  │    ├─ ChangeLog         各币自己的开平仓和变动，带它写过的原因和破例
   │    └─ WakeObservation   开场白里的各个事实块：取数和成文
   ├─ WakeFlows       这一轮分几段、每段说什么、现在能不能开仓（Flow）
+  │    └─ BeforeActing      交易决策段的【动手前对照】
   └─ WakeSession     挂工具、跑循环，过程推给现场
 ```
 
-读 `doWake` 时留意三处：
+开场白里的【各币记录】在 `WakeObservation.assemble` 里拼，那个按币的循环就是一段的样子：段头写现在拿着什么 → `ChangeLog.recent` 给的变动行 → 上一轮结论和看法对账 → 承诺。变动行每次都从 sim 的订单、计划的修订史和看法表整段重拼，不记「上次读到哪」，晚到的记录下一轮自己就补上了。
+
+读 `doWake` 时留意四处：
 
 - **先对账再判出局**：出局之后没有下一轮来归档计划了。
 - **决策行已经落库就直接 return**：异常出在收尾，改写成 ERROR 是错的，再插一行还会撞主键。
 - **成功了才算告诉过它**：盯盘命中和事件行，这一轮成功才标记成「说过了」，失败的下一轮照样报。
+- **看法不等成功**：写完看法才断的轮，看法照样存（`recordViews`），它可能已经按这些看法下过单了。
 
 外部停止条件是顶部那几个常量，值和含义见 architecture.md 的「什么时候停」。它们写在代码里不写在提示词里：提示词里的约束模型可以无视，代码里的不行。
 
@@ -410,17 +417,20 @@ TraderWakeupRunner   生命周期：算预算、判出局、落决策行、记�
 | `next()` | `ReactLoop` | 模型纯文本答完一段，或者次数在要工具时用完 |
 | `replied()` | `WakeSession` 的监听器 | 每收到一条回复；第一段写的字攒着，看法从里面读 |
 | `openingAllowed()` | `TradeTools` | 开仓、反手之前 |
+| `dir4h()` | `PositionOpener` | 逐档下单时，把看法块里写的 4h 方向记在单子上 |
 
-第二段的开场白在 `decision()` 里现拼：重取的账户和行情，加 `experience()`。它先用 `DecisionText.roundViews` 读出每个币的看法，连同这一刻和标记价记下来，看法落库时用（变动记录按这一刻排先后）；`experience()` 拿这份看法对应成下跌、上涨、震荡，再向 `TraderReminders.forWake` 要那种行情的经验。没读到看法的币会点名说一句，不给它经验。
+第二段的开场白在 `decision()` 里现拼：重取的账户和行情，加 `experience()`，再加【动手前对照】。它先用 `DecisionText.roundViews` 读出每个币的看法（方向、行情类型、写震荡时带的区间、下面那行原因），连同这一刻和标记价记下来，看法落库时用（变动记录按这一刻排先后，原因存进 `ai_trader_view.reason`）；`experience()` 拿这份看法对应成下跌、上涨、震荡，再向 `TraderReminders.forWake` 要那种行情的经验。没读到看法的币会点名说一句，不给它经验。
 
-`bookOpening` 和 `singleOpening` 对着两种轮的第一段。每一块的文字在 `WakeFlowWords`、`WakeWords`、`TriggerWords` 里，代码只管拼，读到 `FLOW.xxx()` 这种就 Ctrl+左键点进去看原文。
+【动手前对照】单独一个类 `BeforeActing`，把它先前写的、这一轮写的和现在的账户摆在一起，只列事实、不判对错：上次写的等待；写了震荡的，现价在它写的区间里什么位置；还拿着的仓位，下单时、最近一次加仓时写的和这一轮写的，每一档止盈在区间里面还是外面；还挂着的入场单，下单时写的和这一轮写的；近 8 小时 4h 看法怎么改过来的。下单时写的都记在单子上（`PlanEntry`），直接读，不从看法表倒推。没得对照的不列，一样都没有就整块不出，后面跟着的那句问题（`FLOW.contrastQuestion`）也不问。
+
+`bookOpening` 和 `singleOpening` 对着两种轮的第一段。每一块的文字在 `WakeFlowWords`、`WakeWords`、`ChangeLogWords`、`BeforeActingWords`、`TriggerWords` 里，代码只管拼，读到 `FLOW.xxx()` 这种就 Ctrl+左键点进去看原文。
 
 ### 5.4 系统提示词 · `TraderPromptAssembler`
 
 所有轮共用一份：平台模板 → 委托人的交易指令 → 固定收尾格式 → 输出语言。类注释里那几条分层是设计文档，对着代码读。两处容易看漏：
 
 - **委托人留言不进系统提示词，进第一段末尾**，而且「注入即消费」：`ownerNoteBlock` 和 `consumeOwnerNote` 写在一起，拆开迟早会变成留言每轮重念，或者减了次数却没念。
-- **固定收尾格式是系统强制的**：之后的回注、剔除「不算数」的单子，全靠结论块里 `[BTCUSDT]` 这样的段头来切（`DecisionText.splitSegments`），格式丢了下游都退化。
+- **固定收尾格式是系统强制的**：之后的回注、剔除「不算数」的单子，全靠结论块里 `[BTCUSDT]` 这样的段头来切（`DecisionText.splitSegments`），格式丢了下游都退化。段里的等待行往上、往下两边都要写，【动手前对照】按「等待：」这个标记把它取出来（`WakeObservation.waiting`）。
 
 ### 5.5 动手 · `TradeTools`
 
@@ -435,7 +445,7 @@ acting：进账户闸排队
 - 平仓、反手、移止损、移止盈前面这几步完全一样，收在 `onPosition` 一处，读懂它，这四个工具只剩各自动手的那段。
 - 每一步被拦都是把原因回给模型，不抛异常；所有调用（含被拒的）都进动作轨迹 `ActionTrail`，回给模型的话也从它出。
 - **结果未知和失败是两回事**：下单重试后还是没问到结果，单子可能已经成交。当失败回，模型会再下一单，那就是双仓。
-- 开仓的细活在 `PositionOpener`：护栏、逐档下单、立计划。护栏本身是 `TradeGuard`，全是纯函数。
+- 开仓的细活在 `PositionOpener`：护栏、逐档下单、立计划。护栏本身是 `TradeGuard`，全是纯函数。破例（`offPlan`）也在 `validateOpen` 里查，只查写没写；是不是写了「无」由 `PlanEntry.departure` 认，写了「无」的，变动记录那一行就不带破例。
 - 动作记录的状态词和读法在 `TradeActions`，读历史决策的几处都从它取。
 
 计划怎么和仓位对上，看 `TraderPlanStore.reconcile` 的方法注释：每轮开头拿持仓和挂单对一遍，了结的归档报结局，限价成交的绑上仓位。
@@ -480,7 +490,7 @@ acting：进账户闸排队
 ### 顺带：两个共用件
 
 - `TradePairing`：已平仓位和计划怎么配对。整理记忆、竞技场、统计三处用同一套，各配一套会自相矛盾。
-- `DecisionText`：决策正文怎么读——结论块定位、按币分段、看法行、委托人标了「不算数」的段怎么剔。
+- `DecisionText`：决策正文怎么读——结论块定位、按币分段、看法行和下面那行原因、委托人标了「不算数」的段怎么剔。
 
 ---
 

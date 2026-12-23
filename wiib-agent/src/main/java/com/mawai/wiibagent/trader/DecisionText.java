@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -148,17 +149,25 @@ public class DecisionText {
                 .findFirst().orElse(null);
     }
 
-    /** 结论段里的看法行：4h、24h 方向（UP / DOWN / UNSURE）、行情类型（TRENDING / RANGING / UNSURE），没写或认不出的项为 null */
-    public record View(String dir4h, String dir24h, String regime) {
+    /**
+     * 一个币段里写的看法：4h、24h 方向（UP / DOWN / UNSURE）、行情类型（TRENDING / RANGING / UNSURE）、
+     * 跟在行情类型后面的区间下沿和上沿、看法行下面那句原因。没写或认不出的项为 null
+     */
+    public record View(String dir4h, String dir24h, String regime, BigDecimal low, BigDecimal high, String reason) {
     }
 
     /** 看法行里 4h、24h 两个周期的写法；4h 前面不能紧挨着数字，免得把 24h 认成 4h */
     private static final String H4 = "(?<![0-9])4h";
     private static final String H24 = "24h";
 
+    /** 区间：两个价中间一个连接符，价里可以带千分位逗号，外面可以照着格式里的占位套上尖括号、带美元符号 */
+    private static final String PRICE = "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)";
+    private static final Pattern RANGE =
+            Pattern.compile(PRICE + "\\s*[〉⟩>]?\\s*(?:-|－|−|–|—|~|～|到|至|to)\\s*[〈⟨<]?\\s*\\$?\\s*" + PRICE);
+
     /**
-     * 一个币段里的看法行，两门语言的标记都认：先认出看法行，再在行里找 4h、24h 后面跟的方向词，和「行情」后面跟的行情类型词。
-     * 没有看法行、或一项都认不出给 null
+     * 一个币段里写的看法，两门语言的标记都认：先认出看法行，再在行里找 4h、24h 后面跟的方向词，和「行情」后面跟的行情类型词。
+     * 没有看法行、或这三项都认不出给 null
      */
     public View view(String segmentBody) {
         for (AgentLang lang : AgentLang.values()) {
@@ -170,21 +179,32 @@ public class DecisionText {
         return null;
     }
 
-    /** 按当前语言的标记读看法行，一项都认不出的三项全空；没有这门语言的看法行给 null */
+    /** 按当前语言的标记读看法行，和紧跟在它下面的原因行（动作下面另起一行写的原因不是改看法的，不认）；没有这门语言的看法行给 null */
     private static View viewLine(String segmentBody) {
-        Matcher line = Pattern.compile("(?m)^\\s*" + Pattern.quote(MARK.view()) + "\\s*[:：]\\s*(.+?)\\s*$").matcher(segmentBody);
-        if (!line.find()) {
+        Matcher m = Pattern.compile("(?m)^\\s*" + Pattern.quote(MARK.view()) + "\\s*[:：]\\s*(.+?)\\h*$(?:\\s+"
+                + Pattern.quote(MARK.viewReason()) + "\\s*[:：]\\h*(.+?)\\h*$)?").matcher(segmentBody);
+        if (!m.find()) {
             return null;
         }
-        String text = line.group(1);
+        String text = m.group(1);
         Map<String, String> dirs = Map.of(MARK.viewDirUp(), AiTraderView.UP, MARK.viewDirDown(), AiTraderView.DOWN);
         Map<String, String> regimes = Map.of(MARK.viewRegimeTrending(), AiTraderView.TRENDING,
                 MARK.viewRegimeRanging(), AiTraderView.RANGING);
-        return new View(word(text, H4, dirs), word(text, H24, dirs), word(text, Pattern.quote(MARK.viewMarket()), regimes));
+        // 区间只在「行情」后面找；下沿不比上沿低的按没写
+        Matcher range = RANGE.matcher(text.substring(Math.max(0, text.indexOf(MARK.viewMarket()))));
+        BigDecimal low = range.find() ? price(range.group(1)) : null;
+        BigDecimal high = low == null ? null : price(range.group(2));
+        boolean read = low != null && low.compareTo(high) < 0;
+        return new View(word(text, H4, dirs), word(text, H24, dirs), word(text, Pattern.quote(MARK.viewMarket()), regimes),
+                read ? low : null, read ? high : null, m.group(2));
+    }
+
+    private static BigDecimal price(String text) {
+        return new BigDecimal(text.replace(",", ""));
     }
 
     /**
-     * 这一轮第一段末尾的看法块（{@code MARK.views()} 起、按 [SYMBOL] 分段、每段一行看法）里各币的看法，
+     * 这一轮第一段末尾的看法块（{@code MARK.views()} 起、按 [SYMBOL] 分段、每段一行看法一行原因）里各币的看法，
      * 看法块标记只认这一轮的语言，有几块取最后一块。没写看法块给空表；段里认不出看法行的币不在里面
      */
     public Map<String, View> roundViews(String text) {

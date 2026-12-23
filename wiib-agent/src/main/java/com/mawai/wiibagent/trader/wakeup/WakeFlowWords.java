@@ -46,34 +46,38 @@ public interface WakeFlowWords {
 
     /** 联网的整盘轮：开场白里交代这一轮分三段 */
     @Text(zh = """
-            本轮分三段：先核查事实，并在末尾写本轮看法块；再独立判断要不要搜索外部信息；最后刷新账户和行情、给经验提醒（有的话），\
-            由你决定交易、布盯盘并收尾。开仓、加仓、反手要到第三段才能做，前两段会被拒；其余工具（包括搜索）各段都能用。""",
+            本轮分三段：先核查事实，并在末尾写本轮看法块；再独立判断要不要搜索外部信息；\
+            最后刷新账户和行情、给经验提醒和动手前对照（有内容才给），由你决定交易、布盯盘并收尾。\
+            开仓、加仓、反手要到第三段才能做，前两段会被拒；其余工具（包括搜索）各段都能用。""",
           en = """
             This round has three parts: first check the facts and end with this round's views block; then independently assess \
-            whether to search for external information; finally, after an account and price refresh and the experience reminders \
-            (if any), decide trades, set watches and conclude. Opening, adding and reversing can only be done in part three and \
-            are rejected in the first two; every other tool, search included, works in every part.""")
+            whether to search for external information; finally, after an account and price refresh, the experience reminders \
+            and [Before you act] (when there is anything in them), decide trades, set watches and conclude. Opening, adding and \
+            reversing can only be done in part three and are rejected in the first two; every other tool, search included, works \
+            in every part.""")
     String routineFlow();
 
     /** 联网的整盘轮第一段：核查事实，末尾写看法块；{{views}} 是代码按这一轮管的币生成的看法块样子 */
     @Text(zh = """
-            第一段：先读账户、计划与行情，对着【上一轮结论】里各币下面的看法对账，给每个可交易币定下看法（4h、24h 方向和行情类型）；\
+            第一段：先读账户、计划与行情，再一个币一个币来：看【各币记录】里它那一段，看法是怎么改过来的、当时写的原因、\
+            上一轮结论和下面的看法对账，给它定下看法（4h、24h 方向和行情类型）；\
             再核查已有承诺和委托人留言中需要处理的条件，必要时查行情、快讯或联网。【自上次唤醒以来】里的结局，\
             改变了你对那个币的看法吗；命中的盯盘条件，命中之后价格是留在这一侧，还是回去了，布它时你写的备注现在还该照做吗；\
-            【你的承诺】里失效条件被触发或快到的、等的条件到了的，逐条核实，没变化的不用复述。开仓、加仓、反手要到第三段才能做，\
+            失效条件被触发或快到的、上次写的等待到了的，逐条核实，没变化的不用复述。开仓、加仓、反手要到第三段才能做，\
             这一段会被拒；其余工具各段都能用。命中进场条件或委托人要求进场，也先在这里核实。本段不写{{mark}}块；最后简述已确认事实、\
             实际执行的动作和仍影响判断的信息缺口，不先定完整买卖结论，再在回复末尾写本轮看法块，第一行照抄，每个可交易币一段：
             {{views}}""",
           en = """
-            Part one: read the account, plans and market facts. First, against the view check under each symbol in [Last round's \
-            conclusion], settle your view on every tradable symbol (4h and 24h direction, market type); then check the conditions \
-            in your commitments and your owner's message, using market data, local news or web search when needed. Do the outcomes \
-            under [Since your last wake-up] change your view of that symbol; for a watch hit there, has price stayed on this side \
-            since the hit, or gone back, and does the note you wrote when you set it still apply; in [Your commitments], check \
-            each invalidation condition met or close to it and each waiting condition that has arrived, without restating what has \
-            not changed. Opening, adding and reversing can only be done in part three and are rejected in this one; every other \
-            tool works in every part. An entry condition that has been met or an owner request to enter is also checked here \
-            first. Write no {{mark}} block here. End with confirmed facts, actions actually executed, and information gaps that \
+            Part one: read the account, plans and market facts, then go symbol by symbol: read its section in [Per-symbol \
+            records] - how your view got to where it is, the reasons you wrote then, last round's conclusion and the view check \
+            under it - and settle your view on it (4h and 24h direction, market type); then check the conditions in your \
+            commitments and your owner's message, using market data, local news or web search when needed. Do the outcomes under \
+            [Since your last wake-up] change your view of that symbol; for a watch hit there, has price stayed on this side since \
+            the hit, or gone back, and does the note you wrote when you set it still apply; check each invalidation condition met \
+            or close to it and each waiting line whose condition has arrived, without restating what has not changed. Opening, \
+            adding and reversing can only be done in part three and are rejected in this one; every other tool works in every \
+            part. An entry condition that has been met or an owner request to enter is also checked here first. Write no \
+            {{mark}} block here. End with confirmed facts, actions actually executed, and information gaps that \
             still affect judgement, without settling a full trading conclusion first, and then write this round's views block at \
             the very end of your reply, copying its first line, one section for each tradable symbol:
             {{views}}""")
@@ -86,21 +90,41 @@ public interface WakeFlowWords {
             already executed remain effective; use the latest account state.""")
     String tradingHeader(String time);
 
+    /** 【动手前对照】后面跟的问题，整盘轮、单币轮共用；对照整块没有就不问 */
     @Text(zh = """
-            结合最新事实、委托人留言和计划决定是否交易，可以开仓、加仓、反手或继续等待：仓位了结的，重进还是观望；\
-            前面没定下的挂单去留，也在这里定。用到外部材料的，按外部材料规则判断证据，采用时说明来源、时间和它改变了哪一点。\
-            需要改变盯盘条件时用 set_watch，一次替换该币整组条件，要保留的旧条件一起带上；每个方向只能布一条；还在盯的条件不用重布。\
-            最后用{{mark}}固定格式收尾，只写有变化的币，看法行写你在本轮看法块里定下的，这一段改了主意的写改后的、\
-            在判断行说明改了什么；概括本轮各段实际执行的动作，已做的不要重做。""",
+            先对着【动手前对照】一个币一个币过：上次写的等待到了没有；还拿着的仓位、还挂着的入场单，当时写的理由现在还在不在。\
+            照不照先前写的做，由你现在的判断定；委托人指令里定死了怎么做的，照指令做。不照先前写的做叫破例，写明是哪一条、为什么：\
+            开仓、加仓、反手的写进 offPlan；平仓、撤单、挪止损止盈的写进那个动作的 reason；等的到了不动手、理由不在了继续拿着或挂着、\
+            止盈放在你写的区间外面的，写进那个币的判断行（放在外面不等于该改，写一句为什么放在那里就行）。\
+            写进判断行的也算那个币有变化；【上一轮结论】的判断行里已经写过、这次没变的不算。""",
           en = """
-            Decide whether to trade using the current facts, the owner message and the plans. You may open, add, reverse or wait: \
-            for a settled position, whether to re-enter or stand aside; any pending orders left undecided so far are decided here \
-            too. Where you use external material, apply the external-material rules and state its source, time and effect. Use \
-            set_watch where conditions need changing; it replaces the symbol's whole set, so include old conditions to keep. Each \
-            direction can hold only one condition. Conditions still armed need no re-setting. Close in the fixed {{mark}} format \
-            for changed symbols only; the view line carries the view you settled in this round's views block, and if you changed \
-            your mind in this part, write the changed view and say in the Judgement line what changed. Cover actions actually \
-            executed across all parts, and do not repeat completed actions.""")
+            First go through [Before you act] symbol by symbol: has what you were waiting for arrived; for a position you still \
+            hold or an entry order still resting, are the reasons you wrote then still there. Whether to go by what you wrote \
+            before is for your judgement now; where your owner's instructions fix what to do, follow the instructions. Not going \
+            by what you wrote is going off plan, and you say which line and why: for opening, adding or reversing, in offPlan; for \
+            closing, cancelling or moving stops and targets, in that action's reason; for not acting although what you waited for \
+            has arrived, keeping a position or an order whose reasons are gone, or take-profits outside the range you wrote, in \
+            that symbol's Judgement line (being outside does not mean they need changing; one sentence on why they are there is \
+            enough). What goes into the Judgement line counts as a change for that symbol, unless the Judgement line in [Last \
+            round's conclusion] already says it and nothing is different.""")
+    String contrastQuestion();
+
+    @Text(zh = """
+            结合最新事实、委托人留言和计划决定怎么做：开仓、加仓、反手、平仓或减仓、改止损止盈、撤单，或者照旧拿着、继续等待，都可以；\
+            仓位了结的，重进还是观望；前面没定下的挂单去留，也在这里定。用到外部材料的，按外部材料规则判断证据，采用时说明来源、时间和它改变了哪一点。\
+            需要改变盯盘条件时用 set_watch，一次替换该币整组条件，要保留的旧条件一起带上；每个方向只能布一条；还在盯的条件不用重布。\
+            最后用{{mark}}固定格式收尾，只写有变化的币，看法行写你在本轮看法块里定下的，不用再写原因；写完看法块之后又改了看法的，\
+            写改后的，紧接着下面加一行「原因：」写改了哪一项、为什么。概括本轮各段实际执行的动作，已做的不要重做。""",
+          en = """
+            Decide what to do using the current facts, the owner message and the plans: open, add, reverse, close in full or in \
+            part, move stops or take-profits, cancel orders, or keep holding or waiting are all open to you; for a settled \
+            position, whether to re-enter or stand aside; any pending orders left undecided so far are decided here too. Where \
+            you use external material, apply the external-material rules and state its source, time and effect. Use set_watch \
+            where conditions need changing; it replaces the symbol's whole set, so include old conditions to keep. Each direction \
+            can hold only one condition. Conditions still armed need no re-setting. Close in the fixed {{mark}} format for changed \
+            symbols only; the view line carries the view you settled in this round's views block, with no Reason line; if you \
+            changed the view again after writing the views block, write the changed view and put a "Reason:" line right under it \
+            with what changed and why. Cover actions actually executed across all parts, and do not repeat completed actions.""")
     String tradingQuestion(String mark);
 
     @Text(zh = "独立搜索判断未执行：模型调用预算不足，外部信息缺口仍未评估。",
@@ -112,14 +136,14 @@ public interface WakeFlowWords {
     /** 预算在交易决策段之前或当中用完：只许收尾，整盘轮用；单币轮用 {@link #singleExhausted}。这时可能还没写看法块 */
     @Text(zh = """
             本轮模型调用预算已用完，不再调用任何工具，set_watch 也不行。根据已有回执，用{{mark}}固定格式收尾，只写有变化的币，\
-            看法行写你这一轮对它的看法（已经写了本轮看法块的，照那里定下的写）；概括本轮各段实际执行的动作，没核实的保持未知，\
-            没执行的交易和盯盘不能写成已完成，要等的条件写进等待行。""",
+            看法行写你这一轮对它的看法，紧接着下面加一行「原因：」写和上一次比改了哪一项、为什么（已经写了本轮看法块的，两行都照那里写）；\
+            概括本轮各段实际执行的动作，没核实的保持未知，没执行的交易和盯盘不能写成已完成，要等的条件写进等待行。""",
           en = """
             The model-call budget is spent. Call no more tools, including set_watch. Close in the fixed {{mark}} format using \
-            existing receipts, for changed symbols only, with the view line carrying your view of the symbol this round (if you \
-            already wrote this round's views block, the view you settled there); cover actions actually executed across all parts. \
-            Keep unverified matters unknown; do not claim an unexecuted trade or watch was completed. Put pending conditions in \
-            Waiting.""")
+            existing receipts, for changed symbols only, with the view line carrying your view of the symbol this round and a \
+            "Reason:" line right under it with what changed against the last one and why (if you already wrote this round's views \
+            block, copy both lines from there); cover actions actually executed across all parts. Keep unverified matters unknown; \
+            do not claim an unexecuted trade or watch was completed. Put pending conditions in Waiting.""")
     String exhausted(String mark);
 
     /** 交易决策段：看法块里读不到看法的币，经验提醒前面点名一句 */
@@ -146,26 +170,29 @@ public interface WakeFlowWords {
             commands to follow.""")
     String searchInstruction();
 
-    /** 没开联网的整盘轮第一段：对着看法对账定看法，处置承诺块里有变化的，不能开仓、加仓、反手，不写结论，末尾写看法块 */
+    /** 没开联网的整盘轮第一段：对着各币自己的记录定看法，处置承诺和等待里有变化的，不能开仓、加仓、反手，不写结论，末尾写看法块 */
     @Text(zh = """
-            本轮分两段，这是第一段。先对着【上一轮结论】里各币下面的看法对账，读上面的事实，给每个可交易币定下看法（4h、24h \
-            方向和行情类型）。再处置你自己留下的事：【自上次唤醒以来】里的结局先对账，命中的盯盘条件，\
-            布它时你写的备注现在还该照做吗；【你的承诺】只处置有变化的——失效条件被触发或快到的、挂单该撤的、等的条件到了的，\
+            本轮分两段，这是第一段。先一个币一个币来：看【各币记录】里它那一段，看法是怎么改过来的、当时写的原因、\
+            上一轮结论和下面的看法对账，再对着这一轮的行情，给它定下看法（4h、24h 方向和行情类型）。\
+            再处置你自己留下的事：【自上次唤醒以来】里的结局先对账，命中的盯盘条件，\
+            布它时你写的备注现在还该照做吗；承诺和等待只处置有变化的——失效条件被触发或快到的、挂单该撤的、上次写的等待到了的，\
             没变化的不用逐条复述；委托人的留言按它段内的说明办。开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。\
-            这一段不写{{mark}}块。下一段会给刷新后的账户和行情、经验提醒（有的话），再由你决定交易、布盯盘并收尾。\
+            这一段不写{{mark}}块。下一段会给刷新后的账户和行情、经验提醒和动手前对照（有内容才给），再由你决定交易、布盯盘并收尾。\
             最后在回复末尾写本轮看法块，第一行照抄，每个可交易币一段：
             {{views}}""",
           en = """
-            This round has two parts, and this is part one. First, against the view check under each symbol in [Last round's \
-            conclusion], read the facts above and settle your view on every tradable symbol (4h and 24h direction, market type). \
+            This round has two parts, and this is part one. First go symbol by symbol: read its section in [Per-symbol records] - \
+            how your view got to where it is, the reasons you wrote then, last round's conclusion and the view check under it - \
+            and, with this round's market in front of you, settle your view on it (4h and 24h direction, market type). \
             Then settle what you left for yourself: the outcomes under [Since your last wake-up] are reconciled first, and for a \
-            watch hit there, does the note you wrote when you set it still apply; in [Your commitments] settle only what has \
-            changed - an invalidation condition met or close to it, an order that should be cancelled, a waiting condition that \
-            has arrived - without restating the items that have not changed; your owner's message is handled as its own \
-            instructions say. Opening, adding and reversing can only be done in the next part and are rejected in this one; every \
-            other tool works in both parts. Write no {{mark}} block in this part. The next part gives you the refreshed account \
-            and prices and the experience reminders (if any), and then you decide your trades, set watches and conclude. End your \
-            reply with this round's views block, copying its first line, one section for each tradable symbol:
+            watch hit there, does the note you wrote when you set it still apply; among your commitments and waiting lines settle \
+            only what has changed - an invalidation condition met or close to it, an order that should be cancelled, a waiting \
+            line whose condition has arrived - without restating the items that have not changed; your owner's message is handled \
+            as its own instructions say. Opening, adding and reversing can only be done in the next part and are rejected in this \
+            one; every other tool works in both parts. Write no {{mark}} block in this part. The next part gives you the refreshed \
+            account and prices, the experience reminders and [Before you act] (when there is anything in them), and then you \
+            decide your trades, set watches and conclude. End your reply with this round's views block, copying its first line, \
+            one section for each tradable symbol:
             {{views}}""")
     String stageQuestion(String mark, String views);
 
@@ -190,22 +217,29 @@ public interface WakeFlowWords {
             against right now.""")
     String triggerNotice(String interval);
 
-    // 看法块的样子（WakeFlows 按这一轮管的币生成）：第一个币写全看法行的写法，其余照它
+    // 看法块的样子（WakeFlows 按这一轮管的币生成）：第一个币写全两行的写法，其余照它
     @Text(zh = """
             [{{symbol}}]
-            看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准（每项三选一）""",
+            看法：4h 看涨/看跌/不确定，24h 看涨/看跌/不确定，行情 单边/震荡/说不准（每项三选一；写震荡的，后面接上你看的区间，只写两个价 〈下沿〉-〈上沿〉）
+            原因：一句话，和上一次写的看法比。没改的，写「没改」；改了的，写改了哪一项、除了价格还有什么变了，\
+            只有价格变了就写「只有价格变了」和到了哪个价；以前没写过的，写依据""",
           en = """
             [{{symbol}}]
             View: 4h bullish/bearish/uncertain, 24h bullish/bearish/uncertain, market trending/ranging/unsure (pick one of three \
-            for each)""")
+            for each; after ranging, add the range you see as just two prices, <lower edge>-<upper edge>)
+            Reason: one sentence, against the view you last wrote. If you did not change it, write "no change"; if you did, write \
+            which item and what changed besides price, or "only price changed" and which price when that is all; if you had not \
+            written one before, write what it rests on""")
     String viewsLine(String symbol);
 
     @Text(zh = """
             [{{symbol}}]
-            看法：…（同上格式）""",
+            看法：…（同上格式）
+            原因：…""",
           en = """
             [{{symbol}}]
-            View: ... (same format as above)""")
+            View: ... (same format as above)
+            Reason: ...""")
     String viewsLineMore(String symbol);
 
     // 单币轮（盯盘命中 / 波动警报 / 限价单成交 / 止损或强平）：只处理把它叫醒的那个币。
@@ -221,13 +255,13 @@ public interface WakeFlowWords {
 
     /** 这一轮分两段 */
     @Text(zh = """
-            本轮分两段：这一段先处理把你叫醒的事，最后写下这个币的看法；下一段给刷新后的账户和行情、经验提醒（有的话），\
-            再决定开不开仓并收尾。开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。""",
+            本轮分两段：这一段先处理把你叫醒的事，最后写下这个币的看法；下一段给刷新后的账户和行情、经验提醒和动手前对照（有内容才给），\
+            再决定怎么做并收尾。开仓、加仓、反手要到下一段才能做，这一段会被拒；其余工具两段都能用。""",
           en = """
             This round has two parts: in this one, deal with what woke you first, and end by writing down your view of this \
-            symbol; the next part gives you the refreshed account and prices and the experience reminders (if any), and then you \
-            decide whether to open and conclude. Opening, adding and reversing can only be done in the next part and are rejected \
-            in this one; every other tool works in both parts.""")
+            symbol; the next part gives you the refreshed account and prices, the experience reminders and [Before you act] (when \
+            there is anything in them), and then you decide what to do and conclude. Opening, adding and reversing can only be \
+            done in the next part and are rejected in this one; every other tool works in both parts.""")
     String singleFlow();
 
     /** 四种唤醒共用的一句，接在各自的问题后面 */
@@ -238,33 +272,39 @@ public interface WakeFlowWords {
     /** 预算在交易决策段之前或当中用完：只许收尾。这时可能还没写看法块 */
     @Text(zh = """
             本轮模型调用预算已用完，不再调用任何工具，set_watch 也不行。根据已有回执，用{{mark}}固定格式收尾：{{symbol}} \
-            本轮有变化就写 [{{symbol}}] 这一段，看法行写你这一轮对它的看法（已经写了本轮看法块的，照那里定下的写），\
-            概括本轮实际执行的动作；没变化就不写这一段，{{mark}}下面只写一行「{{symbol}} {{unchanged}}」。别的币的段都不写。\
+            本轮有变化就写 [{{symbol}}] 这一段，看法行写你这一轮对它的看法，紧接着下面加一行「原因：」写和上一次比改了哪一项、为什么\
+            （已经写了本轮看法块的，两行都照那里写），概括本轮实际执行的动作；没变化就不写这一段，{{mark}}下面只写一行「{{symbol}} {{unchanged}}」。别的币的段都不写。\
             没核实的保持未知，没执行的交易和盯盘不能写成已完成，要等的条件写进等待行。""",
           en = """
             The model-call budget is spent. Call no more tools, including set_watch. Close in the fixed {{mark}} format using \
             existing receipts: if {{symbol}} changed this round, write its [{{symbol}}] section, with the view line carrying your \
-            view of it this round (if you already wrote this round's views block, the view you settled there), and cover the \
-            actions actually executed this round; if nothing changed, do not write the section and put the single line "{{symbol}} \
-            {{unchanged}}" under {{mark}}. Write no section for any other symbol. Keep unverified matters unknown; do not claim an \
-            unexecuted trade or watch was completed. Put pending conditions in Waiting.""")
+            view of it this round and a "Reason:" line right under it with what changed against the last one and why (if you \
+            already wrote this round's views block, copy both lines from there), and cover the actions actually executed this \
+            round; if nothing changed, do not write the section and put the single line "{{symbol}} {{unchanged}}" under {{mark}}. \
+            Write no section for any other symbol. Keep unverified matters unknown; do not claim an unexecuted trade or watch was \
+            completed. Put pending conditions in Waiting.""")
     String singleExhausted(String mark, String symbol, String unchanged);
 
     /** 第一段末尾：只写这个币的看法块；{{views}} 是代码生成的看法块样子 */
     @Text(zh = """
-            这一段不写{{mark}}块。最后在回复末尾写本轮看法块，第一行照抄，只写 {{symbol}}：
+            这一段不写{{mark}}块。定看法之前，先看【各币记录】里它那一段：看法是怎么改过来的、当时写的原因、上一轮结论和下面的看法对账。\
+            最后在回复末尾写本轮看法块，第一行照抄，只写 {{symbol}}：
             {{views}}""",
           en = """
-            Write no {{mark}} block in this part. End your reply with this round's views block, copying its first line, for \
-            {{symbol}} only:
+            Write no {{mark}} block in this part. Before you settle your view, read this symbol's section in [Per-symbol \
+            records]: how your view got to where it is, the reasons you wrote then, last round's conclusion and the view check \
+            under it. End your reply with this round's views block, copying its first line, for {{symbol}} only:
             {{views}}""")
     String singleViews(String mark, String symbol, String views);
 
     /** 交易决策段的问题 */
-    @Text(zh = "这一段：结合把你叫醒的事、你前面写下的看法和最新事实，决定 {{symbol}} 开仓、加仓、反手还是继续等。",
+    @Text(zh = """
+            这一段：结合把你叫醒的事、你前面写下的看法和最新事实，决定 {{symbol}} 怎么做：开仓、加仓、反手、平仓或减仓、改止损止盈、\
+            撤单，或者照旧拿着、继续等待，都可以。""",
           en = """
-            This part: with what woke you, the view you wrote earlier and the latest facts, decide whether to open, add, reverse \
-            or keep waiting on {{symbol}}.""")
+            This part: with what woke you, the view you wrote earlier and the latest facts, decide what to do on {{symbol}}: open, \
+            add, reverse, close in full or in part, move stops or take-profits, cancel orders, or keep holding or waiting are all \
+            open to you.""")
     String singleDecide(String symbol);
 
     /** 开了联网才有，在交易决策段：判断和动作落定后回头看有没有外部信息要查 */
@@ -287,17 +327,18 @@ public interface WakeFlowWords {
     @Text(zh = """
             收尾：{{symbol}} 的盯盘条件要变就用 set_watch 重布（一次整组替换该币全部条件，要留的旧条件一并带上；\
             每个方向只能布一条）；不用变就不动。最后用{{mark}}固定格式收尾：{{symbol}} 本轮有变化（看法变了、判断变了、\
-            对它做了动作、或者等待条件变了）就写 [{{symbol}}] 这一段，看法行写你在本轮看法块里定下的，这一段改了主意的写改后的、\
-            在判断行说明改了什么，概括本轮实际执行的动作；没变化就不写这一段，{{mark}}下面只写一行「{{symbol}} {{unchanged}}」，\
-            它最近一次写下的那段原样沿用。别的币的段都不写。""",
+            对它做了动作、或者等待条件变了）就写 [{{symbol}}] 这一段，看法行写你在本轮看法块里定下的，不用再写原因；\
+            写完看法块之后又改了看法的，写改后的，紧接着下面加一行「原因：」写改了哪一项、为什么。概括本轮实际执行的动作。没变化就不写这一段，\
+            {{mark}}下面只写一行「{{symbol}} {{unchanged}}」，它最近一次写下的那段原样沿用。别的币的段都不写。""",
           en = """
             To conclude: if {{symbol}}'s watch conditions need to change, re-set them with set_watch (one call replaces the \
             symbol's whole set, so include any old condition you want to keep; each direction can hold only one); leave them alone \
             otherwise. Finally close with the fixed {{mark}} format: if something changed for {{symbol}} this round (your view \
             changed, your judgement changed, you acted on it, or what you are waiting for changed), write the [{{symbol}}] \
-            section, its view line carrying the view you settled in this round's views block (if you changed your mind in this \
-            part, write the changed view and say in the Judgement line what changed), covering the actions actually executed this \
-            round; if nothing changed, leave that section out and write just one line under {{mark}}, "{{symbol}} {{unchanged}}", \
-            so the section you last wrote for it stands as it is. Write no other symbol's section.""")
+            section, its view line carrying the view you settled in this round's views block, with no Reason line; if you changed \
+            the view again after writing the views block, write the changed view and put a "Reason:" line right under it with \
+            what changed and why. Cover the actions actually executed this round. If nothing changed, leave that section out \
+            and write just one line under {{mark}}, "{{symbol}} {{unchanged}}", so the section you last wrote for it stands as it \
+            is. Write no other symbol's section.""")
     String singleClosing(String symbol, String mark, String unchanged);
 }

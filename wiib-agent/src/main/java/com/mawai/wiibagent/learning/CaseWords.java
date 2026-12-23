@@ -31,7 +31,8 @@ public interface CaseWords {
             是顺着这一单的方向，算法一样；一直没越过出场价的那一边是 0。出场价在入场价不利一侧的单子，\
             写这段里价格回没回到过入场价（交易行里的入场价，碰到就算）；设了止盈的，\
             写这段里到没到过第一档止盈（交易行目标里离入场价最近的那一档，碰到就算）。哪一段的 K 线还不全，那一段只写还不全。\
-            计划行里的行情判断（单边、震荡、说不准）、看法和目标依据是开仓时自己写的，老单子没写的写「没写」""",
+            计划行里的行情判断（单边、震荡、说不准）、看法和目标依据是开仓时自己写的，老单子没写的写「没写」。\
+            有「破例」行的，是开仓、加仓那一刻自己写的：这一批和先前写的哪里对不上、为什么还做；破例是允许的，本身不算犯错""",
           en = """
             A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when \
             no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed \
@@ -48,7 +49,9 @@ public interface CaseWords {
             price in that stretch (the entry in the trade row; touching counts); for a trade with a take-profit, whether price \
             reached the first take-profit (the rung of the trade row's target nearest the entry; touching counts). A stretch whose \
             candles are not all in yet only says so. In the plan row, the market read at entry (trending, ranging, unsure), the \
-            view and the target basis were written when the trade was opened; older trades that never wrote them say not written""")
+            view and the target basis were written when the trade was opened; older trades that never wrote them say not written. \
+            An Off plan row is what you wrote at the moment of opening or adding: where that batch did not match what you had \
+            written before, and why you still took it; going off plan is allowed and is not a mistake in itself""")
     String guide();
 
     @Text(zh = "未标类型",
@@ -130,6 +133,27 @@ public interface CaseWords {
             \s Plan: {{play}} | thesis {{signals}} | invalidation {{invalidation}} | market read at entry {{state}}, view {{view}} \
             | target basis {{basis}} | revisions {{revisions}}""")
     String plan(String play, String signals, String invalidation, String state, String view, String basis, String revisions);
+
+    @Text(zh = "  破例：{{said}}",
+          en = "  Off plan: {{said}}")
+    String departures(String said);
+
+    /** kind 是下面开仓、加仓两种，unfilled 有成交的是空的 */
+    @Text(zh = "{{time}} {{kind}}时写的「{{text}}」{{unfilled}}",
+          en = "{{time}}, {{kind}}: \"{{text}}\"{{unfilled}}")
+    String departure(String time, String kind, String text, String unfilled);
+
+    @Text(zh = "开仓",
+          en = "opening")
+    String departureOpen();
+
+    @Text(zh = "加仓",
+          en = "adding")
+    String departureAdd();
+
+    @Text(zh = "（这一批没成交）",
+          en = " (nothing in this batch filled)")
+    String departureUnfilled();
 
     @Text(zh = "  入场安排：{{entries}} ｜ 计划合计 {{planned}}，实际成交 {{filled}}",
           en = "  Entry arrangement: {{entries}} | planned total {{planned}}, actually filled {{filled}}")

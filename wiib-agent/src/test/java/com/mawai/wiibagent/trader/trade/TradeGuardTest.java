@@ -32,16 +32,16 @@ class TradeGuardTest {
         return new TraderRiskConfig(5, 20, new BigDecimal("20"), multi, hedge);
     }
 
-    /** 基准单：0.1×100000/10 = 保证金1000 = 权益10%，落在 5~20% 区间内；带止损和一档 100% 的止盈，行情判断三项写齐 */
+    /** 基准单：0.1×100000/10 = 保证金1000 = 权益10%，落在 5~20% 区间内；带止损和一档 100% 的止盈，行情判断三项写齐，offPlan 写「无」 */
     private TradeGuard.OpenReq base() {
         return new TradeGuard.OpenReq("BTCUSDT", "LONG", List.of(new EntryRung(new BigDecimal("0.1"), null)), 10, new BigDecimal("95000"), List.of(rung("110000", "100")), "BREAKOUT", "突破前高", "1h收盘跌回98000下方",
-                "TRENDING", "1h 连着抬高低点", "110000 是上周高点");
+                "TRENDING", "1h 连着抬高低点", "110000 是上周高点", "无");
     }
 
     /** 空单基准：止损在入场价上方、止盈在下方 */
     private TradeGuard.OpenReq baseShort() {
         return new TradeGuard.OpenReq("BTCUSDT", "SHORT", List.of(new EntryRung(new BigDecimal("0.1"), null)), 10, new BigDecimal("105000"), List.of(rung("90000", "100")), "BREAKOUT", "跌破前低", "1h收盘站回102000上方",
-                "TRENDING", "1h 连着压低高点", "90000 是上周低点");
+                "TRENDING", "1h 连着压低高点", "90000 是上周低点", "无");
     }
 
     private static TargetRung rung(String price, String percent) {
@@ -53,7 +53,7 @@ class TradeGuardTest {
     private static TradeGuard.OpenReq withEntries(TradeGuard.OpenReq r, EntryRung... entries) {
         return new TradeGuard.OpenReq(r.symbol(), r.side(), List.of(entries), r.leverage(),
                 r.stopLossPrice(), r.takeProfits(), r.playType(), r.signalsUsed(), r.invalidationCondition(),
-                r.marketState(), r.marketView(), r.targetBasis());
+                r.marketState(), r.marketView(), r.targetBasis(), r.offPlan());
     }
 
     private static TradeGuard.OpenReq withQuantity(TradeGuard.OpenReq r, BigDecimal v) {
@@ -63,7 +63,7 @@ class TradeGuardTest {
     private static TradeGuard.OpenReq withLeverage(TradeGuard.OpenReq r, Integer v) {
         return new TradeGuard.OpenReq(r.symbol(), r.side(), r.entries(), v,
                 r.stopLossPrice(), r.takeProfits(), r.playType(), r.signalsUsed(), r.invalidationCondition(),
-                r.marketState(), r.marketView(), r.targetBasis());
+                r.marketState(), r.marketView(), r.targetBasis(), r.offPlan());
     }
 
     private static TradeGuard.OpenReq withLimitPrice(TradeGuard.OpenReq r, BigDecimal v) {
@@ -73,25 +73,31 @@ class TradeGuardTest {
     private static TradeGuard.OpenReq withStopLossPrice(TradeGuard.OpenReq r, BigDecimal v) {
         return new TradeGuard.OpenReq(r.symbol(), r.side(), r.entries(), r.leverage(),
                 v, r.takeProfits(), r.playType(), r.signalsUsed(), r.invalidationCondition(),
-                r.marketState(), r.marketView(), r.targetBasis());
+                r.marketState(), r.marketView(), r.targetBasis(), r.offPlan());
     }
 
     private static TradeGuard.OpenReq withInvalidationCondition(TradeGuard.OpenReq r, String v) {
         return new TradeGuard.OpenReq(r.symbol(), r.side(), r.entries(), r.leverage(),
                 r.stopLossPrice(), r.takeProfits(), r.playType(), r.signalsUsed(), v,
-                r.marketState(), r.marketView(), r.targetBasis());
+                r.marketState(), r.marketView(), r.targetBasis(), r.offPlan());
     }
 
     private static TradeGuard.OpenReq withTakeProfits(TradeGuard.OpenReq r, TargetRung... v) {
         return new TradeGuard.OpenReq(r.symbol(), r.side(), r.entries(), r.leverage(),
                 r.stopLossPrice(), List.of(v), r.playType(), r.signalsUsed(), r.invalidationCondition(),
-                r.marketState(), r.marketView(), r.targetBasis());
+                r.marketState(), r.marketView(), r.targetBasis(), r.offPlan());
     }
 
     private static TradeGuard.OpenReq withMarketRead(TradeGuard.OpenReq r, String state, String view, String basis) {
         return new TradeGuard.OpenReq(r.symbol(), r.side(), r.entries(), r.leverage(),
                 r.stopLossPrice(), r.takeProfits(), r.playType(), r.signalsUsed(), r.invalidationCondition(),
-                state, view, basis);
+                state, view, basis, r.offPlan());
+    }
+
+    private static TradeGuard.OpenReq withOffPlan(TradeGuard.OpenReq r, String v) {
+        return new TradeGuard.OpenReq(r.symbol(), r.side(), r.entries(), r.leverage(),
+                r.stopLossPrice(), r.takeProfits(), r.playType(), r.signalsUsed(), r.invalidationCondition(),
+                r.marketState(), r.marketView(), r.targetBasis(), v);
     }
 
     @Test
@@ -145,7 +151,7 @@ class TradeGuardTest {
                 new EntryRung(new BigDecimal("3"), new BigDecimal("102")),
                 new EntryRung(new BigDecimal("4"), new BigDecimal("104")),
                 new EntryRung(new BigDecimal("3"), new BigDecimal("106"))), 10,
-                new BigDecimal("108"), List.of(), "RANGE", "反抽", "突破阻力", "RANGING", "100~108 来回", null);
+                new BigDecimal("108"), List.of(), "RANGE", "反抽", "突破阻力", "RANGING", "100~108 来回", null, "无");
         var facts = OpenFacts.of(request, new BigDecimal("100"), EQUITY);
         assertThat(facts.path("entryRef").asDecimal()).isEqualByComparingTo("104");
         // 三档都挂着按 maker 进、taker 出：(306 + 416 + 318) × (0.02% + 0.05%) = 0.728；止损 108 离均价 104 共 4 × 10 = 40
@@ -395,7 +401,7 @@ class TradeGuardTest {
                 .contains("失效条件");
     }
 
-    /** 行情判断只认三个标签，看法不能空；只查写没写，写的什么不管 */
+    /** 行情判断只认三个标签，看法和 offPlan 不能空；只查写没写，写的什么不管 */
     @Test
     void marketStateAndViewRequired() {
         assertThat(validateOpen(withMarketRead(base(), null, "x", "y"), EQUITY, MARK, WL, cfg(), List.of()))
@@ -405,6 +411,8 @@ class TradeGuardTest {
         assertThat(validateOpen(withMarketRead(base(), "RANGING", " ", "y"), EQUITY, MARK, WL, cfg(), List.of()))
                 .contains("marketView");
         assertThat(validateOpen(withMarketRead(base(), "UNSURE", "x", "y"), EQUITY, MARK, WL, cfg(), List.of())).isNull();
+        assertThat(validateOpen(withOffPlan(base(), null), EQUITY, MARK, WL, cfg(), List.of())).contains("offPlan");
+        assertThat(validateOpen(withOffPlan(base(), " "), EQUITY, MARK, WL, cfg(), List.of())).contains("offPlan");
     }
 
     /** 目标依据设了止盈才要：没止盈不写也放行 */

@@ -105,15 +105,16 @@ class RecentPriceActionTest {
                 + "- BTCUSDT 走势：6h 净涨跌 +3.20%、高低幅 3.50%、路径效率 0.56 ｜ 24h 净涨跌 +3.20%、高低幅 4.02%、路径效率 0.76"
                 + " ｜ 72h 净涨跌 +3.20%、高低幅 4.55%、路径效率 0.52\n"
                 + "  急拉急砸：近 24h 单根 5m 实体达到 0.6% 的 5 根；其中已过 30 分钟的 4 根里，随后 30 分钟内回吐一半以上的 1 根、没回吐到一半的 3 根\n"
-                + "  位置：最后一根已收盘 5m 的收盘价 103.2（新加坡时间 07-28 01:00 收盘）在近 12h / 24h / 72h 高低区间的 91% / 93% / 93%；"
+                + "  位置：最后一根已收盘 5m 的收盘价 103.2（新加坡时间 07-28 01:00 收盘）在近 12h / 24h / 72h 高低区间的"
+                + " 91%（100-103.5） / 93%（99.5-103.5） / 93%（99-103.5）；"
                 + "1h ATR14 1.6（这个收盘价的 1.55%）；最近 1h / 3h 涨跌 +0.1 / +0.8 倍 ATR（+0.19% / +1.18%）\n");
         String en = en(() -> action.single("BTCUSDT", BOUNDARY + 120_000L, NOW));
         PromptI18nAssertions.assertNoCjk("英文近期走势", en);
         assertThat(en).contains("- BTCUSDT moves: 6h net +3.20%, range 3.50%, path efficiency 0.56 | ")
                 .contains("  spikes: over the last 24h, 5 single 5m candles with a body of at least 0.6%; "
                         + "of the 4 of them with 30 minutes already past, 1 gave back at least half within the next 30 minutes and 3 did not\n")
-                .endsWith("  position: the last closed 5m candle's close 103.2 (closed 07-28 01:00 Singapore time) sits at 91% / 93% / 93%"
-                        + " of its 12h / 24h / 72h high-low range; 1h ATR14 1.6 (1.55% of that close); last 1h / 3h change +0.1 / +0.8 ATR (+0.19% / +1.18%)\n");
+                .endsWith("  position: the last closed 5m candle's close 103.2 (closed 07-28 01:00 Singapore time) sits at"
+                        + " 91% (100-103.5) / 93% (99.5-103.5) / 93% (99-103.5) of its 12h / 24h / 72h high-low range; 1h ATR14 1.6 (1.55% of that close); last 1h / 3h change +0.1 / +0.8 ATR (+0.19% / +1.18%)\n");
     }
 
     /**
@@ -131,7 +132,7 @@ class RecentPriceActionTest {
                 + "- BTCUSDT（大盘参考，不可交易） 走势：6h 净涨跌 +3.20%、高低幅 3.50%、路径效率 0.56"
                 + " ｜ 24h 净涨跌 —、高低幅 —、路径效率 — ｜ 72h 净涨跌 —、高低幅 —、路径效率 —\n"
                 + "  急拉急砸：近 24h 单根 5m 实体达到 0.6% 的 — 根；其中已过 30 分钟的 — 根里，随后 30 分钟内回吐一半以上的 — 根、没回吐到一半的 — 根\n"
-                + "  位置：最后一根已收盘 5m 的收盘价 103.2（新加坡时间 07-28 01:00 收盘）在近 12h / 24h / 72h 高低区间的 91% / — / —；"
+                + "  位置：最后一根已收盘 5m 的收盘价 103.2（新加坡时间 07-28 01:00 收盘）在近 12h / 24h / 72h 高低区间的 91%（100-103.5） / — / —；"
                 + "1h ATR14 —（这个收盘价的 —）；最近 1h / 3h 涨跌 — / — 倍 ATR（+0.19% / +1.18%）\n"
                 + "- AAVEUSDT 走势：6h 净涨跌 —、高低幅 —、路径效率 — ｜ 24h 净涨跌 —、高低幅 —、路径效率 —"
                 + " ｜ 72h 净涨跌 —、高低幅 —、路径效率 —\n"

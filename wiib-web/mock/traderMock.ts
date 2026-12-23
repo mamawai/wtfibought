@@ -93,6 +93,9 @@ const PENDING_ORDERS = [
   },
 ];
 
+/** 给 BTC 加仓那次写的破例：时间线上那笔开仓和计划里后加的两档是同一句 */
+const BTC_OFF_PLAN = '上次写的是等 4h 收盘站上 64,200 再加，还没到；回踩三次都收在 62,900 上方，先加两小档';
+
 const PLANS = [
   {
     id: 301, traderId: 1, roundNo: 3, symbol: 'BTCUSDT', side: 'LONG',
@@ -101,6 +104,12 @@ const PLANS = [
     marketState: 'TRENDING', marketView: '4h 站稳 EMA20 之后每次回踩都收在 62,900 上方，量能跟着走扩，看作单边上行',
     targetBasis: '66,500 是上一轮下跌的起点，过了 64,200 上方没有成交密集带',
     entryPrice: 62480.5, stopLossPrice: 62300, takeProfitPrice: 66500,
+    // 首批写的「无」，不显示；后加的两档是同一次下单，破例在它们下面出现一次
+    entriesJson: JSON.stringify([
+      { orderId: 6900, quantity: 0.14, stop: 61200, placedAt: now() - DAY - 4 * HOUR, add: false, status: 'FILLED', filledPrice: 62214.2, offPlan: '无' },
+      { orderId: 7001, limitPrice: 63150, quantity: 0.04, stop: 62300, placedAt: now() - 12 * MIN, add: true, status: 'PENDING', offPlan: BTC_OFF_PLAN },
+      { orderId: 7002, quantity: 0.04, stop: 62300, placedAt: now() - 12 * MIN, add: true, status: 'FILLED', filledPrice: 63412.5, offPlan: BTC_OFF_PLAN },
+    ]),
     openedWakeTime: now() - DAY - 4 * HOUR, revisionsJson: JSON.stringify([
       { time: now() - 8 * HOUR, type: 'stopLoss', change: '61200 → 62300', reason: '成本已被覆盖，止损上移到保本上方' },
     ]),
@@ -344,6 +353,7 @@ const decisions = () => {
             playType: 'TREND_FOLLOW', signalsUsed: '4h 站稳 EMA20，62,900 前高转支撑', invalidationCondition: '4h 收盘跌回 62,900 下方',
             marketState: 'TRENDING', marketView: '4h 站稳 EMA20 之后每次回踩都收在 62,900 上方，ADX 从 18 走到 27，看作单边上行',
             targetBasis: '66,500 是上一轮下跌的起点，过了 64,200 上方没有成交密集带；最近 5 笔顺势多单有 3 笔到过第一档',
+            offPlan: BTC_OFF_PLAN,
           },
           result: {
             status: 'ok', entries: [
@@ -506,12 +516,42 @@ const INSTRUCTION = `## 本轮唤醒
 ## 挂单
 - #7781 ETHUSDT 限价买入 1.2 @ 2,418.0
 
-## 上一轮结论
-"SOL 空单是逆势单，不加仓，触到 208.5 就认。BTC 单继续拿，65,000 上方分批止盈。"
-
-## 生效计划
-- BTCUSDT LONG 趋势跟随，失效条件：4h 收盘跌破 62,300 或 MACD 柱转负
-- SOLUSDT SHORT 区间高抛，失效条件：1h 收盘站上 205`;
+## 各币记录
+[BTCUSDT] 现在：LONG 0.18，均价 62480.5，止损 62300
+【近 24 小时你自己的开平仓和变动】
+- 09-04 08:12 仓位 开仓 LONG 0.18 @62480.5，止损 61200，TREND_FOLLOW，行情 单边
+- 09-05 04:05 仓位 移动止损 LONG 61200→62300。原因：成本已被覆盖，止损上移到保本上方
+【上一轮结论】09-05 08:00 那一轮写下
+看法：4h 看涨，24h 看涨，行情 单边
+判断：62,900 前高转成支撑，多单继续拿
+动作：HOLD
+等待：往上 4h 收盘站上 64,200 就加一档，65,000 上方分批止盈；往下 4h 收盘跌破 62,300 就平
+【你的承诺】
+- LONG 仓位，失效条件「4h 收盘跌破 62,300 或 MACD 柱转负」
+- BTCUSDT 到 2026-09-05 17:24（备注：CPI 公布后看一眼波动有没有改结构）：还有 324 分钟
+[ETHUSDT] 现在：没有仓位
+【近 24 小时你自己的开平仓和变动】
+- 09-05 08:06 挂单 LONG 1.2 @2418
+【上一轮结论】09-05 08:00 那一轮写下
+看法：4h 不确定，24h 不确定，行情 震荡 2,340-2,610
+判断：在区间中轨，没有边缘机会
+动作：2,418 挂一张限价多单
+等待：往上 4h 收盘站上 2,610 再看；往下 2,418 成交就拿着，跌破 2,340 就认
+【你的承诺】
+- LONG 限价 2418 挂单，已挂 3小时，失效条件「跌破 2,340 结构低点」；现价 2462，在 2418 上方 1.82%
+- 没有为它布的盯盘条件
+[SOLUSDT] 现在：SHORT 12，均价 198.4，止损 208.5
+【近 24 小时你自己的开平仓和变动】
+- 09-05 04:00 仓位 开仓 SHORT 12 @198.4，止损 205，RANGE，行情 震荡
+- 09-05 09:15 仓位 移动止损 SHORT 205→208.5。原因：给插针留空间，结构没破
+【上一轮结论】09-05 09:14 那一轮写下
+看法：4h 看涨，24h 不确定，行情 震荡 182-202
+判断：空单是逆势单，不加仓，触到 208.5 就认
+动作：止损从 205 放宽到 208.5
+等待：往上 1h 收盘站上 205 就平；往下 到 182 附近就止盈
+【你的承诺】
+- SHORT 仓位，失效条件「1h 收盘站上 205」
+- SOLUSDT 触及 205 以上（备注：区间上沿破位的话先减一半）：未命中；现价 201.65，在 205 下方 1.63%；预案：命中后平台市价平掉 SOLUSDT SHORT（positionId 502）的 50%，然后叫醒你`;
 
 /** 逐字吐字的三段：模型每次调用出的文本 */
 const CALL_TEXTS = [

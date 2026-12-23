@@ -29,12 +29,14 @@ import java.util.function.Supplier;
 import static com.mawai.wiibagent.learning.ReminderWords.REMINDER;
 import static com.mawai.wiibagent.trader.MarkWords.MARK;
 import static com.mawai.wiibagent.trader.wakeup.WakeFlowWords.FLOW;
+import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 一轮唤醒怎么走，和每一段的开场白怎么写。
  * <p>
- * 每一轮都先看盘后给经验，分两段：第一段给行情和账户，它在回复末尾写本轮看法块（每个币一行看法）；
- * 第二段（交易决策段）重拉账户和行情，把看法对上的行情经验和自己的毛病给它（记忆开关开着、有内容才给），它决定交易并按固定格式收尾。
+ * 每一轮都先看盘后给经验，分两段：第一段给行情和账户，它在回复末尾写本轮看法块（每个币一行看法一行原因）；
+ * 第二段（交易决策段）重拉账户和行情，把看法对上的行情经验和自己的毛病给它（记忆开关开着、有内容才给），
+ * 再把它先前写的和现在的摆在一起（{@link BeforeActing}），它决定交易并按固定格式收尾。
  * 第一段不许开仓、加仓、反手，到交易决策段才放开。开了联网的整盘轮在两段之间多一段，独立判断要不要搜外部信息。
  * 单币轮也是两段，只管把它叫醒的那个币。权益回落警报叫醒的整盘轮走法和例行轮一样，只是开头报的是权益回落、第一段前面多问一句。
  * 一轮开头用 {@link #choose} 建好一个 {@link Flow}，之后循环和交易工具都只问它。
@@ -66,10 +68,11 @@ class WakeFlows {
      * @param quotes    开场那一刻拉的各币标记价和资金费率
      * @param overview  单币轮的账户概况；整盘轮是空串
      * @param busyNote  整盘轮里的一句：此刻另有单币轮在处理哪几个币；没有是空串
+     * @param said      这一轮开头它说过的和拿着的，动手前对照用
      */
     record Brief(AiTrader trader, WakeScope scope, long wakeTime, List<WakeTrigger> triggers,
                  List<WakeObservation.RecentWake> recent, WakeObservation.Pack pack, String calendar, String ownerNote,
-                 Map<String, JsonNode> quotes, String overview, String busyNote) {
+                 Map<String, JsonNode> quotes, String overview, String busyNote, BeforeActing.Said said) {
 
         /** 整盘轮开场白里的观察包：后面跟上别的轮正在处理哪几个币 */
         String bookObservation() {
@@ -144,6 +147,12 @@ class WakeFlows {
             return decided;
         }
 
+        /** 看法块里给这个币写的 4h 方向，没读到为 null；开仓、加仓、反手时记在单子上，所以只在交易决策段问得到 */
+        String dir4h(String symbol) {
+            DecisionText.View view = decided.views().get(symbol);
+            return view == null ? null : view.dir4h();
+        }
+
         /** 决策正文只取最后一段（联网的整盘轮，搜索过程留在现场），还是各段都留 */
         boolean finalStageOnly() {
             return searching();
@@ -162,7 +171,7 @@ class WakeFlows {
             return webSearch && !b.scope().single();
         }
 
-        /** 交易决策段：重拉的账户和行情（计划对账仍只在唤醒开头做）、经验提醒、这一段的问题 */
+        /** 交易决策段：重拉的账户和行情（计划对账仍只在唤醒开头做）、经验提醒、动手前对照、这一段的问题 */
         private String decision(String account) {
             long now = nowMs.getAsLong();
             Map<String, JsonNode> quotes = wakeObservation.quotes(b.scope().single()
@@ -182,6 +191,11 @@ class WakeFlows {
                 }
             }
             sb.append(experience());
+            String contrast = BeforeActing.text(b.scope().symbols(), b.said(), decided.views(), marks,
+                    MAPPER.readTree(account), now);
+            if (!contrast.isEmpty()) {
+                sb.append(contrast).append(FLOW.contrastQuestion()).append('\n');
+            }
             String mark = MARK.conclusion();
             if (!b.scope().single()) {
                 return sb.append(FLOW.routineScope()).append('\n').append(FLOW.tradingQuestion(mark)).toString();

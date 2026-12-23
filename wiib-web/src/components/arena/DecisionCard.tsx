@@ -8,8 +8,8 @@ import { Markdown } from '../Markdown';
 import { ReasoningFold } from './ReasoningFold';
 import { WakeTraceView } from './WakeTraceView';
 import {
-  actionNote, entryStatus, marketStateText, openEntries, parseActions, px, rungsText, sideText, TRADE_TOOL_SET, toolName,
-  tradeArgsSummary, type ActionRow,
+  actionNote, entryStatus, marketStateText, offPlanText, openEntries, parseActions, px, rungsText, sideText, TRADE_TOOL_SET,
+  toolName, tradeArgsSummary, type ActionRow,
 } from './traderTools';
 import { KIND_TONE, useKindLabel } from './useKindLabel';
 
@@ -215,7 +215,7 @@ const ENTRY_TONE: Record<string, string> = {
 
 /**
  * 开仓的小面板：币、方向、杠杆、玩法和行情判断一行；每一档一行，限价还是市价、数量、成交没有；止损止盈一行；
- * 开仓时写的行情看法、目标依据各一行（老记录没有就不出）
+ * 开仓时写的行情看法、目标依据、破例各一行（老记录没有、破例写「无」的就不出）
  */
 function OpenPanel({ a }: { a: ActionRow }) {
   const { t } = useTranslation('ai');
@@ -223,6 +223,7 @@ function OpenPanel({ a }: { a: ActionRow }) {
   const side = g('side');
   const entries = openEntries(a);
   const tp = rungsText(a.args?.takeProfits);
+  const offPlan = offPlanText(g('offPlan'));
   return (
     <div className="op">
       <div className="op-h">
@@ -251,10 +252,11 @@ function OpenPanel({ a }: { a: ActionRow }) {
           {tp && <span>{t('args.tp', { p: tp })}</span>}
         </div>
       )}
-      {(g('marketView') || g('targetBasis')) && (
+      {(g('marketView') || g('targetBasis') || offPlan) && (
         <div className="op-v">
           {g('marketView') && <p><b>{t('plan.marketView')}</b>{g('marketView')}</p>}
           {g('targetBasis') && <p><b>{t('plan.targetBasis')}</b>{g('targetBasis')}</p>}
+          {offPlan && <p><b>{t('plan.offPlan')}</b>{offPlan}</p>}
         </div>
       )}
     </div>

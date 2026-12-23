@@ -35,6 +35,7 @@ import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import static com.mawai.wiibagent.trader.trade.GuardWords.GUARD;
 import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
@@ -86,6 +87,8 @@ public class TradeTools {
     /** 开仓、反手、补计划三个工具共用的两项参数说明 */
     private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (moving one way), RANGING (going back and forth) or UNSURE (cannot tell)";
     private static final String MARKET_VIEW_DESC = "Your view of the market right now, in your own words";
+    /** 开仓、反手共用 */
+    private static final String OFF_PLAN_DESC = "Where this trade does not match the waiting line you last wrote or the view you wrote this round (what you waited for has not arrived, the waiting line did not mention this trade, or the play or the targets do not fit the view) and why you still take it; just the word none when everything matches";
 
     private final SimTradeClient simTradeClient;
     private final long simUserId;
@@ -119,7 +122,7 @@ public class TradeTools {
                       Function<String, BigDecimal> markPrice,
                       TraderPlanStore planStore, TraderWatchStore watchStore, WakeCtx ctx,
                       MessageCatalog messages, EntryContext entryContext,
-                      BooleanSupplier openingAllowed, AccountGate gate,
+                      BooleanSupplier openingAllowed, UnaryOperator<String> dir4h, AccountGate gate,
                       TraderShadowStore shadows) {
         this.gate = gate;
         this.simTradeClient = simTradeClient;
@@ -132,7 +135,7 @@ public class TradeTools {
         this.ctx = ctx;
         this.messages = messages;
         this.opener = new PositionOpener(simTradeClient, simUserId, symbolWhitelist, planStore, ctx,
-                messages, entryContext);
+                messages, entryContext, dir4h);
         this.openingAllowed = openingAllowed;
         this.trail = new ActionTrail(simUserId, messages);
         this.shadowTool = new ShadowTool(symbolWhitelist, markPrice, ctx, shadows, trail);
@@ -293,7 +296,7 @@ public class TradeTools {
             获取你的完整账户状态：权益、available（扣掉持仓保证金和挂单占用后，还能用来下新单的额度）、钱包余额、
             在场持仓（含 id、方向、数量、开仓价、杠杆、未实现盈亏、强平价、当前止损/止盈）、未成交限价单，
             和还在盯的盯盘条件（盯哪个币的价格、为哪个币布的、条件、备注，带了预案的还有命中后平台会做的动作 action，标了证伪线的带 falsifies）。
-            这份状态每轮已注入开场白的【当前账户】和承诺块。""",
+            这份状态每轮已注入开场白的【当前账户】和各币的【你的承诺】。""",
           en = """
             Get your full account state: equity, available (what is still free for new orders after
             position margin and pending-order reservations), wallet balance, open positions (with id,
@@ -301,8 +304,8 @@ public class TradeTools {
             stop-loss/take-profit), pending limit orders, and the watch conditions still armed (whose
             price is watched, which symbol it was set for, the condition, the note, for one with a standing
             order the action the platform takes when it hits, and falsifies on one flagged as a falsification line). This same state is
-            already injected into your opening message every round (the [Account] block and the commitments
-            block).""")
+            already injected into your opening message every round (the [Account] block and each symbol's
+            [Your commitments]).""")
     public String getAccount() {
         try {
             return trail.ok("get_account", null, accountSnapshot());
@@ -406,9 +409,12 @@ public class TradeTools {
             stopLossPrice 必填（平台规则），且在本次所有入场价外侧。takeProfits 可选，最多 3 档 {price, percent}（平台规则），
             须在所有入场价的有利一侧，占比合计不超过 100；每个入场档分出的止盈数量都要够步长。
             不传 takeProfits 就不挂止盈。playType：BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER。
-            signalsUsed 引用具体数据；invalidationCondition 写这个论点错了的条件。
+            signalsUsed 引用具体数据，别的币上已经拿着同方向仓位的，写明和那几笔是不是同一个判断；invalidationCondition 写这个论点错了的条件。
             marketState 是你对现在行情的判断：TRENDING 单边、RANGING 震荡、UNSURE 说不准；marketView 是你对现在行情的看法；
             设了 takeProfits 的，targetBasis 写这些目标价的依据。
+            offPlan 必填（平台规则，只查写没写）：拿这笔对你上次写的等待和这一轮写的看法（方向、行情、区间），写哪里对不上、为什么还做——
+            等的还没到，上次的等待里没提过这一笔，或者打法、目标和这一轮的看法对不上；单子就挂在等的那个价上的，算对得上。
+            都对得上就只写一个「无」字。开场白里只给回前 100 字。
             各档、止损、目标、论点和这几项判断统一写入计划。回执逐档报结果：只成了一部分的以 PARTIAL: 开头，已成交的档留着；
             有档结果未知的以 UNKNOWN: 开头，先 get_account 核对，不要直接重下；整批被拒时，已挂上的档会撤回，返回 ERROR 和原因。
             facts.batch 是本次情景估算：数量、加权均价、名义额、往返手续费、止损距离（% 与心跳 ATR14 倍数）、
@@ -431,11 +437,18 @@ public class TradeTools {
             rungs (platform rule) on the favorable side of every entry, percents sum to at most 100; quantities must meet
             the step for each entry. Omit takeProfits to place no targets.
             playType: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER.
-            signalsUsed cites concrete data; invalidationCondition is the condition under which this thesis is
+            signalsUsed cites concrete data and, when you already hold the same side on another symbol, says whether
+            this is the same judgement as those; invalidationCondition is the condition under which this thesis is
             wrong. marketState is your judgement of the market right now: TRENDING (moving
             one way), RANGING (going back and forth) or UNSURE (cannot tell); marketView is your view of the market
-            right now; with takeProfits set, targetBasis says what the targets are based on. Entries, stop, targets,
-            thesis and these judgements are recorded in one plan.
+            right now; with takeProfits set, targetBasis says what the targets are based on.
+            offPlan is required (platform rule; only whether it is written is checked): set this trade against the waiting
+            line you last wrote and the view you wrote this round (direction, market type, range), and write where it does
+            not match and why you still take it - what you waited for has not arrived, that waiting line did not mention
+            this trade, or the play or the targets do not fit this round's view; an order resting at the very price you
+            were waiting for does match. Write just the word none when everything matches. Opening messages give back only
+            its first 240 characters.
+            Entries, stop, targets, thesis and these judgements are recorded in one plan.
             The receipt lists each rung. If only part of the batch went through, the reply starts with
             PARTIAL: and the rungs that filled stay. If a rung's outcome is unknown it starts with UNKNOWN: —
             reconcile with get_account before resubmitting. If the whole batch is refused, rungs already
@@ -452,15 +465,16 @@ public class TradeTools {
                                @ToolParam(description = "Stop-loss price, REQUIRED") Double stopLossPrice,
                                @ToolParam(description = "Take-profit rungs, optional: up to 3, each {price, percent}; they are recorded as the plan's targets", required = false) List<TargetRung> takeProfits,
                                @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
-                               @ToolParam(description = "One sentence citing concrete data behind this trade") String signalsUsed,
+                               @ToolParam(description = "One sentence citing concrete data behind this trade; when you already hold the same side on another symbol, also whether it is the same judgement") String signalsUsed,
                                @ToolParam(description = "The condition under which this thesis is wrong") String invalidationCondition,
                                @ToolParam(description = MARKET_STATE_DESC) String marketState,
                                @ToolParam(description = MARKET_VIEW_DESC) String marketView,
-                               @ToolParam(description = "What the take-profit targets are based on; required when takeProfits is set", required = false) String targetBasis) {
+                               @ToolParam(description = "What the take-profit targets are based on; required when takeProfits is set", required = false) String targetBasis,
+                               @ToolParam(description = OFF_PLAN_DESC) String offPlan) {
         TradeGuard.OpenReq req = new TradeGuard.OpenReq(symbol, side, entries, leverage,
                 stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
                 takeProfits == null ? List.of() : takeProfits,
-                playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis);
+                playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis, offPlan);
         ObjectNode argSummary = openArgs(req);
         return acting("open_position", argSummary, () -> {
             if (ctx.expired()) {
@@ -520,12 +534,12 @@ public class TradeTools {
     @Tool(name = "close_position")
     @Text(zh = """
             按 positionId（见开场白【当前账户】的持仓，或 get_account）市价平掉持仓的全部或一部分。
-            quantity：要平的币数；传持仓全量即全平。reason：一句话说明为什么现在平。
+            quantity：要平的币数；传持仓全量即全平。reason：一句话说明为什么现在平，开场白里只给回前 100 字。
             全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；部分平仓、部分止盈不撤。""",
           en = """
             Close (part of) an open position by positionId (from the [Account] block in your opening message, or get_account), at market price.
             quantity: coins to close; pass the full position quantity to close it entirely.
-            reason: one sentence on why you are closing now.
+            reason: one sentence on why you are closing now; opening messages give back only its first 240 characters.
             A full close also cancels all unfilled grouped entry orders for this symbol and direction. Partial closes or partial targets leave them resting.""")
     public String closePosition(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "Quantity in coins to close") double quantity,
@@ -556,7 +570,7 @@ public class TradeTools {
     @Text(zh = """
             按 positionId 市价全平旧仓，确认后市价开同币反向仓。symbol 与反向 side 从旧仓推导，不传。
             quantity、leverage 是新仓的数量和杠杆，数量不必等于旧仓；stopLossPrice 是新仓止损，必填（平台规则）。
-            takeProfits 可选，其余 playType、signalsUsed、invalidationCondition、marketState、marketView、targetBasis 与 open_position 同义；
+            takeProfits 可选，其余 playType、signalsUsed、invalidationCondition、marketState、marketView、targetBasis、offPlan 与 open_position 同义；
             signalsUsed 同时说明当下反手的数据依据。新仓沿用开仓护栏、全仓模式、计划记录和 facts 回执；
             若反向已有持仓，按普通开仓的加仓语义处理。全平前先预检，平完再按最新账户与价格校验开仓。
             平仓和反向开仓分别执行。partial 表示未完整执行，查看平仓、开仓的回执确认已完成的部分；
@@ -565,7 +579,7 @@ public class TradeTools {
             Fully close positionId at market, then open the opposite side of the same symbol at market.
             quantity and leverage describe the new position; quantity need not match the old position.
             stopLossPrice is required for the new side (platform rule). Optional takeProfits, required playType, signalsUsed,
-            invalidationCondition, marketState and marketView, and targetBasis (required with takeProfits) have the same
+            invalidationCondition, marketState, marketView and offPlan, and targetBasis (required with takeProfits) have the same
             meaning as open_position; signalsUsed also explains why you are reversing now. The symbol and opposite side are inferred from the current position.
             The new order is checked against the same opening rules before closing, then checked again
             using the refreshed account and mark price after closing. Existing same-side exposure is
@@ -585,19 +599,21 @@ public class TradeTools {
             @ToolParam(description = "The condition under which the NEW thesis is wrong") String invalidationCondition,
             @ToolParam(description = MARKET_STATE_DESC) String marketState,
             @ToolParam(description = MARKET_VIEW_DESC) String marketView,
-            @ToolParam(description = "What the NEW position's take-profit targets are based on; required when takeProfits is set", required = false) String targetBasis) {
+            @ToolParam(description = "What the NEW position's take-profit targets are based on; required when takeProfits is set", required = false) String targetBasis,
+            @ToolParam(description = OFF_PLAN_DESC) String offPlan) {
         ObjectNode args = MAPPER.createObjectNode().put("positionId", positionId)
                 .put("quantity", quantity).put("leverage", leverage).put("stopLossPrice", stopLossPrice)
                 .put("playType", playType).put("signalsUsed", signalsUsed)
                 .put("invalidationCondition", invalidationCondition)
-                .put("marketState", marketState).put("marketView", marketView).put("targetBasis", targetBasis);
+                .put("marketState", marketState).put("marketView", marketView).put("targetBasis", targetBasis)
+                .put("offPlan", offPlan);
         args.set("takeProfits", MAPPER.valueToTree(takeProfits));
         return onPosition("reverse_position", args, positionId, () -> null, true, (pos, before) -> reverse(pos, before,
                 new TradeGuard.OpenReq(pos.getSymbol(), "LONG".equals(pos.getSide()) ? "SHORT" : "LONG",
                         List.of(new EntryRung(BigDecimal.valueOf(quantity), null)), leverage,
                         stopLossPrice == null ? null : BigDecimal.valueOf(stopLossPrice),
                         takeProfits == null ? List.of() : takeProfits, playType, signalsUsed, invalidationCondition,
-                        marketState, marketView, targetBasis), args));
+                        marketState, marketView, targetBasis, offPlan), args));
     }
 
     /**
@@ -692,7 +708,7 @@ public class TradeTools {
     @Text(zh = """
             替换持仓的止损（positionId 见开场白【当前账户】的持仓，或 get_account）。新止损始终覆盖整个仓位——不传数量。
             可以往近挪也可以往远挪；新止损得在现价的止损一侧（LONG 在下方、SHORT 在上方），不然会立刻触发。
-            reason 必填（平台规则），进入该仓位公开的计划修订史。
+            reason 必填（平台规则），一句话：进入该仓位公开的计划修订史，开场白里只给回前 100 字。
             先改同组还处于 PENDING 的入场档，再改持仓；新止损落在该档入场价里侧的，该档保留原止损。
             回执逐档列出修改、保留和失败的结果。一档都没成交、还没有仓位 id 时，要改保护单就带理由撤单后重新下。""",
           en = """
@@ -700,7 +716,8 @@ public class TradeTools {
             always covers the whole position — you do not pass a quantity. The stop may move nearer or
             farther; it must stay on the stop side of the current price (LONG below, SHORT above),
             otherwise it would fire at once.
-            reason is required (platform rule) and becomes part of the position's public plan revision history.
+            reason is required (platform rule), one sentence: it becomes part of the position's public plan revision
+            history, and opening messages give back only its first 240 characters.
             First update eligible PENDING entries in the same plan group, then the position. An entry keeps its own stop if the new stop is inside its entry price; the receipt lists updated, retained and failed entries. With no filled position yet, cancel the entries with reasons and place them again.""")
     public String setStopLoss(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                               @ToolParam(description = "New stop-loss price") double stopLossPrice,
@@ -746,7 +763,7 @@ public class TradeTools {
             整组替换持仓的止盈单（positionId 见开场白【当前账户】的持仓，或 get_account）：最多 3 档（平台规则），每档一个价位加
             平掉当前仓位的百分之几（各档占比合计不超过 100，没盖住的那部分仓位没有止盈单）。传空数组就是把止盈全部撤掉。
             可以往近挪也可以往远挪；每档都得还在现价有利一侧（LONG 在上方、SHORT 在下方），不然会立刻触发。
-            reason 必填（进入公开的计划修订史；平台规则）。
+            reason 必填（平台规则），一句话：进入公开的计划修订史，开场白里只给回前 100 字。
             先按各自数量修改同组 PENDING 入场档，再重读持仓数量、替换持仓止盈；任何一档折算后不足一个步长，在修改前整体拒绝。
             空数组同时清掉挂单和持仓止盈。一档都没成交、还没有仓位 id 时，要改保护单就带理由撤单后重新下。""",
           en = """
@@ -755,7 +772,8 @@ public class TradeTools {
             position it closes (percents sum to at most 100; whatever is left has no take-profit order). An empty
             array removes every take-profit order. Rungs may move nearer or farther; each must still be on the
             profit side of the current price (LONG above, SHORT below), otherwise it would fire at once.
-            reason is required (public plan revision history; platform rule).
+            reason is required (platform rule), one sentence: it goes into the public plan revision history, and opening
+            messages give back only its first 240 characters.
             Update PENDING entries in the same plan group first, then reread the position size and replace its targets. Each entry uses its own quantity; any target below one quantity step rejects the request before changes. An empty array clears targets on both pending entries and the position. With no filled position yet, cancel the entries with reasons and place them again.""")
     public String setTakeProfit(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "The whole new set of take-profit rungs, each {price, percent}; an empty array removes them all") List<TargetRung> takeProfits,
@@ -1035,8 +1053,8 @@ public class TradeTools {
     }
 
     @Tool(name = "cancel_order")
-    @Text(zh = "按 orderIds（见开场白【当前账户】的挂单，或 get_account 的 pendingOrders）撤掉一张或多张未成交限价单。reason 必填（平台规则），撤单理由记入各档和计划修订史。部分撤成以 PARTIAL: 开头。",
-          en = "Cancel one or more pending limit orders by orderIds (from the [Account] block's pendingOrders in your opening message, or get_account). reason is required (platform rule) and records why these entries were cancelled in the plan and its revision history. Partial success starts with PARTIAL:.")
+    @Text(zh = "按 orderIds（见开场白【当前账户】的挂单，或 get_account 的 pendingOrders）撤掉一张或多张未成交限价单。reason 必填（平台规则），一句话：记入各档和计划修订史，开场白里只给回前 100 字。部分撤成以 PARTIAL: 开头。",
+          en = "Cancel one or more pending limit orders by orderIds (from the [Account] block's pendingOrders in your opening message, or get_account). reason is required (platform rule), one sentence: it records why these entries were cancelled in the plan and its revision history, and opening messages give back only its first 240 characters. Partial success starts with PARTIAL:.")
     public String cancelOrder(@ToolParam(description = "One or more order ids from the [Account] block's pendingOrders in your opening message (or get_account)") List<Long> orderIds,
                               @ToolParam(description = "Why these pending orders should be cancelled") String reason) {
         ObjectNode args = MAPPER.createObjectNode().put("reason", reason);
@@ -1128,7 +1146,7 @@ public class TradeTools {
             note：给下一轮自己的一句话，这条命中意味着什么，不超过 200 字。
             每组向上（TOUCH_ABOVE / CLOSE_ABOVE）、向下（TOUCH_BELOW / CLOSE_BELOW）、到时刻（AT_TIME）各最多一条（平台规则），先到的那条叫醒你；任何一轮里你都可以重布、修改或清掉盯盘条件；
             传的是"为同一个币布的、盯同一个币价格的"从现在起要盯的全部条件，旧的整组作废，传空数组 [] 清掉；一条命中一次就摘掉。
-            没命中的在本局内一直盯着，不用每轮重布，当前在盯的都列在【你的承诺】里。
+            没命中的在本局内一直盯着，不用每轮重布，当前在盯的都列在各币的【你的承诺】里。
             条件可以带一个 action，就是预案：条件命中那一刻平台当场替你执行，不等你醒。动作只有三种，都只会减风险（平台规则），
             指的可以是你任何一个仓位或挂单（不必在这个币上）：
             MOVE_STOP（positionId、stopLossPrice：把那个仓位的止损收紧到这个价）、CLOSE（positionId、closePercent：市价平掉那个仓位的
@@ -1156,7 +1174,8 @@ public class TradeTools {
             (TOUCH_BELOW / CLOSE_BELOW) and one AT_TIME per set (platform rule): whichever comes first wakes you; in any
             round you may re-arm, change or clear watch conditions. The previous set "for the same symbol, watching the same coin's price" is replaced in full, an
             empty array clears it. A condition fires once and is removed. One that has not fired stays armed for the rest of this
-            game, with no need to re-set it at every wake-up, and everything currently armed is listed in [Your commitments].
+            game, with no need to re-set it at every wake-up, and everything currently armed is listed in each symbol's
+            [Your commitments].
             A condition may carry an action — a standing order the platform carries out by itself the moment the
             condition fires, without waiting for you. There are three actions, all of which only reduce risk (platform rule), on any of your
             positions or pending orders (not necessarily on this symbol):
@@ -1286,6 +1305,7 @@ public class TradeTools {
                 .put("invalidationCondition", req.invalidationCondition())
                 .put("marketState", req.marketState())
                 .put("marketView", req.marketView())
-                .put("targetBasis", req.targetBasis());
+                .put("targetBasis", req.targetBasis())
+                .put("offPlan", req.offPlan());
     }
 }

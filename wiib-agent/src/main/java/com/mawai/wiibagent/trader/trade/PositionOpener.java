@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 import static com.mawai.wiibagent.trader.trade.RejectWords.REJECT;
 import static com.mawai.wiibagent.trader.trade.StopOrders.pctOfEquity;
@@ -49,10 +50,12 @@ class PositionOpener {
     private final MessageCatalog messages;
     /** 开仓那一刻的上下文快照，随计划落库 */
     private final EntryContext entryContext;
+    /** 这一轮看法块里给一个币写的 4h 方向，没读到为 null；每一档都记上 */
+    private final UnaryOperator<String> dir4h;
 
     PositionOpener(SimTradeClient simTradeClient, long simUserId, Set<String> symbolWhitelist,
                    TraderPlanStore planStore, TradeTools.WakeCtx ctx,
-                   MessageCatalog messages, EntryContext entryContext) {
+                   MessageCatalog messages, EntryContext entryContext, UnaryOperator<String> dir4h) {
         this.simTradeClient = simTradeClient;
         this.simUserId = simUserId;
         this.symbolWhitelist = symbolWhitelist;
@@ -60,6 +63,7 @@ class PositionOpener {
         this.ctx = ctx;
         this.messages = messages;
         this.entryContext = entryContext;
+        this.dir4h = dir4h;
     }
 
     /** 护栏检查：通过返回 null，否则是拒因。 */
@@ -145,6 +149,11 @@ class PositionOpener {
             saved.setTargets(req.takeProfits());
             saved.setPlacedAt(System.currentTimeMillis());
             saved.setAdd(coversPlan);
+            saved.setPlayType(req.playType());
+            saved.setSignalsUsed(req.signalsUsed());
+            saved.setDir4h(dir4h.apply(req.symbol()));
+            saved.setMarketState(req.marketState());
+            saved.setOffPlan(req.offPlan());
             FuturesOpenRequest openReq = entryRequest(req, entry, groupId);
             FuturesOrderResponse resp;
             try {

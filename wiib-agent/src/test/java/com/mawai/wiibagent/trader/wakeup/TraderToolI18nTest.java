@@ -121,7 +121,7 @@ class TraderToolI18nTest {
                     new TransactionTemplate(mock(PlatformTransactionManager.class)), mock(SimTradeClient.class)),
             new TraderWatchStore(mock(AiTraderWatchMapper.class), mock(ApplicationEventPublisher.class)),
             new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE, null, null), new MessageCatalog(),
-            mock(EntryContext.class), () -> true, new AccountGate(), mock(TraderShadowStore.class));
+            mock(EntryContext.class), () -> true, _ -> null, new AccountGate(), mock(TraderShadowStore.class));
 
     private Map<String, String> descriptions() {
         return runner.wakeTools(trader, tradeTools, null).stream().collect(Collectors.toMap(
@@ -176,8 +176,8 @@ class TraderToolI18nTest {
         assertThat(open.getToolDefinition().inputSchema())
                 .contains("symbol").contains("stopLossPrice").contains("invalidationCondition");
         var schema = MAPPER.readTree(open.getToolDefinition().inputSchema());
-        // 行情判断和看法必填，目标依据只在设了止盈时要，交给护栏查
-        assertThat(schema.path("required").toString()).contains("\"marketState\"", "\"marketView\"").doesNotContain("targetBasis");
+        // 行情判断、看法和破例必填，目标依据只在设了止盈时要，交给护栏查
+        assertThat(schema.path("required").toString()).contains("\"marketState\"", "\"marketView\"", "\"offPlan\"").doesNotContain("targetBasis");
         assertThat(schema.path("properties").path("entries").path("items").path("required").toString()).isEqualTo("[\"quantity\"]");
         assertThat(schema.path("properties").has("quantity")).isFalse();
         assertThat(schema.path("properties").has("orderType")).isFalse();
@@ -207,13 +207,13 @@ class TraderToolI18nTest {
                 _ -> new BigDecimal("100000"), mock(TraderPlanStore.class), mock(TraderWatchStore.class),
                 new TradeTools.WakeCtx(1L, 1, "1h", 0L, Long.MAX_VALUE,
                         new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
-                new MessageCatalog(), mock(EntryContext.class), () -> true, new AccountGate(),
+                new MessageCatalog(), mock(EntryContext.class), () -> true, _ -> null, new AccountGate(),
                 mock(TraderShadowStore.class));
         ToolCallback cb = runner.wakeTools(trader, bound, null).stream()
                 .filter(t -> "open_position".equals(t.getToolDefinition().name())).findFirst().orElseThrow();
         String result = cb.call("{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"entries\":" + entries
                 + ",\"leverage\":10,\"stopLossPrice\":95000,\"playType\":\"PULLBACK\",\"signalsUsed\":\"support\",\"invalidationCondition\":\"support breaks\""
-                + ",\"marketState\":\"RANGING\",\"marketView\":\"back and forth in a range\"}");
+                + ",\"marketState\":\"RANGING\",\"marketView\":\"back and forth in a range\",\"offPlan\":\"none\"}");
         if (entries.equals("[]")) assertThat(result).contains("REJECTED");
         else assertThat(MAPPER.readTree(result).path("status").asString()).isEqualTo("ok");
     }

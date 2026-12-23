@@ -87,10 +87,10 @@ public interface TriggerWords {
     String interjectState(String symbol, String state);
 
     /** 整盘轮进行中例行到点了：不另起一轮 */
-    @Text(zh = "你这一轮进行中，新一根 {{interval}} K线已收盘（{{time}}）。这一轮同时就是这根的例行轮：继续时看整盘，收尾覆盖每个可交易币。",
+    @Text(zh = "你这一轮进行中，新一根 {{interval}} K线已收盘（{{time}}）。这一轮同时就是这根的例行轮：继续时看整盘，每个可交易币都看到，收尾照固定格式。",
           en = """
             While this round was running, a new {{interval}} candle closed ({{time}}). This round is also that candle's routine \
-            round: continue over the whole board and cover every tradable symbol when you conclude.""")
+            round: continue over the whole board, look at every tradable symbol, and conclude in the fixed format.""")
     String interjectRoutine(String interval, String time);
 
     @Text(zh = """

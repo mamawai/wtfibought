@@ -181,6 +181,7 @@ class ReviewMaterialAssemblerTest {
             entry.setStatus(i == 0 || i == 3 ? "FILLED" : "CANCELLED");
             if ("FILLED".equals(entry.getStatus())) { entry.setFilledPrice(entry.getLimitPrice()); entry.setFee(new BigDecimal("0.06")); }
             else entry.setReason("cancel-reason-" + i);
+            entry.setOffPlan(i == 4 ? "off-plan-cancelled" : i == 3 ? "off-plan-add" : "无");
             entries.add(entry);
         }
         PlanEntry.save(plan, entries);
@@ -192,6 +193,9 @@ class ReviewMaterialAssemblerTest {
         String zh = assembler.assemble(trader(), FROM, TO).casesBlock();
         assertThat(zh).contains("入场安排", "100 × 3", "98 × 4", "97 × 3", "105 × 2（加仓）",
                 "计划合计 13，实际成交 5", "cancel-reason-1", "cancel-reason-2",
+                // 首批写了「无」，不列；两次加仓各一句，后一次没成交
+                "  破例：" + SGT.shortFormat(opened) + " 加仓时写的「off-plan-add」 / " + SGT.shortFormat(opened)
+                        + " 加仓时写的「off-plan-cancelled」（这一批没成交）\n",
                 "限价 98 止损 96 目标 104(100%)", "限价 97 止损 96 目标 104(100%)", "限价 103 止损 100 目标 110(100%)",
                 // 98 那档第二根才穿过限价位，最低 97 没到止损 96，后面没 K线了；103 那档第一根就穿过，同一根最低 99 打掉止损 100
                 "穿过限价位，从那一根起走到这段 K线末尾还没了结（止损没碰到），到过原目标 0/1 档",
@@ -201,8 +205,8 @@ class ReviewMaterialAssemblerTest {
                 "limit 103 stop 100 target 110(100%)",
                 "from that candle on it ran until the stop was hit; reached 0/1 of the original targets");
         PlanEntry.save(plan, List.of(entries.getFirst()));
-        // 只有一档且已成交：不出入场安排那一行（块头的说明里也有这四个字，认行首）
-        assertThat(assembler.assemble(trader(), FROM, TO).casesBlock()).doesNotContain("  入场安排：");
+        // 只有一档且已成交：不出入场安排那一行，没破例也没有破例行（块头的说明里也有这些字，认行首）
+        assertThat(assembler.assemble(trader(), FROM, TO).casesBlock()).doesNotContain("  入场安排：", "  破例：");
     }
 
     /**
