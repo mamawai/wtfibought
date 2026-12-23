@@ -50,9 +50,19 @@ public interface WakeWords {
             is after fees and funding; shadow orders are not here)""")
     String ownTradesHeader();
 
-    @Text(zh = "- {{symbol}} {{time}} 开 {{side}} @{{entry}}{{plan}}{{holding}}",
-          en = "- {{symbol}} {{time}} opened {{side}} @{{entry}}{{plan}}{{holding}}")
-    String ownTradesOpened(String symbol, String time, String side, String entry, String plan, String holding);
+    @Text(zh = "- {{symbol}} {{time}} 开 {{side}} @{{entry}}{{later}}{{plan}}{{holding}}",
+          en = "- {{symbol}} {{time}} opened {{side}} @{{entry}}{{later}}{{plan}}{{holding}}")
+    String ownTradesOpened(String symbol, String time, String side, String entry, String later, String plan, String holding);
+
+    /** 开仓之后又成交过的才有：几档、现在的均价 */
+    @Text(zh = "，后来又成交 {{n}} 档，均价 {{average}}",
+          en = ", {{n}} more filled later, average entry {{average}}")
+    String ownTradesLater(int n, String average);
+
+    /** 加过仓、计划里又没有开仓那一笔的才有：前面写的是均价 */
+    @Text(zh = "（这是加仓后的均价，首笔成交价没记下）",
+          en = " (this is the average entry after adding; the first fill's price was not recorded)")
+    String ownTradesFirstUnknown();
 
     /** 配上了计划才有：计划里的止损、论点和失效条件（加过仓的是加仓时写的） */
     @Text(zh = "，计划止损 {{stop}}；计划里写的：{{playType}} / 失效条件：{{invalidation}}",

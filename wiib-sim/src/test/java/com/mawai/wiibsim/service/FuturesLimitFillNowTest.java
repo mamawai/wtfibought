@@ -182,6 +182,22 @@ class FuturesLimitFillNowTest {
         verify(cacheService, never()).zAdd(anyString(), anyString(), anyDouble());
     }
 
+    /** 撤单时给什么原因码，单子上就记什么 */
+    @Test
+    void 撤掉挂着的限价单_记下原因码() {
+        FuturesOrder resting = new FuturesOrder();
+        resting.setId(100L);
+        resting.setUserId(UID);
+        resting.setSymbol(SYMBOL);
+        resting.setOrderSide("OPEN_LONG");
+        resting.setMarginMode(FuturesPosition.CROSS);
+        resting.setStatus("PENDING");
+        when(orderMapper.selectById(100L)).thenReturn(resting);
+        when(orderMapper.casCancel(100L, "PENDING", "BATCH_WITHDRAWN")).thenReturn(1);
+
+        assertThat(service.cancelOrder(UID, 100L, "BATCH_WITHDRAWN").getCancelReason()).isEqualTo("BATCH_WITHDRAWN");
+    }
+
     /** feed 30 秒没写过标记价：限价单拒收，不下单也不挂单 */
     @Test
     void feed断了_限价单拒收() {

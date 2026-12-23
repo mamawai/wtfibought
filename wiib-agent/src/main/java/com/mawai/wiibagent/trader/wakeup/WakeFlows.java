@@ -3,6 +3,7 @@ package com.mawai.wiibagent.trader.wakeup;
 import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.DecisionText;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
@@ -13,7 +14,9 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -90,6 +93,8 @@ class WakeFlows {
         private boolean lastReplyUsedTools;
         /** 交易决策段之前模型写的字：看法块从里面读，有几块取最后一块 */
         private final StringBuilder partOne = new StringBuilder();
+        /** 进交易决策段那一刻定下的看法；没走到那一段为 null */
+        private TraderViews.Decided decided;
 
         private Flow(Brief b, boolean webSearch) {
             this.b = b;
@@ -134,6 +139,11 @@ class WakeFlows {
             return stage == Stage.DECISION;
         }
 
+        /** 进交易决策段那一刻定下的看法，看法落库时用；没走到那一段为 null */
+        TraderViews.Decided decided() {
+            return decided;
+        }
+
         /** 决策正文只取最后一段（联网的整盘轮，搜索过程留在现场），还是各段都留 */
         boolean finalStageOnly() {
             return searching();
@@ -155,15 +165,18 @@ class WakeFlows {
         /** 交易决策段：重拉的账户和行情（计划对账仍只在唤醒开头做）、经验提醒、这一段的问题 */
         private String decision(String account) {
             long now = nowMs.getAsLong();
+            Map<String, JsonNode> quotes = wakeObservation.quotes(b.scope().single()
+                    ? Set.copyOf(List.of(b.scope().symbol(), WakeObservation.BENCHMARK))
+                    : WakeObservation.board(b.scope().tradable()));
+            Map<String, BigDecimal> marks = new HashMap<>();
+            quotes.forEach((symbol, q) -> marks.put(symbol, q.path("markPrice").asDecimal()));
+            decided = new TraderViews.Decided(decisionText.roundViews(partOne.toString()), now, marks);
             StringBuilder sb = new StringBuilder(FLOW.tradingHeader(SGT.shortFormat(now)))
                     .append('\n').append(account).append('\n');
             if (b.scope().single()) {
-                String symbol = b.scope().symbol();
-                sb.append(wakeObservation.coinQuotes(symbol,
-                        wakeObservation.quotes(Set.copyOf(List.of(symbol, WakeObservation.BENCHMARK))), now));
+                sb.append(wakeObservation.coinQuotes(b.scope().symbol(), quotes, now));
             } else {
-                String snapshot = wakeObservation.snapshot(wakeObservation.quotes(WakeObservation.board(b.scope().tradable())),
-                        b.scope().tradable(), now);
+                String snapshot = wakeObservation.snapshot(quotes, b.scope().tradable(), now);
                 if (!snapshot.isEmpty()) {
                     sb.append(FLOW.snapshotHeader()).append('\n').append(snapshot);
                 }
@@ -189,11 +202,10 @@ class WakeFlows {
             if (!b.trader().getReviewEnabled()) {
                 return "";
             }
-            Map<String, DecisionText.View> views = decisionText.roundViews(partOne.toString());
             Map<String, TraderReminders.Regime> regimes = new LinkedHashMap<>();
             List<String> unread = new ArrayList<>();
             for (String symbol : b.scope().symbols().stream().sorted().toList()) {
-                DecisionText.View view = views.get(symbol);
+                DecisionText.View view = decided.views().get(symbol);
                 if (view == null) {
                     unread.add(symbol);
                     continue;

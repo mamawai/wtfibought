@@ -18,6 +18,7 @@ import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
 import com.mawai.wiibagent.toolkit.WhaleToolkit;
+import com.mawai.wiibagent.trader.ChangeLog;
 import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.ShadowTool;
 import com.mawai.wiibagent.trader.trade.TradeActions;
@@ -68,6 +69,8 @@ class WakeSession {
     private final PriceReachToolkit priceReachToolkit;
     /** 只为挂 trade_history：它自己过去的单子是怎么走的 */
     private final DebriefToolkit debriefToolkit;
+    /** 只为挂 change_log：它自己过去一段时间里的变动 */
+    private final ChangeLog changeLog;
     private final LocalizedToolCallbacks localizedTools;
     /** 限时跑会话：到点或关停叫停都走同一条收尾路 */
     private final BoundedRuns runs;
@@ -227,14 +230,14 @@ class WakeSession {
      * <p>
      * 包私有：单测直接调它，验的才是建循环时真正挂上去的那批工具，而不是测试里另抄一份清单。
      * <p>
-     * 查历史的挂 trade_history，不挂整理记忆用的 round_detail。
+     * 查历史的挂 trade_history 和 change_log，不挂整理记忆用的 round_detail。
      *
      * @param webSearch 联网搜索工具，没开联网搜索时为 null，不挂
      */
     List<ToolCallback> wakeTools(AiTrader trader, TradeTools tradeTools, WebSearchTool webSearch) {
         List<Object> toolkits = new ArrayList<>(List.of(tradeTools, tradeTools.shadowTool(), indicatorToolkit, marketToolkit, derivativesToolkit,
                 whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
-                newsToolkit, debriefToolkit.tradeHistoryFor(trader)));
+                newsToolkit, debriefToolkit.tradeHistoryFor(trader), changeLog.toolFor(trader)));
         if (webSearch != null) {
             toolkits.add(webSearch);
         }

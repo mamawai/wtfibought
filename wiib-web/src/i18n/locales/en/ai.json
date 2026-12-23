@@ -146,6 +146,7 @@
     "newsSearch": "News",
     "roundDetail": "Round detail",
     "tradeHistory": "Past trades",
+    "changeLog": "Change log",
     "dailyBriefs": "Daily briefs",
     "klineStructure": "Structure",
     "derivativesHistory": "Derivatives history",
@@ -172,6 +173,7 @@
     "order": "Order #{{id}}",
     "watches": "{{n}} watch conditions",
     "tradeList": "list",
+    "now": "now",
     "life": "expires in {{h}}h"
   },
   "decision": {
@@ -763,7 +765,8 @@
       "fund_flows": "Daily net flows of the US spot BTC ETFs over the last 10 sessions, each fund's flow on the latest day, and the change in USD stablecoin supply vs 7 / 30 days ago; all daily data.",
       "web_search": "One web search, returning a summary written from the results with source links. Only there when the model endpoint has web search on and web search is switched on in the Model section above; each search costs one more model request.",
       "search_web": "One web search, using agy's built-in search. Only there when web search is switched on in the Model section above; the live view and the trace show what it searched for, not what the search returned.",
-      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit and the largest move against the position in R while held, and how many take-profit rungs it reached; name one to see its fact sheet (with the market view written at entry and how price moved after the exit)."
+      "trade_history": "This round's closed trades: each with the market state written at entry, the largest open profit and the largest move against the position in R while held, and how many take-profit rungs it reached; name one to see its fact sheet (with the market view written at entry and how price moved after the exit).",
+      "change_log": "This round's change log: changes of view, orders placed, filled and cancelled, stop and take-profit changes, and closes, one line each, by coin and in the order they happened; it picks the period itself and can narrow it to one coin. The last 8 hours are already given to it at every wake; this is for anything earlier."
     }
   },
   "chat": {

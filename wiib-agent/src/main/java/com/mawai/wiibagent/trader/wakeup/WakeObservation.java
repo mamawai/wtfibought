@@ -14,6 +14,7 @@ import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.Decimals;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
+import com.mawai.wiibagent.trader.ChangeLog;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
@@ -50,8 +51,8 @@ import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
  * 开场白里的观察包。{@link #assemble}：上次醒来后的事件 + 账户状态（持仓带自上次完成决策以来的波动）+ 近 24 小时自己的开平仓
- * + 上一轮结论（每个币最近一次写下的那段，没变化的币沿用旧段）+ 承诺块（持仓与挂单的失效条件、布的每条盯盘条件离现价多远 / 还有多久、
- * 各币最近一段里的等待行，只列事实）。单币轮只出那个币的。
+ * + 近 8 小时变动记录（{@link ChangeLog}）+ 上一轮结论（每个币最近一次写下的那段，没变化的币沿用旧段）
+ * + 承诺块（持仓与挂单的失效条件、布的每条盯盘条件离现价多远 / 还有多久、各币最近一段里的等待行，只列事实）。单币轮只出那个币的。
  * 整盘轮另有 {@link #trajectory}（最近轨迹）、{@link #symbolsSummary}（各币自上次唤醒以来的开高低收）
  * 和 {@link #snapshot}（各币标记价与涨跌、美股参考）；单币轮另有 {@link #coinFacts}（这个币的走势和现价）
  * 和 {@link #accountOverview}（账户概况，别的币只给数字）。
@@ -132,11 +133,11 @@ public class WakeObservation {
     }
 
     /**
-     * 观察包：事件 + 账户 + 近 24 小时自己的开平仓 + 上一轮结论 + 承诺。排在头部事实之后、第一段的问题之前。
+     * 观察包：事件 + 账户 + 近 24 小时自己的开平仓 + 近 8 小时变动记录 + 上一轮结论 + 承诺。排在头部事实之后、第一段的问题之前。
      * 单币轮只列那个币的持仓、挂单、计划、盯盘条件和它上一次写的结论；权益和合计风险照给。
      *
      * @param scope        这一轮管哪些币
-     * @param ownTrades    账户块下面近 24 小时自己的开平仓（{@link #ownTrades}），没有就是空串
+     * @param history      账户块下面它做过的事：先是近 24 小时自己的开平仓（{@link #ownTrades}），再是近 8 小时变动记录
      * @param live         对完账还活着的计划
      * @param planEvents   这一轮该报的事件行（{@link UnreportedEvents#due}）拼起来，进"自上次唤醒以来"
      * @param book         上一次看整盘、写了结论块的那一轮（{@link #lastBookConclusion}）；单币轮或者还没有，为 null
@@ -147,7 +148,7 @@ public class WakeObservation {
      * @param marks        各币标记价，承诺块算"离价位多远"用；没有的币不带距离
      */
     Pack assemble(AiTrader trader, WakeScope scope, BigDecimal equity, List<FuturesPositionDTO> positions,
-                  List<FuturesOrderResponse> pendingOrders, String ownTrades,
+                  List<FuturesOrderResponse> pendingOrders, String history,
                   List<AiTraderPlan> live, String planEvents,
                   BookConclusion book, Map<String, Segment> segments, Map<String, String> viewFacts, long wakeTime,
                   List<AiTraderWatch> firedQuietly, List<AiTraderWatch> armed, Map<String, BigDecimal> marks) {
@@ -172,7 +173,7 @@ public class WakeObservation {
                 .append(WakeAccountState.accountStateJson(shown, equity, positions, pendingOrders, live,
                         wakeTime, paths)).append('\n')
                 .append(equityTrack(trader, equity, wakeTime))
-                .append(ownTrades);
+                .append(history);
         sb.append('\n').append(scope.single()
                 ? coinConclusion(scope.symbol(), segments.get(scope.symbol()), viewFacts)
                 : lastConclusion(book, segments, viewFacts, scope.symbols()));
@@ -266,11 +267,25 @@ public class WakeObservation {
                 + trades.stream().map(OwnTrade::line).collect(Collectors.joining("\n")) + "\n";
     }
 
-    /** 开仓那一行：时刻、方向、开仓均价；配上了计划的带计划里的止损、论点、失效条件（加过仓的是加仓时写的；计划落库失败的仓没有） */
+    /**
+     * 开仓那一行：时刻、方向、首笔成交价，之后又成交过的带上几档和现在的均价；计划里没有开仓那一笔的写均价，注明首笔价没记下。
+     * 配上了计划的带计划里的止损、论点、失效条件（加过仓的是加仓时写的；计划落库失败的仓没有）
+     */
     private OwnTrade opened(FuturesPositionDTO p, AiTraderPlan plan, boolean holding) {
         long at = DbTime.msOf(p.getCreatedAt());
-        return new OwnTrade(p.getSymbol(), at, WAKE.ownTradesOpened(p.getSymbol(), SGT.shortFormat(at), p.getSide(),
-                Decimals.plain(p.getEntryPrice()),
+        List<PlanEntry> filled = PlanEntry.read(plan).stream().filter(e -> "FILLED".equals(e.getStatus()))
+                .sorted(Comparator.comparing(PlanEntry::getClosedAt)).toList();
+        String average = Decimals.plain(p.getEntryPrice());
+        String entry = average;
+        String later = "";
+        if (!filled.isEmpty() && filled.getFirst().getClosedAt() - at >= ChangeLog.SAME_EVENT_MS) {
+            // 计划是开仓之后才补立的，里面只有加仓的档，没有开仓那一笔
+            later = WAKE.ownTradesFirstUnknown();
+        } else if (filled.size() > 1) {
+            entry = Decimals.plain(filled.getFirst().getFilledPrice());
+            later = WAKE.ownTradesLater(filled.size() - 1, average);
+        }
+        return new OwnTrade(p.getSymbol(), at, WAKE.ownTradesOpened(p.getSymbol(), SGT.shortFormat(at), p.getSide(), entry, later,
                 plan == null ? "" : WAKE.ownTradesPlan(Decimals.plain(plan.getStopLossPrice()), plan.getPlayType(),
                         plan.getInvalidationCondition()),
                 holding ? WAKE.ownTradesHolding() : ""));

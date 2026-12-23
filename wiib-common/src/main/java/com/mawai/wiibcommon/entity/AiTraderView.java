@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -38,6 +39,15 @@ public class AiTraderView {
 
     /** 写下的时刻 ms：那一轮决策行落库那一刻 */
     private Long writtenAt;
+
+    /**
+     * 进交易决策段那一刻 ms，写完看法、还没开仓的时候。没走到那一段、看法块里没写这个币、收尾时 4h 方向又改了的为空，
+     * 老看法也为空；为空的先后按 writtenAt 算
+     */
+    private Long decidedAt;
+
+    /** 那一刻的标记价；decidedAt 为空、或当时没取到价的为空 */
+    private BigDecimal decidedPrice;
 
     /** 4h 方向 UP / DOWN / UNSURE，没写为空 */
     private String dir4h;

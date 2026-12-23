@@ -6,7 +6,7 @@ export const noReminders = (d: TraderReminders) => d.market.length + d.mistakes.
 
 /**
  * trader agent 每次唤醒拿到的全部工具（与后端 WakeSession.wakeTools 同一份清单）：
- * 交易动作会动账本，行情数据和历史单子只读。顺序即展示顺序——时间线的工具名与配置页的 skills 卡共用。
+ * 交易动作会动账本，行情数据、历史单子和变动记录只读。顺序即展示顺序——时间线的工具名与配置页的 skills 卡共用。
  */
 export const TRADE_TOOLS = [
   'open_position', 'close_position', 'reverse_position', 'set_stop_loss', 'set_take_profit', 'write_plan', 'cancel_order',
@@ -15,7 +15,7 @@ export const TRADE_TOOLS = [
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
   'derivatives_history', 'whale_positions', 'price_reach', 'news_search', 'cross_asset_snapshot', 'econ_calendar',
-  'fund_flows', 'web_search', 'trade_history',
+  'fund_flows', 'web_search', 'trade_history', 'change_log',
 ] as const;
 
 /** 工具 id → 词表 key（存 key 不存文案：模块级常量只算一次，切语言不会失效） */
@@ -34,8 +34,8 @@ const TOOL_KEY: Record<string, string> = {
   search_web: 'tool.webSearch',
   // 不是模型调的工具：预案命中后平台执行的那一下，时间线上按一条动作显示
   preset: 'tool.preset',
-  // 查历史用的：trade_history 唤醒时挂，round_detail 整理记忆时挂
-  round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory',
+  // 查历史用的：trade_history、change_log 唤醒时挂，round_detail 整理记忆时挂
+  round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory', change_log: 'tool.changeLog',
   // 只在老的唤醒轨迹里：读每日简报的工具
   daily_briefs: 'tool.dailyBriefs',
 };
@@ -305,6 +305,9 @@ export function dataArgsSummary(tool: string, args: Record<string, unknown>): st
     case 'trade_history':
       // 点了仓位编号看那一笔，没点是清单
       return g('positionId') ? i18n.t('ai:args.position', { id: g('positionId') }) : i18n.t('ai:args.tradeList');
+    case 'change_log':
+      // 起止是它写的新加坡时间，原样显示；没填终点是查到现在
+      return [g('symbol'), `${g('from')} – ${g('to') || i18n.t('ai:args.now')}`].filter(Boolean).join(' · ');
     default:
       return null;
   }

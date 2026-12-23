@@ -37,8 +37,8 @@ import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
  * 对账在读的时候算，每个例行轮每个币算一个点（{@link #points}）：那一轮结束时这个币在用的看法，这一轮没重写就沿用之前最近写的那条。
  * 按 5m 收盘价对，口径同尺子：那一刻所在那根 5m 的收盘是基准，开盘晚它整 4h / 24h 的那根 5m 收盘比基准高算涨、低算跌、
  * 一样算没动；看涨对的是涨、看跌对的是跌，不确定不算对错。行情类型按那一根前后各 12 小时的 1h 路径效率，在同一批点里三等分（事后口径）。
- * 三处读：唤醒时【上一轮结论】每个币段下面的对账事实（{@link #facts}，只有现在的看法立了多久、价格怎么走了、命中的证伪线）、
- * 委托人页（{@link #summary}）、整理记忆的素材（{@link #reviewBlock}）
+ * 四处读：唤醒时【上一轮结论】每个币段下面的对账事实（{@link #facts}，只有现在的看法立了多久、价格怎么走了、命中的证伪线）、
+ * 委托人页（{@link #summary}）、整理记忆的素材（{@link #reviewBlock}）、变动记录（{@link #settled}）
  */
 @Slf4j
 @Component
@@ -106,10 +106,19 @@ public class TraderViews {
     public record Streak(String symbol, String dir, long from, long to, int count) {
     }
 
+    /** 进交易决策段那一刻定下的看法：看法块里读到的各币、那一刻、当时各币的标记价（没取到价的币不在里面） */
+    public record Decided(Map<String, DecisionText.View> views, long at, Map<String, BigDecimal> marks) {
+    }
+
     // ==================== 记 ====================
 
-    /** 决策行落库后：结论块里每个币段的看法行各记一行，写下时刻是 writtenAt；没写结论块、段里没有看法行的不记 */
-    public void record(AiTrader trader, AiTraderDecision d, long writtenAt) {
+    /**
+     * 决策行落库后：结论块里每个币段的看法行各记一行，写下时刻是 writtenAt；没写结论块、段里没有看法行的不记。
+     * 4h 方向和进交易决策段时定下的一样，那一刻和当时的价也记上
+     *
+     * @param decided 没走到交易决策段就收尾的轮为 null
+     */
+    public void record(AiTrader trader, AiTraderDecision d, long writtenAt, Decided decided) {
         String block = decisionText.conclusionBlock(d.getReasoning());
         if (block == null) {
             return;
@@ -128,6 +137,11 @@ public class TraderViews {
             row.setDir4h(v.dir4h());
             row.setDir24h(v.dir24h());
             row.setRegime(v.regime());
+            DecisionText.View first = decided == null ? null : decided.views().get(s.symbol());
+            if (first != null && (v.dir4h() == null || v.dir4h().equals(first.dir4h()))) {
+                row.setDecidedAt(decided.at());
+                row.setDecidedPrice(decided.marks().get(s.symbol()));
+            }
             mapper.insert(row);
         }
     }
@@ -154,6 +168,19 @@ public class TraderViews {
                 .le(AiTraderView::getWrittenAt, to)
                 .orderByAsc(AiTraderView::getWrittenAt)
                 .orderByAsc(AiTraderView::getId));
+    }
+
+    /** 本局 to 之前定下的看法，全部币，按定下的先后。落库比定下晚，晚不过一轮，所以多取一轮再筛 */
+    List<AiTraderView> settled(AiTrader t, long to) {
+        return list(t, null, 0, to + ROUND_MAX_MS).stream()
+                .filter(v -> settledAt(v) < to)
+                .sorted(Comparator.comparingLong(TraderViews::settledAt).thenComparing(AiTraderView::getId))
+                .toList();
+    }
+
+    /** 一条看法的先后按哪一刻算：进交易决策段那一刻，没记的按写下那一刻 */
+    static long settledAt(AiTraderView v) {
+        return v.getDecidedAt() == null ? v.getWrittenAt() : v.getDecidedAt();
     }
 
     /** 本局唤醒时刻在 (from, to] 的例行轮，按先后；只取编号、唤醒时刻和耗时 */
@@ -384,7 +411,7 @@ public class TraderViews {
     }
 
     /** 方向的叫法，和看法行里写的同一个词 */
-    private static String dirWord(String dir) {
+    static String dirWord(String dir) {
         return switch (dir) {
             case AiTraderView.UP -> MARK.viewDirUp();
             case AiTraderView.DOWN -> MARK.viewDirDown();

@@ -4,6 +4,7 @@ import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.learning.TraderReminders;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.trader.DecisionText;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.trade.EntryContext;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -39,9 +40,10 @@ class WakeFlowsTest {
     private static final long BOUNDARY = 1785171600000L;
 
     private final TraderReminders reminders = mock(TraderReminders.class);
+    private final BinanceRestClient binance = mock(BinanceRestClient.class);
     private final WakeFlows flows = new WakeFlows(
             new WakeObservation(mock(AiTraderDecisionMapper.class), new DecisionText(), mock(PositionPath.class),
-                    mock(CrossAssetService.class), mock(BinanceRestClient.class)),
+                    mock(CrossAssetService.class), binance),
             new TriggerText(),
             new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), mock(VolatilitySentinel.class)),
             new DecisionText(), reminders);
@@ -129,9 +131,13 @@ class WakeFlowsTest {
                 .isLessThan(decision.indexOf(FLOW.routineScope()));
     }
 
-    /** 记忆开关关着：不去挑经验提醒，交易决策段只有刷新的账户、行情和问题 */
+    /**
+     * 记忆开关关着：不去挑经验提醒，交易决策段只有刷新的账户、行情和问题。
+     * 定下的看法照样记着，带进交易决策段那一刻和当时的标记价
+     */
     @Test
     void noExperienceWhenTheMemorySwitchIsOff() {
+        when(binance.getPremiumIndex("BTCUSDT")).thenReturn("{\"markPrice\":\"45200.3\"}");
         AiTrader t = trader();
         t.setReviewEnabled(false);
         WakeFlows.Flow flow = flow(t, "BTCUSDT", false);
@@ -140,6 +146,9 @@ class WakeFlowsTest {
 
         verify(reminders, never()).forWake(any(), any());
         assertThat(decision).doesNotContain("经验").doesNotContain("没从你前面");
+        assertThat(flow.decided()).isEqualTo(new TraderViews.Decided(
+                Map.of("BTCUSDT", new DecisionText.View("DOWN", "DOWN", "TRENDING")), BOUNDARY + 1_000L,
+                Map.of("BTCUSDT", new BigDecimal("45200.3"))));
     }
 
     /**
@@ -155,6 +164,7 @@ class WakeFlowsTest {
         assertThat(search.next(true, () -> "{}").orElseThrow().getText())
                 .isEqualTo(FLOW.searchSkipped() + "\n" + exhausted);
         assertThat(search.openingAllowed()).isFalse();
+        assertThat(search.decided()).isNull();
         assertThat(answer(search, "[本轮结论]")).isNull();
 
         WakeFlows.Flow single = flow(trader(), "BTCUSDT", false);

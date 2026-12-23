@@ -144,7 +144,7 @@ Six independent LLM call sites, each with its own shape and stop conditions. The
 
 | Device | Shape | Tools | Loop | Trigger | Model source | Output |
 |---|---|:---:|:---:|---|---|---|
-| **trader agent** | ReAct loop | 25 | ✓ max 16 calls | Every candle close / volatility alert / position event / watch condition hit / equity drop alert | Owner's key | Real position changes + decision entry |
+| **trader agent** | ReAct loop | 26 | ✓ max 16 calls | Every candle close / volatility alert / position event / watch condition hit / equity drop alert | Owner's key | Real position changes + decision entry |
 | **memory update agent** | ReAct loop | 1 | ✓ max 8 calls | Daily at 08:00 Singapore time / manual | Same as trader | Experience reminders |
 | **chat agent** | Single ReAct main agent + background sub-runs | 25 | ✓ max 8 calls (each sub-run counts its own) | User question | User's key | Streamed answer |
 | **instruction writer** | ReAct loop + a single-call drafter | 9 | ✓ max 12 calls | Opened from the trader config page | User's key | A draft of trading instructions |

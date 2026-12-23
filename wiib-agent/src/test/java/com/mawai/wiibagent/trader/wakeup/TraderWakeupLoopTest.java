@@ -52,6 +52,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.UserLangResolver;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
+import com.mawai.wiibagent.trader.ChangeLog;
 import com.mawai.wiibagent.trader.DecisionText;
 import com.mawai.wiibagent.trader.TraderModelFactory;
 import com.mawai.wiibagent.trader.TraderViews;
@@ -201,8 +202,9 @@ class TraderWakeupLoopTest {
     private final AccountGates gates = new AccountGates();
     /** 看法落库和对账另有 TraderViewsTest：这里只看唤醒回路有没有把决策行交给它 */
     private final TraderViews views = mock(TraderViews.class);
+    private final ChangeLog changeLog = new ChangeLog(simTradeClient, planStore, views);
     private final WakeBriefing briefing = new WakeBriefing(simTradeClient, planStore, watchStore, gates, unreported,
-            wakeObservation, promptAssembler, mock(EconCalendarAssembler.class), views);
+            wakeObservation, promptAssembler, mock(EconCalendarAssembler.class), views, changeLog);
     /** 关停提前收尾那几条用例要叫停它 */
     private final BoundedRuns runs = new BoundedRuns();
     /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
@@ -216,7 +218,7 @@ class TraderWakeupLoopTest {
             mock(PriceReachToolkit.class),
             new DebriefToolkit(decisionMapper, planStore, simTradeClient,
                     new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer()),
-            new LocalizedToolCallbacks(), runs, agy.runner(runs));
+            changeLog, new LocalizedToolCallbacks(), runs, agy.runner(runs));
 
     private final TraderWakeupRunner runner = new TraderWakeupRunner(
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
@@ -1448,8 +1450,8 @@ class TraderWakeupLoopTest {
     }
 
     /**
-     * 近 24 小时自己的开平仓归观察包，从 sim 的已平仓位和现在的持仓配上计划来：排在权益轨迹之后、上一轮结论之前；
-     * 委托人标了不算数的那笔不列
+     * 近 24 小时自己的开平仓归观察包，从 sim 的已平仓位和现在的持仓配上计划来：排在权益轨迹之后、变动记录之前，
+     * 再往后是上一轮结论；委托人标了不算数的那笔不列
      */
     @Test
     void ownTradesOfTheLast24HoursGoUnderTheAccount() {
@@ -1502,7 +1504,49 @@ class TraderWakeupLoopTest {
         assertThat(user).contains(" 开 LONG @100000").contains(" LONG 止损带走 @98000")
                 .doesNotContain("开 SHORT").doesNotContain("-99.00");
         assertThat(user.indexOf("【近 24 小时你自己的开平仓】")).isGreaterThan(user.indexOf("权益轨迹"))
-                .isLessThan(user.indexOf("【上一轮结论】"));
+                .isLessThan(user.indexOf("【近 8 小时变动记录】"));
+        assertThat(user.indexOf("【近 8 小时变动记录】")).isLessThan(user.indexOf("【上一轮结论】"));
+    }
+
+    /** 变动记录截到开始取账户那一刻，往回 8 小时；单币轮只列那个币的 */
+    @Test
+    void changeLogStopsWhereTheAccountReadBeganAndKeepsToTheRoundsSymbol() {
+        stubHealthyAccount();
+        long now = 1785171600000L;
+        long[] clock = {now};
+        briefing.nowMs = () -> clock[0];
+        // 取账户花掉一分钟
+        when(simTradeClient.getAllPositions(99L)).thenAnswer(call -> {
+            clock[0] = now + 60_000L;
+            return List.of();
+        });
+        when(simTradeClient.getOrdersBetween(99L, now - 8 * 3600_000L, now + 1_000L))
+                .thenReturn(List.of(resting("BTCUSDT", now - 3600_000L), resting("ETHUSDT", now - 3600_000L)));
+        ChatModel model = modelCheckingThenSummary();
+        modelIs(model);
+
+        wakeTriggered(trader(), List.of(new AlertTrigger("BTCUSDT", new BigDecimal("1.2"),
+                new BigDecimal("63120"), AlertTrigger.DOWN, now)));
+
+        ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, atLeastOnce()).stream(prompt.capture());
+        assertThat(userText(prompt.getAllValues().getFirst()))
+                .contains("[BTCUSDT]\n- " + SGT.shortFormat(now - 3600_000L) + " 挂单 LONG 1 @60000\n").doesNotContain("[ETHUSDT]");
+    }
+
+    /** 一张还挂着的限价开多单 */
+    private static FuturesOrderResponse resting(String symbol, long placedAt) {
+        FuturesOrderResponse o = new FuturesOrderResponse();
+        o.setOrderId(1L);
+        o.setSymbol(symbol);
+        o.setOrderSide("OPEN_LONG");
+        o.setStatus("PENDING");
+        o.setQuantity(BigDecimal.ONE);
+        o.setLimitPrice(new BigDecimal("60000"));
+        o.setFrozenAmount(BigDecimal.TEN);
+        o.setCreatedAt(DbTime.localOf(placedAt));
+        o.setUpdatedAt(o.getCreatedAt());
+        return o;
     }
 
     /** 仓位已了结（止损/止盈/平仓殊途同归）→ 计划完成使命，唤醒时懒归档（不删：整理记忆的原料）。 */
@@ -2304,8 +2348,8 @@ class TraderWakeupLoopTest {
         verify(decisionMapper).insert(dec.capture());
         assertThat(dec.getValue().getReasoning()).isEqualTo("失效条件没触发，持仓维持。" + VIEWS
                 + "\n\n[本轮结论]\n[BTCUSDT]\n判断：持有\n动作：HOLD\n等待：1h 收盘站上 102000");
-        // 落库之后，这一行交给看法那边解析
-        verify(views).record(any(AiTrader.class), eq(dec.getValue()), anyLong());
+        // 落库之后，这一行交给看法那边解析，带着进交易决策段时定下的看法
+        verify(views).record(any(AiTrader.class), eq(dec.getValue()), anyLong(), any(TraderViews.Decided.class));
         JsonNode trace = MAPPER.readTree(dec.getValue().getTraceJson());
         assertThat(trace.get("stages")).hasSize(1);
         assertThat(trace.get("stages").get(0).path("n").asInt()).isEqualTo(2);

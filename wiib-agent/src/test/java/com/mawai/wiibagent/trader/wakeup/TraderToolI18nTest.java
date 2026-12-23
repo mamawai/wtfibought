@@ -29,6 +29,8 @@ import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
 import com.mawai.wiibagent.mapper.AiTraderWatchMapper;
+import com.mawai.wiibagent.trader.ChangeLog;
+import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.learning.CaseFileRenderer;
@@ -97,6 +99,7 @@ class TraderToolI18nTest {
     private final DebriefToolkit debriefToolkit = new DebriefToolkit(mock(AiTraderDecisionMapper.class),
             mock(TraderPlanStore.class), mock(SimTradeClient.class),
             new CaseFileBuilder(mock(KlineHistoryStore.class)), new CaseFileRenderer());
+    private final ChangeLog changeLog = new ChangeLog(mock(SimTradeClient.class), mock(TraderPlanStore.class), mock(TraderViews.class));
     private final AiTrader trader = new AiTrader();
 
     private final WakeSession runner = new WakeSession(
@@ -108,7 +111,7 @@ class TraderToolI18nTest {
             new CrossAssetToolkit(mock(CrossAssetService.class)),
             new EconCalendarToolkit(mock(EconCalendarMapper.class)), new FundFlowToolkit(mock(FundFlowService.class)),
             new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
-            debriefToolkit, new LocalizedToolCallbacks(), new BoundedRuns(), mock(AgyRunner.class));
+            debriefToolkit, changeLog, new LocalizedToolCallbacks(), new BoundedRuns(), mock(AgyRunner.class));
 
     /** 只做反射扫描的壳：工具方法一个都不会被调起来，依赖给 null 即可 */
     private final TradeTools tradeTools = new TradeTools(
@@ -137,7 +140,7 @@ class TraderToolI18nTest {
                         new FundFlowToolkit(mock(FundFlowService.class)),
                         new PriceReachToolkit(mock(PriceReach.class), mock(EntryContext.class)),
                         new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
-                        debriefToolkit.tradeHistoryFor(trader)))
+                        debriefToolkit.tradeHistoryFor(trader), changeLog.toolFor(trader)))
                 .map(cb -> cb.getToolDefinition().name())
                 .collect(Collectors.toSet());
     }
@@ -158,10 +161,10 @@ class TraderToolI18nTest {
         assertThat(descriptions().keySet()).isEqualTo(annotatedNames());
     }
 
-    /** 查自己过去的单子挂 trade_history；整理记忆用的 round_detail 不挂 */
+    /** 查自己过去的单子挂 trade_history、过去的变动挂 change_log；整理记忆用的 round_detail 不挂 */
     @Test
-    void 唤醒挂历史单子不挂轮次详情() {
-        assertThat(descriptions().keySet()).contains("trade_history").doesNotContain("round_detail");
+    void 唤醒挂历史单子和变动记录不挂轮次详情() {
+        assertThat(descriptions().keySet()).contains("trade_history", "change_log").doesNotContain("round_detail");
     }
 
     /** 换描述不能把自动推导的 inputSchema 弄丢：参数没了模型就调不动工具 */

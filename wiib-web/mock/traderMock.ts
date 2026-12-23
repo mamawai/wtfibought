@@ -486,7 +486,7 @@ const SYSTEM_PROMPT = `你是 Kairos，一个自主交易 agent。
 
 ## 工具
 交易类：open_position / close_position / set_stop_loss / set_take_profit / write_plan / cancel_order / get_account
-数据类：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / news_search / trade_history
+数据类：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / news_search / trade_history / change_log
 
 不确定就查，不要猜价格。`;
 

@@ -50,7 +50,7 @@ public interface SimTradeApi {
     Result<Void> setTakeProfit(@PathVariable Long userId, @RequestBody FuturesTakeProfitRequest request);
 
     @PostExchange("/{userId}/cancel/{orderId}")
-    Result<FuturesOrderResponse> cancel(@PathVariable Long userId, @PathVariable Long orderId);
+    Result<FuturesOrderResponse> cancel(@PathVariable Long userId, @PathVariable Long orderId, @RequestParam String reason);
 
     @GetExchange("/{userId}/order/{orderId}")
     Result<FuturesOrderResponse> order(@PathVariable Long userId, @PathVariable Long orderId);
@@ -61,6 +61,10 @@ public interface SimTradeApi {
 
     @GetExchange("/{userId}/orders")
     Result<List<FuturesOrderResponse>> groupOrders(@PathVariable Long userId, @RequestParam String groupId);
+
+    @GetExchange("/{userId}/orders-between")
+    Result<List<FuturesOrderResponse>> ordersBetween(@PathVariable Long userId, @RequestParam long from,
+                                                     @RequestParam long to);
 
     @GetExchange("/brackets")
     Result<Map<String, List<FuturesBracket>>> brackets(@RequestParam List<String> symbols);

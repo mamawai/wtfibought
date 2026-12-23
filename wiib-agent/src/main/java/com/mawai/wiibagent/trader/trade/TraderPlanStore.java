@@ -493,10 +493,11 @@ public class TraderPlanStore {
     }
 
     /** sim 的撤单原因码成文；没有码或不认识的写原因未知 */
-    private String cancelReason(String code) {
+    public static String cancelReason(String code) {
         return switch (code == null ? "" : code) {
             case "GROUP_CLOSED" -> PLAN.cancelledGroupClosed();
             case "USER" -> PLAN.cancelledUser();
+            case "BATCH_WITHDRAWN" -> PLAN.cancelledWithdrawn();
             case "BANKRUPT" -> PLAN.cancelledBankrupt();
             case "CROSS_LIQUIDATED" -> PLAN.cancelledCrossLiquidated();
             case "insufficient_available", "insufficient_balance" -> PLAN.cancelledMargin();

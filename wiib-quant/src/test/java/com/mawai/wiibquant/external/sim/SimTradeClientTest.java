@@ -103,6 +103,17 @@ class SimTradeClientTest {
     }
 
     @Test
+    void 撤单_主动撤的和平台撤回的_带不同的原因码() {
+        responseJson = "{\"code\":0,\"msg\":\"成功\",\"data\":{\"orderId\":7,\"status\":\"CANCELLED\"}}";
+
+        client.cancelOrder(42L, 7L);
+        assertThat(lastUri.toString()).isEqualTo("/internal/futures/42/cancel/7?reason=USER");
+
+        client.withdrawOrder(42L, 7L);
+        assertThat(lastUri.toString()).isEqualTo("/internal/futures/42/cancel/7?reason=BATCH_WITHDRAWN");
+    }
+
+    @Test
     void 资金流水_beforeId传值带参数_传null省略_枚举和时间读得回() {
         // bizTypeLabel 在实体上只有 getter，sim 照样会给，读回来不能因为它报错
         responseJson = "{\"code\":0,\"msg\":\"成功\",\"data\":[{\"id\":9,\"userId\":42,\"wallet\":\"BALANCE\","

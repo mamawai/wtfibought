@@ -985,6 +985,8 @@ CREATE TABLE IF NOT EXISTS ai_trader_view (
     decision_id BIGINT NOT NULL,
     symbol      VARCHAR(20) NOT NULL,
     written_at  BIGINT NOT NULL,
+    decided_at  BIGINT,
+    decided_price NUMERIC(20,8),
     dir4h       VARCHAR(8),
     dir24h      VARCHAR(8),
     regime      VARCHAR(8),
@@ -994,6 +996,8 @@ CREATE INDEX IF NOT EXISTS idx_atv_trader_round_symbol ON ai_trader_view (trader
 COMMENT ON TABLE ai_trader_view IS 'AI Trader 写下的看法：决策行落库后，从结论块各币段的看法行解析出来，一个币一行；没写或认不出的项为NULL，一项都认不出的段不记；老决策行没有看法行';
 COMMENT ON COLUMN ai_trader_view.decision_id IS '写下它的那一轮决策行（ai_trader_decision.id）';
 COMMENT ON COLUMN ai_trader_view.written_at IS '写下的时刻ms：那一轮决策行落库那一刻；对账以这一刻所在那根5m的收盘价为基准';
+COMMENT ON COLUMN ai_trader_view.decided_at IS '进交易决策段那一刻ms，写完看法、还没开仓的时候；没走到那一段、看法块里没写这个币、收尾时4h方向又改了的为NULL，老看法也为NULL；为NULL的先后按written_at算';
+COMMENT ON COLUMN ai_trader_view.decided_price IS '那一刻的标记价；decided_at为NULL、或当时没取到价的为NULL';
 COMMENT ON COLUMN ai_trader_view.dir4h IS '4h方向：UP看涨/DOWN看跌/UNSURE不确定，没写为NULL';
 COMMENT ON COLUMN ai_trader_view.dir24h IS '24h方向：UP看涨/DOWN看跌/UNSURE不确定，没写为NULL';
 COMMENT ON COLUMN ai_trader_view.regime IS '行情类型：TRENDING单边/RANGING震荡/UNSURE说不准，没写为NULL';

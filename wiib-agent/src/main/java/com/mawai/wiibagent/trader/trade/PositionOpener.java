@@ -209,7 +209,7 @@ class PositionOpener {
                 continue;
             }
             try {
-                FuturesOrderResponse cancelled = simTradeClient.cancelOrder(simUserId, entry.getOrderId());
+                FuturesOrderResponse cancelled = simTradeClient.withdrawOrder(simUserId, entry.getOrderId());
                 entry.setStatus("CANCELLED");
                 entry.setReason(reason);
                 entry.setClosedAt(DbTime.msOf(cancelled.getUpdatedAt()));

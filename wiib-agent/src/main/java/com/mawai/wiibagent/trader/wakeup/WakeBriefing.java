@@ -1,5 +1,6 @@
 package com.mawai.wiibagent.trader.wakeup;
 
+import com.mawai.wiibagent.trader.ChangeLog;
 import com.mawai.wiibagent.trader.TradePairing;
 import com.mawai.wiibagent.trader.TraderViews;
 import com.mawai.wiibagent.trader.prompt.EconCalendarAssembler;
@@ -54,8 +55,10 @@ class WakeBriefing {
     private final EconCalendarAssembler econCalendar;
     /** 【上一轮结论】每个币段下面的看法对账 */
     private final TraderViews traderViews;
+    /** 近 8 小时变动记录 */
+    private final ChangeLog changeLog;
 
-    /** 墙钟注入点：日历和账户概况的涨跌按它算 */
+    /** 墙钟注入点：变动记录的截止时刻、日历和账户概况的涨跌按它算 */
     LongSupplier nowMs = System::currentTimeMillis;
 
     /**
@@ -63,9 +66,10 @@ class WakeBriefing {
      *
      * @param closed       已平仓位，这一轮最多拉一次，第一次用到才拉
      * @param lastActionNo 取这份账户时账户闸里记到第几笔动作：之后别的轮做的动作，这一轮没看到
+     * @param asOf         开始取这份账户之前那一刻
      */
     record Ledger(List<FuturesPositionDTO> positions, List<FuturesOrderResponse> pendingOrders, List<AiTraderPlan> live,
-                  Supplier<List<FuturesPositionDTO>> closed, long lastActionNo) {
+                  Supplier<List<FuturesPositionDTO>> closed, long lastActionNo, long asOf) {
     }
 
     /**
@@ -85,17 +89,18 @@ class WakeBriefing {
      * 取账户和对账在同一把账户闸里做：几轮同时在跑时，别的轮刚开的仓不会因为这边的账户是旧的被当成"仓位没了"
      */
     Ledger reconcile(AiTrader trader, long wakeTime) {
-        // 已平仓位这一轮最多拉一次，第一次用到才拉：对账有事时用，开场白里近 24 小时的开平仓也从它取
+        // 已平仓位这一轮最多拉一次，第一次用到才拉：对账有事时用，开场白里近 24 小时的开平仓和变动记录也从它取
         Supplier<List<FuturesPositionDTO>> closed = once(
                 () -> simTradeClient.getClosedPositions(trader.getSimUserId(), PlayStatsAssembler.FETCH_LIMIT));
         AccountGate gate = gates.of(trader.getId());
         return gate.exclusive(() -> {
+            long asOf = nowMs.getAsLong();
             List<FuturesPositionDTO> positions = simTradeClient.getAllPositions(trader.getSimUserId());
             List<FuturesOrderResponse> pendingOrders = simTradeClient.getPendingOrders(trader.getSimUserId(), null);
             TraderPlanStore.Reconcile reconcile = planStore.reconcile(trader.getId(), trader.getRoundNo(),
                     trader.getSimUserId(), positions, pendingOrders, closed, wakeTime);
             unreported.add(trader.getId(), wakeObservation.planEvents(reconcile.events()));
-            return new Ledger(positions, pendingOrders, reconcile.live(), closed, gate.lastNo());
+            return new Ledger(positions, pendingOrders, reconcile.live(), closed, gate.lastNo(), asOf);
         });
     }
 
@@ -136,7 +141,8 @@ class WakeBriefing {
         // 本局已平仓位里算数的，近 24 小时自己的开平仓从它取；没取到就不带那一块
         List<FuturesPositionDTO> counted = counted(trader, closed, plans);
         String ownTrades = counted == null ? "" : wakeObservation.ownTrades(scope, counted, positions, plans, wakeTime);
-        WakeObservation.Pack pack = wakeObservation.assemble(trader, scope, equity, positions, pendingOrders, ownTrades,
+        String changes = changeLog.recent(trader, scope.symbol(), positions, closed, plans, ledger.asOf());
+        WakeObservation.Pack pack = wakeObservation.assemble(trader, scope, equity, positions, pendingOrders, ownTrades + changes,
                 ledger.live(), events.stream().map(UnreportedEvents.Line::text).collect(Collectors.joining()),
                 scope.single() ? null : wakeObservation.lastBookConclusion(trader, wakeTime, plans),
                 wakeObservation.latestSegments(trader, wakeTime, scope.symbols(), plans),

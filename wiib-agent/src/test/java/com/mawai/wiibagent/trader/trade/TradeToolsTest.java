@@ -426,7 +426,7 @@ class TradeToolsTest {
             return entryReceipt(10, filled ? "FILLED" : "PENDING", call.getArgument(1));
         });
         FuturesOrderResponse cancelled = new FuturesOrderResponse(); cancelled.setUpdatedAt(LocalDateTime.now());
-        when(simTradeClient.cancelOrder(99L, 10L)).thenReturn(cancelled);
+        when(simTradeClient.withdrawOrder(99L, 10L)).thenReturn(cancelled);
         String out = ladderOpen();
         JsonNode action = tools.actions().getFirst();
         if (filled) {
@@ -445,7 +445,8 @@ class TradeToolsTest {
             assertThat(action.path("error").asString()).contains("已挂上的 1 档已全部撤回");
         }
         verify(planMapper, times(filled ? 1 : 0)).insert(any(AiTraderPlan.class));
-        verify(simTradeClient, times(filled ? 0 : 1)).cancelOrder(99L, 10L);
+        // 平台撤回的，不算它自己撤的
+        verify(simTradeClient, times(filled ? 0 : 1)).withdrawOrder(99L, 10L);
         assertThat(TradeActions.opened(action)).isEqualTo(filled);
     }
 
@@ -461,7 +462,7 @@ class TradeToolsTest {
         assertThat(PlanEntry.read(plan.getValue())).singleElement().satisfies(e -> {
             assertThat(e.getStatus()).isEqualTo("UNKNOWN"); assertThat(e.getOrderId()).isNull();
         });
-        verify(simTradeClient, never()).cancelOrder(anyLong(), anyLong());
+        verify(simTradeClient, never()).withdrawOrder(anyLong(), anyLong());
     }
 
     /** 交易决策段之前：开仓、反手被拒并记进动作，反手不会先把原仓平掉 */

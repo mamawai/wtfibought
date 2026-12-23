@@ -98,7 +98,8 @@ class TraderViewsTest {
 
     /**
      * 每个币段的看法行各记一行：中文、英文的标记都认；没写看法行的段不记；认不出的项按没写；24h 不会被认成 4h；
-     * 行情类型只认「行情」后面那个词，方向那两项里写「说不准」也算不确定
+     * 行情类型只认「行情」后面那个词，方向那两项里写「说不准」也算不确定。
+     * 4h 方向和进交易决策段时一样（或结论里没写）的，带那一刻和当时的价；改了主意的、那时没写这个币的不带
      */
     @Test
     void recordsTheViewLineOfEachSegment() {
@@ -130,10 +131,20 @@ class TraderViewsTest {
                 Judgement: wait
                 """);
 
-        views.record(trader(), d, T);
+        long decided = T - 120_000L;
+        views.record(trader(), d, T, new TraderViews.Decided(Map.of(
+                "BTCUSDT", new DecisionText.View("DOWN", "DOWN", "RANGING"),
+                "SOLUSDT", new DecisionText.View("DOWN", "DOWN", "TRENDING"),
+                "XRPUSDT", new DecisionText.View("UP", "UP", "UNSURE")), decided, Map.of("BTCUSDT", new BigDecimal("45200.3"))));
 
         ArgumentCaptor<AiTraderView> rows = ArgumentCaptor.forClass(AiTraderView.class);
         verify(mapper, times(5)).insert(rows.capture());
+        assertThat(rows.getAllValues()).extracting(AiTraderView::getDecidedAt, AiTraderView::getDecidedPrice).containsExactly(
+                tuple(decided, new BigDecimal("45200.3")),
+                tuple(null, null),
+                tuple(decided, null),
+                tuple(null, null),
+                tuple(null, null));
         assertThat(rows.getAllValues()).extracting(AiTraderView::getSymbol, AiTraderView::getDir4h, AiTraderView::getDir24h,
                 AiTraderView::getRegime).containsExactly(
                 tuple("BTCUSDT", "DOWN", "UNSURE", "RANGING"),

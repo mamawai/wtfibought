@@ -78,7 +78,7 @@ public class FuturesController {
     /** 取消限价单 */
     @PostMapping("/cancel/{orderId}")
     public Result<FuturesOrderResponse> cancel(@CurrentUserId Long userId, @PathVariable Long orderId) {
-        return Result.ok(futuresTradingService.cancelOrder(userId, orderId));
+        return Result.ok(futuresTradingService.cancelOrder(userId, orderId, "USER"));
     }
 
     /** 追加保证金 */

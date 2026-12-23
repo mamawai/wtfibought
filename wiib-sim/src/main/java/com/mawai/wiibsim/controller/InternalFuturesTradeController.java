@@ -97,9 +97,11 @@ public class InternalFuturesTradeController {
         return Result.ok();
     }
 
+    /** reason 是记在单子上的撤单原因码，不带就是主动撤单 */
     @PostMapping("/{userId}/cancel/{orderId}")
-    public Result<FuturesOrderResponse> cancel(@PathVariable Long userId, @PathVariable Long orderId) {
-        return Result.ok(tradingService.cancelOrder(userId, orderId));
+    public Result<FuturesOrderResponse> cancel(@PathVariable Long userId, @PathVariable Long orderId,
+                                               @RequestParam(defaultValue = "USER") String reason) {
+        return Result.ok(tradingService.cancelOrder(userId, orderId, reason));
     }
 
     @GetMapping("/{userId}/order/{orderId}")
@@ -123,6 +125,12 @@ public class InternalFuturesTradeController {
     @GetMapping("/{userId}/orders")
     public Result<List<FuturesOrderResponse>> groupOrders(@PathVariable Long userId, @RequestParam String groupId) {
         return Result.ok(queryService.getGroupOrders(userId, groupId));
+    }
+
+    @GetMapping("/{userId}/orders-between")
+    public Result<List<FuturesOrderResponse>> ordersBetween(@PathVariable Long userId, @RequestParam long from,
+                                                            @RequestParam long to) {
+        return Result.ok(queryService.getOrdersBetween(userId, from, to));
     }
 
     @GetMapping("/{userId}/positions")

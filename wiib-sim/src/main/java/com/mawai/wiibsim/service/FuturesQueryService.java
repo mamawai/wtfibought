@@ -18,6 +18,9 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -233,6 +236,21 @@ public class FuturesQueryService {
     public List<FuturesOrderResponse> getGroupOrders(Long userId, String groupId) {
         return orderMapper.selectList(new LambdaQueryWrapper<FuturesOrder>()
                         .eq(FuturesOrder::getUserId, userId).eq(FuturesOrder::getGroupId, groupId)
+                        .orderByAsc(FuturesOrder::getId))
+                .stream().map(FuturesHelper::buildOrderResponse).toList();
+    }
+
+    /**
+     * to 之前下的、from 起还动过的订单，什么状态都算，from、to 是毫秒；之前挂的、这一段里成交或撤掉的也在。
+     * 单上的每件事落不落在 [from, to) 里，取的人按各自的时刻判断
+     */
+    public List<FuturesOrderResponse> getOrdersBetween(Long userId, long from, long to) {
+        // 这两列是按本机时区写的
+        ZoneId zone = ZoneId.systemDefault();
+        return orderMapper.selectList(new LambdaQueryWrapper<FuturesOrder>()
+                        .eq(FuturesOrder::getUserId, userId)
+                        .ge(FuturesOrder::getUpdatedAt, LocalDateTime.ofInstant(Instant.ofEpochMilli(from), zone))
+                        .lt(FuturesOrder::getCreatedAt, LocalDateTime.ofInstant(Instant.ofEpochMilli(to), zone))
                         .orderByAsc(FuturesOrder::getId))
                 .stream().map(FuturesHelper::buildOrderResponse).toList();
     }

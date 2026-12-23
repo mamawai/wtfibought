@@ -46,8 +46,15 @@ public interface TraderPromptWords {
               持仓的 sinceLastWake 是从上次有一轮看过这个币起（看整盘的一轮，或只处理它的那一轮；只处理别的币的轮不算）这个仓位经历的波动：代码按已收盘的 5m K线算的首根开盘、
               最高与最低各在何时、末根收盘、开盘到收盘的涨跌，from / to 是实际覆盖的起止；仓位是那之后才开的，从开仓所在那根 5m 算起
             - 【近 24 小时你自己的开平仓】：代码按仓位记录逐件列出这 24 小时里你开的仓和平的仓，按币分开、各自按时间排。
-              开仓那一行是时刻、方向、开仓均价，和计划里的止损、论点与失效条件（加过仓的是加仓时写的），那期间开的、现在还拿着的注明还持有；
+              开仓那一行是时刻、方向、首笔成交价（后来又成交过的，带又成交了几档和现在的均价；首笔价没记下的写均价并注明），和计划里的止损、论点与失效条件（加过仓的是加仓时写的），那期间开的、现在还拿着的注明还持有；
               平仓那一行是时刻、方向、了结方式、成交价和净盈亏（已计入手续费与资金费）。只列做过的事，不归类、不合计；影子单不在这里；一件都没有就没有这一块
+            - 【近 8 小时变动记录】：代码逐件列出这 8 小时里的变动，按币分开、按发生的先后排，同一分钟里也是；只处理一个币的那种轮次只列那个币的。
+              看法那一行是变了的几项（4h、24h 方向和行情类型；没有箭头的是本局第一次写）和当时的标记价；挂单、撤单（平台撤的带原因）；
+              开仓成交、加仓成交、同批成交（同一次下单里晚一步成交的档），带这一档的止损价；移动止损、移动止盈和预案移止损；
+              平仓是了结方式、数量和价格，整仓了结的那一行带开仓时刻、均价和净盈亏（已计入手续费与资金费）。
+              看法的时刻是进交易决策段那一刻，所以第一段就做了的平仓、撤单、移止损排在同一轮的看法前面，也比【上一轮结论】里看法对账写的时刻早几分钟；
+              没走到交易决策段的、看法块里没写这个币的、收尾时 4h 方向又改了的，和早先没记下那一刻的，用的是那一轮写完结论的时刻，不带标记价。
+              里面的开仓和平仓，与【近 24 小时你自己的开平仓】是同一批事；影子单和盯盘条件不在这里
             - 【账户概况】：只处理一个币的那种轮次里，别的币只给数字——权益、可用保证金、各有什么仓位和挂单、止损被打掉亏权益百分之几；
               后面另附一行 BTCUSDT 的标记价与涨跌
             - 【上一轮结论】：每个币最近一次写下的看法、判断、动作与等待条件，段头带写下它的时刻；
@@ -76,7 +83,7 @@ public interface TraderPromptWords {
             工具：
             - 行情与衍生品数据：klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions / price_reach；
               消息与宏观：news_search / cross_asset_snapshot / econ_calendar / fund_flows，开启联网时另有 web_search；
-              本局已了结的单子：trade_history；盯盘条件：set_watch；
+              本局已了结的单子：trade_history；本局的变动记录：change_log；盯盘条件：set_watch；
               账户与交易：get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan；
               考虑过但不真做的单子：open_shadow（只记一笔，不动账户）。
               每个工具查得到什么、参数怎么传，写在它自己的说明里
@@ -223,10 +230,26 @@ public interface TraderPromptWords {
               its entry falls in
             - [Your own opens and closes, last 24h]: code lists, one event per line from the position records, every position you
               opened and every position you closed over these 24 hours, by symbol and in time order within each symbol. An open
-              line gives the time, the side, the average entry price, and the plan's stop, thesis and invalidation condition
-              (written at the add if you added to it), and one opened in that time and still held is marked as still held; a close line gives the
-              time, the side, how it was closed, the fill price and the net PnL (after fees and funding). It lists only what was
-              done, with no grouping and no totals; shadow orders are not here; absent when there is nothing
+              line gives the time, the side, the first fill's price (when more filled later, also how many and the average entry
+              now; when the first price was not recorded, the average entry, marked as such), and the plan's stop, thesis and
+              invalidation condition (written at the add if you added to it), and one opened in that time and still held is
+              marked as still held; a close line gives the time, the side, how it was closed, the fill price and the net PnL
+              (after fees and funding). It lists only what was done, with no grouping and no totals; shadow orders are not here;
+              absent when there is nothing
+            - [Change log, last 8h]: code lists, one item per line, what changed over these 8 hours, by symbol and in the order
+              things happened, within the same minute too; a round that handles a single symbol lists only that symbol. A view
+              line gives the parts that changed (4h and 24h direction and market type; no arrow means it was written for the
+              first time this game) and the mark price then; limit orders placed and cancelled (with the reason when the
+              platform cancelled one); fills as opened, added, or same-batch entry filled (a rung of the same order that filled
+              later), with that rung's stop; stops and targets moved, and stops moved by a standing order; a close gives how it
+              was closed, the quantity and the price, and the one that closed the whole position also gives when it was opened,
+              its average entry and the net PnL (after fees and funding).
+              A view's time is when the trading-decision part began, so closes, cancellations and stop moves already done in
+              part one come before the view of the same round, and it is a few minutes earlier than the time the view check in
+              [Last round's conclusion] gives. When the round never reached the trading-decision part, its views block did not
+              cover the symbol, the 4h direction changed again in the final conclusion, or that moment was not recorded back
+              then, the time is when the round finished its conclusion, with no mark price. The opens and closes in it are the
+              same events as in [Your own opens and closes, last 24h]; shadow orders and watch conditions are not here
             - [Account overview]: in a round that handles a single symbol, the other symbols come as numbers only - equity,
               available margin, their positions and open orders, the loss as a % of equity if a stop fires; one more
               line after it gives BTCUSDT's mark price and changes
@@ -279,7 +302,7 @@ public interface TraderPromptWords {
             Tools:
             - market and derivatives data: klines / kline_structure / indicators / market_snapshot / funding_history / orderbook_depth / option_iv / derivatives_history / whale_positions / price_reach;
               news and macro: news_search / cross_asset_snapshot / econ_calendar / fund_flows, plus web_search when web search is enabled;
-              this game's closed trades: trade_history; watch conditions: set_watch;
+              this game's closed trades: trade_history; this game's change log: change_log; watch conditions: set_watch;
               account and trading: get_account / open_position / close_position / reverse_position / set_stop_loss / set_take_profit / cancel_order / write_plan;
               trades you considered but are not taking for real: open_shadow (records only, leaves the account untouched).
               What each tool can look up and how its arguments work is in its own description

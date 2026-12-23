@@ -367,7 +367,8 @@ class WakeInstructionI18nTest {
 
     /**
      * 近 24 小时自己的开平仓：开的、平的各一行，按币分开、各自按时间排。24 小时前开、这期间平的只有平仓那一行；
-     * 这期间开、现在还拿着的注明还持有；配不上计划的开仓行不带止损和论点；更早开平的不列。单币轮只列那个币的；一件都没有就没有这一块
+     * 这期间开、现在还拿着的注明还持有；配不上计划的开仓行不带止损和论点；更早开平的不列。单币轮只列那个币的；一件都没有就没有这一块。
+     * 开仓之后又成交过的，开仓行是首笔成交价，后面带又成交了几档和均价；计划是后来补立的、里面只有加仓档的，写均价并注明
      */
     @Test
     void 近24小时的开平仓一件一行() {
@@ -380,8 +381,11 @@ class WakeInstructionI18nTest {
         closed(stale, BOUNDARY - 30 * hour, "FILLED", "3100", "50");
         FuturesPositionDTO ethHeld = position(4L, "ETHUSDT", "LONG", "3000", BOUNDARY - 2 * hour);
         FuturesPositionDTO btcHeld = position(5L, "BTCUSDT", "SHORT", "101200", BOUNDARY - hour);
-        List<AiTraderPlan> plans = List.of(plan(2L, "BTCUSDT", "LONG", "98000", "BREAKOUT", "1h 收盘跌回 99000"),
-                plan(4L, "ETHUSDT", "LONG", "2900", "PULLBACK", "跌破 2950"));
+        AiTraderPlan added = plan(2L, "BTCUSDT", "LONG", "98000", "BREAKOUT", "1h 收盘跌回 99000");
+        PlanEntry.save(added, List.of(filledRung("101000", BOUNDARY - 4 * hour), filledRung("99000", BOUNDARY - 5 * hour)));
+        AiTraderPlan refiled = plan(4L, "ETHUSDT", "LONG", "2900", "PULLBACK", "跌破 2950");
+        PlanEntry.save(refiled, List.of(filledRung("2990", BOUNDARY - hour), filledRung("2980", BOUNDARY - hour / 2)));
+        List<AiTraderPlan> plans = List.of(added, refiled);
         List<FuturesPositionDTO> closedList = List.of(btcLong, oldShort, stale);
         List<FuturesPositionDTO> open = List.of(ethHeld, btcHeld);
         AiTrader t = trader();
@@ -391,13 +395,14 @@ class WakeInstructionI18nTest {
                 + "【近 24 小时你自己的开平仓】（代码按仓位记录逐件列出，按币分开、按时间排；净盈亏已计入手续费与资金费；影子单不在这里）\n"
                 + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - 20 * hour) + " SHORT 止损带走 @101500，净盈亏 -35.20 USDT\n"
                 + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - 5 * hour)
-                + " 开 LONG @100000，计划止损 98000；计划里写的：BREAKOUT / 失效条件：1h 收盘跌回 99000\n"
+                + " 开 LONG @99000，后来又成交 1 档，均价 100000，计划止损 98000；计划里写的：BREAKOUT / 失效条件：1h 收盘跌回 99000\n"
                 + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - 3 * hour) + " LONG 主动平仓 @101000，净盈亏 12.00 USDT\n"
                 + "- BTCUSDT " + SGT.shortFormat(BOUNDARY - hour) + " 开 SHORT @101200；现在还持有\n"
                 + "- ETHUSDT " + SGT.shortFormat(BOUNDARY - 2 * hour)
-                + " 开 LONG @3000，计划止损 2900；计划里写的：PULLBACK / 失效条件：跌破 2950；现在还持有\n");
+                + " 开 LONG @3000（这是加仓后的均价，首笔成交价没记下），计划止损 2900；计划里写的：PULLBACK / 失效条件：跌破 2950；现在还持有\n");
+        List.of(added, refiled).forEach(p -> p.setInvalidationCondition("lost the level"));
         PromptI18nAssertions.assertNoCjk("英文开平仓",
-                en(() -> wakeObservation.ownTrades(WakeScope.book(t), closedList, open, List.of(), BOUNDARY)));
+                en(() -> wakeObservation.ownTrades(WakeScope.book(t), closedList, open, plans, BOUNDARY)));
         assertThat(wakeObservation.ownTrades(WakeScope.of(t, "ETHUSDT"), closedList, open, plans, BOUNDARY))
                 .contains("ETHUSDT").doesNotContain("BTCUSDT");
         assertThat(wakeObservation.ownTrades(WakeScope.book(t), List.of(stale), List.of(), plans, BOUNDARY)).isEmpty();
@@ -420,6 +425,15 @@ class WakeInstructionI18nTest {
         p.setClosedPrice(new BigDecimal(price));
         p.setClosedPnl(new BigDecimal(pnl));
         p.setUpdatedAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(closedAt), ZoneId.systemDefault()));
+    }
+
+    /** 计划里成交了的一档 */
+    private static PlanEntry filledRung(String price, long at) {
+        PlanEntry e = new PlanEntry();
+        e.setStatus("FILLED");
+        e.setFilledPrice(new BigDecimal(price));
+        e.setClosedAt(at);
+        return e;
     }
 
     private static AiTraderPlan plan(long positionId, String symbol, String side, String stop, String playType, String invalidation) {

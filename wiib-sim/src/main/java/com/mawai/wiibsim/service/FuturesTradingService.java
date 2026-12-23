@@ -591,14 +591,15 @@ public class FuturesTradingService {
 
     // ==================== 取消限价单 ====================
 
-    public FuturesOrderResponse cancelOrder(Long userId, Long orderId) {
-        FuturesOrder order = ledgerTx.call(FUTURES_LIMIT_UNFREEZE, () -> doCancelOrder(userId, orderId));
+    /** reason 是撤单原因码：主动撤的是 USER */
+    public FuturesOrderResponse cancelOrder(Long userId, Long orderId, String reason) {
+        FuturesOrder order = ledgerTx.call(FUTURES_LIMIT_UNFREEZE, () -> doCancelOrder(userId, orderId, reason));
         // 索引跟着DB走：事务提交后才摘索引。搁事务里解冻一失败回滚，单子退回PENDING而索引已没了=悬空
         limitIndex.remove(order);
         return buildOrderResponse(order);
     }
 
-    FuturesOrder doCancelOrder(Long userId, Long orderId) {
+    FuturesOrder doCancelOrder(Long userId, Long orderId, String reason) {
         FuturesOrder order = orderMapper.selectById(orderId);
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BizException(ErrorCode.ORDER_NOT_FOUND);
@@ -608,7 +609,7 @@ public class FuturesTradingService {
             throw new BizException(ErrorCode.ORDER_CANNOT_CANCEL);
         }
 
-        int affected = orderMapper.casCancel(orderId, "PENDING", "USER");
+        int affected = orderMapper.casCancel(orderId, "PENDING", reason);
         if (affected == 0) throw new BizException(ErrorCode.ORDER_CANNOT_CANCEL);
 
         // 逐仓开/加仓单解冻资金；全仓单没冻结过钱，状态一改挂单占用自动消失
@@ -617,9 +618,9 @@ public class FuturesTradingService {
         }
 
         order.setStatus("CANCELLED");
-        order.setCancelReason("USER");
+        order.setCancelReason(reason);
         order.setUpdatedAt(LocalDateTime.now());
-        log.info("futures取消限价单 userId={} orderId={}", userId, orderId);
+        log.info("futures取消限价单 userId={} orderId={} reason={}", userId, orderId, reason);
         return order;
     }
 

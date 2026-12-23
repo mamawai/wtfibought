@@ -63,7 +63,12 @@ public class SimTradeClient {
     }
 
     public FuturesOrderResponse cancelOrder(Long userId, Long orderId) {
-        return unwrap(api.cancel(userId, orderId));
+        return unwrap(api.cancel(userId, orderId, "USER"));
+    }
+
+    /** 同一次下单里有别的档没下成，把这一档撤回来；单子上记的原因和主动撤单分开 */
+    public FuturesOrderResponse withdrawOrder(Long userId, Long orderId) {
+        return unwrap(api.cancel(userId, orderId, "BATCH_WITHDRAWN"));
     }
 
     /** 改持仓止损单（sim 侧整组替换语义，与用户端同一入口）。 */
@@ -86,6 +91,11 @@ public class SimTradeClient {
 
     public List<FuturesOrderResponse> getGroupOrders(Long userId, String groupId) {
         return unwrap(api.groupOrders(userId, groupId));
+    }
+
+    /** to 之前下的、from 起还动过的订单（毫秒），什么状态都算，id 升序；单上的每件事落不落在这一段里，取的人自己判断。 */
+    public List<FuturesOrderResponse> getOrdersBetween(Long userId, long from, long to) {
+        return unwrap(api.ordersBetween(userId, from, to));
     }
 
     public Map<String, List<FuturesBracket>> getBrackets(List<String> symbols) {

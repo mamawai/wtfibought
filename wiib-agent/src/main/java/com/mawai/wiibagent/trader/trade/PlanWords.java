@@ -17,6 +17,10 @@ public interface PlanWords {
           en = "cancelled on request, no reason recorded")
     String cancelledUser();
 
+    @Text(zh = "同一次下单里有别的档没下成，平台撤回",
+          en = "another entry in the same call was not placed; platform withdrew this one")
+    String cancelledWithdrawn();
+
     @Text(zh = "破产清理，平台撤单",
           en = "platform cancelled during bankruptcy cleanup")
     String cancelledBankrupt();

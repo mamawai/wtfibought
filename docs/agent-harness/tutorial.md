@@ -20,7 +20,7 @@
 
 | 装置 | 形态 | 循环 | 触发 | 代码在 |
 |---|---|:---:|---|---|
-| **trader agent** | ReAct 循环（25 工具，一轮管整盘或只管一个币，几轮可并行） | ✓ | K 线收盘 / 盯盘条件命中 / 持仓事件 / 波动警报 / 权益回落警报 / 手动 | `trader/`（现场流与轨迹见 5.6） |
+| **trader agent** | ReAct 循环（26 工具，一轮管整盘或只管一个币，几轮可并行） | ✓ | K 线收盘 / 盯盘条件命中 / 持仓事件 / 波动警报 / 权益回落警报 / 手动 | `trader/`（现场流与轨迹见 5.6） |
 | **chat agent** | 单 ReAct 主 agent + 后台子运行 | ✓ | 用户提问 | `chat/`（子运行在 `chat/run/`） |
 | **整理记忆 agent** | ReAct 循环（1 个只读工具） | ✓ | 每天新加坡 08:00 / 委托人手动点 | `learning/ReviewRunner` |
 | **指令生成器** | ReAct 循环（9 个工具）+ 单次调用的写稿人 | ✓ | 委托人在配置页打开它 | `promptgen/` |
@@ -411,7 +411,7 @@ TraderWakeupRunner   生命周期：算预算、判出局、落决策行、记�
 | `replied()` | `WakeSession` 的监听器 | 每收到一条回复；第一段写的字攒着，看法从里面读 |
 | `openingAllowed()` | `TradeTools` | 开仓、反手之前 |
 
-第二段的开场白在 `decision()` 里现拼：重取的账户和行情，加 `experience()`。后者用 `DecisionText.roundViews` 读出每个币的看法，对应成下跌、上涨、震荡，再向 `TraderReminders.forWake` 要那种行情的经验。没读到看法的币会点名说一句，不给它经验。
+第二段的开场白在 `decision()` 里现拼：重取的账户和行情，加 `experience()`。它先用 `DecisionText.roundViews` 读出每个币的看法，连同这一刻和标记价记下来，看法落库时用（变动记录按这一刻排先后）；`experience()` 拿这份看法对应成下跌、上涨、震荡，再向 `TraderReminders.forWake` 要那种行情的经验。没读到看法的币会点名说一句，不给它经验。
 
 `bookOpening` 和 `singleOpening` 对着两种轮的第一段。每一块的文字在 `WakeFlowWords`、`WakeWords`、`TriggerWords` 里，代码只管拼，读到 `FLOW.xxx()` 这种就 Ctrl+左键点进去看原文。
 
