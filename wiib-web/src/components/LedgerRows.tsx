@@ -12,7 +12,6 @@ import './LedgerRows.css';
 const WALLET_LABEL: Record<LedgerWallet, string> = {
   BALANCE: 'wallet.balance',
   FROZEN: 'wallet.frozen',
-  GAME: 'wallet.game',
   LOAN_PRINCIPAL: 'wallet.loanPrincipal',
   LOAN_INTEREST: 'wallet.loanInterest',
   POSITION_MARGIN: 'wallet.positionMargin',

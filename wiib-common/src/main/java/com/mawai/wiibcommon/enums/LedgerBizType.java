@@ -47,23 +47,6 @@ public enum LedgerBizType {
     SPOT_SETTLE("现货卖出到账"),
     BSTOCK_SETTLE("B股结算到账"),
 
-    // ===== 已下线功能 =====
-    /** 已下线功能（游戏、预测市场、游戏钱包划转）留下的流水，按钱的方向分两类：进账、出账 */
-    LEGACY_INCOME("旧功能收益"),
-    LEGACY_LOSS("旧功能亏损"),
-    // 下面这几组不再写入，只为读得出库里的老流水；库里改名成上面两类之后删
-    MINES_BET("扫雷下注"),
-    MINES_CASHOUT("扫雷兑现"),
-    POKER_BET("视频扑克下注"),
-    POKER_PAYOUT("视频扑克派彩"),
-    PREDICTION_BUY("预测市场买入"),
-    PREDICTION_SELL("预测市场卖出"),
-    PREDICTION_SETTLE("预测市场结算"),
-    PREDICTION_REFUND("预测市场退款"),
-    BLACKJACK_CONVERT("21点积分转出"),
-    WALLET_TRANSFER_OUT("划转转出"),
-    WALLET_TRANSFER_IN("划转转入"),
-
     // ===== 杠杆 =====
     MARGIN_LOAN("杠杆借款"),
     MARGIN_INTEREST_ACCRUE("杠杆计息"),
@@ -75,6 +58,9 @@ public enum LedgerBizType {
     INITIAL_GRANT("初始资金"),
     BANKRUPT_CLEAR("爆仓清零"),
     BANKRUPT_RESET("破产恢复"),
+    /** 已下线功能（游戏、预测市场、游戏钱包划转）留下的流水，按钱的方向分两类：进账、出账 */
+    LEGACY_INCOME("旧功能收益"),
+    LEGACY_LOSS("旧功能亏损"),
     /** 兜底：切面没拿到任何标注时用，配 WARN 日志和调用方类名，账平但语义待补 */
     UNKNOWN("未分类");
 
@@ -83,7 +69,7 @@ public enum LedgerBizType {
     /**
      * 账单页筛选下拉的分组名。按常量名前缀归组，跟上面那几行分节注释是同一套划分。
      * <p>
-     * 没做成每个常量一个构造参数，是不想为一个纯展示用的分组去动这 45 行——
+     * 没做成每个常量一个构造参数，是不想为一个纯展示用的分组去动这几十行——
      * 前缀本来就是分节的实际依据。代价：加新类型时若用了没见过的前缀，这里不报错，
      * 只是落进"其它"，下拉里位置怪一点，不影响筛选本身。用了新前缀就来补一行。
      */
@@ -91,9 +77,6 @@ public enum LedgerBizType {
         String n = name();
         if (n.startsWith("FUTURES_") || n.startsWith("FUNDING_") || n.startsWith("CROSS_")) return "合约";
         if (n.startsWith("SPOT_") || n.startsWith("BSTOCK_")) return "现货";
-        if (n.startsWith("MINES_") || n.startsWith("POKER_")
-                || n.startsWith("PREDICTION_") || n.startsWith("BLACKJACK_")) return "游戏";
-        if (n.startsWith("WALLET_TRANSFER_")) return "划转";
         if (n.startsWith("MARGIN_") || n.startsWith("CASH_")) return "杠杆";
         return "其它";
     }

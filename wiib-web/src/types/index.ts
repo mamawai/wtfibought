@@ -1359,9 +1359,9 @@ export interface NotificationItem {
 
 // ==================== 资金账单 ====================
 
-/** 账本钱包维度。GAME 只有老流水里有；POSITION_MARGIN 记的是仓位保证金；其余对应 user 表的资金列 */
+/** 账本钱包维度。POSITION_MARGIN 记的是仓位保证金；其余对应 user 表的资金列 */
 export type LedgerWallet =
-  | 'BALANCE' | 'FROZEN' | 'GAME' | 'LOAN_PRINCIPAL' | 'LOAN_INTEREST' | 'POSITION_MARGIN';
+  | 'BALANCE' | 'FROZEN' | 'LOAN_PRINCIPAL' | 'LOAN_INTEREST' | 'POSITION_MARGIN';
 
 export interface LedgerEntry {
   id: number;

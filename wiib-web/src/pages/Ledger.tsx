@@ -23,8 +23,6 @@ const PAGE_SIZE = 30;
 function bizGroupKey(bizName: string): string {
   if (/^(FUTURES_|FUNDING_|CROSS_)/.test(bizName)) return 'futures';
   if (/^(SPOT_|BSTOCK_)/.test(bizName)) return 'spot';
-  if (/^(MINES_|POKER_|PREDICTION_|BLACKJACK_)/.test(bizName)) return 'games';
-  if (/^WALLET_TRANSFER_/.test(bizName)) return 'transfer';
   if (/^(MARGIN_|CASH_)/.test(bizName)) return 'margin';
   return 'other';
 }

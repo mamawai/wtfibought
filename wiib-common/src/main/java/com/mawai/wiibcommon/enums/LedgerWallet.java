@@ -20,8 +20,6 @@ public enum LedgerWallet {
     BALANCE,
     /** user.frozen_balance —— 限价单冻结的余额 */
     FROZEN,
-    /** 游戏钱包，已撤。不再写入，只为读得出库里的老流水；库里清掉之后删 */
-    GAME,
     /** user.margin_loan_principal —— 杠杆借款本金 */
     LOAN_PRINCIPAL,
     /** user.margin_interest_accrued —— 杠杆应计未还利息 */

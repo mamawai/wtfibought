@@ -86,7 +86,6 @@
   "wallet": {
     "balance": "余额",
     "frozen": "冻结",
-    "game": "游戏",
     "loanPrincipal": "借款本金",
     "loanInterest": "应计利息",
     "positionMargin": "仓位保证金"
@@ -178,8 +177,6 @@
   "bizGroup": {
     "futures": "合约",
     "spot": "现货",
-    "games": "游戏",
-    "transfer": "划转",
     "margin": "杠杆",
     "other": "其它"
   },
@@ -209,17 +206,6 @@
     "SPOT_LIMIT_REFUND": "现货限价单退差额",
     "SPOT_SETTLE": "现货卖出到账",
     "BSTOCK_SETTLE": "B股结算到账",
-    "MINES_BET": "扫雷下注",
-    "MINES_CASHOUT": "扫雷兑现",
-    "POKER_BET": "视频扑克下注",
-    "POKER_PAYOUT": "视频扑克派彩",
-    "PREDICTION_BUY": "预测市场买入",
-    "PREDICTION_SELL": "预测市场卖出",
-    "PREDICTION_SETTLE": "预测市场结算",
-    "PREDICTION_REFUND": "预测市场退款",
-    "BLACKJACK_CONVERT": "21点积分转出",
-    "WALLET_TRANSFER_OUT": "划转转出",
-    "WALLET_TRANSFER_IN": "划转转入",
     "MARGIN_LOAN": "杠杆借款",
     "MARGIN_INTEREST_ACCRUE": "杠杆计息",
     "MARGIN_REPAY_INTEREST": "杠杆还息",

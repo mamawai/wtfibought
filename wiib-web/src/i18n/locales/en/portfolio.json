@@ -88,7 +88,6 @@
   "wallet": {
     "balance": "Balance",
     "frozen": "Frozen",
-    "game": "Game",
     "loanPrincipal": "Loan principal",
     "loanInterest": "Accrued interest",
     "positionMargin": "Position margin"
@@ -184,8 +183,6 @@
   "bizGroup": {
     "futures": "Futures",
     "spot": "Spot",
-    "games": "Games",
-    "transfer": "Transfer",
     "margin": "Margin",
     "other": "Other"
   },
@@ -215,17 +212,6 @@
     "SPOT_LIMIT_REFUND": "Spot limit refund",
     "SPOT_SETTLE": "Spot sell settlement",
     "BSTOCK_SETTLE": "bStock settlement",
-    "MINES_BET": "Mines bet",
-    "MINES_CASHOUT": "Mines cashout",
-    "POKER_BET": "Video poker bet",
-    "POKER_PAYOUT": "Video poker payout",
-    "PREDICTION_BUY": "Prediction buy",
-    "PREDICTION_SELL": "Prediction sell",
-    "PREDICTION_SETTLE": "Prediction settlement",
-    "PREDICTION_REFUND": "Prediction refund",
-    "BLACKJACK_CONVERT": "Blackjack transfer out",
-    "WALLET_TRANSFER_OUT": "Transfer out",
-    "WALLET_TRANSFER_IN": "Transfer in",
     "MARGIN_LOAN": "Margin loan",
     "MARGIN_INTEREST_ACCRUE": "Interest accrued",
     "MARGIN_REPAY_INTEREST": "Repay interest",
