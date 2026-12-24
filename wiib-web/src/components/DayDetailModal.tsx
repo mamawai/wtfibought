@@ -5,12 +5,11 @@ import { BigNum } from './ui/big-num';
 import { cn, fmtSignedPct, fmtSignedUsd } from '../lib/utils';
 import type { AssetSnapshot } from '../types';
 
-/** 四分类日差，字段直接来自快照 DTO，不用再算。数组在组件外，标签存词表 key 渲染时再查 */
+/** 三分类日差，字段直接来自快照 DTO，不用再算。数组在组件外，标签存词表 key 渲染时再查 */
 const BUCKETS = [
   { key: 'dailyBstockProfit', labelKey: 'dayDetail.stocks' },
   { key: 'dailyCryptoProfit', labelKey: 'dayDetail.crypto' },
   { key: 'dailyCommodityProfit', labelKey: 'dayDetail.commodity' },
-  { key: 'dailyPredictionProfit', labelKey: 'dayDetail.prediction' },
 ] as const;
 
 interface Props {
@@ -36,6 +35,7 @@ export function DayDetailModal({ date, snapshot, onPrev, onNext, onClose }: Prop
 
   const pnl = snapshot?.dailyProfit ?? 0;
   const tone = pnl >= 0 ? 'up' : 'dn';
+  const legacy = snapshot?.dailyLegacyProfit ?? 0;
   // 月份名/星期名跟着界面语言走，钉死 zh-CN 会在英文界面漏出"8月20日星期三"。
   // 取 resolvedLanguage：language 可能是没落在支持列表里的原始值（与 lib/utils.ts 同口径）
   const title = new Date(`${date}T00:00:00`).toLocaleDateString(i18n.resolvedLanguage ?? i18n.language, {
@@ -67,6 +67,13 @@ export function DayDetailModal({ date, snapshot, onPrev, onNext, onClose }: Prop
             </div>
           );
         })}
+        {/* 旧功能收益：只有那天真有这笔钱才出一行 */}
+        {legacy !== 0 && (
+          <div>
+            <span>{t(legacy > 0 ? 'dayDetail.legacyIncome' : 'dayDetail.legacyLosses')}</span>
+            <b className={legacy > 0 ? 'up' : 'dn'}>{fmtSignedUsd(legacy)}</b>
+          </div>
+        )}
       </div>
     </Dialog>
   );

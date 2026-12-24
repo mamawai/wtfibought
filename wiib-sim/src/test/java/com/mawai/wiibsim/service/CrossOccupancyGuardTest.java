@@ -31,7 +31,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * 全仓占用隔离：被全仓仓位占着的保证金，逐仓/现货/划转一分都动不了。
+ * 全仓占用隔离：被全仓仓位占着的保证金，逐仓/现货一分都动不了。
  *
  * <p>历史 bug——这些出口过去走的是"流出后会不会当场爆仓"（equity − 维持保证金）。
  * 维持保证金比起始保证金小一个数量级（20x 下 0.5% vs 5%），于是全仓占用形同虚设，
@@ -123,16 +123,11 @@ class CrossOccupancyGuardTest {
     }
 
     @Test
-    void 最大可流出取小_浮盈抬不动现金上限() {
-        // 无浮盈：卡在可用额度
-        assertThat(crossMargin.snapshot(UID).maxOutflow()).isEqualByComparingTo("900");
-
-        // 浮盈500（mark 125 → qty20 涨25）：可用变1400，但钱包现金仍是1000
+    void 浮盈计入可用额度() {
+        // 浮盈500（mark 125 → qty20 涨25）：900 + 500
         when(cacheService.getMarkPrice(CROSS_SYMBOL)).thenReturn(new BigDecimal("125"));
-        when(bracketRegistry.calcMaintenanceMargin(eq(CROSS_SYMBOL), any())).thenReturn(new BigDecimal("12.5"));
 
         assertThat(crossMargin.snapshot(UID).available()).isEqualByComparingTo("1400");
-        assertThat(crossMargin.snapshot(UID).maxOutflow()).isEqualByComparingTo("1000");
     }
 
     /**

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChartColumn, ChartLine, Coins, ShieldAlert, Sparkles, Target, UserSearch, type LucideIcon } from 'lucide-react';
+import { ChartColumn, ChartLine, Coins, ShieldAlert, Sparkles, UserSearch, type LucideIcon } from 'lucide-react';
 import { Sparkline } from '../fx/Sparkline';
 import { cn } from '../../lib/utils';
 import type { BehaviorAnalysisReport } from '../../types';
@@ -51,7 +51,7 @@ export function BehaviorReportCard({ report }: { report: BehaviorAnalysisReport 
   const trend = overview.trend?.map(p => p.totalAssets).filter(v => Number.isFinite(v)) ?? [];
   const up = overview.totalProfitPct >= 0;
   const distTotal = overview.distribution.reduce((s, d) => s + d.value, 0);
-  const { crypto, bstock, futures, prediction } = tradeBehavior;
+  const { crypto, bstock, futures } = tradeBehavior;
 
   return (
     <div className="ccard">
@@ -114,14 +114,6 @@ export function BehaviorReportCard({ report }: { report: BehaviorAnalysisReport 
               : cat === 'commodity' ? t('behavior.commodityPnl') : t('behavior.stockPnl');
             return <Metric key={cat} label={label} {...pnl(c.realizedPnl)} />;
           })}
-        </Category>
-      )}
-      {prediction.frequency > 0 && (
-        <Category icon={Target} title={t('behavior.prediction')}>
-          <Metric label={t('behavior.frequency')} value={t('behavior.times', { count: prediction.frequency })} />
-          <Metric label={t('behavior.winRate')} value={`${prediction.winRate}%`} />
-          <Metric label={t('behavior.netPnl')} {...pnl(prediction.netProfit)} />
-          <Metric label={t('behavior.preference')} value={prediction.directionPreference} />
         </Category>
       )}
       <Category icon={ShieldAlert} title={t('behavior.riskProfile')}>

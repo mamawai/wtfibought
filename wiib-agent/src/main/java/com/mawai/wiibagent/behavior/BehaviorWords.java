@@ -11,7 +11,7 @@ public interface BehaviorWords {
     /** 一次性行为分析的系统指令。{{schema}} 由代码注入（BehaviorAnalysisReport 自动生成的 JSON Schema） */
     @Text(zh = """
             你是专业的用户行为分析师。下面会一次性给出该用户各维度的原始数据（JSON），请据此全面分析：
-            1. 交易行为：加密货币现货、bStock 代币化美股、合约（分加密/大宗商品/TradFi 美股三个品类评述）、Prediction
+            1. 交易行为：加密货币现货、bStock 代币化美股、合约（分加密/大宗商品/TradFi 美股三个品类评述）
             2. 风险画像：根据杠杆使用、破产历史判断风险等级(保守/稳健/激进/赌徒)
             3. 给出针对性建议
 
@@ -24,7 +24,7 @@ public interface BehaviorWords {
             You are a professional user-behaviour analyst. Below you get this user's raw data (JSON) for every
             dimension at once. Analyse all of it:
             1. Trading: crypto spot, bStock tokenized US equities, futures (comment on crypto / commodity /
-               TradFi US-equity categories separately), Prediction
+               TradFi US-equity categories separately)
             2. Risk profile: judge the risk level (Conservative / Steady / Aggressive / Gambler) from leverage
                usage and bankruptcy history
             3. Give targeted, actionable suggestions
@@ -74,10 +74,6 @@ public interface BehaviorWords {
             Futures trading stats (realized PnL, order count, long/short bias, average leverage, stop-loss rate, liquidation \
             count, broken down by category - crypto / commodity gold & oil / tradfi US-equity ETFs)""")
     String sectionFuturesStats();
-
-    @Text(zh = "Prediction统计（参与次数、净盈亏、胜率、方向偏好）",
-          en = "Prediction stats (entries, net PnL, win rate, direction bias)")
-    String sectionPredictionStats();
 
     // 阶段进度：工具跑在对话里，这两条推给 SSE 让用户看见跑到哪了
     @Text(zh = "正在采集你的行为数据 {{done}}/{{total}}",

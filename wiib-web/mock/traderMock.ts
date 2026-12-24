@@ -844,16 +844,16 @@ const EQUITY_SERIES = [
   10918, 11206, 11438, 11324, 11691, 11948, 11822, 12176, 11893, 11713.93,
 ];
 
-/** 一天的资产快照：四分类按固定权重摊，够画拆解饼就行 */
+/** 一天的资产快照：三分类和旧功能收益按固定权重摊，够画拆解饼就行 */
 const snap = (date: string, total: number, daily: number) => {
   const profit = total - START_CAPITAL;
   return {
     date, totalAssets: r2(total), profit: r2(profit), profitPct: r2(profit / START_CAPITAL * 100),
     bstockProfit: r2(profit * 0.45), cryptoProfit: r2(profit * 0.3), commodityProfit: r2(profit * 0.1),
-    predictionProfit: r2(profit * 0.15),
+    legacyProfit: r2(profit * 0.15),
     dailyProfit: r2(daily), dailyProfitPct: r2(daily / (total - daily) * 100),
     dailyBstockProfit: r2(daily * 0.45), dailyCryptoProfit: r2(daily * 0.3), dailyCommodityProfit: r2(daily * 0.1),
-    dailyPredictionProfit: r2(daily * 0.15),
+    dailyLegacyProfit: r2(daily * 0.15),
   };
 };
 
@@ -1159,16 +1159,9 @@ const bstockList = () => BSTOCKS.map(b => {
   };
 });
 
-/** 持仓页四分类 30 日均值 */
+/** 持仓页三分类 30 日均值 */
 const CATEGORY_AVERAGES = {
   bstockProfit: 612.4, cryptoProfit: 408.9, commodityProfit: 136.3,
-  predictionProfit: 138.7,
-};
-
-const PREDICTION_PNL = {
-  totalBets: 42, activeBets: 2, wonBets: 24, lostBets: 16,
-  totalCost: 1260, realizedPnl: 184.6, activeCost: 60, activeValue: 71.2,
-  totalPnl: 195.8, winRate: 57.14,
 };
 
 // ==================== SSE 收发 ====================
@@ -1354,7 +1347,7 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
           return ok(res, {
             // 开页时网址带了 ?admin 就是 1 号
             id: (req.headers.cookie ?? '').includes('wiib-mock-admin=1') ? 1 : 9001,
-            username: 'mock', balance: 8799.46, gameBalance: 0, frozenBalance: 725.4,
+            username: 'mock', balance: 8799.46, frozenBalance: 725.4,
             positionMarketValue: 13893.6, marginLoanPrincipal: 0, marginInterestAccrued: 0,
             bankrupt: false, bankruptCount: 0, totalAssets: 11842.36, profit: 1842.36, profitPct: 18.42,
           });
@@ -1469,13 +1462,12 @@ else if (location.search.includes('light')) localStorage.setItem('theme', 'light
         // ---- 持仓页 ----
         if (path === '/api/user/portfolio') {
           return ok(res, {
-            id: 9001, username: 'mock', balance: 8799.46, gameBalance: 0, frozenBalance: 725.4,
+            id: 9001, username: 'mock', balance: 8799.46, frozenBalance: 725.4,
             positionMarketValue: 13893.6, marginLoanPrincipal: 0, marginInterestAccrued: 0,
             bankrupt: false, bankruptCount: 0, totalAssets: 11842.36, profit: 1842.36, profitPct: 18.42,
           });
         }
         if (path === '/api/user/category-averages') return ok(res, CATEGORY_AVERAGES);
-        if (path === '/api/prediction/pnl') return ok(res, PREDICTION_PNL);
 
         // ---- 管理页：列表只管读，存和删走最下面的"写操作一律成功" ----
         if (req.method === 'GET') {

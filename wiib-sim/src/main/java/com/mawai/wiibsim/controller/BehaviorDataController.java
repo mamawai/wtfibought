@@ -7,7 +7,6 @@ import com.mawai.wiibcommon.entity.UserAssetSnapshot;
 import com.mawai.wiibsim.mapper.CryptoOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import com.mawai.wiibsim.mapper.UserAssetSnapshotMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
 import com.mawai.wiibsim.service.BStockService;
@@ -47,7 +46,6 @@ public class BehaviorDataController {
     private final BStockService bStockService;
     private final FuturesOrderMapper futuresOrderMapper;
     private final FuturesPositionMapper futuresPositionMapper;
-    private final PredictionBetMapper predictionBetMapper;
     private final UserService userService;
     private final BinanceProperties binanceProperties;
 
@@ -86,7 +84,7 @@ public class BehaviorDataController {
 
     @GetMapping("/{userId}/crypto-stats")
     public String getCryptoTradeStats(@PathVariable Long userId) {
-        // bStock 共用现货引擎（同表同持仓服务），行为口径按 symbol 集拆开，与资产四分类对齐
+        // bStock 共用现货引擎（同表同持仓服务），行为口径按 symbol 集拆开，与资产分类对齐
         long posCount = cryptoPositionService.getUserPositions(userId).stream()
                 .filter(p -> !bStockService.isBStockSymbol(p.getSymbol())).count();
         BigDecimal avgLev = cryptoOrderMapper.selectAvgLeverage(userId);
@@ -121,7 +119,7 @@ public class BehaviorDataController {
     }
 
     /**
-     * 合约分品类拆解：与资产四分类同源的符号集归桶（crypto 永续 / 大宗金油 / TradFi 美股ETF永续）。
+     * 合约分品类拆解：与资产分类同源的符号集归桶（crypto 永续 / 大宗金油 / TradFi 美股ETF永续）。
      * 未知符号（已下架）归 crypto 默认桶不丢数据；三桶恒在，LLM/前端拿到的结构恒定。
      */
     private Map<String, Object> futuresByCategory(Long userId) {
@@ -150,15 +148,6 @@ public class BehaviorDataController {
         if (commodity != null && commodity.contains(symbol)) return "commodity";
         if (tradfi != null && tradfi.contains(symbol)) return "tradfi";
         return "crypto";
-    }
-
-    @GetMapping("/{userId}/prediction-stats")
-    public String getPredictionStats(@PathVariable Long userId) {
-        return MAPPER.writeValueAsString(MAPPER.createObjectNode()
-                .put("frequency", predictionBetMapper.countSettledBets(userId))
-                .put("netProfit", predictionBetMapper.sumRealizedProfit(userId))
-                .put("winRate", predictionBetMapper.selectWinRate(userId))
-                .put("directionPreference", predictionBetMapper.selectDirectionPreference(userId)));
     }
 
     private String classifyLeverageUsage(BigDecimal avgLeverage) {

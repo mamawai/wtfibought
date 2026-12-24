@@ -12,7 +12,6 @@ import com.mawai.wiibsim.service.TraderSymbolService;
 import com.mawai.wiibsim.service.RankingService;
 import com.mawai.wiibsim.service.BankruptcyService;
 import com.mawai.wiibsim.service.MarginAccountService;
-import com.mawai.wiibsim.service.PredictionService;
 import com.mawai.wiibsim.service.TradeStreamConsumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,7 +39,6 @@ public class ScheduledTasks {
     private final BankruptcyService bankruptcyService;
     private final CrossLiquidationService crossLiquidationService;
     private final FuturesLiquidationService futuresLiquidationService;
-    private final PredictionService predictionService;
     private final TraderSymbolService traderSymbolService;
     private final FundingSettler fundingSettler;
     private final Alarms alarms;
@@ -166,21 +164,6 @@ public class ScheduledTasks {
                 alarms.rearmAll();
             } catch (Exception e) {
                 log.error("futures小时维护失败", e);
-            }
-        });
-    }
-
-    /**
-     * 预测回合补结算巡检（每5分钟，错开窗口边界30秒让正常结算先走）。
-     * 捞的是窗口早该结束、却还停在 OPEN / LOCKED 的回合，补锁重跑，口径见 sweepStuckRounds。
-     */
-    @Scheduled(cron = "30 */5 * * * *")
-    public void sweepStuckPredictionRounds() {
-        executor.execute(() -> {
-            try {
-                predictionService.sweepStuckRounds();
-            } catch (Exception e) {
-                log.error("预测回合卡死巡检失败", e);
             }
         });
     }

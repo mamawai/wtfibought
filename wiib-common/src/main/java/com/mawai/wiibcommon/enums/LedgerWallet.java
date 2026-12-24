@@ -1,7 +1,7 @@
 package com.mawai.wiibcommon.enums;
 
 /**
- * 账本钱包维度。前五个对应 user 表的资金列，满足不变量：
+ * 账本钱包维度。BALANCE、FROZEN、LOAN_PRINCIPAL、LOAN_INTEREST 各对应 user 表的一个资金列，满足不变量：
  * 任意 (user_id, wallet) 的 SUM(delta) == user 表当前该列的值。
  * POSITION_MARGIN 是例外——它记的是仓位保证金（仅逐仓资金费吃保证金那两笔），
  * 保证金的其他变动都是余额↔保证金内部搬家、已在 BALANCE 侧记过，对账时排除它。
@@ -20,7 +20,7 @@ public enum LedgerWallet {
     BALANCE,
     /** user.frozen_balance —— 限价单冻结的余额 */
     FROZEN,
-    /** user.game_balance —— 游戏钱包 */
+    /** 游戏钱包，已撤。不再写入，只为读得出库里的老流水；库里清掉之后删 */
     GAME,
     /** user.margin_loan_principal —— 杠杆借款本金 */
     LOAN_PRINCIPAL,

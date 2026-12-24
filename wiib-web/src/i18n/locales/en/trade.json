@@ -157,24 +157,6 @@
     "fee": "Fee taker 0.1%",
     "total": "Total"
   },
-  "wallet": {
-    "title": "Wallet transfer",
-    "out": "Out",
-    "in": "In",
-    "balanceWallet": "Balance wallet",
-    "gameWallet": "Game wallet",
-    "switchDir": "Switch transfer direction",
-    "switchDirTitle": "Click to switch direction",
-    "amountPlaceholder": "Transfer amount",
-    "max": "Max",
-    "fee": "Fee 1%",
-    "feeLine": "Fee 1%: {{fee}} ｜ Received: {{received}}",
-    "equityAfter": "Equity after transfer",
-    "newLiq": "{{symbol}} new liq. price ({{dir}})",
-    "maxTransferable": "Max transferable",
-    "overLimit": "Over the limit — the balance is tied up by cross positions. Max transferable:",
-    "transferTo": "Transfer to {{target}}"
-  },
   "session": {
     "badgeTitle": "Underlying market trading hours",
     "closesIn": "closes in {{d}}",
@@ -239,37 +221,6 @@
     "sellOk": "Sell order placed",
     "orderFailed": "Order failed",
     "amountTooSmall": "Below the minimum quantity {{qty}} {{unit}}",
-    "minQtySpot": "Minimum quantity {{qty}}",
-    "transferOk": "Transferred {{amount}}, {{received}} received in {{target}}",
-    "transferFailed": "Transfer failed"
-  },
-  "pred": {
-    "round": "Round {{range}}",
-    "btcNow": "BTC price",
-    "target": "Target",
-    "above": "{{diff}} above target",
-    "below": "{{diff}} below target",
-    "pickSide": "Pick Up or Down",
-    "recent_one": "Last round",
-    "recent_other": "Last {{count}} rounds",
-    "holding": "Holding {{qty}}",
-    "sharesUnit": "shares",
-    "sharesAt": "{{shares}} shares @ {{price}}¢",
-    "betMeta": "{{window}} round · cost ₮{{cost}}",
-    "roundMeta": "Target ₮{{target}} → closed at ₮{{close}}",
-    "costValue": "Cost ₮{{cost}} · value ₮{{value}}",
-    "status": {
-      "ACTIVE": "Active",
-      "WON": "Won",
-      "LOST": "Lost",
-      "SOLD": "Sold",
-      "DRAW": "Void, refunded",
-      "CANCELLED": "Cancelled"
-    },
-    "outcome": {
-      "UP": "Up",
-      "DOWN": "Down",
-      "VOID": "Void"
-    }
+    "minQtySpot": "Minimum quantity {{qty}}"
   }
 }

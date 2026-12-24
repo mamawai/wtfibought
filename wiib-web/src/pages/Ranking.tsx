@@ -19,7 +19,7 @@ const PAGE_SIZE = 20;
 type Numeric = number | null | undefined;
 
 const num = (v: Numeric) => Number.isFinite(v) ? v as number : 0;
-const fmt = (v: Numeric, decimals = 2) => fmtNum(num(v), decimals);  // 缺失值按 0.00 展示（榜单口径）
+const fmt = (v: Numeric) => fmtNum(num(v));  // 缺失值按 0.00 展示（榜单口径）
 
 /** 带号百分比，涨绿跌红 */
 function Pct({ value }: { value: Numeric }) {
@@ -159,7 +159,7 @@ export function Ranking() {
                     {assets
                       ? <span>{t('ranking.metric.profit')} <b><Pnl value={item.tradingProfit} /></b></span>
                       : <span>{t('ranking.metric.assets')} <b>{fmt(item.totalAssets)}</b></span>}
-                    <span>{t('ranking.metric.wallet')} <b>{fmt(item.balanceWallet)} / {fmt(item.gameWallet, 0)}</b></span>
+                    <span>{t('ranking.metric.wallet')} <b>{fmt(item.balanceWallet)}</b></span>
                   </span>
                 </Link>
               );
@@ -211,7 +211,7 @@ export function Ranking() {
                           <td className={cn('r num', assets && 'b')}>{fmt(item.totalAssets)}</td>
                           <td className="r num"><Pct value={item.profitPct} /></td>
                           <td className={cn('r num', !assets && 'b')}><Pnl value={item.tradingProfit} /></td>
-                          <td className="r num mute hide">{fmt(item.balanceWallet)} / {fmt(item.gameWallet, 0)}</td>
+                          <td className="r num mute hide">{fmt(item.balanceWallet)}</td>
                           <td className="chev"><ChevronRight className="ic" /></td>
                         </tr>
                       );

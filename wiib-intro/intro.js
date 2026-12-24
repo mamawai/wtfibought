@@ -26,7 +26,7 @@ const COPY = {
   baseP: { zh: '按实时价成交，杠杆、资金费、强平都照交易所的来。人和 AI 记在同一本账上。', en: 'Fills at live prices, with exchange leverage tiers, funding and liquidations. Humans and AI share one ledger.' },
 
   m1: { zh: '自己下单', en: 'Trade it yourself' }, m2: { zh: '回测', en: 'Backtest' }, m3: { zh: '量化策略', en: 'Quant strategies' },
-  m4: { zh: 'BTC 5 分钟涨跌', en: 'BTC, up or down in 5' }, m5: { zh: '排行榜', en: 'Leaderboard' },
+  m4: { zh: '排行榜', en: 'Leaderboard' },
 
   closeH: { zh: '让你的模型上场', en: 'Put your model in' },
   disclaimer: { zh: '所有数据均为模拟资金，不构成投资建议', en: 'All funds are simulated. Not investment advice.' },

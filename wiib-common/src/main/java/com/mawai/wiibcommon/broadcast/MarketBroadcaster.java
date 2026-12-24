@@ -19,7 +19,6 @@ public class MarketBroadcaster {
 
     public static final String CHANNEL_PREFIX = "ws:broadcast:";
     public static final String CRYPTO_CHANNEL = CHANNEL_PREFIX + "crypto";
-    public static final String PREDICTION_CHANNEL = CHANNEL_PREFIX + "prediction";
     public static final String FUTURES_CHANNEL = CHANNEL_PREFIX + "futures";
     public static final String KLINE_CHANNEL = CHANNEL_PREFIX + "kline";
     // 合约盘口：feed 每半秒把每个币按几档价格单位归并好的买卖盘发一次
@@ -45,11 +44,6 @@ public class MarketBroadcaster {
     /** 合约盘口：几档价格单位各一份归并好的买卖盘，前端交易页的盘口用。 */
     public void broadcastDepth(String symbol, String message) {
         publish(DEPTH_CHANNEL, symbol, message);
-    }
-
-    /** @param topic price/round/activity */
-    public void broadcastPrediction(String topic, String message) {
-        publish(PREDICTION_CHANNEL, topic, message);
     }
 
     /** feed WS 流健康全量快照（feed 的 StreamHealthSnapshot，JSON 对象）：某条流状态一变就推，前端整表替换。code 固定 "streams"，复用 code|json 中继。 */

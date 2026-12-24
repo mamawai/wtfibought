@@ -12,10 +12,8 @@ public class RankingDTO implements Serializable {
     private String avatar;
     private BigDecimal totalAssets;
     private BigDecimal profitPct;
-    /** 交易盈利 = 合约净盈亏 + 现货净盈亏 + 预测已结算净盈亏 */
+    /** 交易盈利 = 合约净盈亏 + 现货净盈亏 + 已下线功能的净盈亏 */
     private BigDecimal tradingProfit;
-    /** 余额钱包（含冻结）。与游戏钱包一起只是总资产的现金部分，两者相加≠totalAssets */
+    /** 现金（可用 + 冻结），总资产里没进仓位的那部分 */
     private BigDecimal balanceWallet;
-    /** 游戏钱包（与全仓风险隔离） */
-    private BigDecimal gameWallet;
 }

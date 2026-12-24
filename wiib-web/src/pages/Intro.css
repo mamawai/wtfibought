@@ -1,4 +1,4 @@
-/* 引言：一句话说这是什么 → 能做什么三块 → 先知道的三件事 → 风险声明 */
+/* 引言：一句话说这是什么 → 能做什么三块 → 先知道的两件事 → 风险声明 */
 @layer components {
   /* 底下留出浮着的那排按钮的位置 */
   .p-in{padding-bottom:84px}
@@ -10,7 +10,7 @@
   .p-in .rule .n{display:block;font-size:13px;color:var(--color-faint)}
   .p-in .rule h3{margin-top:10px;font-size:18px;font-weight:600;letter-spacing:-.01em}
   .p-in .rule p{margin-top:10px;font-size:14px;line-height:1.65;color:var(--color-muted-foreground)}
-  .p-in .more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 48px}
+  .p-in .more{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px}
   .p-in .more h3{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:600}
   .p-in .more h3 .ic{width:17px;height:17px;color:var(--color-muted-foreground)}
   .p-in .more p{margin-top:8px;font-size:14px;line-height:1.7;color:var(--color-muted-foreground)}
@@ -39,7 +39,7 @@
     .p-in .rule .n{grid-row:1/3;padding-top:3px}
     .p-in .rule h3{margin-top:0;font-size:15px}
     .p-in .rule p{margin-top:2px;font-size:13.5px;line-height:1.5}
-    /* 三件事：图标打头，标题和说明接成一段 */
+    /* 两件事：图标打头，标题和说明接成一段 */
     .p-in .more{grid-template-columns:minmax(0,1fr);gap:8px}
     .p-in .more > div{position:relative;padding-left:24px;font-size:13.5px;line-height:1.5}
     .p-in .more h3{display:inline;margin-right:6px;font-size:inherit}

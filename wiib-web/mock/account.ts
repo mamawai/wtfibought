@@ -51,7 +51,7 @@ const accounts: RankingItem[] = Array.from({ length: 24 }, (_, index) => {
   if (index === 6) {
     return {
       rank: 0, userId: 9001, username: 'mock', totalAssets: 11842.36,
-      profitPct: 18.42, tradingProfit: 1842.36, balanceWallet: 8799.46, gameWallet: 0,
+      profitPct: 18.42, tradingProfit: 1842.36, balanceWallet: 8799.46,
     };
   }
   return {
@@ -62,7 +62,6 @@ const accounts: RankingItem[] = Array.from({ length: 24 }, (_, index) => {
     profitPct: profit / 100,
     tradingProfit: index % 5 === 0 ? -83.24 : Math.round(profit * 0.85 * 100) / 100,
     balanceWallet: Math.round((7000 + profit) * 100) / 100,
-    gameWallet: 250,
   };
 });
 

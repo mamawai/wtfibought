@@ -5,7 +5,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '../lib/utils';
 
 /**
- * 教学条目：概念名 + 白话解释（结合本站玩法），按 交易基础 → 合约风险 → 玩法 → 账户 排布。
+ * 教学条目：概念名 + 白话解释（结合本站玩法），按 交易基础 → 合约风险 → 账户 排布。
  * 数组在组件外拿不到 t，所以存词表 key 不存文案；key 写成字面量才 grep 得到。
  */
 const FAQ_ITEMS: { id: string; qKey: string; aKey: string }[] = [
@@ -21,9 +21,6 @@ const FAQ_ITEMS: { id: string; qKey: string; aKey: string }[] = [
   { id: 'tpSl', qKey: 'faq.tpSl.q', aKey: 'faq.tpSl.a' },
   { id: 'doubleLiq', qKey: 'faq.doubleLiq.q', aKey: 'faq.doubleLiq.a' },
   { id: 'bankrupt', qKey: 'faq.bankrupt.q', aKey: 'faq.bankrupt.a' },
-  // ---- 玩法 ----
-  { id: 'prediction', qKey: 'faq.prediction.q', aKey: 'faq.prediction.a' },
-  { id: 'wallets', qKey: 'faq.wallets.q', aKey: 'faq.wallets.a' },
   // ---- 账户 ----
   { id: 'resetAccount', qKey: 'faq.resetAccount.q', aKey: 'faq.resetAccount.a' },
 ];

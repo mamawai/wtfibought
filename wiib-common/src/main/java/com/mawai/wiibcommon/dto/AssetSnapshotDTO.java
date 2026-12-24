@@ -16,14 +16,14 @@ public class AssetSnapshotDTO {
 
     private BigDecimal profitPct;
 
-    // 四分类盈亏：bStock / crypto(现货+合约) / 大宗商品 / 预测
+    // 分类盈亏：bStock / crypto(现货+合约) / 大宗商品 / 已下线功能
     private BigDecimal bstockProfit;
 
     private BigDecimal cryptoProfit;
 
     private BigDecimal commodityProfit;
 
-    private BigDecimal predictionProfit;
+    private BigDecimal legacyProfit;
 
     // 日收益（对比昨日快照的差值）
     private BigDecimal dailyProfit;
@@ -31,5 +31,5 @@ public class AssetSnapshotDTO {
     private BigDecimal dailyBstockProfit;
     private BigDecimal dailyCryptoProfit;
     private BigDecimal dailyCommodityProfit;
-    private BigDecimal dailyPredictionProfit;
+    private BigDecimal dailyLegacyProfit;
 }

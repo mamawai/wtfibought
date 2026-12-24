@@ -15,7 +15,6 @@ import com.mawai.wiibsim.mapper.CryptoOrderMapper;
 import com.mawai.wiibsim.mapper.CryptoPositionMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +46,6 @@ public class BankruptcyService {
     private final FuturesPositionMapper futuresPositionMapper;
     private final LimitOrderIndex limitIndex;
     private final FuturesPositionIndexService futuresPositionIndexService;
-    private final PredictionBetMapper predictionBetMapper;
     private final AssetValuationService assetValuationService;
     private final UserLedgerMapper userLedgerMapper;
     private final ResetQuotaService resetQuotaService;
@@ -110,7 +108,7 @@ public class BankruptcyService {
         }
     }
 
-    /** 立即破产（全仓穿仓专用）：标记破产+清空两钱包+全部持仓清算，次日重置初始资金 */
+    /** 立即破产（全仓穿仓专用）：标记破产+清空余额+全部持仓清算，次日重置初始资金 */
     public void bankruptNow(Long userId) {
         transactionTemplate.executeWithoutResult(_ -> liquidateUser(userMapper.selectByIdForUpdate(userId), LocalDate.now()));
     }
@@ -183,10 +181,6 @@ public class BankruptcyService {
             marketValue = marketValue.add(AssetValuationService.futuresPositionValue(fp, markPrice));
         }
 
-        // 预测按立刻卖出价估值, 无bid视为不可变现
-        marketValue = marketValue.add(assetValuationService.predictionMarketValue(userId));
-
-        // 游戏钱包刻意不计入：破产判定只看交易侧净资产，游戏钱包既救不了你、破产时也会被清空
         return cashNet(user).add(marketValue).compareTo(BigDecimal.ZERO) <= 0;
     }
 
@@ -195,7 +189,7 @@ public class BankruptcyService {
         // 7×24 连续交易无休市日，破产次日即恢复
         LocalDate resetDate = today.plusDays(1);
 
-        // markBankrupt 是整体覆写型 SQL（五个钱包全置 0），拿不到旧值，而算 delta 非知道旧值不可。
+        // markBankrupt 是整体覆写型 SQL（四个钱包全置 0），拿不到旧值，而算 delta 非知道旧值不可。
         // 所以 before 是调用方在本事务里先加行锁读的快照：并发的资金 UPDATE 会在这把锁上排队，读到的就是这次清零真正抹掉的金额。
         // 全项目只有这两个低频方法这么写，正常资金路径一律走 atomic* + RETURNING，不许照抄。
         int affected = userMapper.markBankrupt(userId, resetDate);
@@ -228,7 +222,7 @@ public class BankruptcyService {
     /**
      * 按快照差额逐钱包补记整体覆写抹掉/写入的钱。
      * <p>
-     * balanceTarget 是覆写后 balance 的目标值（爆仓=0，破产恢复=初始资金），其余四个钱包两条路径都置 0。
+     * balanceTarget 是覆写后 balance 的目标值（爆仓=0，破产恢复=初始资金），其余三个钱包两条路径都置 0。
      * delta = 新值 − 旧值，差为 0 的钱包不记（记一条 delta=0 的空行只是噪音）。
      */
     private void recordWalletSnapshotDiff(Long userId, User before, BigDecimal balanceTarget,
@@ -237,7 +231,6 @@ public class BankruptcyService {
         var items = List.of(
                 new Item(LedgerWallet.BALANCE, before.getBalance(), balanceTarget),
                 new Item(LedgerWallet.FROZEN, before.getFrozenBalance(), BigDecimal.ZERO),
-                new Item(LedgerWallet.GAME, before.getGameBalance(), BigDecimal.ZERO),
                 new Item(LedgerWallet.LOAN_PRINCIPAL, before.getMarginLoanPrincipal(), BigDecimal.ZERO),
                 new Item(LedgerWallet.LOAN_INTEREST, before.getMarginInterestAccrued(), BigDecimal.ZERO));
 
@@ -266,8 +259,6 @@ public class BankruptcyService {
         cleanupFuturesRedisIndexes(userId);
         futuresOrderMapper.cancelOpenOrdersByUserId(userId);
         futuresPositionMapper.closeOpenByUserId(userId, futuresCloseStatus);
-        // 预测: 取消活跃投注(爆仓不退款；恢复路径为防御性清残留)
-        predictionBetMapper.cancelActiveByUserId(userId);
     }
 
     private void cleanupFuturesRedisIndexes(Long userId) {

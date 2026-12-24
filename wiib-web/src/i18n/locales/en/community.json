@@ -74,55 +74,12 @@
       "assets": "Total assets",
       "return": "Return",
       "profit": "Trading profit",
-      "wallet": "Balance / Games"
+      "wallet": "Balance"
     },
     "hint": {
       "assets": "Everything in the account: cash + position value − borrowed",
-      "profitCol": "Net PnL from futures + spot + prediction",
+      "profitCol": "Net PnL from futures + spot, including legacy income",
       "walletCol": "Cash held in the account, excluding position value"
-    }
-  },
-  "prediction": {
-    "beta": "In testing. Prices, settlement and fees match Polymarket.",
-    "title": "BTC 5-minute prediction",
-    "locked": "Locked",
-    "targetLoading": "Loading target price",
-    "targetTip": "Close at or above the target is Up, below is Down",
-    "chartTarget": "Target: ₮{{price}}",
-    "up": "Up",
-    "down": "Down",
-    "buy": "Buy",
-    "sell": "Sell",
-    "gameWallet": "Game wallet",
-    "transfer": "Transfer",
-    "amount": "Amount",
-    "shares": "Shares",
-    "max": "Max",
-    "estPayout": "Est. payout",
-    "fee": "Fee",
-    "estProceeds": "Est. proceeds",
-    "myShares": "Shares held",
-    "buySide": "Buy {{side}}",
-    "sellSide": "Sell {{side}}",
-    "loginToTrade": "Log in to trade",
-    "noSidePosition": "No {{side}} position",
-    "liveTrades": "Live trades",
-    "waitingTrades": "Waiting for fills…",
-    "tabBets": "My bets",
-    "tabRounds": "Past rounds",
-    "noBets": "No bets yet",
-    "noRounds": "No rounds yet",
-    "toast": {
-      "enterAmount": "Enter a valid amount",
-      "buyOk": "Bought {{side}}",
-      "buyFailed": "Buy failed",
-      "sold": "Sold",
-      "sellOk": "Sold {{side}}",
-      "sellFailed": "Sell failed",
-      "enterShares": "Enter shares to sell",
-      "noPosition": "No position",
-      "maxSellable": "You can sell at most {{qty}} shares",
-      "partialSold": "Sold {{qty}} shares, the rest didn't fill: {{reason}}"
     }
   }
 }

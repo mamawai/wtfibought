@@ -20,7 +20,6 @@ import { Login } from './pages/Login';
 import { Admin } from './pages/Admin';
 import { Intro } from './pages/Intro';
 import { Me } from './pages/Me';
-import { Prediction } from './pages/Prediction';
 import { AiAgent } from './pages/AiAgent';
 import { Arena } from './pages/Arena';
 import { ArenaDetail } from './pages/ArenaDetail';
@@ -149,7 +148,6 @@ function App() {
                   <Route path="/user/:id" element={<UserProfile />} />
                   <Route path="/admin" element={<Admin />} />
                   <Route path="/me" element={<Me />} />
-                  <Route path="/prediction" element={<Prediction />} />
                   <Route path="/ai" element={<AiAgent />} />
                   {/* /my-trader 跳到名下第一个，一个都没有跳新建 */}
                   <Route path="/my-trader" element={<MyTraderHome />} />

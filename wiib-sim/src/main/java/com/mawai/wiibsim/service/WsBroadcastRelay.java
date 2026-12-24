@@ -30,8 +30,7 @@ public class WsBroadcastRelay implements MessageListener {
     @PostConstruct
     public void init() {
         for (String ch : new String[]{
-                MarketBroadcaster.CRYPTO_CHANNEL,
-                MarketBroadcaster.FUTURES_CHANNEL, MarketBroadcaster.PREDICTION_CHANNEL,
+                MarketBroadcaster.CRYPTO_CHANNEL, MarketBroadcaster.FUTURES_CHANNEL,
                 MarketBroadcaster.KLINE_CHANNEL, MarketBroadcaster.DEPTH_CHANNEL,
                 MarketBroadcaster.STREAM_HEALTH_CHANNEL, MarketBroadcaster.MONITOR_CHANNEL}) {
             redisMessageListenerContainer.addMessageListener(this, new ChannelTopic(ch));
@@ -63,7 +62,6 @@ public class WsBroadcastRelay implements MessageListener {
                 case MarketBroadcaster.FUTURES_CHANNEL -> messagingTemplate.convertAndSend("/topic/futures/" + code, json);
                 case MarketBroadcaster.KLINE_CHANNEL -> messagingTemplate.convertAndSend("/topic/kline/" + code, json);
                 case MarketBroadcaster.DEPTH_CHANNEL -> messagingTemplate.convertAndSend("/topic/depth/" + code, json);
-                case MarketBroadcaster.PREDICTION_CHANNEL -> messagingTemplate.convertAndSend("/topic/prediction/" + code, json);
                 // feed WS 流健康：code 固定 "streams" → /topic/feed/streams，前端订此 topic 整表替换
                 case MarketBroadcaster.STREAM_HEALTH_CHANNEL -> messagingTemplate.convertAndSend("/topic/feed/" + code, json);
                 // 进程 JVM：code=进程名 → /topic/monitor/{feed|agent}，与 sim 自推的 /topic/monitor/sim 并列

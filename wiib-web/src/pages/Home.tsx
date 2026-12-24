@@ -15,7 +15,7 @@ import { HomeFaq } from '../components/HomeFaq';
 import { Sparkline } from '../components/fx/Sparkline';
 import { DayDetailModal } from '../components/DayDetailModal';
 import { BigNum } from '../components/ui/big-num';
-import { ChevronRight, DollarSign, List, LogIn, Settings2, Swords, Target } from 'lucide-react';
+import { ChevronRight, DollarSign, List, LogIn, Settings2, Swords } from 'lucide-react';
 import type { AssetSnapshot, User } from '../types';
 import { useUserStore } from '../stores/userStore';
 import { fmtDate, fmtNum, fmtSignedPct, fmtSignedUsd, parseServerTime } from '../lib/utils';
@@ -30,12 +30,11 @@ function shouldShowNotice() {
   return !d || d !== new Date().toDateString();
 }
 
-/** 入口一排五格 */
+/** 入口一排四格 */
 const ENTRIES = [
   { icon: List, k: 'stocks', to: '/bstock' },
   { icon: DollarSign, k: 'crypto', to: '/coin' },
   { icon: Swords, k: 'arena', to: '/arena' },
-  { icon: Target, k: 'prediction', to: '/prediction' },
   { icon: Settings2, k: 'ai', to: '/ai' },
 ];
 
@@ -199,7 +198,7 @@ export function Home() {
         </section>
       )}
 
-      {/* ====== 入口一排五格 ====== */}
+      {/* ====== 入口一排四格 ====== */}
       <section className="sec tight sm">
         <div className="sec-h"><h2>{t('entries.title')}</h2></div>
         <div className="ent">
@@ -235,7 +234,7 @@ export function Home() {
       {/* ====== 新手教学 ====== */}
       <section className="sec"><HomeFaq /></section>
 
-      {/* 月历点某一天：当日四类拆解，数据就是手上这个月的，弹窗自己不发请求，能直接前后翻 */}
+      {/* 月历点某一天：当日分类拆解，数据就是手上这个月的，弹窗自己不发请求，能直接前后翻 */}
       <DayDetailModal
         date={selectedDate}
         snapshot={monthRows[selectedIdx] ?? null}

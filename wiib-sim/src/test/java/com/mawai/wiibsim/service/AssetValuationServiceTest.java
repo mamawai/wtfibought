@@ -4,10 +4,8 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibcommon.cache.CacheService;
 import com.mawai.wiibcommon.entity.FuturesPosition;
-import com.mawai.wiibcommon.entity.PredictionBet;
 import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Test;
 
@@ -62,7 +60,7 @@ class AssetValuationServiceTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), FuturesPosition.class);
         CacheService cache = mock(CacheService.class);
         FuturesPositionMapper positions = mock(FuturesPositionMapper.class);
-        AssetValuationService service = new AssetValuationService(cache, mock(PredictionBetMapper.class), positions);
+        AssetValuationService service = new AssetValuationService(cache, positions);
         FuturesPosition cross = position("LONG", "100000", "0.5", "5000");
         cross.setSymbol("BTCUSDT");
         cross.setMarginMode(FuturesPosition.CROSS);
@@ -79,19 +77,5 @@ class AssetValuationServiceTest {
 
         // 10000 + 50 + 1000（全仓只计浮盈）+ 300 + 100（逐仓保证金加浮盈）
         assertEquals(0, new BigDecimal("11450").compareTo(service.futuresEquity(user)));
-    }
-
-    @Test
-    void predictionBetValue本回合按买一_没买一计0_已收盘按成本() {
-        long ws = 1_790_016_000L;
-        PredictionBet bet = new PredictionBet();
-        bet.setWindowStart(ws);
-        bet.setContracts(new BigDecimal("10"));
-        bet.setCost(new BigDecimal("5"));
-        assertEquals(0, new BigDecimal("6.5").compareTo(
-                AssetValuationService.predictionBetValue(bet, new BigDecimal("0.65"), ws)));
-        assertEquals(BigDecimal.ZERO, AssetValuationService.predictionBetValue(bet, null, ws));
-        // 换回合后等结算：买一已是新回合的，不看它
-        assertEquals(new BigDecimal("5"), AssetValuationService.predictionBetValue(bet, new BigDecimal("0.10"), ws + 300));
     }
 }

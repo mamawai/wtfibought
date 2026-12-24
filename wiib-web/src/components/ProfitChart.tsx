@@ -10,20 +10,21 @@ interface Props {
 
 type NumKey = Exclude<keyof AssetSnapshot, 'date'>;
 
-// 四分类收益曲线：crypto 含币合约，大宗商品含金/油合约。表里存词表 key，画的时候再查——存翻译结果会在模块加载那一刻定死
-const CUMULATIVE: { key: NumKey; nameKey: string; color: string }[] = [
+// 收益曲线：总收益 + 各分类，crypto 含币合约，大宗商品含金/油合约。表里存词表 key，画的时候再查——存翻译结果会在模块加载那一刻定死。
+// 带 lossKey 的是旧功能收益：正负叫法不同，全是 0 就不画
+const CUMULATIVE: { key: NumKey; nameKey: string; lossKey?: string; color: string }[] = [
   { key: 'profit', nameKey: 'cat.totalProfit', color: 'var(--color-foreground)' },
   { key: 'cryptoProfit', nameKey: 'cat.crypto', color: 'var(--color-primary)' },
   { key: 'commodityProfit', nameKey: 'cat.commodity', color: 'var(--color-warning)' },
   { key: 'bstockProfit', nameKey: 'cat.bstock', color: 'var(--color-gain)' },
-  { key: 'predictionProfit', nameKey: 'cat.prediction', color: 'var(--color-info)' },
+  { key: 'legacyProfit', nameKey: 'cat.legacyIncome', lossKey: 'cat.legacyLosses', color: 'var(--color-info)' },
 ];
 const DAILY: typeof CUMULATIVE = [
   { key: 'dailyProfit', nameKey: 'cat.dailyProfit', color: 'var(--color-foreground)' },
   { key: 'dailyCryptoProfit', nameKey: 'cat.crypto', color: 'var(--color-primary)' },
   { key: 'dailyCommodityProfit', nameKey: 'cat.commodity', color: 'var(--color-warning)' },
   { key: 'dailyBstockProfit', nameKey: 'cat.bstock', color: 'var(--color-gain)' },
-  { key: 'dailyPredictionProfit', nameKey: 'cat.prediction', color: 'var(--color-info)' },
+  { key: 'dailyLegacyProfit', nameKey: 'cat.legacyIncome', lossKey: 'cat.legacyLosses', color: 'var(--color-info)' },
 ];
 
 /** 画布（viewBox）宽高和上下留白 */
@@ -32,7 +33,7 @@ const VH = 248;
 const PAD = 8;
 
 /**
- * 持仓页「收益」面板：总收益 + 四类的曲线（样式见 pages/Portfolio.css .pc）。
+ * 持仓页「收益」面板：总收益 + 各分类的曲线（样式见 pages/Portfolio.css .pc）。
  * 不弹浮层：上面一行读数跟着光标走，移开回到最新一天；聚焦后左右方向键逐日看。
  */
 export function ProfitChart({ data }: Props) {
@@ -48,9 +49,10 @@ export function ProfitChart({ data }: Props) {
   }
 
   const rows = mode === 'daily' ? data.slice(-Number(range)) : data;
-  const series = mode === 'daily' ? DAILY : CUMULATIVE;
   const n = rows.length;
   const val = (i: number, key: NumKey) => rows[i][key] ?? 0;
+  const series = (mode === 'daily' ? DAILY : CUMULATIVE)
+    .filter(s => !s.lossKey || rows.some((_, i) => val(i, s.key) !== 0));
 
   const all = rows.flatMap((_, i) => series.map(s => val(i, s.key)));
   const mn = Math.min(0, ...all);
@@ -98,7 +100,7 @@ export function ProfitChart({ data }: Props) {
           const v = val(at, s.key);
           return (
             <span key={s.key}>
-              <i style={{ '--c': s.color } as CSSProperties} />{t(s.nameKey)} <b className={v >= 0 ? 'up' : 'dn'}>{fmtSigned(v)}</b>
+              <i style={{ '--c': s.color } as CSSProperties} />{t(v < 0 && s.lossKey ? s.lossKey : s.nameKey)} <b className={v >= 0 ? 'up' : 'dn'}>{fmtSigned(v)}</b>
             </span>
           );
         })}

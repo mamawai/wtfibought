@@ -146,7 +146,7 @@ public interface FuturesOrderMapper extends BaseMapper<FuturesOrder> {
 
     /**
      * 按符号拆的 sumRealizedPnl，同一口径。归桶在 Java 侧按符号集做：
-     * 资产四分类里 TradFi 合约归 bstock 桶；行为分析按 crypto/大宗/tradfi 拆也用它。
+     * 资产分类里 TradFi 合约归 bstock 桶；行为分析按 crypto/大宗/tradfi 拆也用它。
      */
     @Select("""
             SELECT symbol,

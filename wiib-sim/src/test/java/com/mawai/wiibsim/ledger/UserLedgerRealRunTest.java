@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 单测把 mapper mock 掉了，绿了不代表 UPDATE ... RETURNING 在
  * PG JDBC + MyBatis 这条链路上真能拿到值——该空白由本类补。
  * <p>
- * 末尾两条是整套账本的<b>总验收</b>：混合业务跑一轮后五个钱包账实相符、并发打同一行后余额链不断。
+ * 末尾两条是整套账本的<b>总验收</b>：混合业务跑一轮后四个钱包账实相符、并发打同一行后余额链不断。
  * 累加式对账的适用范围（存量用户为什么不参与）写在 {@link #assertInvariant} 的注释里，别跳过。
  * <p>
  * 最后一组验的是<b>账单查询接口的读路径</b>（只能查自己的 / 游标翻页 / 类型筛选 / limit 封顶）——
@@ -92,7 +92,6 @@ class UserLedgerRealRunTest {
         u.setLinuxDoId("internal:" + tag);
         u.setBalance(new BigDecimal(balance));
         u.setFrozenBalance(BigDecimal.ZERO);
-        u.setGameBalance(BigDecimal.ZERO);
         u.setIsBankrupt(false);
         u.setBankruptCount(0);
         userMapper.insert(u);
@@ -220,23 +219,6 @@ class UserLedgerRealRunTest {
     }
 
     /**
-     * 划转是唯一"两个钱包加减的金额不一样"的方法（差额=手续费），
-     * 正好用来验 RETURNING balance, game_balance 的列序：900 / 99 差得远，对调必红。
-     */
-    @Test
-    void 划转返回余额与游戏钱包新值() {
-        Long uid = newUser("1000.00");
-
-        // net = amount − 1% 手续费，转出扣 100、到账 99
-        UserMapper.BalanceGame r = userMapper.atomicTransferToGame(
-                uid, new BigDecimal("100.00"), new BigDecimal("99.00"));
-
-        assertThat(r).isNotNull();
-        assertThat(r.balance()).isEqualByComparingTo("900.00");      // 对调则变 99.00
-        assertThat(r.gameBalance()).isEqualByComparingTo("99.00");   // 对调则变 900.00
-    }
-
-    /**
      * 解冻单独测一遍。它的 RETURNING 列序和冻结那条一模一样，所以上面那条用例保护不到它——
      * 谁把这条的列序写反，就是"静默错账 + 零测试"。
      * 先冻 400 垫出冻结余额，再解冻 100，落到 700 / 300，两值不同，对调必红。
@@ -253,27 +235,6 @@ class UserLedgerRealRunTest {
         assertThat(r).isNotNull();
         assertThat(r.balance()).isEqualByComparingTo("700.00");          // 对调则变 300.00
         assertThat(r.frozenBalance()).isEqualByComparingTo("300.00");    // 对调则变 700.00
-    }
-
-    /**
-     * 反向划转单独测一遍：它的 SET 是"先 game 后 balance"、RETURNING 是"先 balance 后 game"，
-     * 两边顺序天生不一致，最容易被人"顺手对齐"成 RETURNING game_balance, balance——那就静默错账。
-     * 顺带验了 atomicUpdateGameBalance 的返回值。
-     */
-    @Test
-    void 反向划转的列序不跟着SET走() {
-        Long uid = newUser("1000.00");
-
-        assertThat(userMapper.atomicUpdateGameBalance(uid, new BigDecimal("200.00")))
-                .isEqualByComparingTo("200.00");
-
-        // 游戏钱包扣 100、余额到账 99（1% 手续费）
-        UserMapper.BalanceGame r = userMapper.atomicTransferToBalance(
-                uid, new BigDecimal("100.00"), new BigDecimal("99.00"));
-
-        assertThat(r).isNotNull();
-        assertThat(r.balance()).isEqualByComparingTo("1099.00");     // 对调则变 100.00
-        assertThat(r.gameBalance()).isEqualByComparingTo("100.00");  // 对调则变 1099.00
     }
 
     /**
@@ -332,21 +293,21 @@ class UserLedgerRealRunTest {
     }
 
     /**
-     * 切面到底拦住了几个方法——11 个原子资金方法一次全打一枪，逐个数行数、逐个钱包对不变量。
+     * 切面到底拦住了几个方法——8 个原子资金方法一次全打一枪，逐个数行数、逐个钱包对不变量。
      * <p>
      * 只写一句"pointcut 是 atomic*，应该都能拦到"是空话：方法名拼错、或者方法没进
      * LedgerRowMapping.HANDLED_METHODS（入口闸门返空 List、切面 isEmpty 跳过，静默不记账），
      * 都是这种"看着对、实际漏"的错。少拦任何一个方法，行数断言和它对应钱包的不变量断言会<b>同时</b>红。
      * <p>
-     * 分工：本用例守的是"现存这 11 个都真被拦到"；"将来新增第 12 个别忘补映射"
+     * 分工：本用例守的是"现存这 8 个都真被拦到"；"将来新增第 9 个别忘补映射"
      * 由 LedgerRowMappingTest.新增atomic方法必须补映射() 那条反射守卫负责——
-     * 本用例的 11 次调用和 17 行断言全是硬编码，对新方法天生无感。
+     * 本用例的 8 次调用和 12 行断言全是硬编码，对新方法天生无感。
      * <p>
      * 每一步都刻意走成功路径并断言返回值非 null：返 null 的调用切面本来就不记账，
      * 那样这个用例会"因为没扣成钱所以没账"而假绿。
      */
     @Test
-    void 十一个原子资金方法全被切面拦住() {
+    void 八个原子资金方法全被切面拦住() {
         Long uid = newUser("1000.00");
         LocalDate today = LocalDate.now();
 
@@ -356,37 +317,28 @@ class UserLedgerRealRunTest {
         assertThat(userMapper.atomicSettleBalance(uid, new BigDecimal("-50.00"))).isNotNull();           // 1 行
         // balance 650 → 250，frozen 0 → 400
         assertThat(userMapper.atomicFreezeBalance(uid, new BigDecimal("400.00"))).isNotNull();           // 2 行
-        // balance 250 → 350，frozen 400 → 300
+        // frozen 400 → 300
+        assertThat(userMapper.atomicDeductFrozenBalance(uid, new BigDecimal("100.00"))).isNotNull();     // 1 行
+        // balance 250 → 350，frozen 300 → 200。排在扣冻结后面：冻结钱包最后一行要出自两列的 record，末尾那组断言才咬得住取错组件
         assertThat(userMapper.atomicUnfreezeBalance(uid, new BigDecimal("100.00"))).isNotNull();         // 2 行
-        // frozen 300 → 0
-        assertThat(userMapper.atomicDeductFrozenBalance(uid, new BigDecimal("300.00"))).isNotNull();     // 1 行
-        // game 0 → 200
-        assertThat(userMapper.atomicUpdateGameBalance(uid, new BigDecimal("200.00"))).isNotNull();       // 1 行
-        // balance 350 → 250，game 200 → 299（1 元手续费销毁）
-        assertThat(userMapper.atomicTransferToGame(uid,
-                new BigDecimal("100.00"), new BigDecimal("99.00"))).isNotNull();                         // 2 行
-        // game 299 → 249，balance 250 → 299（1 元手续费销毁）
-        assertThat(userMapper.atomicTransferToBalance(uid,
-                new BigDecimal("50.00"), new BigDecimal("49.00"))).isNotNull();                          // 2 行
         // 本金 0 → 500
         assertThat(userMapper.atomicAddMarginLoanPrincipal(uid, new BigDecimal("500.00"))).isNotNull();  // 1 行
         // 利息 0 → 30
         assertThat(userMapper.atomicAccrueInterest(uid, new BigDecimal("30.00"), today)).isNotNull();    // 1 行
-        // 还息 10、还本 100、入账 40：利息 30→20，本金 500→400，balance 299→339
+        // 还息 10、还本 100、入账 40：利息 30→20，本金 500→400，balance 350→390
         assertThat(userMapper.atomicApplyCashInflow(uid, new BigDecimal("10.00"),
                 new BigDecimal("100.00"), new BigDecimal("40.00"))).isNotNull();                          // 3 行
 
-        // 1+1+2+2+1+1+2+2+1+1+3 = 17
+        // 1+1+2+1+2+1+1+3 = 12
         List<UserLedger> rows = ledgerMapper.selectByCursor(uid, null, null, 100);
-        assertThat(rows).hasSize(17);
+        assertThat(rows).hasSize(12);
 
         User u = userMapper.selectById(uid);
         // BALANCE 起始是 1000 不是 0（本类用户直接 INSERT 造的，没有 INITIAL_GRANT），所以减掉起始值再比
         assertThat(ledgerProbe.sumDeltaByWallet(uid, "BALANCE"))
                 .isEqualByComparingTo(u.getBalance().subtract(new BigDecimal("1000.00")));
-        // 另外四个钱包起始都是 0，账本累加应当直接等于 user 表当前值
+        // 另外三个钱包起始都是 0，账本累加应当直接等于 user 表当前值
         assertThat(ledgerProbe.sumDeltaByWallet(uid, "FROZEN")).isEqualByComparingTo(u.getFrozenBalance());
-        assertThat(ledgerProbe.sumDeltaByWallet(uid, "GAME")).isEqualByComparingTo(u.getGameBalance());
         assertThat(ledgerProbe.sumDeltaByWallet(uid, "LOAN_PRINCIPAL"))
                 .isEqualByComparingTo(u.getMarginLoanPrincipal());
         assertThat(ledgerProbe.sumDeltaByWallet(uid, "LOAN_INTEREST"))
@@ -397,7 +349,6 @@ class UserLedgerRealRunTest {
         // delta 来自入参、根本不过 record。这条才咬得住"RETURNING → record → 映射 → 落库"整条链。
         assertLatestBalanceAfter(rows, LedgerWallet.BALANCE, u.getBalance());
         assertLatestBalanceAfter(rows, LedgerWallet.FROZEN, u.getFrozenBalance());
-        assertLatestBalanceAfter(rows, LedgerWallet.GAME, u.getGameBalance());
         assertLatestBalanceAfter(rows, LedgerWallet.LOAN_PRINCIPAL, u.getMarginLoanPrincipal());
         assertLatestBalanceAfter(rows, LedgerWallet.LOAN_INTEREST, u.getMarginInterestAccrued());
     }
@@ -416,16 +367,16 @@ class UserLedgerRealRunTest {
     // ==================== 总验收：混合业务账实相符 + 并发一致性 ====================
 
     /**
-     * 总验收一：跑一轮混合业务，五个钱包逐个对账实相符。
+     * 总验收一：跑一轮混合业务，四个钱包逐个对账实相符。
      * <p>
      * 上面那些用例都是单机制单打（RETURNING 拿得到值 / 列序没写反 / 一级缓存没吞 SQL / 切面拦得住），
      * 缺的就是一句"混着跑一轮，账还是平的"。本用例补这一句。
      * <p>
-     * 每组跑完立刻对一次不变量、且末尾把五列的绝对值也钉死：不变量比的是"账本 vs user 表"，
+     * 每组跑完立刻对一次不变量、且末尾把四列的绝对值也钉死：不变量比的是"账本 vs user 表"，
      * 某一步整个没生效的话两边可能一起不动、照样自洽——绝对值那几行才咬得住"这一轮真跑了什么"。
      * <p>
      * 打的是各业务真实用的那个资金入口（现货买入=updateBalance、限价单=freeze/unfreeze/
-     * deductFrozen、游戏=updateGameBalance、合约=真走 addMargin 那条 public 入口）；
+     * deductFrozen、合约=真走 addMargin 那条 public 入口）；
      * 生产里语义由调用方的 @Ledger/mark 给，跨包调不到那些 protected 入口，所以这里用
      * LedgerCtx.mark 补成生产里的同一个值——<b>标注本身生效不生效由 LedgerProxyRealRunTest 验，
      * 本用例只验账平</b>。
@@ -435,7 +386,7 @@ class UserLedgerRealRunTest {
      * 就是为了够得着这几个 protected 入口）。在这儿照抄两行 SQL 假装"资金费也覆盖了"没有意义。
      */
     @Test
-    void 混合业务跑一轮后五个钱包账实相符() {
+    void 混合业务跑一轮后四个钱包账实相符() {
         Long uid = newUserWithGrant("10000.00");
         LocalDate today = LocalDate.now();
 
@@ -464,15 +415,6 @@ class UserLedgerRealRunTest {
         userMapper.atomicAccrueInterest(uid, new BigDecimal("9.00"), today);    // 利息收尾也非 0
         assertInvariant(uid, "杠杆组");
 
-        // ===== 游戏钱包：划转进去（1% 手续费销毁）→ 预测下注 → 结算 → 划回 =====
-        userService.transferToGame(uid, new BigDecimal("1000.00"));         // 扣 1000、到账 990
-        LedgerCtx.mark(LedgerBizType.PREDICTION_BUY);
-        userService.updateGameBalance(uid, new BigDecimal("-150.00"));
-        LedgerCtx.mark(LedgerBizType.PREDICTION_SETTLE);
-        userService.updateGameBalance(uid, new BigDecimal("380.00"));
-        userService.transferToBalance(uid, new BigDecimal("200.00"));       // 扣 200、到账 198
-        assertInvariant(uid, "游戏组");
-
         // ===== 合约：追加保证金（真 public 入口，余额→仓位保证金搬家）=====
         Long posId = newIsolatedPosition(uid, "BTCUSDT", new BigDecimal("200.00"));
         FuturesAddMarginRequest req = new FuturesAddMarginRequest();
@@ -481,20 +423,19 @@ class UserLedgerRealRunTest {
         futuresMarginService.addMargin(uid, req);
         assertInvariant(uid, "合约组");
 
-        // ===== 收尾：五列绝对值逐个钉死 =====
+        // ===== 收尾：四列绝对值逐个钉死 =====
         User u = userMapper.selectById(uid);
-        // 10000 −1200 −500(冻) +200(解) +480(到账) −1000(划出) +198(划回) −100(保证金)
-        assertThat(u.getBalance()).isEqualByComparingTo("8078.00");
+        // 10000 −1200 −500(冻) +200(解) +480(到账) −100(保证金)
+        assertThat(u.getBalance()).isEqualByComparingTo("8880.00");
         assertThat(u.getFrozenBalance()).isEqualByComparingTo("100.00");     // 500 −200 −200
-        assertThat(u.getGameBalance()).isEqualByComparingTo("1020.00");      // 990 −150 +380 −200
         assertThat(u.getMarginLoanPrincipal()).isEqualByComparingTo("600.00");
         assertThat(u.getMarginInterestAccrued()).isEqualByComparingTo("9.00");
 
         // 行数是"不漏也不多记"的另一面：求和对得上但少了一行加一行凑数的情况，这里会红。
         // 1 建号 +1 买入 +2 冻结 +2 解冻 +1 扣冻结 +1 借款 +1 计息 +3 现金流入
-        // +1 再借 +1 再计息 +2 划出 +1 下注 +1 派彩 +2 划回 +1 追加保证金 = 21
+        // +1 再借 +1 再计息 +1 追加保证金 = 15
         List<UserLedger> rows = ledgerMapper.selectByCursor(uid, null, null, 500);
-        assertThat(rows).hasSize(21);
+        assertThat(rows).hasSize(15);
         // 全程每一步都有语义（mark 或 @Ledger），一条 UNKNOWN 都不该有：
         // 出现 UNKNOWN 说明有标注被上一笔提前吃掉了，或者哪一步的资金入口换了
         assertThat(rows).noneMatch(r -> r.getBizType() == LedgerBizType.UNKNOWN);
@@ -520,10 +461,10 @@ class UserLedgerRealRunTest {
      * 锁在 COMMIT 才放，账本 id 的先后就等于真实变动的先后。
      * <p>
      * <b>所以每个任务必须裹在 tx.execute 里，这不是装饰</b>：updateBalance/freezeBalance 自己
-     * 没有 @Transactional（生产里的事务边界在调用方那 27 个 @Transactional 业务方法上）。
+     * 没有 @Transactional（生产里的事务边界在调用方：@Transactional 业务方法，或者 LedgerTx 开的事务段）。
      * 不裹的话 UPDATE 自动提交后行锁就放了，账本 INSERT 落在锁外，
      * A 的 INSERT 可能排到 B 之后 —— 余额和求和照样对，但 balance_after 链会断
-     * （实测过：摘掉 tx.execute，最终余额 700 和五个钱包的求和全绿，
+     * （实测过：摘掉 tx.execute，最终余额 700 和各钱包的求和全绿，
      * 链上出现 "balanceAfter=790 而上一条 balanceAfter=1000" 直接红）。
      * 换句话说：这条用例裹事务是在<b>复刻生产形态</b>，不是为了让断言好看。
      * <p>
@@ -535,9 +476,8 @@ class UserLedgerRealRunTest {
      * 别拿这条去排查串行路径。但事务外还有一笔与并发无关的账：UPDATE 已经自动提交，
      * 紧跟的 INSERT 再失败就是余额变了账没记，事后补不回来。两条都只能靠审查看调用点在不在事务里。
      * 现状：全部 {@code atomic*} 调用点都在事务内——要么是 public {@code @Transactional} 入口
-     * （CryptoOrderService.buy/sell、UserService.transferToGame、
-     * MarginAccountService.addLoanPrincipal/applyCashInflow…），
-     * 要么是类内事务段经 TransactionTemplate / LedgerTx 开的编程式事务（预测盘也是 TransactionTemplate）。
+     * （CryptoOrderService.buy/sell、MarginAccountService.addLoanPrincipal/applyCashInflow…），
+     * 要么是类内事务段经 TransactionTemplate / LedgerTx 开的编程式事务。
      * 但这一点<b>没有任何自动化守卫</b>，只有代码审查兜着；唯一相关的真跑覆盖是
      * {@code LedgerProxyRealRunTest#类内事务段抛异常时资金必须回滚()} 那一条路径。
      * （刻意不加运行时检查：现存路径一条都没漏，为将来可能的回归在每笔资金变动上付常驻成本不值当。）
@@ -590,7 +530,6 @@ class UserLedgerRealRunTest {
         User u = userMapper.selectById(uid);
         assertWalletInvariant(uid, LedgerWallet.BALANCE, u.getBalance(), stage);
         assertWalletInvariant(uid, LedgerWallet.FROZEN, u.getFrozenBalance(), stage);
-        assertWalletInvariant(uid, LedgerWallet.GAME, u.getGameBalance(), stage);
         assertWalletInvariant(uid, LedgerWallet.LOAN_PRINCIPAL, u.getMarginLoanPrincipal(), stage);
         assertWalletInvariant(uid, LedgerWallet.LOAN_INTEREST, u.getMarginInterestAccrued(), stage);
     }
@@ -737,7 +676,7 @@ class UserLedgerRealRunTest {
     void bizType筛选只返回该类型() {
         Long uid = newUserWithGrant("1000.00");       // INITIAL_GRANT 1 行
         Long buy1 = insertRow(uid, LedgerBizType.SPOT_BUY);
-        insertRow(uid, LedgerBizType.PREDICTION_BUY);
+        insertRow(uid, LedgerBizType.SPOT_SETTLE);
         Long buy2 = insertRow(uid, LedgerBizType.SPOT_BUY);
 
         List<UserLedger> rows = query(uid, LedgerBizType.SPOT_BUY, null, 30);

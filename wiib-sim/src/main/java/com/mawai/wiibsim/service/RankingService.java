@@ -8,7 +8,6 @@ import com.mawai.wiibcommon.entity.*;
 import com.mawai.wiibsim.mapper.CryptoOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import com.mawai.wiibsim.mapper.PublicTradeMapper;
 import com.mawai.wiibsim.util.PageOffset;
 import lombok.RequiredArgsConstructor;
@@ -41,7 +40,6 @@ public class RankingService {
     private final CryptoOrderMapper cryptoOrderMapper;
     private final FuturesPositionMapper futuresPositionMapper;
     private final FuturesOrderMapper futuresOrderMapper;
-    private final PredictionBetMapper predictionBetMapper;
     private final AssetValuationService assetValuationService;
     private final PublicTradeMapper publicTradeMapper;
 
@@ -120,20 +118,13 @@ public class RankingService {
         Map<String, BigDecimal> cryptoPriceMap = cryptoPositionService.fetchCryptoPriceMap();
         Map<String, BigDecimal> futuresMarkPriceMap = buildFuturesMarkPriceMap(allFuturesPositions);
 
-        // ────── 3. 预测持仓可变现价值(bid×contracts)，与资产页/快照/破产判定同口径 ──────
-        Map<Long, List<PredictionBet>> activeBetMap = predictionBetMapper.selectList(
-                        new LambdaQueryWrapper<PredictionBet>().eq(PredictionBet::getStatus, "ACTIVE")).stream()
-                .collect(Collectors.groupingBy(PredictionBet::getUserId));
-        Map<String, BigDecimal> predictionBidCache = new HashMap<>();
-
-        // ────── 4. 交易盈利批量聚合（口径：交易净盈亏） ──────
+        // ────── 3. 交易盈利批量聚合（口径：交易净盈亏） ──────
         Map<Long, BigDecimal> futuresNetMap = toUserAmountMap(futuresOrderMapper.sumNetPnlAfterCommissionAll());
         Map<Long, BigDecimal> futuresFundingFeeMap = toUserAmountMap(futuresPositionMapper.sumFundingFeeTotalAll());
-        Map<Long, BigDecimal> predictionRealizedMap = toUserAmountMap(predictionBetMapper.sumRealizedProfitAll());
         Map<Long, BigDecimal> cryptoBuyMap = toUserAmountMap(cryptoOrderMapper.sumBuyFilledAmountAll());
         Map<Long, BigDecimal> cryptoSellMap = toUserAmountMap(cryptoOrderMapper.sumSellFilledAmountAll());
 
-        // ────── 5. 逐用户聚合 ──────
+        // ────── 4. 逐用户聚合 ──────
         List<RankingDTO> rankings = new ArrayList<>(users.size());
         for (User user : users) {
             Long uid = user.getId();
@@ -146,27 +137,24 @@ public class RankingService {
             BigDecimal cryptoMarketValue = cryptoMarketValue(cryptoPositionMap.get(uid), cryptoPriceMap);
             FuturesPnL futures = futuresPnL(futuresPositionMap.get(uid), futuresMarkPriceMap);
 
-            BigDecimal predictionValue = assetValuationService.predictionMarketValue(activeBetMap.get(uid), predictionBidCache);
-
-            BigDecimal totalAssets = balance.add(frozen).add(user.getGameBalance())
+            BigDecimal totalAssets = balance.add(frozen)
                     .add(cryptoMarketValue)
-                    .add(futures.value()).add(predictionValue)
+                    .add(futures.value())
                     .subtract(loanPrincipal).subtract(loanInterest);
 
-            // 交易盈利 = 合约净盈亏 + 现货现金流 + 预测已结算净盈亏
+            // 交易盈利 = 合约净盈亏 + 现货现金流 + 已下线功能的净盈亏
             BigDecimal futuresProfit = nz(futuresNetMap.get(uid))
                     .add(futures.unrealizedPnl())
                     .subtract(nz(futuresFundingFeeMap.get(uid)));
             BigDecimal cryptoProfit = nz(cryptoSellMap.get(uid))
                     .subtract(nz(cryptoBuyMap.get(uid)))
                     .add(cryptoMarketValue);
-            BigDecimal predictionProfit = nz(predictionRealizedMap.get(uid));
-            BigDecimal tradingProfit = futuresProfit.add(cryptoProfit).add(predictionProfit);
+            BigDecimal tradingProfit = futuresProfit.add(cryptoProfit).add(user.getLegacyProfit());
 
             rankings.add(getRankingDTO(user, totalAssets, tradingProfit));
         }
 
-        // ────── 6. 排序 / 截断 / 缓存 ──────
+        // ────── 5. 排序 / 截断 / 缓存 ──────
         rankings.sort(Comparator.comparing(RankingDTO::getTotalAssets).reversed());
         List<RankingDTO> ranked = new ArrayList<>();
         for (int i = 0; i < Math.min(MAX_RANKED, rankings.size()); i++) {
@@ -184,7 +172,7 @@ public class RankingService {
     /**
      * 榜单排序维度。
      * 没有"收益率"档：初始资金全站同一常数，收益率与总资产同序，是同一张榜换个名字。
-     * 没有"钱包余额"档：那是现金构成，不是成绩。
+     * 没有"现金"档：那是资产构成，不是成绩。
      */
     public enum RankingSort {
         /** 总资产。默认榜 */
@@ -286,17 +274,12 @@ public class RankingService {
         dto.setProfitPct(profitPct.setScale(2, RoundingMode.HALF_UP));
         dto.setTradingProfit(tradingProfit.setScale(2, RoundingMode.HALF_UP));
         dto.setBalanceWallet(balanceWalletOf(user));
-        dto.setGameWallet(gameWalletOf(user));
         return dto;
     }
 
-    /** 余额钱包 = 可用 + 冻结。冻结的钱（限价买单占用）仍属余额钱包，漏加会显示得比实际少 */
+    /** 现金 = 可用 + 冻结。冻结的钱（限价买单占用）也是现金，漏加会显示得比实际少 */
     static BigDecimal balanceWalletOf(User user) {
         return user.getBalance().add(user.getFrozenBalance()).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    static BigDecimal gameWalletOf(User user) {
-        return user.getGameBalance().setScale(2, RoundingMode.HALF_UP);
     }
 
     /** 把 List<Map<"user_id"/"amount">> 转成 Map<userId, amount>，供批量聚合查询使用 */

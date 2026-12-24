@@ -1,26 +1,26 @@
 /* 持仓页。上半：左边总资产和钱包明细，右边一个能切的面板（今日 / 分布 / 收益 / 能力）；
-   往下是合约持仓（卡片见 FuturesPositionsCard.css）、现货持仓、预测、公开开关、重置账户 */
+   往下是合约持仓（卡片见 FuturesPositionsCard.css）、现货持仓、公开开关、重置账户 */
 @layer components {
   .p-pf .ov{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:32px;margin-top:26px}
   .p-pf .ov-l{grid-column:span 5;min-width:0}
   .p-pf .ov-r{grid-column:7 / span 6;min-width:0}
   .p-pf .cap{font-size:13px;color:var(--color-muted-foreground)}
   .p-pf .total{margin-top:6px;font-size:clamp(56px,6.6vw,104px)}
-  /* 总资产底下：盈亏一行、钱包明细两列、划转钮 */
+  /* 总资产底下：盈亏一行、钱包明细（余额独占一行，其余两列） */
   .p-pf .ov-l .pnl{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:16px;font-size:20px;font-weight:500;letter-spacing:-.02em}
   .p-pf .ov-l .pnl small{font-size:13px;font-weight:400;letter-spacing:0;color:var(--color-muted-foreground)}
   .p-pf .ov-l .wal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;margin-top:26px}
   .p-pf .ov-l .wal > div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid var(--color-border);font-size:14px}
+  .p-pf .ov-l .wal > div:first-child{grid-column:1/-1}
   .p-pf .ov-l .wal span{color:var(--color-muted-foreground)}
   .p-pf .ov-l .wal b{font-size:16px;font-weight:500}
-  .p-pf .ov-l .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
 
   /* 右边面板：头上标题 + 段选；四个面板一样高，切换不跳 */
   .p-pf .ov-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}
   .p-pf .ov-h b{font-size:15px;font-weight:600}
   .p-pf .pv{min-height:372px}
   .p-pf .pv .sk{height:320px}
-  /* 今日：大数 + 四类拆解 + 资产分布条 */
+  /* 今日：大数 + 分类拆解（列宽和底下分布图例对齐） + 资产分布条 */
   .p-pf .day{font-size:52px;letter-spacing:-.045em}
   .p-pf .dayrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
   .p-pf .dayrow span{font-size:15px;font-weight:500}
@@ -75,7 +75,7 @@
   .p-pf .pc-x.one{justify-content:center}
   .p-pf .pc-none{display:flex;align-items:center;justify-content:center;height:320px;font-size:14px;color:var(--color-muted-foreground)}
 
-  /* 能力：四根轴的雷达，值是胜过多少其他用户 */
+  /* 能力：三根轴的雷达，值是胜过多少其他用户 */
   .p-pf .rad{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,200px);gap:24px;align-items:center}
   .p-pf .rad svg{display:block;width:100%;max-width:340px;height:auto;margin:0 auto;overflow:visible}
   /* 一圈白一圈浅灰 */
@@ -94,22 +94,12 @@
   .p-pf .spot > div{min-width:0}
   .p-pf .spot-sk .sk{height:46px}
   .p-pf .spot-sk .sk + .sk{margin-top:10px}
-  /* 预测：整条能点，去预测页 */
-  .p-pf .pred{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 20px;gap:16px;align-items:center}
-  .p-pf .pred::before{content:"";position:absolute;inset:-14px -16px;border-radius:16px;background:var(--color-fill);opacity:0;transition:opacity var(--t) var(--ease-control)}
-  .p-pf .pred > *{position:relative}
-  .p-pf .pred span{display:block;font-size:12.5px;color:var(--color-muted-foreground)}
-  .p-pf .pred b{display:block;margin-top:4px;font-size:22px;font-weight:500;letter-spacing:-.02em}
-  .p-pf .pred b small{margin-left:8px;font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--color-muted-foreground)}
-  .p-pf .pred .ic{color:var(--color-faint);transition:transform var(--t) var(--ease-control),color var(--t) var(--ease-control)}
   /* 公开开关、重置账户：一段说明 + 右边一个控件 */
   .p-pf .line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 32px;max-width:920px}
   .p-pf .line p{max-width:70ch;font-size:14px;line-height:1.65;color:var(--color-muted-foreground)}
 
   @media (hover:hover){
     .p-pf .dl button:hover{background:var(--color-fill)}
-    .p-pf .pred:hover::before{opacity:1}
-    .p-pf .pred:hover .ic{transform:translateX(2px);color:var(--color-foreground)}
   }
   @media (max-width:1180px){
     .p-pf .ov-l,.p-pf .ov-r{grid-column:1/-1}
@@ -121,13 +111,11 @@
     .p-pf .dist{grid-template-columns:minmax(0,1fr);justify-items:center;gap:22px}
     .p-pf .dist .dl{width:100%}
     .p-pf .rad{grid-template-columns:minmax(0,1fr)}
-    .p-pf .pred{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .p-pf .pred .ic{display:none}
     .p-pf .day{font-size:44px}
     .p-pf .ov-h .seg{width:100%;display:flex}
     .p-pf .ov-h .seg button{flex:1;padding:0 6px}
   }
   @media (prefers-reduced-motion:reduce){
-    .p-pf .donut circle,.p-pf .dl button,.p-pf .pred::before,.p-pf .pred .ic{transition:none}
+    .p-pf .donut circle,.p-pf .dl button{transition:none}
   }
 }

@@ -69,22 +69,12 @@ public enum ErrorCode {
     FUTURES_SYMBOL_NOT_CONFIGURED(1759, "error.futuresSymbolNotConfigured"),
     FUTURES_MARGIN_TOO_LOW(1760, "error.futuresMarginTooLow"),
     FUTURES_CROSS_MARGIN_ADJUST(1761, "error.futuresCrossMarginAdjust"),
-    // 逐仓开仓/现货买入/钱包划转不够也抛它——全仓占用的钱谁都不能动，文案别只说"全仓"
+    // 逐仓开仓/现货买入不够也抛它——全仓占用的钱谁都不能动，文案别只说"全仓"
     FUTURES_CROSS_AVAILABLE_NOT_ENOUGH(1762, "error.futuresCrossAvailableNotEnough"),
     FUTURES_LEVERAGE_ONLY_UP(1763, "error.futuresLeverageOnlyUp"),
     FUTURES_LEVERAGE_MISMATCH(1764, "error.futuresLeverageMismatch"),
     FUTURES_MARGIN_MODE_CONFLICT(1765, "error.futuresMarginModeConflict"),
     FUTURES_LIQUIDATING(1766, "error.futuresLiquidating"),
-
-    // Prediction错误码 1900+
-    PREDICTION_ROUND_LOCKED(1900, "error.predictionRoundLocked"),
-    PREDICTION_BET_NOT_FOUND(1902, "error.predictionBetNotFound"),
-    PREDICTION_PRICE_UNAVAILABLE(1903, "error.predictionPriceUnavailable"),
-    PREDICTION_AMOUNT_INVALID(1904, "error.predictionAmountInvalid"),
-
-    // 钱包错误码 1950+
-    GAME_BALANCE_NOT_ENOUGH(1950, "error.gameBalanceNotEnough"),
-    WALLET_TRANSFER_INVALID(1951, "error.walletTransferInvalid"),
 
     // 账户重置错误码 2000+（1200/1600 段已被杠杆与 Crypto 占用）
     RESET_TOO_FREQUENT(2001, "error.resetTooFrequent"),

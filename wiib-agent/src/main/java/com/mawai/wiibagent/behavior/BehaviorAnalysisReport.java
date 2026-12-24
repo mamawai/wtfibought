@@ -38,7 +38,6 @@ public class BehaviorAnalysisReport {
         private CryptoBehavior crypto;
         private BStockBehavior bstock;
         private FuturesBehavior futures;
-        private PredictionBehavior prediction;
     }
 
     /** bStock 代币化美股：共用现货引擎，靠 symbol 集与 crypto 区分（数据源 bstock-stats） */
@@ -65,7 +64,7 @@ public class BehaviorAnalysisReport {
         private BigDecimal avgLeverage;
         private BigDecimal stopLossRate;
         private int liquidationCount;
-        /** 分品类拆解（与资产四分类同源符号集）；软字段不参与 isValid 硬校验 */
+        /** 分品类拆解（与资产分类同源符号集）；软字段不参与 isValid 硬校验 */
         private FuturesCategoryBreakdown byCategory;
     }
 
@@ -84,14 +83,6 @@ public class BehaviorAnalysisReport {
     }
 
     @Data
-    public static class PredictionBehavior {
-        private int frequency;
-        private BigDecimal netProfit;
-        private BigDecimal winRate;
-        private String directionPreference;
-    }
-
-    @Data
     public static class RiskProfile {
         private String riskLevel;
         private int bankruptCount;
@@ -102,7 +93,7 @@ public class BehaviorAnalysisReport {
     public boolean isValid() {
         if (overview == null || overview.getDistribution() == null
                 || overview.getTotalAssets() == null || overview.getTotalProfitPct() == null) return false;
-        // 只校验现役维度（crypto/bstock/futures/prediction）——已下线维度的硬校验会逼模型瞎编，见 BehaviorReportValidityTest
+        // 只校验现役维度（crypto/bstock/futures）——已下线维度的硬校验会逼模型瞎编，见 BehaviorReportValidityTest
         if (tradeBehavior == null) return false;
         if (tradeBehavior.getCrypto() == null
                 || tradeBehavior.getCrypto().getTotalBuyAmount() == null
@@ -112,9 +103,6 @@ public class BehaviorAnalysisReport {
         if (tradeBehavior.getFutures() == null
                 || tradeBehavior.getFutures().getRealizedPnl() == null
                 || tradeBehavior.getFutures().getAvgLeverage() == null) return false;
-        if (tradeBehavior.getPrediction() == null
-                || tradeBehavior.getPrediction().getNetProfit() == null
-                || tradeBehavior.getPrediction().getWinRate() == null) return false;
         return riskProfile != null && suggestions != null;
     }
 }

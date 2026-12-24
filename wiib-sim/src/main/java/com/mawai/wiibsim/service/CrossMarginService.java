@@ -35,7 +35,7 @@ import static com.mawai.wiibsim.service.FuturesHelper.calculatePnl;
  * 举例：钱包 10000 开一笔占用 2000 的全仓后，钱包仍是 10000，可用变 8000；
  * 浮盈 +500 时可用 8500——浮盈开仓由公式天然成立，不需要特殊逻辑。</p>
  *
- * <p>三条核心公式（只看全仓仓位，逐仓/游戏钱包不参与）：
+ * <p>三条核心公式（只看全仓仓位，逐仓不参与）：
  * <pre>
  * equity    = 余额 + Σ浮盈亏                    （账户净值，强平判定用）
  * available = equity − Σ占用保证金 − Σ挂单占用    （唯一额度口径，对齐 Binance availableBalance）
@@ -43,7 +43,7 @@ import static com.mawai.wiibsim.service.FuturesHelper.calculatePnl;
  * </pre></p>
  *
  * <p>available 是余额钱包所有去向的统一闸门：全仓开仓、逐仓开仓/加仓/挂单/追加保证金、
- * 现货买入、划转游戏钱包，一律走 {@link #assertCanAfford}。占用制承诺的"这 2000 是给全仓仓位兜底的"
+ * 现货买入，一律走 {@link #assertCanAfford}。占用制承诺的"这 2000 是给全仓仓位兜底的"
  * 只有堵死全部出口才成立——放行任一出口按"维持保证金"这种宽口径，全仓仓位就会被抽到只剩
  * 维持保证金（20x 下差一个数量级），下一个 tick 就爆。</p>
  */
@@ -95,7 +95,7 @@ public class CrossMarginService {
         log.info("重建futures全仓索引 共{}个用户", userIds.size());
     }
 
-    /** 全仓账户快照：一次算齐 equity/available/维持保证金，四处（开仓校验/划转/强平/展示）共用一个口径 */
+    /** 全仓账户快照：一次算齐 equity/available/维持保证金，三处（开仓校验/强平/展示）共用一个口径 */
     public CrossAccount snapshot(Long userId) {
         return snapshot(userId, null, null);
     }
@@ -161,8 +161,8 @@ public class CrossMarginService {
     /**
      * 余额钱包动钱的唯一额度闸：available ≥ cost，不足抛 FUTURES_CROSS_AVAILABLE_NOT_ENOUGH。
      *
-     * <p>它只管一件事：这笔钱是不是已经被全仓仓位占着。真要划走现金的场景（逐仓开仓、现货买入、
-     * 划转游戏钱包）还得各自过 balance ≥ cost——浮盈算得进 available，但浮盈不是钱包里的现金。</p>
+     * <p>它只管一件事：这笔钱是不是已经被全仓仓位占着。真要划走现金的场景（逐仓开仓、现货买入）
+     * 还得各自过 balance ≥ cost——浮盈算得进 available，但浮盈不是钱包里的现金。</p>
      *
      * <p>必须在落库占用/扣款的同一个事务里调：内部先锁 user 行再取快照，锁到事务提交才放。</p>
      */
@@ -197,7 +197,7 @@ public class CrossMarginService {
 
     /**
      * 全仓资金结算（平仓盈亏/手续费/资金费）：直接加减余额，允许为负；
-     * 扣穿且已无全仓仓位 = 穿仓落地 → 立即破产（清空两钱包，次日重置）。
+     * 扣穿且已无全仓仓位 = 穿仓落地 → 立即破产（清空余额，次日重置）。
      * 仍有仓位的负余额留给强平巡检——浮盈可能救回来，不在这里武断处决。
      * <p>
      * 这笔流水记成 type，关联 refType/refId（没有关联对象就传 null）；币种跟调用方那一段的走。
@@ -306,11 +306,6 @@ public class CrossMarginService {
 
         public BigDecimal available() {
             return equity().subtract(usedMargin).subtract(pendingReserved);
-        }
-
-        /** 最大可流出现金 = min(可用额度, 余额钱包)：浮盈顶得了开仓额度，但顶不了现金流出 */
-        public BigDecimal maxOutflow() {
-            return available().min(balance).max(BigDecimal.ZERO);
         }
 
         /** 强平线：净值 ≤ 维持保证金（与逐仓判定符号一致，等于也爆） */

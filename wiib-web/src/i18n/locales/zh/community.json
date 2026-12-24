@@ -70,55 +70,12 @@
       "assets": "总资产",
       "return": "收益率",
       "profit": "交易盈利",
-      "wallet": "余额 / 游戏"
+      "wallet": "余额"
     },
     "hint": {
       "assets": "账上所有钱：现金 + 持仓市值 − 借款",
-      "profitCol": "合约 + 现货 + 预测的净盈亏",
-      "walletCol": "账户现金构成，不含持仓市值"
-    }
-  },
-  "prediction": {
-    "beta": "测试中，行情、结算和手续费都跟 Polymarket 一致",
-    "title": "BTC 5分钟涨跌预测",
-    "locked": "已锁定",
-    "targetLoading": "目标价获取中",
-    "targetTip": "收盘不低于目标价算涨，低于算跌",
-    "chartTarget": "目标价: ₮{{price}}",
-    "up": "看涨",
-    "down": "看跌",
-    "buy": "买入",
-    "sell": "卖出",
-    "gameWallet": "游戏钱包",
-    "transfer": "划转",
-    "amount": "金额",
-    "shares": "份数",
-    "max": "全部",
-    "estPayout": "预计收益",
-    "fee": "手续费",
-    "estProceeds": "预计到账",
-    "myShares": "持仓份数",
-    "buySide": "买入 {{side}}",
-    "sellSide": "卖出 {{side}}",
-    "loginToTrade": "请登录后交易",
-    "noSidePosition": "暂无 {{side}} 持仓",
-    "liveTrades": "实时成交",
-    "waitingTrades": "等待成交…",
-    "tabBets": "我的下注",
-    "tabRounds": "往期回合",
-    "noBets": "暂无下注记录",
-    "noRounds": "暂无回合记录",
-    "toast": {
-      "enterAmount": "请输入有效金额",
-      "buyOk": "买入 {{side}} 成功",
-      "buyFailed": "买入失败",
-      "sold": "已卖出",
-      "sellOk": "卖出 {{side}} 成功",
-      "sellFailed": "卖出失败",
-      "enterShares": "请输入卖出份数",
-      "noPosition": "暂无持仓",
-      "maxSellable": "最多可卖出 {{qty}} 份",
-      "partialSold": "已卖出 {{qty}} 份，剩余未成交：{{reason}}"
+      "profitCol": "合约 + 现货的净盈亏，含旧功能收益",
+      "walletCol": "账户里的现金，不含持仓市值"
     }
   }
 }

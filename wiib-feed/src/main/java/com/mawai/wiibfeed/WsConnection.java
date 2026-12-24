@@ -94,7 +94,7 @@ public class WsConnection {
         this.scheduler = scheduler;
         this.shutdown = shutdown;
         this.maxIdleMs = maxIdleSeconds * 1000L;
-        // 跟着对象活一辈子：close 后同一对象还会再 connect（CLOB 每回合换一次），线程停了就再没人处理帧
+        // 跟着对象活一辈子：闲置后再连、断线重连用的都是同一个对象，线程停了就再没人处理帧
         Thread.ofVirtual().name("ws-consumer-" + name).start(this::drain);
     }
 
@@ -149,8 +149,6 @@ public class WsConnection {
     public long frameReceivedAt() { return frameReceivedAt; }
 
     public boolean isConnected() { return connected.get(); }
-
-    public WebSocket ws() { return wsRef.get(); }
 
     public String name() { return name; }
 
@@ -249,7 +247,7 @@ public class WsConnection {
         reconnectFuture = scheduler.schedule(this::connect, delay, TimeUnit.SECONDS);
     }
 
-    /** 立即重连：取消待定退避、abort 当前连接、归零退避计数并立即重连。前端"重试"按钮、CLOB 盘口落后换连接都走这条。 */
+    /** 立即重连：取消待定退避、abort 当前连接、归零退避计数并立即重连。前端"重试"按钮、按集合订的流换地址都走这条。 */
     public void reconnectNow() {
         if (shutdown.get()) return;
         log.info("立即重连{} WS", name);
@@ -321,13 +319,9 @@ public class WsConnection {
             if (shutdown.get()) return null;
             buffer.append(data);
             if (last) {
-                String message = buffer.toString();
-                if (!"PONG".equalsIgnoreCase(message) && !"ping".equalsIgnoreCase(message)) {
-                    // 仅业务data frame更新时间戳，文本心跳不算"活的数据流"
-                    long now = System.currentTimeMillis();
-                    lastMessageAt = now;
-                    enqueue(message, now);
-                }
+                long now = System.currentTimeMillis();
+                lastMessageAt = now;
+                enqueue(buffer.toString(), now);
                 buffer.setLength(0);
             }
             webSocket.request(1);

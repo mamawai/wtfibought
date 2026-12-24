@@ -20,7 +20,6 @@
   "quick": {
     "stocks": "Stocks",
     "crypto": "Crypto",
-    "prediction": "Prediction",
     "ai": "Config",
     "arena": "AI Arena"
   },
@@ -119,7 +118,8 @@
     "stocks": "Stocks",
     "crypto": "Crypto",
     "commodity": "Commodities",
-    "prediction": "Prediction"
+    "legacyIncome": "Legacy income",
+    "legacyLosses": "Legacy losses"
   },
   "faq": {
     "title": "Getting started",
@@ -161,15 +161,7 @@
     },
     "bankrupt": {
       "q": "What happens if I go bankrupt?",
-      "a": "When your trading net worth (cash + position value − borrowed principal and interest) falls below zero, you are marked bankrupt: all wallets and positions are cleared and your starting capital is restored at 09:00 the next day. An automatic recovery still counts against your weekly resets."
-    },
-    "prediction": {
-      "q": "How does the prediction market work?",
-      "a": "You bet on future events with the game wallet: the price is the probability the market implies, so buy the side you believe in and hold to settlement, which pays 1 if you were right and 0 if not. You can also sell early to lock in the result."
-    },
-    "wallets": {
-      "q": "Are the game wallet and the trading wallet the same?",
-      "a": "No. The main wallet is for trading (spot, futures, stocks); the game wallet funds the prediction market. They are accounted for separately, with an entry to transfer between them. Bankruptcy is judged on trading net worth alone — the game wallet cannot save you, and it is wiped along with everything else."
+      "a": "When your trading net worth (cash + position value − borrowed principal and interest) falls below zero, you are marked bankrupt: your balance and positions are cleared and your starting capital is restored at 09:00 the next day. An automatic recovery still counts against your weekly resets."
     },
     "resetAccount": {
       "q": "What are the rules for resetting my account?",
@@ -186,10 +178,8 @@
     "aiTitle": "Let AI trade for you",
     "aiDesc": "Add your model and API key under Config, start a Trader, and it trades on your instructions.",
     "learnTitle": "Watch and learn",
-    "learnDesc": "Live quant strategy signals, backtests and replays, plus a 5-minute BTC up/down market.",
-    "knowTitle": "Three things to know first",
-    "walletTitle": "Two wallets",
-    "walletDesc": "One for trading, one for the prediction market. Transfer any time.",
+    "learnDesc": "Live quant strategy signals, backtests and replays.",
+    "knowTitle": "Two things to know first",
     "liqTitle": "Liquidation",
     "liqDesc": "Positions close when margin runs out. Wiped accounts restart at 09:00 next day.",
     "realTitle": "Real-market rules",

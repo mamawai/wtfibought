@@ -62,8 +62,8 @@
   /* 入口和市场两节的标题小一号 */
   .p-home .sec.sm h2{font-size:15px}
   .p-home .sec.sm .sec-h{margin-bottom:12px}
-  /* 入口：五格，一颗圆图标 + 名字 */
-  .p-home .ent{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+  /* 入口：四格，一颗圆图标 + 名字 */
+  .p-home .ent{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
   .p-home .ent a{display:flex;align-items:center;gap:12px;min-width:0;margin:-8px;padding:8px;border-radius:14px;transition:background-color var(--t) var(--ease-control)}
   .p-home .ent .ib0{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;flex:none;border-radius:50%;background:var(--color-fill);transition:background-color var(--t) var(--ease-control)}
   .p-home .ent b{display:block;font-size:15px;font-weight:600;white-space:nowrap}
@@ -139,7 +139,6 @@
   @media (max-width:1180px){
     .p-home .acct{grid-column:1/-1}
     .p-home .trader,.p-home .month{grid-column:span 6}
-    .p-home .ent{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 14px}
     .p-home .mk{grid-template-columns:repeat(2,minmax(0,1fr))}
     .p-home .faq{gap:28px}
   }
@@ -150,7 +149,7 @@
     .p-home .trader,.p-home .month{grid-column:1/-1}
     .p-home .stats{gap:14px 0}
     .p-home .stats > div{flex:0 0 50%}
-    .p-home .ent{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .p-home .ent{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 14px}
     .p-home .mk{grid-template-columns:minmax(0,1fr);gap:26px}
     .p-home .nw{grid-template-columns:44px minmax(0,1fr);gap:12px}
     .p-home .liq .big{font-size:40px}

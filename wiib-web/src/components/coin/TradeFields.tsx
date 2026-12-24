@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { Ref } from 'react';
 import { cn } from '../../lib/utils';
 import { ArrowLeftRight } from 'lucide-react';
 import { POSITION_PCTS } from './futuresMath';
@@ -9,9 +9,8 @@ const RAW = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-no
 /**
  * 数字输入框（index.css 的 .inp）：左边输入，右边灰单位；className 传 sm 是小号。
  * 给了 onUnitClick 时单位是个按钮，点一下换单位（币 ↔ USDT），unitFlip 让上面的换向箭头转半圈。
- * children 排在单位后面（划转的「全部」这类框里的小钮）。
  */
-export function NumInput({ value, onChange, placeholder, step, min, max, unit, onUnitClick, unitTitle, unitFlip, className, id, ref, children }: {
+export function NumInput({ value, onChange, placeholder, step, min, max, unit, onUnitClick, unitTitle, unitFlip, className, id, ref }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -26,7 +25,6 @@ export function NumInput({ value, onChange, placeholder, step, min, max, unit, o
   id?: string;
   /** React 19：ref 是普通 prop，挂到里面的 input 上 */
   ref?: Ref<HTMLInputElement>;
-  children?: ReactNode;
 }) {
   return (
     <label className={cn('inp', className)}>
@@ -53,7 +51,6 @@ export function NumInput({ value, onChange, placeholder, step, min, max, unit, o
         )
         : <span className="u">{unit}</span>
       )}
-      {children}
     </label>
   );
 }

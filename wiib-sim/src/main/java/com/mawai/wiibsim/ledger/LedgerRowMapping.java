@@ -24,7 +24,7 @@ public final class LedgerRowMapping {
      * <p>
      * 存在的唯一理由是守卫"新增 atomic* 方法忘了补映射"：switch 的 case 标签反射拿不到，
      * 而漏一个方法的后果是钱动了账不记（本集合认不出→入口闸门返空 List、切面 isEmpty 跳过，
-     * 两道静默），靠真跑用例里硬编码的 11 次调用和 17 行断言是发现不了新方法的。
+     * 两道静默），靠真跑用例里硬编码的 8 次调用和 12 行断言是发现不了新方法的。
      * {@code LedgerRowMappingTest.新增atomic方法必须补映射()} 拿 UserMapper 的
      * atomic* 方法名集合与本集合对比，加了方法不补映射就编译期加、测试期红。
      * <p>
@@ -33,21 +33,18 @@ public final class LedgerRowMapping {
     public static final Set<String> HANDLED_METHODS = Set.of(
             "atomicUpdateBalance",
             "atomicSettleBalance",
-            "atomicUpdateGameBalance",
             "atomicAddMarginLoanPrincipal",
             "atomicAccrueInterest",
             "atomicDeductFrozenBalance",
             "atomicFreezeBalance",
             "atomicUnfreezeBalance",
-            "atomicTransferToGame",
-            "atomicTransferToBalance",
             "atomicApplyCashInflow");
 
     private LedgerRowMapping() {}
 
     /**
      * @param method mapper 方法名
-     * @param args   调用参数（args[0]=userId，args[1]=amount，划转另有 net）
+     * @param args   调用参数（args[0]=userId，args[1]=amount）
      * @param ret    返回值，已由调用方保证非 null（null 表示 SQL 没改成，不记账）
      */
     public static List<Row> rowsOf(String method, Object[] args, Object ret) {
@@ -61,9 +58,6 @@ public final class LedgerRowMapping {
             // 单钱包：delta 即入参，balanceAfter 即返回值
             case "atomicUpdateBalance", "atomicSettleBalance" ->
                     List.of(new Row(BALANCE, amount, (BigDecimal) ret));
-
-            case "atomicUpdateGameBalance" ->
-                    List.of(new Row(GAME, amount, (BigDecimal) ret));
 
             case "atomicAddMarginLoanPrincipal" ->
                     List.of(new Row(LOAN_PRINCIPAL, amount, (BigDecimal) ret));
@@ -87,21 +81,6 @@ public final class LedgerRowMapping {
                 var r = (UserMapper.BalanceFrozen) ret;
                 yield List.of(new Row(FROZEN, amount.negate(), r.frozenBalance()),
                               new Row(BALANCE, amount, r.balance()));
-            }
-
-            // 划转：转出方全额扣 amount，到账方只得 net，差额即手续费（销毁，不记成任何钱包的 delta）
-            case "atomicTransferToGame" -> {
-                var r = (UserMapper.BalanceGame) ret;
-                BigDecimal net = (BigDecimal) args[2];
-                yield List.of(new Row(BALANCE, amount.negate(), r.balance()),
-                              new Row(GAME, net, r.gameBalance()));
-            }
-
-            case "atomicTransferToBalance" -> {
-                var r = (UserMapper.BalanceGame) ret;
-                BigDecimal net = (BigDecimal) args[2];
-                yield List.of(new Row(GAME, amount.negate(), r.gameBalance()),
-                              new Row(BALANCE, net, r.balance()));
             }
 
             // 现金流入：一条 SQL 最多动三列 → 最多三行。
@@ -129,7 +108,7 @@ public final class LedgerRowMapping {
     }
 
     /**
-     * 11 个资金方法的 args[1] 都是金额。取不到说明有人加了签名不符的方法——
+     * 8 个资金方法的 args[1] 都是金额。取不到说明有人加了签名不符的方法——
      * 与其让下面的 amount.negate() 抛一个看不出所以然的 NPE，不如当场说清是哪个方法哪个参数。
      */
     private static BigDecimal requireAmount(String method, Object[] args) {

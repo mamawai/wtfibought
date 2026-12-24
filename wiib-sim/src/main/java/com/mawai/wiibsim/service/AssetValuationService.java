@@ -3,16 +3,13 @@ package com.mawai.wiibsim.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibcommon.cache.CacheService;
 import com.mawai.wiibcommon.entity.FuturesPosition;
-import com.mawai.wiibcommon.entity.PredictionBet;
 import com.mawai.wiibcommon.entity.User;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 资产估值统一口径，资产页/每日快照/排行榜/破产判定四处共用。
@@ -22,7 +19,6 @@ import java.util.Map;
 public class AssetValuationService {
 
     private final CacheService cacheService;
-    private final PredictionBetMapper predictionBetMapper;
     private final FuturesPositionMapper futuresPositionMapper;
 
     /**
@@ -72,37 +68,4 @@ public class AssetValuationService {
                 : fp.getEntryPrice().subtract(markPrice).multiply(fp.getQuantity());
     }
 
-    /** 单笔预测持仓估值：本回合的按立刻卖出价(bid)，无 bid 计 0；已收盘待结算的按成本。 */
-    public static BigDecimal predictionBetValue(PredictionBet bet, BigDecimal bid, long currentWindowStart) {
-        if (bet.getWindowStart() != currentWindowStart) {
-            return bet.getCost();
-        }
-        return bid == null ? BigDecimal.ZERO : bet.getContracts().multiply(bid);
-    }
-
-    /** 单用户预测持仓可变现价值。 */
-    public BigDecimal predictionMarketValue(Long userId) {
-        List<PredictionBet> bets = predictionBetMapper.selectList(
-                new LambdaQueryWrapper<PredictionBet>()
-                        .eq(PredictionBet::getUserId, userId)
-                        .eq(PredictionBet::getStatus, "ACTIVE"));
-        return predictionMarketValue(bets, new java.util.HashMap<>());
-    }
-
-    /** 批量场景复用：bidBySide 作为跨用户的 side→当前回合买一 缓存(可含 null 值)，缺的内部补查。 */
-    public BigDecimal predictionMarketValue(List<PredictionBet> bets, Map<String, BigDecimal> bidBySide) {
-        if (bets == null || bets.isEmpty()) {
-            return BigDecimal.ZERO;
-        }
-        long ws = PredictionService.currentWindowStart();
-        BigDecimal total = BigDecimal.ZERO;
-        for (PredictionBet bet : bets) {
-            String side = bet.getSide();
-            if (!bidBySide.containsKey(side)) {
-                bidBySide.put(side, cacheService.getPredictionBid(ws, side));
-            }
-            total = total.add(predictionBetValue(bet, bidBySide.get(side), ws));
-        }
-        return total;
-    }
 }

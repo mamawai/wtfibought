@@ -16,9 +16,9 @@ import java.util.function.Supplier;
 import static com.mawai.wiibagent.behavior.BehaviorWords.BEHAVIOR;
 
 /**
- * 行为分析的数据采集：并发拉 sim 的 7 个 {@code /internal/behavior} 端点（{@link SimInternalClient}），
+ * 行为分析的数据采集：并发拉 sim 的 6 个 {@code /internal/behavior} 端点（{@link SimInternalClient}），
  * quant 与 sim 编译解耦。
- * <p>这 7 段是固定的——每个端点的入参只有 userId、路径写死，模型在"查什么"上没有决策空间，
+ * <p>这 6 段是固定的——每个端点的入参只有 userId、路径写死，模型在"查什么"上没有决策空间，
  * 所以不做成 @Tool 让它一轮轮来要，分析前一次性拉齐（见 {@link BehaviorAnalysisWorkflow}）。
  * <p>老 GBM 股市/期权已下线，bStock 代币化美股为现役维度。
  */
@@ -34,8 +34,7 @@ public class BehaviorDataCollector {
         ASSET_SNAPSHOTS("asset-snapshots", BEHAVIOR::sectionAssetSnapshots),
         CRYPTO_STATS("crypto-stats", BEHAVIOR::sectionCryptoStats),
         BSTOCK_STATS("bstock-stats", BEHAVIOR::sectionBstockStats),
-        FUTURES_STATS("futures-stats", BEHAVIOR::sectionFuturesStats),
-        PREDICTION_STATS("prediction-stats", BEHAVIOR::sectionPredictionStats);
+        FUTURES_STATS("futures-stats", BEHAVIOR::sectionFuturesStats);
 
         private final String path;
         private final Supplier<String> title;
@@ -60,9 +59,9 @@ public class BehaviorDataCollector {
     private final SimInternalClient simClient;
 
     /**
-     * 并发拉齐全部 7 段。单段失败不抛——{@link SimInternalClient#getJson} 失败返回错误 JSON，
+     * 并发拉齐全部 6 段。单段失败不抛——{@link SimInternalClient#getJson} 失败返回错误 JSON，
      * 这里原样带走：一个端点挂了只该让模型知道这块没有数据，不该整份报告作废。
-     * <p>7 个都是纯阻塞 HTTP（连接 1s / 读 5s），虚拟线程直接一段一根，总耗时按最慢的那段算。
+     * <p>6 个都是纯阻塞 HTTP（连接 1s / 读 5s），虚拟线程直接一段一根，总耗时按最慢的那段算。
      */
     public List<Section> collect(long userId, ProgressSink onProgress) {
         AtomicInteger done = new AtomicInteger();

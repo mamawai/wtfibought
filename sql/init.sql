@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS "user" (
     invite_code_id BIGINT,
     balance DECIMAL(18,2) NOT NULL DEFAULT 10000.00,
     frozen_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
-    game_balance DECIMAL(18,2) NOT NULL DEFAULT 0,
+    legacy_profit DECIMAL(18,2) NOT NULL DEFAULT 0,
     margin_loan_principal DECIMAL(18,2) NOT NULL DEFAULT 0,
     margin_interest_accrued DECIMAL(18,2) NOT NULL DEFAULT 0,
     margin_interest_last_date DATE,
@@ -42,9 +42,9 @@ COMMENT ON COLUMN "user".username IS '用户名（全局唯一，密码登录按
 COMMENT ON COLUMN "user".avatar IS '头像URL（Google头像地址可能几百上千字符，所以不限长）';
 COMMENT ON COLUMN "user".password_hash IS 'BCrypt密码哈希（定长60，OAuth用户为空）';
 COMMENT ON COLUMN "user".invite_code_id IS '注册用的邀请码ID（可追溯，OAuth用户为空）';
-COMMENT ON COLUMN "user".balance IS '余额钱包（交易：现货/B股/合约/杠杆，全仓保证金池）';
-COMMENT ON COLUMN "user".frozen_balance IS '冻结余额（限价买单冻结，属余额钱包）';
-COMMENT ON COLUMN "user".game_balance IS '游戏钱包（预测市场用，与全仓风险隔离）';
+COMMENT ON COLUMN "user".balance IS '可用余额（交易：现货/B股/合约/杠杆，全仓保证金池）';
+COMMENT ON COLUMN "user".frozen_balance IS '冻结余额（限价买单冻结）';
+COMMENT ON COLUMN "user".legacy_profit IS '已下线功能（预测市场）上的累计净盈亏，下线时定下来的数，之后只有重置账户会清零';
 COMMENT ON COLUMN "user".margin_loan_principal IS '杠杆借款本金';
 COMMENT ON COLUMN "user".margin_interest_accrued IS '杠杆应计利息（未支付）';
 COMMENT ON COLUMN "user".margin_interest_last_date IS '杠杆计息上次日期（用于补记）';
@@ -333,61 +333,6 @@ COMMENT ON COLUMN futures_funding_holding.status IS 'PENDING还没收/CHARGED收
 COMMENT ON COLUMN futures_funding_holding.amount IS '实际扣到（正）或收到（负）的数；已平仓位余额不够时只扣到零';
 
 -- ============================================
--- 12. BTC 5min 涨跌预测回合表
--- ============================================
-CREATE TABLE IF NOT EXISTS prediction_round (
-    id BIGSERIAL PRIMARY KEY,
-    window_start BIGINT NOT NULL UNIQUE,
-    start_price NUMERIC(20, 8),
-    end_price NUMERIC(20, 8),
-    outcome VARCHAR(10),
-    status VARCHAR(20) DEFAULT 'OPEN',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE prediction_round IS 'BTC 5min涨跌预测回合';
-COMMENT ON COLUMN prediction_round.window_start IS '窗口起始时间戳(秒)';
-COMMENT ON COLUMN prediction_round.start_price IS '起始BTC价格(Chainlink，Polymarket 官方 openPrice)';
-COMMENT ON COLUMN prediction_round.end_price IS '结束BTC价格(窗口末 60 秒 Chainlink TWAP，Polymarket 官方 closePrice)';
-COMMENT ON COLUMN prediction_round.outcome IS '结果：UP/DOWN/VOID（相等判 UP 与 Polymarket 一致；VOID=取不到收盘价作废，注单退本金；DRAW 只在旧规则历史行里有）';
-COMMENT ON COLUMN prediction_round.status IS '状态：OPEN/LOCKED/SETTLED';
-
--- ============================================
--- 13. BTC 5min 涨跌预测下注表
--- ============================================
-CREATE TABLE IF NOT EXISTS prediction_bet (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL,
-    round_id BIGINT NOT NULL,
-    side VARCHAR(10) NOT NULL,
-    contracts NUMERIC(20, 4) NOT NULL,
-    cost NUMERIC(20, 4) NOT NULL,
-    buy_fee NUMERIC(20, 4) NOT NULL DEFAULT 0,
-    avg_price NUMERIC(10, 4) NOT NULL,
-    payout NUMERIC(20, 4),
-    window_start BIGINT NOT NULL,
-    status VARCHAR(20) DEFAULT 'ACTIVE',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE prediction_bet IS 'BTC 5min涨跌预测下注';
-COMMENT ON COLUMN prediction_bet.user_id IS '用户ID';
-COMMENT ON COLUMN prediction_bet.round_id IS '回合ID';
-COMMENT ON COLUMN prediction_bet.side IS '方向：UP/DOWN';
-COMMENT ON COLUMN prediction_bet.contracts IS '合约数量';
-COMMENT ON COLUMN prediction_bet.cost IS '购买成本';
-COMMENT ON COLUMN prediction_bet.buy_fee IS '买入手续费，cost 之外另扣；部分卖出时按份数拆到卖出那行';
-COMMENT ON COLUMN prediction_bet.avg_price IS '平均买入价';
-COMMENT ON COLUMN prediction_bet.payout IS '结算赔付';
-COMMENT ON COLUMN prediction_bet.window_start IS '窗口起始时间戳(秒)';
-COMMENT ON COLUMN prediction_bet.status IS '状态：ACTIVE/WON/LOST/DRAW/SOLD/CANCELLED';
-
-CREATE INDEX IF NOT EXISTS idx_pred_bet_round ON prediction_bet(round_id, status);
-CREATE INDEX IF NOT EXISTS idx_pred_bet_user ON prediction_bet(user_id, created_at DESC);
-
--- ============================================
 -- 14. 用户资产每日快照
 -- ============================================
 CREATE TABLE IF NOT EXISTS user_asset_snapshot (
@@ -397,16 +342,17 @@ CREATE TABLE IF NOT EXISTS user_asset_snapshot (
     total_assets DECIMAL(18,2) NOT NULL,
     profit DECIMAL(18,2) NOT NULL,
     profit_pct DECIMAL(10,4) NOT NULL,
-    -- 四分类盈亏：bStock / crypto(现货+合约) / 大宗商品(金油) / 预测
+    -- 分类盈亏：bStock / crypto(现货+合约) / 大宗商品(金油) / 已下线功能
     bstock_profit DECIMAL(18,2) NOT NULL DEFAULT 0,
     crypto_profit DECIMAL(18,2) NOT NULL DEFAULT 0,
     commodity_profit DECIMAL(18,2) NOT NULL DEFAULT 0,
-    prediction_profit DECIMAL(18,2) NOT NULL DEFAULT 0,
+    legacy_profit DECIMAL(18,2) NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_snapshot_user_date UNIQUE (user_id, snapshot_date)
 );
 
 COMMENT ON TABLE user_asset_snapshot IS '用户资产每日快照';
+COMMENT ON COLUMN user_asset_snapshot.legacy_profit IS '那一天 user.legacy_profit 的值';
 
 -- ============================================
 -- 15. 爆仓记录（Binance WS @forceOrder 推送）
@@ -760,11 +706,11 @@ CREATE TABLE IF NOT EXISTS user_ledger (
 );
 
 COMMENT ON TABLE user_ledger IS '用户资金流水账本';
-COMMENT ON COLUMN user_ledger.wallet IS '钱包：BALANCE/FROZEN/GAME/LOAN_PRINCIPAL/LOAN_INTEREST/POSITION_MARGIN';
+COMMENT ON COLUMN user_ledger.wallet IS '钱包：BALANCE/FROZEN/LOAN_PRINCIPAL/LOAN_INTEREST/POSITION_MARGIN';
 COMMENT ON COLUMN user_ledger.biz_type IS '业务类型，见 LedgerBizType 枚举';
 COMMENT ON COLUMN user_ledger.delta IS '变动额，有符号，正入负出';
 COMMENT ON COLUMN user_ledger.balance_after IS '该钱包变动后余额，取自同条 UPDATE 的 RETURNING，不重查';
-COMMENT ON COLUMN user_ledger.fee IS 'delta 中含的手续费；仅费与本金同条 SQL 时用（现货买卖、划转）。纯注释字段，不参与求和校验';
+COMMENT ON COLUMN user_ledger.fee IS 'delta 中含的手续费；仅费与本金同条 SQL 时用（现货买卖）。纯注释字段，不参与求和校验';
 COMMENT ON COLUMN user_ledger.ref_id IS '关联单号，账单可点进对应订单';
 
 -- 账单分页：按用户倒序翻页

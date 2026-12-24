@@ -41,7 +41,7 @@ public class UserController {
     }
 
     @PostMapping("/reset")
-    @Operation(summary = "重置账户到初始状态（清空交易与游戏数据，每周一次）")
+    @Operation(summary = "重置账户到初始状态（清空交易数据，每周一次）")
     public Result<Void> resetAccount(@CurrentUserId Long userId, @RequestBody ResetRequest request) {
         User user = userService.getById(userId);
         if (user == null) {

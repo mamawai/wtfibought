@@ -41,13 +41,6 @@ public interface UserMapper extends BaseMapper<User> {
     record BalanceFrozen(BigDecimal balance, BigDecimal frozenBalance) {}
 
     /**
-     * 双向划转返回：余额钱包与游戏钱包的变动后新值。null=转出方不够。
-     * <p>
-     * 组件顺序钉死为 (balance, gameBalance)，对应 RETURNING balance, game_balance。
-     */
-    record BalanceGame(BigDecimal balance, BigDecimal gameBalance) {}
-
-    /**
      * 现金流入（先还息、再还本、剩下入余额）返回：三列的变动后新值。null=条件不满足。
      * <p>
      * 组件顺序钉死为 (marginInterestAccrued, marginLoanPrincipal, balance)，
@@ -78,7 +71,7 @@ public interface UserMapper extends BaseMapper<User> {
     @Update("UPDATE \"user\" SET " +
             "balance = #{initialBalance}, " +
             "frozen_balance = 0, " +
-            "game_balance = 0, " +
+            "legacy_profit = 0, " +
             "margin_loan_principal = 0, " +
             "margin_interest_accrued = 0, " +
             "margin_interest_last_date = NULL, " +
@@ -132,35 +125,6 @@ public interface UserMapper extends BaseMapper<User> {
             "WHERE id = #{userId} AND frozen_balance >= #{amount} " +
             "RETURNING frozen_balance")
     BigDecimal atomicDeductFrozenBalance(@Param("userId") Long userId, @Param("amount") BigDecimal amount);
-
-    /** 原子更新游戏钱包，返回变动后游戏钱包余额；null=游戏钱包不足 */
-    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
-    @Select("UPDATE \"user\" SET game_balance = game_balance + #{amount}, updated_at = NOW() " +
-            "WHERE id = #{userId} AND game_balance + #{amount} >= 0 " +
-            "RETURNING game_balance")
-    BigDecimal atomicUpdateGameBalance(@Param("userId") Long userId, @Param("amount") BigDecimal amount);
-
-    /**
-     * 余额钱包→游戏钱包，单条SQL原子划转；net=扣掉手续费后的实际到账。返回两钱包新值；null=余额不足。
-     * <p>
-     * RETURNING 列序 balance, game_balance == BalanceGame 组件顺序，改一边必须同时改另一边。
-     */
-    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
-    @Select("UPDATE \"user\" SET balance = balance - #{amount}, game_balance = game_balance + #{net}, updated_at = NOW() " +
-            "WHERE id = #{userId} AND balance >= #{amount} " +
-            "RETURNING balance, game_balance")
-    BalanceGame atomicTransferToGame(@Param("userId") Long userId, @Param("amount") BigDecimal amount, @Param("net") BigDecimal net);
-
-    /**
-     * 游戏钱包→余额钱包，单条SQL原子划转；net=扣掉手续费后的实际到账。返回两钱包新值；null=游戏钱包不足。
-     * <p>
-     * RETURNING 列序 balance, game_balance == BalanceGame 组件顺序，跟 SET 的先后无关，别照 SET 去"对齐"。
-     */
-    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
-    @Select("UPDATE \"user\" SET game_balance = game_balance - #{amount}, balance = balance + #{net}, updated_at = NOW() " +
-            "WHERE id = #{userId} AND game_balance >= #{amount} " +
-            "RETURNING balance, game_balance")
-    BalanceGame atomicTransferToBalance(@Param("userId") Long userId, @Param("amount") BigDecimal amount, @Param("net") BigDecimal net);
 
     /**
      * 全仓结算专用：直接加减余额，允许扣成负数（穿仓缺口由破产流程接管），其他场景禁用。
@@ -243,7 +207,6 @@ public interface UserMapper extends BaseMapper<User> {
             "bankrupt_reset_date = #{resetDate}, " +
             "balance = 0, " +
             "frozen_balance = 0, " +
-            "game_balance = 0, " +
             "margin_loan_principal = 0, " +
             "margin_interest_accrued = 0, " +
             "margin_interest_last_date = NULL, " +
@@ -257,7 +220,6 @@ public interface UserMapper extends BaseMapper<User> {
             "is_bankrupt = FALSE, " +
             "balance = #{initialBalance}, " +
             "frozen_balance = 0, " +
-            "game_balance = 0, " +
             "margin_loan_principal = 0, " +
             "margin_interest_accrued = 0, " +
             "margin_interest_last_date = NULL, " +

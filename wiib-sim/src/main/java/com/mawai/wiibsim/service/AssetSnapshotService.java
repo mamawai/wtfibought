@@ -41,13 +41,12 @@ public class AssetSnapshotService {
     private final FuturesPositionMapper futuresPositionMapper;
     private final FuturesOrderMapper futuresOrderMapper;
     private final AssetValuationService assetValuationService;
-    private final PredictionBetMapper predictionBetMapper;
     private final CryptoOrderMapper cryptoOrderMapper;
     private final BStockMapper bstockMapper;
     private final BinanceProperties binanceProperties;
 
     /**
-     * 符号→四分类归属的判定集：bStock 来自 bstock 表（现货），大宗商品来自配置（金/油），
+     * 符号→分类归属的判定集：bStock 来自 bstock 表（现货），大宗商品来自配置（金/油），
      * TradFi 合约（美股/ETF 永续）来自配置——本质是股票衍生品，盈亏归入 bstock（股票）桶。
      */
     private record CategorySets(Set<String> bstock, Set<String> commodity, Set<String> tradfi) {
@@ -199,8 +198,7 @@ public class AssetSnapshotService {
             userTotals.put(user.getId(), new BigDecimal[]{
                     current.getBstockProfit(),
                     current.getCryptoProfit(),
-                    current.getCommodityProfit(),
-                    current.getPredictionProfit()
+                    current.getCommodityProfit()
             });
         }
 
@@ -250,8 +248,8 @@ public class AssetSnapshotService {
 
         Map<Long, CategoryAveragesDTO> result = new HashMap<>();
         for (Map.Entry<Long, BigDecimal[]> entry : userTotals.entrySet()) {
-            BigDecimal[] userRank = new BigDecimal[4];
-            for (int i = 0; i < 4; i++) {
+            BigDecimal[] userRank = new BigDecimal[3];
+            for (int i = 0; i < 3; i++) {
                 BigDecimal userVal = entry.getValue()[i];
                 if (userCount == 1) {
                     userRank[i] = new BigDecimal("100");
@@ -277,7 +275,6 @@ public class AssetSnapshotService {
         dto.setBstockProfit(values[0]);
         dto.setCryptoProfit(values[1]);
         dto.setCommodityProfit(values[2]);
-        dto.setPredictionProfit(values[3]);
         return dto;
     }
 
@@ -329,21 +326,13 @@ public class AssetSnapshotService {
         BigDecimal cryptoProfit = cryptoSpotProfit.add(bucket(futFloating, "crypto")).add(bucket(futRealized, "crypto"));
         BigDecimal commodityProfit = commoditySpotProfit.add(bucket(futFloating, "commodity")).add(bucket(futRealized, "commodity"));
 
-        BigDecimal predictionProfit = predictionBetMapper.sumRealizedProfit(userId);
-
-        // 预测持仓按 bid 可变现价值计入总资产（与资产页/排行榜/破产判定同口径）
-        BigDecimal predictionValue = assetValuationService.predictionMarketValue(userId);
-
         BigDecimal frozenBalance = user.getFrozenBalance();
-        BigDecimal gameBalance = user.getGameBalance();
         BigDecimal marginLoan = user.getMarginLoanPrincipal();
         BigDecimal marginInterest = user.getMarginInterestAccrued();
         BigDecimal totalAssets = user.getBalance()
                 .add(frozenBalance)
-                .add(gameBalance)
                 .add(cryptoMarketValue)
                 .add(futuresValue)
-                .add(predictionValue)
                 .subtract(marginLoan)
                 .subtract(marginInterest);
 
@@ -359,7 +348,7 @@ public class AssetSnapshotService {
         snapshot.setBstockProfit(bstockProfit.setScale(2, RoundingMode.HALF_UP));
         snapshot.setCryptoProfit(cryptoProfit.setScale(2, RoundingMode.HALF_UP));
         snapshot.setCommodityProfit(commodityProfit.setScale(2, RoundingMode.HALF_UP));
-        snapshot.setPredictionProfit(predictionProfit.setScale(2, RoundingMode.HALF_UP));
+        snapshot.setLegacyProfit(user.getLegacyProfit());
         snapshot.setCreatedAt(LocalDateTime.now());
         return snapshot;
     }
@@ -377,7 +366,7 @@ public class AssetSnapshotService {
         dto.setBstockProfit(cur.getBstockProfit());
         dto.setCryptoProfit(cur.getCryptoProfit());
         dto.setCommodityProfit(cur.getCommodityProfit());
-        dto.setPredictionProfit(cur.getPredictionProfit());
+        dto.setLegacyProfit(cur.getLegacyProfit());
 
         if (prev != null) {
             dto.setDailyProfit(cur.getTotalAssets().subtract(prev.getTotalAssets()));
@@ -387,14 +376,14 @@ public class AssetSnapshotService {
             dto.setDailyBstockProfit(sub(cur.getBstockProfit(), prev.getBstockProfit()));
             dto.setDailyCryptoProfit(sub(cur.getCryptoProfit(), prev.getCryptoProfit()));
             dto.setDailyCommodityProfit(sub(cur.getCommodityProfit(), prev.getCommodityProfit()));
-            dto.setDailyPredictionProfit(sub(cur.getPredictionProfit(), prev.getPredictionProfit()));
+            dto.setDailyLegacyProfit(sub(cur.getLegacyProfit(), prev.getLegacyProfit()));
         } else {
             dto.setDailyProfit(cur.getProfit());
             dto.setDailyProfitPct(cur.getProfitPct());
             dto.setDailyBstockProfit(cur.getBstockProfit());
             dto.setDailyCryptoProfit(cur.getCryptoProfit());
             dto.setDailyCommodityProfit(cur.getCommodityProfit());
-            dto.setDailyPredictionProfit(cur.getPredictionProfit());
+            dto.setDailyLegacyProfit(cur.getLegacyProfit());
         }
         return dto;
     }

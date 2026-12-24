@@ -11,7 +11,6 @@ import com.mawai.wiibcommon.enums.LedgerBizType;
 import com.mawai.wiibcommon.enums.LedgerWallet;
 import com.mawai.wiibcommon.exception.BizException;
 import com.mawai.wiibcommon.i18n.MessageCatalog;
-import com.mawai.wiibsim.ledger.Ledger;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
@@ -25,9 +24,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
-
-import static com.mawai.wiibcommon.enums.LedgerBizType.WALLET_TRANSFER_IN;
-import static com.mawai.wiibcommon.enums.LedgerBizType.WALLET_TRANSFER_OUT;
 
 /**
  * 用户服务
@@ -178,16 +174,10 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             futuresValue = futuresValue.add(AssetValuationService.futuresPositionValue(fp, markPrice));
         }
 
-        // 预测持仓按 bid 可变现价值计入总资产
-        BigDecimal predictionValue = assetValuationService.predictionMarketValue(userId);
-
-        BigDecimal gameBalance = user.getGameBalance();
         BigDecimal totalAssets = user.getBalance()
                 .add(frozenBalance)
-                .add(gameBalance)
                 .add(marketValue)
                 .add(futuresValue)
-                .add(predictionValue)
                 .subtract(marginLoanPrincipal)
                 .subtract(marginInterestAccrued);
 
@@ -209,7 +199,6 @@ public class UserService extends ServiceImpl<UserMapper, User> {
         dto.setAvatar(user.getAvatar());
         dto.setBalance(user.getBalance());
         dto.setFrozenBalance(frozenBalance);
-        dto.setGameBalance(user.getGameBalance());
         dto.setPositionMarketValue(positionMarketValue);
         dto.setMarginLoanPrincipal(marginLoanPrincipal);
         dto.setMarginInterestAccrued(marginInterestAccrued);
@@ -291,69 +280,6 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             throw new BizException(ErrorCode.FROZEN_BALANCE_NOT_ENOUGH);
         }
         log.info("用户{}扣除冻结余额: {} 冻结: {}", userId, amount, afterFrozen);
-    }
-
-    /**
-     * 更新游戏钱包（正数增加，负数减少，预测市场用）
-     */
-    public void updateGameBalance(Long userId, BigDecimal amount) {
-        BigDecimal afterGame = baseMapper.atomicUpdateGameBalance(userId, amount);
-        if (afterGame == null) {
-            if (baseMapper.selectById(userId) == null) {
-                throw new BizException(ErrorCode.USER_NOT_FOUND);
-            }
-            throw new BizException(ErrorCode.GAME_BALANCE_NOT_ENOUGH);
-        }
-        log.info("用户{}游戏钱包更新: {} 游戏钱包: {}", userId, amount, afterGame);
-    }
-
-    /** 划转手续费率 1%：转出方全额扣，到账 = amount − fee，手续费即销毁（平台无账户） */
-    private static final BigDecimal TRANSFER_FEE_RATE = new BigDecimal("0.01");
-
-    /**
-     * 余额钱包→游戏钱包划转（记流水）
-     * <p>
-     * updateBalance/freezeBalance/... 这些通用方法刻意不标 @Ledger：它们是所有业务的公共出口，
-     * 语义由调用方给（标在这里等于把全项目的流水都写成同一个类型）。只有划转这两个是自带语义的终点。
-     * <p>
-     * 划转的唯一记录就是 @Ledger 落的那两条 user_ledger 行（原来另有一张 wallet_transfer 双轨表，
-     * 职责被账本完全覆盖，已删）：转出钱包记 -amount、到账钱包记 +net，
-     * 差额是被销毁的手续费，不落任何钱包——不变量是按 (user_id, wallet) 分别成立的，
-     * 跨钱包不守恒本来就不在不变量里。
-     */
-    @Transactional(rollbackFor = Exception.class)
-    @Ledger(WALLET_TRANSFER_OUT)
-    public void transferToGame(Long userId, BigDecimal amount) {
-        BigDecimal fee = validateAndCalcFee(amount);
-        var r = baseMapper.atomicTransferToGame(userId, amount, amount.subtract(fee));
-        if (r == null) {
-            throw new BizException(ErrorCode.BALANCE_NOT_ENOUGH);
-        }
-        log.info("用户{}划转 余额→游戏: {} 手续费: {} 余额: {} 游戏钱包: {}",
-                userId, amount, fee, r.balance(), r.gameBalance());
-    }
-
-    /**
-     * 游戏钱包→余额钱包划转（记流水）
-     */
-    @Transactional(rollbackFor = Exception.class)
-    @Ledger(WALLET_TRANSFER_IN)
-    public void transferToBalance(Long userId, BigDecimal amount) {
-        BigDecimal fee = validateAndCalcFee(amount);
-        var r = baseMapper.atomicTransferToBalance(userId, amount, amount.subtract(fee));
-        if (r == null) {
-            throw new BizException(ErrorCode.GAME_BALANCE_NOT_ENOUGH);
-        }
-        log.info("用户{}划转 游戏→余额: {} 手续费: {} 余额: {} 游戏钱包: {}",
-                userId, amount, fee, r.balance(), r.gameBalance());
-    }
-
-    private BigDecimal validateAndCalcFee(BigDecimal amount) {
-        // 钱包只有两位小数，金额最多两位
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0 || amount.stripTrailingZeros().scale() > 2) {
-            throw new BizException(ErrorCode.WALLET_TRANSFER_INVALID);
-        }
-        return amount.multiply(TRANSFER_FEE_RATE).setScale(2, RoundingMode.HALF_UP);
     }
 
 }

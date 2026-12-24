@@ -5,7 +5,7 @@ import type { BacktestTaskStatus, BacktestEventsPage, BacktestKlinesPage, Backte
 import type { LedgerEntry, LedgerBizTypeOption, PublicTrade, UserProfile, PositionHistoryItem, RankingSort } from '../types';
 import type { LlmEndpointView, LlmEndpointSaveRequest, LlmBindings, LlmPurpose } from '../types';
 import type { AgyModel, PromptGenEvent, PromptGenView, TraderReminders, TraderRuler, TraderShadow } from '../types';
-import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, WalletTransferPreview, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, PredictionRound, PredictionBet, PredictionBuyRequest, PredictionPnl, AssetSnapshot, CategoryAverages, ForceOrder, ForceOrderTotals, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
+import type { User, PageResult, RankingItem, CommentItem, NotificationItem, CryptoPrice, CryptoOrderRequest, CryptoOrder, CryptoPosition, BStock, FuturesOpenRequest, FuturesCloseRequest, FuturesAddMarginRequest, FuturesReduceMarginRequest, FuturesStopLossRequest, FuturesTakeProfitRequest, FuturesAdjustLeverageRequest, FuturesCrossAccount, FuturesPosition, FuturesOrder, FuturesReverseResult, FuturesBracket, FundingRateView, TradeFilterMap, AssetSnapshot, CategoryAverages, ForceOrder, ForceOrderTotals, AiKeyConfig, AiKeyView, AiModelAssignment, NewsBackfillResult, InviteCode, ChatIntent, WorkbenchEvent, StrategyAccountView, TraderPublicView, TraderOwnerView, TraderDetailView, AiTraderDecisionView, TraderEquityPoint, TraderUpsertRequest, TraderSpec, StrategySignalState, FeedStreamHealthSnapshot, WorkbenchSessionSummary, WorkbenchSessionStatus, WorkbenchChatMessage, WorkbenchPrefs, TraderActionPanel, TraderActionResult, TradeRecordView, TraderLiveEvent, WakeTrace } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -109,7 +109,7 @@ export const userApi = {
   /** 指定月份逐日快照（首页月度盈亏网格）。month 形如 2026-07；快照只写到昨天，返回里没有今天 */
   assetDaily: (month: string) => api.get<unknown, AssetSnapshot[]>('/user/asset-daily', { params: { month } }),
   categoryAverages: () => api.get<unknown, CategoryAverages>('/user/category-averages'),
-  // 重置账户：清空交易与预测数据回到初始资金。活动期每周首次免费、之后每次扣 30 活动分；
+  // 重置账户：清空交易数据回到初始资金。活动期每周首次免费、之后每次扣 30 活动分；
   // 平时每周限 1 次。需逐字输入用户名确认
   resetAccount: (confirmUsername: string) =>
     api.post<unknown, void>('/user/reset', { confirmUsername }),
@@ -120,15 +120,6 @@ export const userApi = {
   /** agent 提示词语言（zh/en）：只在配置页改，与界面语言（localStorage）互不影响 */
   getLang: () => api.get<unknown, Lang>('/user/lang'),
   setLang: (lang: Lang) => api.put<unknown, void>('/user/lang', { lang }),
-};
-
-// ========== 钱包划转（余额钱包 ⇌ 游戏钱包） ==========
-export const walletApi = {
-  transfer: (direction: 'TO_GAME' | 'TO_BALANCE', amount: number) =>
-    api.post<unknown, { balance: number; gameBalance: number }>('/wallet/transfer', { direction, amount }),
-  // 划转预检：余额→游戏 有全仓敞口时算净值/新强平价/最大可转
-  transferPreview: (direction: 'TO_GAME' | 'TO_BALANCE', amount: number) =>
-    api.get<unknown, WalletTransferPreview>('/wallet/transfer/preview', { params: { direction, amount } }),
 };
 
 // ========== 排行榜接口 ==========
@@ -357,20 +348,6 @@ export const futuresApi = {
   forceOrders: (symbol?: string, pageNum = 1, pageSize = 20) =>
     api.get<unknown, PageResult<ForceOrder>>('/futures/force-orders', { params: { symbol, pageNum, pageSize } }),
   forceOrdersLastHour: () => api.get<unknown, ForceOrderTotals>('/futures/force-orders/last-hour'),
-};
-
-// ========== BTC 5min 涨跌预测接口 ==========
-export const predictionApi = {
-  current: () => api.get<unknown, PredictionRound>('/prediction/current'),
-  buy: (data: PredictionBuyRequest) => api.post<unknown, PredictionBet>('/prediction/buy', data),
-  sell: (betId: number, contracts?: number) =>
-    api.post<unknown, PredictionBet>(`/prediction/sell/${betId}`, undefined, { params: contracts ? { contracts } : undefined }),
-  bets: (pageNum = 1, pageSize = 10) =>
-    api.get<unknown, PageResult<PredictionBet>>('/prediction/bets', { params: { pageNum, pageSize } }),
-  rounds: (pageNum = 1, pageSize = 10) =>
-    api.get<unknown, PageResult<PredictionRound>>('/prediction/rounds', { params: { pageNum, pageSize } }),
-  priceHistory: () => api.get<unknown, { time: number; price: string }[]>('/prediction/price-history'),
-  pnl: () => api.get<unknown, PredictionPnl>('/prediction/pnl'),
 };
 
 // ========== P7 研判工作台 ==========

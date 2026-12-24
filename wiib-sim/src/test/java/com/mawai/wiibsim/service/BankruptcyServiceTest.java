@@ -9,7 +9,6 @@ import com.mawai.wiibsim.mapper.CryptoOrderMapper;
 import com.mawai.wiibsim.mapper.CryptoPositionMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.mapper.UserMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +30,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * 爆仓判定：批量检查锁外粗筛、锁行后按最新数据重判；全仓穿仓的 bankruptNow 不判直接清。
- * 现货桩成没持仓、预测估值桩成 0，净资产 = 余额 − 借款本金。
+ * 现货、合约都桩成没持仓，净资产 = 余额 − 借款本金。
  */
 class BankruptcyServiceTest {
 
@@ -49,17 +48,14 @@ class BankruptcyServiceTest {
         userMapper = mock(UserMapper.class);
         cryptoPositionService = mock(CryptoPositionService.class);
         futuresPositionMapper = mock(FuturesPositionMapper.class);
-        AssetValuationService assetValuationService = mock(AssetValuationService.class);
         when(cryptoPositionService.getUserPositions(UID)).thenReturn(List.of());
-        when(assetValuationService.predictionMarketValue(UID)).thenReturn(BigDecimal.ZERO);
 
         service = new BankruptcyService(
                 userService, userMapper, cryptoPositionService, new TradingConfig(),
                 mock(CryptoOrderMapper.class), mock(CryptoPositionMapper.class),
                 mock(FuturesOrderMapper.class), futuresPositionMapper,
                 new LimitOrderIndex(mock(CacheService.class)), mock(FuturesPositionIndexService.class),
-                mock(PredictionBetMapper.class), assetValuationService,
-                mock(UserLedgerMapper.class), mock(ResetQuotaService.class),
+                mock(AssetValuationService.class), mock(UserLedgerMapper.class), mock(ResetQuotaService.class),
                 new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
@@ -70,7 +66,6 @@ class BankruptcyServiceTest {
         u.setBalance(new BigDecimal(balance));
         u.setMarginLoanPrincipal(new BigDecimal(principal));
         u.setFrozenBalance(BigDecimal.ZERO);
-        u.setGameBalance(BigDecimal.ZERO);
         u.setMarginInterestAccrued(BigDecimal.ZERO);
         return u;
     }

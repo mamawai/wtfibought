@@ -1,23 +1,22 @@
 import { useEffect, useState, useCallback, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, ChevronRight, Inbox, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ChevronRight, Inbox, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useUserStore } from '../stores/userStore';
-import { userApi, cryptoOrderApi, cryptoApi, futuresApi, predictionApi, bstockApi } from '../api';
+import { userApi, cryptoOrderApi, cryptoApi, futuresApi, bstockApi } from '../api';
 import { Skeleton } from '../components/ui/skeleton';
 import { Seg } from '../components/ui/seg';
 import { BigNum } from '../components/ui/big-num';
 import { useToast } from '../components/ui/use-toast';
 import { EmptyState } from '../components/EmptyState';
 import { PortfolioChart } from '../components/PortfolioChart';
-import { WalletTransferModal } from '../components/WalletTransferModal';
 import { FuturesPositionsCard } from '../components/coin/FuturesPositionsCard';
 import { ProfitChart } from '../components/ProfitChart';
 import { RadarChart } from '../components/RadarChart';
 import { ProfilePublicToggle } from '../components/ProfilePublicToggle';
 import { ResetAccountDialog } from '../components/ResetAccountDialog';
 import { cn, fmtNum, fmtSigned, fmtSignedPct, fmtSignedUsd, spinIcon } from '../lib/utils';
-import type { CryptoPosition, FuturesPosition, PredictionPnl, AssetSnapshot, CategoryAverages, BStock } from '../types';
+import type { CryptoPosition, FuturesPosition, AssetSnapshot, CategoryAverages, BStock } from '../types';
 import { formatCoinPrice, getCoin } from '../lib/coinConfig';
 import './Portfolio.css';
 
@@ -66,7 +65,6 @@ export function Portfolio() {
   const [cryptoRows, setCryptoRows] = useState<CryptoRow[]>([]);
   const [bstockRows, setBstockRows] = useState<BStockRow[]>([]);
   const [futuresPositions, setFuturesPositions] = useState<FuturesPosition[]>([]);
-  const [predictionPnl, setPredictionPnl] = useState<PredictionPnl | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [panel, setPanel] = useState<Panel>('day');
@@ -74,7 +72,6 @@ export function Portfolio() {
   const [profitLoaded, setProfitLoaded] = useState(false);
   const [realtimeSnapshot, setRealtimeSnapshot] = useState<AssetSnapshot | null>(null);
   const [categoryAverages, setCategoryAverages] = useState<CategoryAverages | null>(null);
-  const [transferOpen, setTransferOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
 
   const userId = user?.id;
@@ -148,7 +145,6 @@ export function Portfolio() {
           if (cancelled) return;
           useUserStore.setState({ user: u });
           futuresApi.positions().then(setFuturesPositions).catch(() => setFuturesPositions([]));
-          predictionApi.pnl().then(setPredictionPnl).catch(() => setPredictionPnl(null));
           // loading 只管现货持仓那节：等它拉完再收骨架屏
           return loadSpotPositions();
         })
@@ -157,7 +153,6 @@ export function Portfolio() {
           setCryptoRows([]);
           setBstockRows([]);
           setFuturesPositions([]);
-          setPredictionPnl(null);
           toast(t('toast.loadFailed'), 'error', { description: t('toast.loadFailedHint') });
         })
         .finally(() => {
@@ -194,18 +189,18 @@ export function Portfolio() {
       return map;
     }, new Map<string, number>())
   ).map(([symbol, marketValue]) => ({ symbol, marketValue }));
-  const hasPrediction = predictionPnl != null && predictionPnl.totalBets > 0;
   const hasCrypto = cryptoRows.length > 0;
   const hasBstock = bstockRows.length > 0;
 
   const rt = realtimeSnapshot;
   const dailyProfit = rt?.dailyProfit ?? 0;
-  // 四分类当日拆解，0 的那格压成灰
+  const legacyDaily = rt?.dailyLegacyProfit ?? 0;
+  // 当日分类拆解，0 的那格压成灰；旧功能收益是 0 就不出这一格
   const cats = [
     { k: t('cat.crypto'), v: rt?.dailyCryptoProfit ?? 0 },
     { k: t('cat.commodity'), v: rt?.dailyCommodityProfit ?? 0 },
     { k: t('cat.bstock'), v: rt?.dailyBstockProfit ?? 0 },
-    { k: t('cat.prediction'), v: rt?.dailyPredictionProfit ?? 0 },
+    ...(legacyDaily !== 0 ? [{ k: t(legacyDaily > 0 ? 'cat.legacyIncome' : 'cat.legacyLosses'), v: legacyDaily }] : []),
   ];
 
   // 余额钱包 = 余额 + 冻结（限价买单、逐仓限价开仓冻着的钱），同后端总资产口径；钱包明细、分布条、圆环都用它
@@ -255,7 +250,6 @@ export function Portfolio() {
           </div>
           <div className="wal">
             <div><span>{t('ov.balanceWallet')}</span><b>{fmtNum(walletBalance)}</b></div>
-            <div><span>{t('ov.gameWallet')}</span><b>{fmtNum(user.gameBalance)}</b></div>
             <div><span>{t('ov.futuresMargin')}</span><b>{fmtNum(futuresMargin)}</b></div>
             <div>
               <span>{t('ov.futuresUnrealized')}</span>
@@ -263,9 +257,6 @@ export function Portfolio() {
             </div>
             <div><span>{t('ov.marginLoan')}</span><b className={user.marginLoanPrincipal > 0 ? 'wn' : 'mute'}>{fmtNum(user.marginLoanPrincipal)}</b></div>
             <div><span>{t('ov.interestAccrued')}</span><b className={user.marginInterestAccrued > 0 ? 'dn' : 'mute'}>{fmtNum(user.marginInterestAccrued)}</b></div>
-          </div>
-          <div className="acts">
-            <button type="button" className="btn ink" onClick={() => setTransferOpen(true)}><ArrowLeftRight className="ic" />{t('ov.transfer')}</button>
           </div>
         </div>
 
@@ -312,7 +303,6 @@ export function Portfolio() {
                 bstockRows={bstockRows}
                 futuresRows={futuresChartRows}
                 balance={walletBalance}
-                gameBalance={user.gameBalance}
               />
             )}
             {panel === 'profit' && (profitLoaded ? <ProfitChart data={profitData} /> : <Skeleton />)}
@@ -433,31 +423,6 @@ export function Portfolio() {
         )}
       </section>
 
-      {/* ====== BTC 涨跌预测：整条能点 ====== */}
-      {hasPrediction && predictionPnl && (
-        <section className="sec">
-          <div className="sec-h">
-            <h2>{t('prediction.title')}<small>{t('prediction.wallet')}</small></h2>
-          </div>
-          <Link className="pred" to="/prediction">
-            <div><span>{t('prediction.realized')}</span><b className={upDn(predictionPnl.realizedPnl)}>{fmtSignedUsd(predictionPnl.realizedPnl)}</b></div>
-            <div><span>{t('prediction.totalBets')}</span><b>{t('prediction.bets', { count: predictionPnl.totalBets })}</b></div>
-            <div>
-              <span>{t('prediction.winRate')}</span>
-              <b>{Math.round(predictionPnl.winRate)}%<small>{t('prediction.record', { won: predictionPnl.wonBets, lost: predictionPnl.lostBets })}</small></b>
-            </div>
-            <div>
-              <span>{t('prediction.active')}</span>
-              <b>
-                {t('prediction.bets', { count: predictionPnl.activeBets })}
-                <small>{t('prediction.activeHint', { cost: fmtNum(predictionPnl.activeCost), value: fmtNum(predictionPnl.activeValue) })}</small>
-              </b>
-            </div>
-            <ChevronRight className="ic" />
-          </Link>
-        </section>
-      )}
-
       <ProfilePublicToggle />
 
       {/* ====== 重置账户 ====== */}
@@ -476,7 +441,6 @@ export function Portfolio() {
         onClose={() => setResetOpen(false)}
         onDone={() => { setRefreshNonce(n => n + 1); setProfitLoaded(false); }}
       />
-      <WalletTransferModal open={transferOpen} onClose={() => setTransferOpen(false)} />
     </div>
   );
 }

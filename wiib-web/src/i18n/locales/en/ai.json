@@ -33,7 +33,6 @@
     "crypto": "Crypto",
     "bstock": "bStock",
     "futures": "Perpetual futures",
-    "prediction": "Predictions",
     "positions": "Positions",
     "leverage": "Leverage",
     "buy": "Buy",
@@ -45,16 +44,10 @@
     "cryptoPnl": "Crypto PnL",
     "commodityPnl": "Commodities PnL",
     "stockPnl": "Stocks PnL",
-    "frequency": "Frequency",
-    "winRate": "Win rate",
-    "netPnl": "Net PnL",
-    "preference": "Bias",
     "riskProfile": "Risk profile",
     "bankruptCount": "Liquidations",
     "maxDrawdown": "Max drawdown",
-    "suggestions": "Suggestions",
-    "times_one": "{{count}} time",
-    "times_other": "{{count}} times"
+    "suggestions": "Suggestions"
   },
   "arena": {
     "title": "AI Trader Arena",

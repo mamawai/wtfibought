@@ -48,20 +48,12 @@ error:
   futuresSymbolNotConfigured: 永续合约该币种未配置档位
   futuresMarginTooLow: 减少后保证金不足
   futuresCrossMarginAdjust: 全仓仓位不支持调整保证金
-  # 逐仓开仓/现货买入/钱包划转不够也抛它——全仓占用的钱谁都不能动，文案别只说"全仓"
+  # 逐仓开仓/现货买入不够也抛它——全仓占用的钱谁都不能动，文案别只说"全仓"
   futuresCrossAvailableNotEnough: 可用余额不足，全仓仓位占用中
   futuresLeverageOnlyUp: 逐仓持仓杠杆只能调高，补保证金请用追加保证金
   futuresLeverageMismatch: 杠杆与该币现有仓位不一致，请先调整杠杆
   futuresMarginModeConflict: 保证金模式与该币现有仓位不一致
   futuresLiquidating: 全仓账户已触及强平线，正在强平，暂时不能平仓
-  # Prediction错误码 1900+
-  predictionRoundLocked: 回合已锁定
-  predictionBetNotFound: 下注不存在
-  predictionPriceUnavailable: 暂时拿不到这一回合的 UP/DOWN 报价，请稍后再试
-  predictionAmountInvalid: 金额无效
-  # 钱包错误码 1950+
-  gameBalanceNotEnough: 游戏钱包余额不足
-  walletTransferInvalid: 划转金额无效
   # 账户重置错误码 2000+（1200/1600 段已被杠杆与 Crypto 占用）
   resetTooFrequent: 本周重置次数已用完（每周限 1 次，周一刷新）
   resetNotAllowed: 该账户不可重置

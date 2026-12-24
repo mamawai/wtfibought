@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * isValid 的字段契约。历史坑：老 GBM 股市/期权下线、数据源端点已删后，isValid 仍强制要求
  * stock 字段——模型只能瞎编才能过校验，一旦不配合就每次全额烧一遍 agent 且永不进缓存。
- * 本测试钉死"现役维度齐全即有效"：现役 = crypto/bstock/futures/prediction（bStock 是
+ * 本测试钉死"现役维度齐全即有效"：现役 = crypto/bstock/futures（bStock 是
  * 代币化美股、共用现货引擎，有真实数据源 bstock-stats），已下线维度不许再回到硬校验。
  */
 class BehaviorReportValidityTest {
@@ -37,15 +37,10 @@ class BehaviorReportValidityTest {
         futures.setRealizedPnl(BigDecimal.ZERO);
         futures.setAvgLeverage(new BigDecimal("10"));
 
-        BehaviorAnalysisReport.PredictionBehavior prediction = new BehaviorAnalysisReport.PredictionBehavior();
-        prediction.setNetProfit(BigDecimal.ZERO);
-        prediction.setWinRate(new BigDecimal("0.5"));
-
         BehaviorAnalysisReport.TradeBehavior trade = new BehaviorAnalysisReport.TradeBehavior();
         trade.setCrypto(crypto);
         trade.setBstock(bstock);
         trade.setFutures(futures);
-        trade.setPrediction(prediction);
         r.setTradeBehavior(trade);
 
         r.setRiskProfile(new BehaviorAnalysisReport.RiskProfile());

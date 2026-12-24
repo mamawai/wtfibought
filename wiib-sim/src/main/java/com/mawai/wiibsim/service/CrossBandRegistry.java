@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 已覆盖"全部持仓同时反向"的最坏情形）。两种情形要分别兜住：</p>
  * <pre>
  * ① 无资金流出：equity(t) ≥ E − W，需 E − W &gt; mm            → x &lt; (E − mm)/ΣV
- * ② 有资金流出（现货买入/逐仓开仓/划转等 12 个口，全过 assertCanAfford 闸 available ≥ 0）：
+ * ② 有资金流出（现货买入/逐仓开仓这些口，全过 assertCanAfford 闸 available ≥ 0）：
  *    流出时刻 balance ≥ U + pending − upnl(τ) ≥ U − upnl_ref − W（占用制不变量），
  *    之后 equity(t) = balance + upnl(t) ≥ U − 2W，需 U − 2W &gt; mm → x &lt; (U − mm)/(2·ΣV)
  * </pre>

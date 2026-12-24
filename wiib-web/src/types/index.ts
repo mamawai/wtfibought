@@ -3,8 +3,6 @@ export interface User {
   username: string;
   avatar?: string;
   balance: number;
-  /** 游戏钱包：预测市场专用，和交易 balance 分离 */
-  gameBalance: number;
   frozenBalance: number;
   positionMarketValue: number;
   marginLoanPrincipal: number;
@@ -39,11 +37,10 @@ export interface RankingItem {
   avatar?: string;
   totalAssets: number;
   profitPct: number;
-  /** 交易盈利 = 合约 + 现货 + 预测的净盈亏 */
+  /** 交易盈利 = 合约 + 现货的净盈亏，含旧功能收益 */
   tradingProfit: number;
-  /** 余额钱包（含冻结）与游戏钱包只是总资产的现金部分，相加 ≠ totalAssets */
+  /** 余额钱包（含冻结）：总资产里的现金部分 */
   balanceWallet: number;
-  gameWallet: number;
 }
 
 // ========== 加密货币行情类型 ==========
@@ -198,22 +195,6 @@ export interface FuturesCrossAccount {
   positionCount: number;
 }
 
-/** 划转预检（GET /wallet/transfer/preview）：restricted=可转额度被全仓占用压低（含未成交的全仓挂单） */
-export interface WalletTransferPreviewPosition {
-  positionId: number;
-  symbol: string;
-  side: string;
-  estLiqPrice: number;
-}
-export interface WalletTransferPreview {
-  restricted: boolean;
-  allowed: boolean;
-  maxTransferable?: number;
-  equityAfter?: number;
-  maintenanceMargin?: number;
-  positions?: WalletTransferPreviewPosition[];
-}
-
 export interface FuturesStopLossRequest {
   positionId: number;
   stopLosses: FuturesSLItem[];
@@ -346,67 +327,7 @@ export interface FuturesReverseResult {
   openError: string | null;
 }
 
-// ========== BTC 5min 涨跌预测 ==========
-
-export interface PredictionRound {
-  id?: number;
-  windowStart: number;
-  startPrice?: string;
-  endPrice?: string;
-  outcome?: string;
-  status: string;
-  remainingSeconds: number;
-  serverTimeMs?: number;
-  officialNowTimeMs?: number;
-  officialStartTimeMs?: number;
-  officialEndTimeMs?: number;
-}
-
-export interface PredictionBet {
-  id: number;
-  roundId: number;
-  windowStart?: number;
-  side: string;
-  contracts: number;
-  cost: number;
-  avgPrice: number;
-  payout?: number;
-  currentValue?: number;
-  status: string;
-  createdAt: string;
-}
-
-export interface PredictionPnl {
-  totalBets: number;
-  activeBets: number;
-  wonBets: number;
-  lostBets: number;
-  totalCost: number;
-  realizedPnl: number;
-  activeCost: number;
-  activeValue: number;
-  totalPnl: number;
-  winRate: number;
-}
-
-export interface PredictionBuyRequest {
-  side: 'UP' | 'DOWN';
-  amount: number;
-}
-
-export interface PredictionBetLive {
-  username: string;
-  avatar?: string;
-  side?: string;
-  outcome?: string;
-  price?: number;
-  size?: number;
-  amount?: number;
-  source?: string;
-  ts: number;
-}
-
-// ========== 资产快照类型（四分类：bStock/crypto/大宗商品/预测） ==========
+// ========== 资产快照类型（三分类：bStock/crypto/大宗商品，另有一份旧功能收益） ==========
 export interface AssetSnapshot {
   date: string;
   totalAssets: number;
@@ -415,20 +336,20 @@ export interface AssetSnapshot {
   bstockProfit: number;
   cryptoProfit: number;
   commodityProfit: number;
-  predictionProfit: number;
+  /** 旧功能收益：已下线功能上的累计净盈亏，不再变 */
+  legacyProfit: number;
   dailyProfit: number;
   dailyProfitPct: number;
   dailyBstockProfit: number;
   dailyCryptoProfit: number;
   dailyCommodityProfit: number;
-  dailyPredictionProfit: number;
+  dailyLegacyProfit: number;
 }
 
 export interface CategoryAverages {
   bstockProfit: number;
   cryptoProfit: number;
   commodityProfit: number;
-  predictionProfit: number;
 }
 
 // ========== AI Agent 类型 ==========
@@ -451,7 +372,6 @@ export interface BehaviorAnalysisReport {
         tradfi: { realizedPnl: number; orderCount: number };
       };
     };
-    prediction: { frequency: number; netProfit: number; winRate: number; directionPreference: string };
   };
   riskProfile: {
     riskLevel: string;
@@ -1439,7 +1359,7 @@ export interface NotificationItem {
 
 // ==================== 资金账单 ====================
 
-/** 账本钱包维度。前五个对应 user 表的资金列；POSITION_MARGIN 记的是仓位保证金 */
+/** 账本钱包维度。GAME 只有老流水里有；POSITION_MARGIN 记的是仓位保证金；其余对应 user 表的资金列 */
 export type LedgerWallet =
   | 'BALANCE' | 'FROZEN' | 'GAME' | 'LOAN_PRINCIPAL' | 'LOAN_INTEREST' | 'POSITION_MARGIN';
 

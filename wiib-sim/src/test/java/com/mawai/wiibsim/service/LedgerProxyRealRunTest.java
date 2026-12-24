@@ -68,6 +68,9 @@ class LedgerProxyRealRunTest {
     private UserService userService;
 
     @Autowired
+    private MarginAccountService marginAccountService;
+
+    @Autowired
     private CryptoOrderService cryptoOrderService;
 
     @Autowired
@@ -122,7 +125,6 @@ class LedgerProxyRealRunTest {
         u.setLinuxDoId("internal:" + tag);
         u.setBalance(new BigDecimal(balance));
         u.setFrozenBalance(BigDecimal.ZERO);
-        u.setGameBalance(BigDecimal.ZERO);
         u.setIsBankrupt(false);
         u.setBankruptCount(0);
         userMapper.insert(u);
@@ -157,29 +159,22 @@ class LedgerProxyRealRunTest {
     }
 
     /**
-     * 形态一：public 方法上的 @Ledger（UserService.transferToGame）。
-     * 划转一条 SQL 动两个钱包 → 两行，两行都得是 WALLET_TRANSFER_OUT。
+     * 形态一：public 方法上的 @Ledger（MarginAccountService.addLoanPrincipal）。
+     * 借款只动借款本金一个钱包 → 一行，类型得是 MARGIN_LOAN。
      */
     @Test
     void public方法上的Ledger真的生效() {
         Long uid = newUser("1000.00");
 
-        userService.transferToGame(uid, new BigDecimal("100.00"));
+        marginAccountService.addLoanPrincipal(uid, new BigDecimal("500.00"));
 
         List<UserLedger> rows = ledgerMapper.selectByCursor(uid, null, null, 10);
-        assertThat(rows).hasSize(2);
+        assertThat(rows).hasSize(1);
+        UserLedger row = rows.getFirst();
         // 没生效就会是 UNKNOWN（切面兜底），这条断言就是"注解生效"的唯一硬证据
-        assertThat(rows).allSatisfy(r ->
-                assertThat(r.getBizType()).isEqualTo(LedgerBizType.WALLET_TRANSFER_OUT));
-        // 顺带确认两行是同一条 SQL 的两个钱包：转出 100、到账 99（1% 手续费销毁）
-        assertThat(rows).anySatisfy(r -> {
-            assertThat(r.getWallet()).isEqualTo(LedgerWallet.BALANCE);
-            assertThat(r.getDelta()).isEqualByComparingTo("-100.00");
-        });
-        assertThat(rows).anySatisfy(r -> {
-            assertThat(r.getWallet()).isEqualTo(LedgerWallet.GAME);
-            assertThat(r.getDelta()).isEqualByComparingTo("99.00");
-        });
+        assertThat(row.getBizType()).isEqualTo(LedgerBizType.MARGIN_LOAN);
+        assertThat(row.getWallet()).isEqualTo(LedgerWallet.LOAN_PRINCIPAL);
+        assertThat(row.getDelta()).isEqualByComparingTo("500.00");
     }
 
     /**
@@ -331,10 +326,10 @@ class LedgerProxyRealRunTest {
     }
 
     /**
-     * 爆仓把五个钱包整体覆写成 0，SQL 名字不叫 atomic*、也拿不到旧值，切面双重抓不到。
+     * 爆仓把四个钱包整体覆写成 0，SQL 名字不叫 atomic*、也拿不到旧值，切面双重抓不到。
      * 靠 selectByIdForUpdate 读快照后逐钱包补记 −旧值，清零后不变量必须仍成立（两边都是 0）。
      * <p>
-     * 刻意先把四个钱包都垫成非 0 再爆：只垫余额的话，漏记 FROZEN/GAME/借款那几条也照样绿。
+     * 刻意先把余额之外的三个钱包也垫成非 0 再爆：只垫余额的话，漏记 FROZEN/借款/利息那几条也照样绿。
      * 用 bankruptNow 而不是 checkAndLiquidateAll——后者扫全库，会顺手爆掉所有者的真实账号。
      */
     @Test
@@ -342,9 +337,8 @@ class LedgerProxyRealRunTest {
         Long uid = newUserWithGrant("10000.00");
         LocalDate today = LocalDate.now();
 
-        // 垫场：五个钱包全弄成非 0，且互不相同，漏记哪条哪条红
+        // 垫场：四个钱包全弄成非 0，且互不相同，漏记哪条哪条红
         assertThat(userMapper.atomicFreezeBalance(uid, new BigDecimal("400.00"))).isNotNull();
-        assertThat(userMapper.atomicUpdateGameBalance(uid, new BigDecimal("300.00"))).isNotNull();
         assertThat(userMapper.atomicAddMarginLoanPrincipal(uid, new BigDecimal("500.00"))).isNotNull();
         assertThat(userMapper.atomicAccrueInterest(uid, new BigDecimal("30.00"), today)).isNotNull();
         assertAllWalletInvariants(uid);   // 爆仓前先确认起点是平的，否则下面绿了也说明不了问题
@@ -358,8 +352,8 @@ class LedgerProxyRealRunTest {
 
         // 光看求和不够：得确认真是"爆仓清零"这几条把账抹平的，而不是恰好凑对了数
         assertThat(ledgerMapper.selectByCursor(uid, LedgerBizType.BANKRUPT_CLEAR.name(), null, 10))
-                .as("五个钱包都非 0，清零就该记五条")
-                .hasSize(5);
+                .as("四个钱包都非 0，清零就该记四条")
+                .hasSize(4);
     }
 
     /**
@@ -459,12 +453,11 @@ class LedgerProxyRealRunTest {
         return uid;
     }
 
-    /** 五个钱包逐个对不变量：SUM(delta) == user 表当列值（POSITION_MARGIN 不参与，见 LedgerWallet 注释） */
+    /** 四个钱包逐个对不变量：SUM(delta) == user 表当列值（POSITION_MARGIN 不参与，见 LedgerWallet 注释） */
     private void assertAllWalletInvariants(Long uid) {
         User u = userMapper.selectById(uid);
         assertWallet(uid, LedgerWallet.BALANCE, u.getBalance());
         assertWallet(uid, LedgerWallet.FROZEN, u.getFrozenBalance());
-        assertWallet(uid, LedgerWallet.GAME, u.getGameBalance());
         assertWallet(uid, LedgerWallet.LOAN_PRINCIPAL, u.getMarginLoanPrincipal());
         assertWallet(uid, LedgerWallet.LOAN_INTEREST, u.getMarginInterestAccrued());
     }

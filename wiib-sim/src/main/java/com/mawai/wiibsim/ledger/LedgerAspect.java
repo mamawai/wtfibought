@@ -20,7 +20,7 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 
 /**
- * 资金记账切面。主战场是 UserMapper 的原子资金方法——那是 user 表五个钱包列唯一的出口
+ * 资金记账切面。主战场是 UserMapper 的原子资金方法——那是 user 表四个钱包列唯一的出口
  * （全仓 grep 过：UPDATE "user" SET 只出现在 UserMapper），所以不可能漏账。
  * <p>
  * 另有一个出口不穿过 user 表：逐仓资金费在余额扣不动时直接吃仓位保证金，

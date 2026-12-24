@@ -85,43 +85,6 @@ class LedgerRowMappingTest {
     }
 
     @Test
-    void 划转两行差额即销毁的手续费() {
-        var rows = LedgerRowMapping.rowsOf("atomicTransferToGame",
-                new Object[]{UID, new BigDecimal("100"), new BigDecimal("99")},
-                new UserMapper.BalanceGame(new BigDecimal("900"), new BigDecimal("99")));
-
-        assertThat(rows).hasSize(2);
-        assertThat(rows.get(0).wallet()).isEqualTo(BALANCE);
-        assertThat(rows.get(0).delta()).isEqualByComparingTo("-100");
-        assertThat(rows.get(0).balanceAfter()).isEqualByComparingTo("900");   // 取错组件则变 99
-        assertThat(rows.get(1).wallet()).isEqualTo(GAME);
-        assertThat(rows.get(1).delta()).isEqualByComparingTo("99");
-        assertThat(rows.get(1).balanceAfter()).isEqualByComparingTo("99");    // 取错组件则变 900
-        // 差 1 元是手续费，被销毁——不记成任何钱包的 delta，否则不变量破
-        assertThat(rows.get(0).delta().add(rows.get(1).delta())).isEqualByComparingTo("-1");
-    }
-
-    /**
-     * 反向划转单独测：转出方换成 GAME、到账方换成 BALANCE，行序跟着反过来。
-     * 250/1049 差得远，取错组件必红。
-     */
-    @Test
-    void 反向划转转出方是游戏钱包() {
-        var rows = LedgerRowMapping.rowsOf("atomicTransferToBalance",
-                new Object[]{UID, new BigDecimal("50"), new BigDecimal("49")},
-                new UserMapper.BalanceGame(new BigDecimal("1049"), new BigDecimal("250")));
-
-        assertThat(rows).hasSize(2);
-        assertThat(rows.get(0).wallet()).isEqualTo(GAME);
-        assertThat(rows.get(0).delta()).isEqualByComparingTo("-50");
-        assertThat(rows.get(0).balanceAfter()).isEqualByComparingTo("250");    // 取错组件则变 1049
-        assertThat(rows.get(1).wallet()).isEqualTo(BALANCE);
-        assertThat(rows.get(1).delta()).isEqualByComparingTo("49");
-        assertThat(rows.get(1).balanceAfter()).isEqualByComparingTo("1049");   // 取错组件则变 250
-        assertThat(rows.get(0).delta().add(rows.get(1).delta())).isEqualByComparingTo("-1");
-    }
-
-    @Test
     void 现金流入一条SQL动三列产出三行() {
         var rows = LedgerRowMapping.rowsOf("atomicApplyCashInflow",
                 new Object[]{UID, new BigDecimal("10"), new BigDecimal("50"), new BigDecimal("40")},
@@ -173,7 +136,7 @@ class LedgerRowMappingTest {
      * 守卫：给 UserMapper 加了 atomic* 方法就必须补映射，否则那笔钱静默不入账。
      * <p>
      * 漏一个方法是双重静默——rowsOf 返空 List、切面 isEmpty 直接 return，日志里连 WARN 都没有。
-     * 而真跑用例里的 11 次调用和 17 行断言全是硬编码，对"第 12 个方法"完全无感。
+     * 而真跑用例里的 8 次调用和 12 行断言全是硬编码，对"第 9 个方法"完全无感。
      * 这条反射断言让"加方法不补映射"在测试期就红。
      * <p>
      * 用相等而不是包含：少了=漏映射，多了=映射表留着已删方法的死 case，两个方向都要报。

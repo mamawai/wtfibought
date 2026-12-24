@@ -6,7 +6,6 @@ import com.mawai.wiibcommon.dto.RankingDTO;
 import com.mawai.wiibsim.mapper.CryptoOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesOrderMapper;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
-import com.mawai.wiibsim.mapper.PredictionBetMapper;
 import com.mawai.wiibsim.mapper.PublicTradeMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,8 +45,7 @@ class HugePageNumberTest {
         when(cache.<RankingDTO>getList(anyString())).thenReturn(List.of(new RankingDTO()));
         RankingService service = new RankingService(mock(UserService.class), mock(CryptoPositionService.class),
                 cache, mock(CryptoOrderMapper.class), mock(FuturesPositionMapper.class),
-                mock(FuturesOrderMapper.class), mock(PredictionBetMapper.class),
-                mock(AssetValuationService.class), mock(PublicTradeMapper.class));
+                mock(FuturesOrderMapper.class), mock(AssetValuationService.class), mock(PublicTradeMapper.class));
 
         Page<RankingDTO> page = service.getRankingPage("ASSETS", 30_000_000, 100);
 

@@ -54,7 +54,7 @@ public interface ChatWords {
                  "表单已打开，请确认后提交"，绝不能说已经唤醒了／已经整理过记忆了／留言已记下
                · 工具返回说表单没能打开时，如实告诉用户去 trader 面板手动操作，不要假装已经打开
             7. 用户问自己的交易习惯/风格/风险画像时（"分析我的行为"/"我是什么类型的交易者"）→ 调
-               analyze_my_behavior 工具（昂贵：7 个内部端点 + 一次大模型调用，结果缓存 30 分钟，
+               analyze_my_behavior 工具（昂贵：6 个内部端点 + 一次大模型调用，结果缓存 30 分钟，
                连调两次没有任何意义）。它只看当前用户自己，分析不了别人的账户
                · 报告会在对话里直接渲染成一张卡片，卡上有全部数字。你的活是就着报告说话——
                  挑最值得说的两三点讲透，别把卡上的数字再念一遍
@@ -141,7 +141,7 @@ public interface ChatWords {
                · when a tool says the form could not be opened, tell the user to do it by hand on the trader
                  panel; do not pretend it opened
             7. When the user asks about their own habits / style / risk profile ("analyse my behaviour",
-               "what kind of trader am I") → call the analyze_my_behavior tool (expensive: 7 internal data
+               "what kind of trader am I") → call the analyze_my_behavior tool (expensive: 6 internal data
                endpoints plus one large model call; the result is cached for 30 minutes, so calling it twice
                in a row gains nothing). It only ever looks at the current user — it cannot analyse anyone else
                · the report is rendered straight into the chat as a card carrying every number. Your job is to

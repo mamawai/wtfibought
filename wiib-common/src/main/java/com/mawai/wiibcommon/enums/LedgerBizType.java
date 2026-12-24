@@ -47,7 +47,11 @@ public enum LedgerBizType {
     SPOT_SETTLE("现货卖出到账"),
     BSTOCK_SETTLE("B股结算到账"),
 
-    // ===== 游戏 =====
+    // ===== 已下线功能 =====
+    /** 已下线功能（游戏、预测市场、游戏钱包划转）留下的流水，按钱的方向分两类：进账、出账 */
+    LEGACY_INCOME("旧功能收益"),
+    LEGACY_LOSS("旧功能亏损"),
+    // 下面这几组不再写入，只为读得出库里的老流水；库里改名成上面两类之后删
     MINES_BET("扫雷下注"),
     MINES_CASHOUT("扫雷兑现"),
     POKER_BET("视频扑克下注"),
@@ -57,8 +61,6 @@ public enum LedgerBizType {
     PREDICTION_SETTLE("预测市场结算"),
     PREDICTION_REFUND("预测市场退款"),
     BLACKJACK_CONVERT("21点积分转出"),
-
-    // ===== 钱包划转 =====
     WALLET_TRANSFER_OUT("划转转出"),
     WALLET_TRANSFER_IN("划转转入"),
 

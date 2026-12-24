@@ -35,14 +35,13 @@ interface Props {
   bstockRows?: BStockRow[];
   futuresRows?: FuturesRow[];
   balance: number;
-  gameBalance?: number;
 }
 
 /**
  * 持仓页「分布」面板：一样东西一段的圆环 + 右边一列明细（样式见 pages/Portfolio.css .dist）。
  * 指着明细里哪行，环上那段亮、别的退后，环心报它的数。
  */
-export function PortfolioChart({ cryptoPositions = [], bstockRows = [], futuresRows = [], balance, gameBalance = 0 }: Props) {
+export function PortfolioChart({ cryptoPositions = [], bstockRows = [], futuresRows = [], balance }: Props) {
   const { t } = useTranslation('portfolio');
   const [hot, setHot] = useState<number | null>(null);
 
@@ -57,7 +56,6 @@ export function PortfolioChart({ cryptoPositions = [], bstockRows = [], futuresR
     ...futuresRows.filter(f => f.marketValue > 0)
       .map(f => ({ name: t('dist.futures', { name: getCoin(f.symbol).name }), value: f.marketValue, color: 'var(--color-primary)' })),
     { name: t('ov.balanceWallet'), value: balance, color: 'var(--color-line2)' },
-    ...(gameBalance > 0 ? [{ name: t('ov.gameWallet'), value: gameBalance, color: 'var(--color-fill2)' }] : []),
   ];
   // 破产清零那会儿可能一样都没有，别除零
   const total = rows.reduce((s, r) => s + r.value, 0) || 1;
@@ -96,7 +94,6 @@ export function PortfolioChart({ cryptoPositions = [], bstockRows = [], futuresR
           ))}
         </div>
       </div>
-      <p className="pv-note">{t('chart.gameWalletNote')}</p>
       {losses.length > 0 && (
         <p className="pv-note text-loss">
           {t('chart.futuresLoss')} {losses.map(f => `${getCoin(f.symbol).name} ${fmtNum(f.marketValue)}`).join(' · ')}

@@ -13,12 +13,10 @@
     "totalAssets": "Total assets USDT",
     "since": "from {{amount}}",
     "balanceWallet": "Balance wallet",
-    "gameWallet": "Game wallet",
     "futuresMargin": "Futures margin",
     "futuresUnrealized": "Futures unrealized",
     "marginLoan": "Margin loan",
     "interestAccrued": "Accrued interest",
-    "transfer": "Transfer",
     "today": "Today",
     "dist": "Allocation",
     "profit": "PnL",
@@ -48,7 +46,8 @@
     "crypto": "Crypto",
     "commodity": "Commodities",
     "bstock": "bStock",
-    "prediction": "Prediction"
+    "legacyIncome": "Legacy income",
+    "legacyLosses": "Legacy losses"
   },
   "holdings": {
     "empty": "No holdings",
@@ -75,24 +74,12 @@
     "colPnl": "PnL",
     "approx": "≈ {{value}} {{unit}}"
   },
-  "prediction": {
-    "title": "BTC price prediction",
-    "wallet": "Game wallet",
-    "realized": "Realized PnL",
-    "totalBets": "Total bets",
-    "winRate": "Win rate",
-    "active": "Active",
-    "bets_one": "{{count}} bet",
-    "bets_other": "{{count}} bets",
-    "record": "{{won}} won / {{lost}} lost",
-    "activeHint": "Cost {{cost}} · value {{value}}"
-  },
   "reset": {
     "title": "Reset account",
     "desc": "Clears all positions and restores the starting capital",
     "action": "Reset my account",
     "dialogTitle": "Confirm account reset",
-    "warnClears": "Cannot be undone. Clears: all spot and futures positions and orders, prediction bets, asset history and wallet transfers.",
+    "warnClears": "Cannot be undone. Clears: all spot and futures positions and orders, and asset history.",
     "warnCost": "One reset per calendar week, refreshed on Monday. An automatic bankruptcy recovery counts toward the same quota.",
     "confirmName": "Type your username <0>{{name}}</0> to confirm:",
     "namePlaceholder": "Enter username",
@@ -192,8 +179,7 @@
     "profitAria": "PnL chart — use the left and right arrow keys to step through days",
     "cumulative": "Cum.",
     "range": "{{days}}d",
-    "cumPnl": "Cum. PnL {{value}}",
-    "gameWalletNote": "Transfer from the game wallet to the balance wallet before trading"
+    "cumPnl": "Cum. PnL {{value}}"
   },
   "bizGroup": {
     "futures": "Futures",
@@ -248,6 +234,8 @@
     "INITIAL_GRANT": "Starting capital",
     "BANKRUPT_CLEAR": "Liquidation wipe",
     "BANKRUPT_RESET": "Bankruptcy recovery",
+    "LEGACY_INCOME": "Legacy income",
+    "LEGACY_LOSS": "Legacy losses",
     "UNKNOWN": "Uncategorized"
   }
 }

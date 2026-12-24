@@ -156,24 +156,6 @@
     "fee": "手续费 taker 0.1%",
     "total": "合计"
   },
-  "wallet": {
-    "title": "钱包划转",
-    "out": "转出",
-    "in": "转入",
-    "balanceWallet": "余额钱包",
-    "gameWallet": "游戏钱包",
-    "switchDir": "切换划转方向",
-    "switchDirTitle": "点击切换划转方向",
-    "amountPlaceholder": "划转金额",
-    "max": "全部",
-    "fee": "手续费 1%",
-    "feeLine": "手续费 1%：{{fee}} ｜ 到账：{{received}}",
-    "equityAfter": "划转后账户净值",
-    "newLiq": "{{symbol}} {{dir}} 新强平价",
-    "maxTransferable": "最大可转",
-    "overLimit": "超出可用额度，余额已被全仓仓位占用，最多可转",
-    "transferTo": "划转到{{target}}"
-  },
   "session": {
     "badgeTitle": "标的市场交易时段",
     "closesIn": "{{d}} 后收盘",
@@ -238,36 +220,6 @@
     "sellOk": "卖出成功",
     "orderFailed": "下单失败",
     "amountTooSmall": "金额太小，买不到最小数量 {{qty}} {{unit}}",
-    "minQtySpot": "最小数量 {{qty}}",
-    "transferOk": "已划转 {{amount}}，到账 {{received}} 至{{target}}",
-    "transferFailed": "划转失败"
-  },
-  "pred": {
-    "round": "本回合 {{range}}",
-    "btcNow": "BTC 现价",
-    "target": "目标价",
-    "above": "高于目标 {{diff}}",
-    "below": "低于目标 {{diff}}",
-    "pickSide": "选看涨还是看跌",
-    "recent_other": "最近 {{count}} 回合",
-    "holding": "持仓 {{qty}} 份",
-    "sharesUnit": "份",
-    "sharesAt": "{{shares}} 份 @ {{price}}¢",
-    "betMeta": "{{window}} 回合 · 成本 ₮{{cost}}",
-    "roundMeta": "目标价 ₮{{target}} → 收在 ₮{{close}}",
-    "costValue": "成本 ₮{{cost}} · 现值 ₮{{value}}",
-    "status": {
-      "ACTIVE": "进行中",
-      "WON": "猜中",
-      "LOST": "没中",
-      "SOLD": "已卖出",
-      "DRAW": "作废退款",
-      "CANCELLED": "已取消"
-    },
-    "outcome": {
-      "UP": "涨",
-      "DOWN": "跌",
-      "VOID": "作废"
-    }
+    "minQtySpot": "最小数量 {{qty}}"
   }
 }

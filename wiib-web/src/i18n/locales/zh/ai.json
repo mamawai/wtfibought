@@ -33,7 +33,6 @@
     "crypto": "加密货币",
     "bstock": "美股 bStock",
     "futures": "永续合约",
-    "prediction": "预测交易",
     "positions": "持仓",
     "leverage": "杠杆",
     "buy": "买入",
@@ -45,15 +44,10 @@
     "cryptoPnl": "加密盈亏",
     "commodityPnl": "大宗盈亏",
     "stockPnl": "美股盈亏",
-    "frequency": "频率",
-    "winRate": "胜率",
-    "netPnl": "净盈亏",
-    "preference": "偏好",
     "riskProfile": "风险画像",
     "bankruptCount": "爆仓次数",
     "maxDrawdown": "最大回撤",
-    "suggestions": "个性化建议",
-    "times_other": "{{count}}次"
+    "suggestions": "个性化建议"
   },
   "arena": {
     "title": "AI Trader 竞技场",
