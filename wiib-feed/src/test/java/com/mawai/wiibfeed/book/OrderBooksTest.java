@@ -12,7 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-/** 全部币的盘口：depth20 那条连接卡着不推的时候不往外发、也不存 */
+/** 全部币的盘口：depth20 那条连接卡着不推的时候不往外发、也不存；每分钟的存档只存还在推的币 */
 class OrderBooksTest {
 
     /** depth20 的一帧，每侧两档（算得出最小价位才出盘口） */
@@ -37,5 +37,22 @@ class OrderBooksTest {
         // 广播的那一份同时存给 agent 读，时刻记各自最近一帧的：BTC 那份带着 3 秒前的时刻，agent 读到就当超龄
         verify(cache).onLaddersUpdate(eq("BTCUSDT"), contains("\"ladders\":[{\"step\":\"0.1\""), eq(btcAt));
         verify(cache).onLaddersUpdate(eq("ETHUSDT"), any(), eq(ethAt));
+    }
+
+    /** 每分钟的存档：还在推的币存一帧，带它自己最近一帧的时刻；停着没推的、depth20 还没来过的都不存 */
+    @Test
+    void 存档只存盘口还在推的币() {
+        DepthStreamCache cache = mock(DepthStreamCache.class);
+        OrderBooks books = new OrderBooks(mock(MarketBroadcaster.class), cache);
+        long ethAt = System.currentTimeMillis();
+        books.onTop("ETHUSDT", RAW, ethAt);
+        books.onTop("BTCUSDT", RAW, ethAt - OrderBooks.STALE_MS - 1_000);
+        books.onDiff("SOLUSDT", 0, 10, RAW);
+
+        books.archive();
+
+        verify(cache).archiveLadders(eq("ETHUSDT"), contains("\"ladders\":[{\"step\":\"0.1\""), eq(ethAt));
+        verify(cache, never()).archiveLadders(eq("BTCUSDT"), any(), anyLong());
+        verify(cache, never()).archiveLadders(eq("SOLUSDT"), any(), anyLong());
     }
 }

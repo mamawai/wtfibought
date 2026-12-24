@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
 
 /**
  * 一轮开头的备料，分两步：{@link #reconcile} 取账户、对计划；{@link #prepare} 取这一轮该报的事件、最近几轮、盯盘条件、报价、
- * 观察包，拼成走法要用的 {@link WakeFlows.Brief}。整盘轮备整盘的，单币轮只备那个币的，另加一段账户概况。
+ * 观察包，拼成走法要用的 {@link WakeFlows.Brief}。整盘轮备整盘的，单币轮只备那个币的，另加一段账户概况；财经日历两种轮都带。
  */
 @Slf4j
 @Component
@@ -149,18 +149,16 @@ class WakeBriefing {
 
         // 留言进开场白不进 system；取一次就消费一轮。只给按点的例行轮和手动轮：被触发叫醒的轮在 K 线中间，委托人留的话多半是按收盘说的
         String ownerNote = triggers.isEmpty() ? promptAssembler.ownerNoteBlock(trader) : "";
-        String calendar = null;
         String overview = "";
         if (scope.single()) {
             Object available = simTradeClient.getBalanceDetail(trader.getSimUserId()).get("available");
             overview = wakeObservation.accountOverview(scope.symbol(), equity,
                     available == null ? null : new BigDecimal(String.valueOf(available)),
                     positions, pendingOrders, quotes, nowMs.getAsLong());
-        } else {
-            // 上一边界之后公布的算"刚公布"：例行轮就是上次唤醒以来；手动和被触发的唤醒时刻不在边界上，对齐后同一个意思
-            long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
-            calendar = econCalendar.assemble(nowMs.getAsLong(), WakeIntervals.align(wakeTime, intervalMs) - intervalMs);
         }
+        // 上一边界之后公布的算"刚公布"：例行轮就是上次唤醒以来；手动和被触发的唤醒时刻不在边界上，对齐后同一个意思
+        long intervalMs = WakeIntervals.MS.get(trader.getIntervalCode());
+        String calendar = econCalendar.assemble(nowMs.getAsLong(), WakeIntervals.align(wakeTime, intervalMs) - intervalMs);
 
         Map<Long, Long> watchHits = new HashMap<>();
         triggerWatchIds.forEach(id -> watchHits.put(id, wakeTime));

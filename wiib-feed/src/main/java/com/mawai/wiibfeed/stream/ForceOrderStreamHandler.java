@@ -15,7 +15,8 @@ import java.util.stream.Collectors;
  *
  * <p>订全市场而非逐 symbol 的原因：逐 symbol 强平消息稀疏到无法用静默判连接死活
  * （maxIdle 只能设 0，静默死连接无人发现，曾因此丢 2026-04 半月/2026-06 整月数据）；
- * 全市场每几秒必有强平，静默检测重新有意义。非白名单消息只喂看门狗心跳、不入库。</p>
+ * 全市场每几秒必有强平，静默检测重新有意义。非白名单消息只喂看门狗心跳、不入库。
+ * 每帧（白名单内外都算）记一次"这条流最近收到消息的时刻"到 Redis，agent 的行情快照读它。</p>
  */
 @Slf4j
 @Component
@@ -46,6 +47,8 @@ public class ForceOrderStreamHandler implements StreamHandler {
 
     @Override
     public void onMessage(String raw) {
+        // 哪个币的消息都算这条流还活着：agent 读这个时刻，分清爆仓额的 0 是没有还是没收到
+        forceOrderService.touchStream(System.currentTimeMillis());
         int oIdx = raw.indexOf("\"o\":{");
         String arg = raw.length() > 300 ? raw.substring(0, 300) : raw;
         if (oIdx < 0) {

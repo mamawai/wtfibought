@@ -4,6 +4,7 @@ import com.mawai.wiibcommon.dto.FuturesOrderResponse;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
+import com.mawai.wiibcommon.entity.FuturesTakeProfit;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
@@ -75,7 +76,7 @@ final class WakeAccountState {
     }
 
     /**
-     * 持仓行：仓位事实 + 当前止损止盈（止盈带每档数量）
+     * 持仓行：仓位事实 + 当前止损止盈（每档的价和数量，见 {@link StopOrders#effective}）
      * + 风险事实（浮盈是几 R、离止损多远、止损打掉亏权益百分之几）
      * + 自上次完成决策以来的波动（paths 按 positionId，没有就不带）+ 所属计划。
      */
@@ -95,18 +96,24 @@ final class WakeAccountState {
                     .put("markPrice", p.getMarkPrice())
                     .put("liquidationPrice", p.getLiquidationPrice())
                     .put("unrealizedPnl", p.getUnrealizedPnl());
-            if (p.getStopLosses() != null && !p.getStopLosses().isEmpty()) {
-                row.set("currentStopLoss", MAPPER.valueToTree(p.getStopLosses().stream().map(FuturesStopLoss::getPrice).toList()));
+            // 止损、止盈各档的数量都按仓位现量摊过：一档触发只平它自己那些
+            List<FuturesStopLoss> stops = StopOrders.effective(p);
+            if (!stops.isEmpty()) {
+                ArrayNode sls = MAPPER.createArrayNode();
+                stops.forEach(sl -> sls.add(MAPPER.createObjectNode()
+                        .put("price", sl.getPrice()).put("quantity", sl.getQuantity())));
+                row.set("currentStopLoss", sls);
                 // 离最近那档止损还有百分之几（相对标记价）
-                BigDecimal nearest = p.getStopLosses().stream().map(FuturesStopLoss::getPrice)
+                BigDecimal nearest = stops.stream().map(FuturesStopLoss::getPrice)
                         .min(Comparator.comparing(price -> price.subtract(p.getMarkPrice()).abs())).orElseThrow();
                 row.put("stopDistancePct", nearest.subtract(p.getMarkPrice()).abs().multiply(BigDecimal.valueOf(100))
                         .divide(p.getMarkPrice(), 2, RoundingMode.HALF_UP));
                 row.put("lossAtStopPctOfEquity", pctOfEquity(StopOrders.lossAtStops(p), equity));
             }
-            if (p.getTakeProfits() != null && !p.getTakeProfits().isEmpty()) {
+            List<FuturesTakeProfit> targetOrders = StopOrders.effectiveTargets(p);
+            if (!targetOrders.isEmpty()) {
                 ArrayNode tps = MAPPER.createArrayNode();
-                p.getTakeProfits().forEach(tp -> tps.add(MAPPER.createObjectNode()
+                targetOrders.forEach(tp -> tps.add(MAPPER.createObjectNode()
                         .put("price", tp.getPrice()).put("quantity", tp.getQuantity())));
                 row.set("currentTakeProfit", tps);
             }
@@ -136,7 +143,7 @@ final class WakeAccountState {
                 }
                 // 开仓时刻按 sim 仓位自己的，不按计划的
                 long opened = DbTime.msOf(p.getCreatedAt());
-                // 开仓时写下的行情判断、看法、目标依据：老计划没写的是 null，没设止盈的目标依据也是 null
+                // 计划上现在的行情判断、看法、目标依据（最近一次开仓、补立或加仓时写下的）：老计划没写的是 null，没设止盈的目标依据也是 null
                 ObjectNode planJson = MAPPER.createObjectNode()
                         .put("playType", plan.getPlayType())
                         .put("signalsUsed", plan.getSignalsUsed())

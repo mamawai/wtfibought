@@ -21,13 +21,14 @@ public interface ViewWords {
             that time {{change}} (from the close of the 5m candle it was first written in to the last closed 5m close)""")
     String current(String dir, String since, int n, String change);
 
-    @Text(zh = "  - 这个 4h 看法开始以来命中过的证伪线：{{rows}}",
-          en = "  - Falsification lines hit since this 4h view began: {{rows}}")
+    /** 只列这个看法开始的那一轮和之后布下的；更早布的线是给先前的看法布的，不在这里 */
+    @Text(zh = "  - 这个 4h 看法开始之后布下、已经命中的证伪线：{{rows}}",
+          en = "  - Falsification lines set since this 4h view began that have been hit: {{rows}}")
     String falsified(String rows);
 
-    @Text(zh = "{{time}} {{detail}}",
-          en = "{{time}} {{detail}}")
-    String falsifiedRow(String time, String detail);
+    @Text(zh = "{{time}} {{detail}}（{{setAt}} 那一轮布的）",
+          en = "{{time}} {{detail}} (set in the {{setAt}} round)")
+    String falsifiedRow(String time, String detail, String setAt);
 
     @Text(zh = "；",
           en = "; ")

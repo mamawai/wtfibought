@@ -63,7 +63,7 @@ class WakeFlows {
      * @param scope     这一轮管哪些币
      * @param triggers  把它叫醒的触发，空＝例行或手动轮
      * @param pack      观察包
-     * @param calendar  财经日历块，null＝整块缺席；单币轮不带
+     * @param calendar  财经日历块，null＝整块缺席
      * @param ownerNote 委托人留言段，空串＝没有；只有按点的例行轮和手动轮带
      * @param quotes    开场那一刻拉的各币标记价和资金费率
      * @param overview  单币轮的账户概况；整盘轮是空串
@@ -277,7 +277,7 @@ class WakeFlows {
     }
 
     /**
-     * 单币轮第一段：把它叫醒的事 → 当前 K 线未收盘 → 这一轮只处理哪个币 → 这个币的观察包和行情 → 近期走势 → 账户概况
+     * 单币轮第一段：把它叫醒的事 → 当前 K 线未收盘 → 这一轮只处理哪个币 → 这个币的观察包和行情 → 近期走势 → 账户概况 → 日历
      * → 这一轮分两段 → 每种触发各自的问题 → 四种共用的那一句 → 这一段末尾写这个币的看法块
      */
     private String singleOpening(Brief b) {
@@ -290,8 +290,9 @@ class WakeFlows {
                 + wakeObservation.coinFacts(trader, symbol, b.pack().lastSeen(), b.wakeTime(), b.quotes(), nowMs.getAsLong())
                 + recentPriceAction.single(symbol, b.wakeTime(), nowMs.getAsLong())
                 + b.overview()
+                + (b.calendar() == null ? "" : "\n" + b.calendar())
                 + '\n' + FLOW.singleFlow() + '\n'
-                + triggerText.questions(b.triggers())
+                + triggerText.questions(b.triggers(), b.said().positions())
                 + FLOW.singleWokenNote() + '\n'
                 + FLOW.singleViews(MARK.conclusion(), symbol, viewsFormat(b));
     }

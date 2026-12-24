@@ -44,7 +44,7 @@ class WakeFlowsTest {
     private final WakeFlows flows = new WakeFlows(
             new WakeObservation(mock(AiTraderDecisionMapper.class), new DecisionText(), mock(PositionPath.class),
                     mock(CrossAssetService.class), binance),
-            new TriggerText(),
+            new TriggerText(mock(TraderViews.class)),
             new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class), mock(VolatilitySentinel.class)),
             new DecisionText(), reminders);
 

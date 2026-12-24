@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalDouble;
 import java.util.TreeMap;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
@@ -122,17 +123,18 @@ public final class DeribitOptionBook {
      *
      * @param settlesAt 交割时刻
      * @param atmIv     行权价最接近现价的 call 的 IV
-     * @param otmSkew   虚值 5%~8% 的 call IV 均值减虚值 5%~8% 的 put IV 均值（正＝call 更贵）；哪一边没有档位就是 0
+     * @param otmSkew   虚值 5%~8% 的 call IV 均值减虚值 5%~8% 的 put IV 均值（正＝call 更贵）；哪一边没有档位是 null，两边一样贵是 0
      */
-    public record ExpiryIv(LocalDate expiry, Instant settlesAt, double atmIv, double otmSkew) {
+    public record ExpiryIv(LocalDate expiry, Instant settlesAt, double atmIv, Double otmSkew) {
     }
 
-    /** 交割时刻晚于 cutoff、合约数够的各到期日的读数，近的在前 */
+    /** 交割时刻晚于 cutoff、合约数够、有 call 的各到期日的读数，近的在前 */
     public List<ExpiryIv> expiryIvs(double spot, Instant cutoff) {
         List<ExpiryIv> out = new ArrayList<>();
         expiringAfter(cutoff).forEach((date, quotes) -> {
-            if (quotes.size() >= MIN_QUOTES) {
-                out.add(new ExpiryIv(date, settlesAt(date), atmCallIv(quotes, spot), otmSkew(quotes, spot)));
+            Double atmIv = atmCallIv(quotes, spot);
+            if (quotes.size() >= MIN_QUOTES && atmIv != null) {
+                out.add(new ExpiryIv(date, settlesAt(date), atmIv, otmSkew(quotes, spot)));
             }
         });
         return out;
@@ -142,19 +144,19 @@ public final class DeribitOptionBook {
         return expiry.atTime(EXPIRY_TIME_UTC).toInstant(ZoneOffset.UTC);
     }
 
-    private static double otmSkew(Collection<Quote> quotes, double spot) {
-        double callIv = quotes.stream()
+    private static Double otmSkew(Collection<Quote> quotes, double spot) {
+        OptionalDouble callIv = quotes.stream()
                 .filter(q -> q.call() && q.strike() >= spot * 1.05 && q.strike() <= spot * 1.08)
-                .mapToDouble(Quote::markIv).average().orElse(0);
-        double putIv = quotes.stream()
+                .mapToDouble(Quote::markIv).average();
+        OptionalDouble putIv = quotes.stream()
                 .filter(q -> !q.call() && q.strike() >= spot * 0.92 && q.strike() <= spot * 0.95)
-                .mapToDouble(Quote::markIv).average().orElse(0);
-        return callIv > 0 && putIv > 0 ? callIv - putIv : 0;
+                .mapToDouble(Quote::markIv).average();
+        return callIv.isPresent() && putIv.isPresent() ? callIv.getAsDouble() - putIv.getAsDouble() : null;
     }
 
-    /** 组内 strike 最接近 spot 的 call 的 mark_iv；无 call 返回 0。 */
-    public static double atmCallIv(Collection<Quote> quotes, double spot) {
-        double best = 0;
+    /** 组内 strike 最接近 spot 的 call 的 mark_iv；没有 call 是 null。 */
+    public static Double atmCallIv(Collection<Quote> quotes, double spot) {
+        Double best = null;
         double bestDist = Double.MAX_VALUE;
         for (Quote q : quotes) {
             if (!q.call()) {

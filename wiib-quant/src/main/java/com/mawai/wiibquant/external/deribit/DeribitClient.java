@@ -31,6 +31,11 @@ public class DeribitClient extends BaseRestClientConfig {
     private static final Set<String> LINEAR = Set.of("SOL", "XRP");
     private final RestClient restClient;
 
+    /** 交易对在 Deribit 这边的币名：BTCUSDT → BTC */
+    public static String coinOf(String symbol) {
+        return symbol.replace("USDT", "").replace("USDC", "");
+    }
+
     /** 有没有期权数据；没有的调用方直接跳过，不发无谓请求 */
     public static boolean supports(String currency) {
         return bookCurrency(currency) != null;
@@ -57,7 +62,7 @@ public class DeribitClient extends BaseRestClientConfig {
     /**
      * DVOL 波动率指数（类 VIX）。
      * GET /public/get_volatility_index_data?currency=BTC&resolution=3600
-     * 返回最近若干小时的 DVOL 数据点。
+     * 返回最近 25 小时的 DVOL 数据点（每根 [开盘时刻, 开, 高, 低, 收]，旧在前），够到 24 小时前所在的那一根。
      */
     public String getDvolIndex(String currency, int resolution) {
         if (!hasDvol(currency)) return null;
@@ -65,7 +70,7 @@ public class DeribitClient extends BaseRestClientConfig {
                 .fromUriString(BASE_URL + "/get_volatility_index_data")
                 .queryParam("currency", currency)
                 .queryParam("resolution", resolution)
-                .queryParam("start_timestamp", System.currentTimeMillis() - 3600_000 * 6)
+                .queryParam("start_timestamp", System.currentTimeMillis() - 3600_000L * 25)
                 .queryParam("end_timestamp", System.currentTimeMillis())
                 .build().toUri();
         try {

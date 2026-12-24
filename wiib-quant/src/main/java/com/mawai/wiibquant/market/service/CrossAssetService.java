@@ -44,8 +44,11 @@ public class CrossAssetService {
             new Instrument("GC=F", "Gold futures (USD/oz)"),
             new Instrument("CL=F", "WTI crude futures (USD/bbl)"));
 
-    /** changePct1d 相对昨收，changePct5d 相对 5 个交易日前的收盘，都是百分数 */
-    public record Quote(String symbol, String name, BigDecimal price,
+    /**
+     * changePct1h / changePct4h 相对报价时刻前 1 小时 / 4 小时那一刻的价，那一刻休市或断档的为 null；
+     * changePct1d 相对昨收，changePct5d 相对 5 个交易日前的收盘。都是百分数
+     */
+    public record Quote(String symbol, String name, BigDecimal price, BigDecimal changePct1h, BigDecimal changePct4h,
                         BigDecimal changePct1d, BigDecimal changePct5d, long timeMs) {
     }
 
@@ -56,6 +59,9 @@ public class CrossAssetService {
     /** 兜旧快照的年龄上限 */
     static final long MAX_STALE_MS = 15 * 60_000L;
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    private static final long BAR_SEC = 300;
+    /** 前 N 小时那一刻往前找收盘的 5m 线，最多隔这么久；再早就算那一刻没有价 */
+    private static final long NEAR_SEC = 2 * BAR_SEC;
 
     private final YahooFinanceClient yahoo;
     private volatile Cached cached;
@@ -94,7 +100,7 @@ public class CrossAssetService {
                 continue;
             }
             try {
-                out.add(parse(i, MAPPER.readTree(raw).path("chart").path("result").path(0).path("meta")));
+                out.add(parse(i, MAPPER.readTree(raw).path("chart").path("result").path(0)));
             } catch (RuntimeException e) {
                 log.warn("[CrossAsset] {} 回包解析失败: {}", i.symbol(), e.toString());
             }
@@ -102,13 +108,36 @@ public class CrossAssetService {
         return out;
     }
 
-    /** meta：regularMarketPrice 现价、regularMarketChangePercent 相对昨收、chartPreviousClose 是 5 日窗口前一天的收盘 */
-    static Quote parse(Instrument i, JsonNode meta) {
+    /**
+     * meta：regularMarketPrice 现价、regularMarketTime 报价时刻、regularMarketChangePercent 相对昨收、
+     * chartPreviousClose 是 5 日窗口前一天的收盘；timestamp 和 close 是逐根 5m 线的开盘时刻、收盘价
+     */
+    static Quote parse(Instrument i, JsonNode result) {
+        JsonNode meta = result.get("meta");
         BigDecimal price = meta.get("regularMarketPrice").asDecimal(null);
         BigDecimal prev5d = meta.get("chartPreviousClose").asDecimal(null);
-        BigDecimal pct5d = price.subtract(prev5d).multiply(HUNDRED).divide(prev5d, 2, RoundingMode.HALF_UP);
+        long quoteSec = meta.get("regularMarketTime").asLong();
         return new Quote(i.symbol(), i.name(), price.setScale(2, RoundingMode.HALF_UP),
+                changePct(price, priceAt(result, quoteSec - 3600)), changePct(price, priceAt(result, quoteSec - 4 * 3600)),
                 meta.get("regularMarketChangePercent").asDecimal(null).setScale(2, RoundingMode.HALF_UP),
-                pct5d, meta.get("regularMarketTime").asLong() * 1000);
+                changePct(price, prev5d), quoteSec * 1000);
+    }
+
+    /** 那一刻的价：那一刻之前最后一根有收盘价的 5m 线的收盘；它收盘离那一刻太久（休市、断档）就是没有 */
+    private static BigDecimal priceAt(JsonNode result, long atSec) {
+        JsonNode starts = result.path("timestamp");
+        JsonNode closes = result.path("indicators").path("quote").path(0).path("close");
+        for (int k = starts.size() - 1; k >= 0; k--) {
+            long closedAt = starts.get(k).asLong() + BAR_SEC;
+            if (closedAt > atSec || closes.get(k).isNull()) {
+                continue;
+            }
+            return atSec - closedAt > NEAR_SEC ? null : closes.get(k).asDecimal();
+        }
+        return null;
+    }
+
+    private static BigDecimal changePct(BigDecimal price, BigDecimal then) {
+        return then == null ? null : price.subtract(then).multiply(HUNDRED).divide(then, 2, RoundingMode.HALF_UP);
     }
 }

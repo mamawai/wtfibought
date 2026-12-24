@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
@@ -351,6 +352,30 @@ public class CaseFileBuilder {
                 .orElse(plan == null ? null : plan.getStopLossPrice());
     }
 
+    /** 开仓时（首批下单时）写的论点标签，取法见 {@link #opening} */
+    public static String openPlayType(AiTraderPlan plan) {
+        return opening(plan, PlanEntry::getPlayType, AiTraderPlan::getPlayType);
+    }
+
+    /** 开仓时（首批下单时）写的行情判断，取法见 {@link #opening} */
+    public static String openMarketState(AiTraderPlan plan) {
+        return opening(plan, PlanEntry::getMarketState, AiTraderPlan::getMarketState);
+    }
+
+    /**
+     * 开仓时写下的一项：加仓会把计划上的换掉，首批那一档自己留着，那一档上记了就用它。
+     * 没记的（没有逐档记录、或那一档是老记录）：一档加仓都没有时计划上的就是开仓时的，加过仓的给 null
+     */
+    private static String opening(AiTraderPlan plan, Function<PlanEntry, String> onEntry, Function<AiTraderPlan, String> onPlan) {
+        String written = PlanEntry.read(plan).stream().filter(e -> !e.isAdd()).findFirst().map(onEntry).orElse(null);
+        return written != null || added(plan) ? written : onPlan.apply(plan);
+    }
+
+    /** 这份计划加过仓没有：有加仓带来的档就算，成没成交计划上的论点、行情判断和看法都已经换成那一次写的 */
+    public static boolean added(AiTraderPlan plan) {
+        return PlanEntry.read(plan).stream().anyMatch(PlanEntry::isAdd);
+    }
+
     /**
      * 首开时记的 1h ATR：入场上下文里有首开那份就用它；没有的老计划，一档加仓都没有（成没成交都算）时 atr1h 就是首开时的，
      * 有加仓档的 atr1h 是最后一次加仓时抓的，算不出给 null
@@ -461,12 +486,24 @@ public class CaseFileBuilder {
         return plan == null || plan.getEntryCtxJson() == null ? null : MAPPER.readTree(plan.getEntryCtxJson());
     }
 
-    /** 窗口内该币的 OHLC；没 K 线返回 null */
+    /** 窗口内该币的 OHLC；没 K 线返回 null。首根和末根之间缺了根的照算 */
     public MarketWindow market(String symbol, long fromMs, long toMs) {
         List<KlineBar> bars = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, fromMs, toMs);
-        if (bars.isEmpty()) {
-            return null;
-        }
+        return bars.isEmpty() ? null : window(symbol, bars);
+    }
+
+    /**
+     * 窗口内该币的 OHLC，开场白用；没 K 线、首根和末根之间缺了根都返回 null：高低点可能就在缺的那几根里。
+     * 头尾没到的不算缺，from / to 写的就是实际的首根和末根
+     */
+    public MarketWindow unbroken(String symbol, long fromMs, long toMs) {
+        List<KlineBar> bars = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, fromMs, toMs);
+        boolean whole = !bars.isEmpty()
+                && bars.size() == (bars.getLast().openTime() - bars.getFirst().openTime()) / BAR_MS + 1;
+        return whole ? window(symbol, bars) : null;
+    }
+
+    private static MarketWindow window(String symbol, List<KlineBar> bars) {
         KlineBar hi = bars.stream().max(Comparator.comparing(KlineBar::high)).orElseThrow();
         KlineBar lo = bars.stream().min(Comparator.comparing(KlineBar::low)).orElseThrow();
         return new MarketWindow(symbol, bars.getFirst().openTime(), bars.getLast().openTime() + BAR_MS,

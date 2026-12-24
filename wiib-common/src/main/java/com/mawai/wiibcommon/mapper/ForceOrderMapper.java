@@ -19,6 +19,11 @@ public interface ForceOrderMapper extends BaseMapper<ForceOrder> {
             "WHERE trade_time >= #{since} GROUP BY side")
     List<SideTotal> totalsBySideSince(@Param("since") LocalDateTime since);
 
+    /** 同上，只算一个币 */
+    @Select("SELECT side, SUM(amount) AS amount, COUNT(*) AS count FROM force_order " +
+            "WHERE symbol = #{symbol} AND trade_time >= #{since} GROUP BY side")
+    List<SideTotal> symbolTotalsBySideSince(@Param("symbol") String symbol, @Param("since") LocalDateTime since);
+
     @Data
     class SideTotal {
         /** SELL=多头被强平，BUY=空头被强平 */

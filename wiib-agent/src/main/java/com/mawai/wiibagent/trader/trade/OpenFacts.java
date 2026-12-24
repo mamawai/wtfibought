@@ -10,7 +10,7 @@ import java.util.List;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 开仓回执里这笔单子的事实：往返手续费估算、止损距离（% 与心跳周期 ATR 倍数）、止损打掉亏权益的百分比；
+ * 开仓回执里这笔单子的事实：往返手续费估算、止损距离（%，心跳周期 ATR 倍数，心跳不是 4h 的另给 4h ATR 倍数）、止损打掉亏权益的百分比；
  * 设了止盈的再给各档全部成交的盈利和扣费后盈亏比，没设就没有这两项。只报数不评价。
  * 入场参考价：当场成交的档（市价档、做多不低于 / 做空不高于标记价的限价档）按标记价、收 taker 费，挂着等的限价档按限价、收 maker 费。
  */
@@ -53,14 +53,23 @@ final class OpenFacts {
         return f;
     }
 
-    /** 心跳周期的 ATR14 与止损距离是它的几倍；atr 取不到（null）就不加 */
-    static void addAtr(ObjectNode facts, TradeGuard.OpenReq req, BigDecimal entryRef, String atrInterval, BigDecimal atr) {
-        if (atr == null) {
-            return;
+    /**
+     * 心跳周期的 ATR14 与止损距离是它的几倍，再加 4h ATR14 与止损距离是它的几倍；哪个取不到（null）哪两项就不加
+     *
+     * @param atr4h 4h ATR14；心跳本身是 4h 的传 null，不重复给
+     */
+    static void addAtr(ObjectNode facts, TradeGuard.OpenReq req, BigDecimal entryRef, String atrInterval, BigDecimal atr,
+                       BigDecimal atr4h) {
+        BigDecimal stopDist = stopDistance(req, entryRef);
+        if (atr != null) {
+            facts.put("atrInterval", atrInterval);
+            facts.put("atr14", atr);
+            facts.put("stopDistanceAtr", stopDist.divide(atr, 2, RoundingMode.HALF_UP));
         }
-        facts.put("atrInterval", atrInterval);
-        facts.put("atr14", atr);
-        facts.put("stopDistanceAtr", stopDistance(req, entryRef).divide(atr, 2, RoundingMode.HALF_UP));
+        if (atr4h != null) {
+            facts.put("atr14Of4h", atr4h);
+            facts.put("stopDistanceAtrOf4h", stopDist.divide(atr4h, 2, RoundingMode.HALF_UP));
+        }
     }
 
     private static BigDecimal stopDistance(TradeGuard.OpenReq req, BigDecimal entryRef) {

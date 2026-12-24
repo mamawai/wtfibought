@@ -7,7 +7,8 @@ import java.time.format.DateTimeFormatter;
 
 /**
  * 新加坡时间：工具输出、klines 的 endTime、盯盘条件、开场白和整理记忆的素材里的时刻都从这里成文。
- * 带年份的 yyyy-MM-dd HH:mm 能读回；MM-dd HH:mm 是只给看的短写法；MM-dd HH:mm:ss 只给整理记忆的素材里动作的先后。
+ * 带年份的 yyyy-MM-dd HH:mm 能读回；MM-dd HH:mm 是只给看的短写法；MM-dd HH:mm:ss 只给整理记忆的素材里动作的先后；
+ * yyyy-MM-dd HH:mm:ss 只给盘口每一帧的时刻。
  */
 public final class SGT {
 
@@ -18,6 +19,7 @@ public final class SGT {
     public static final ZoneId ZONE = ZoneId.of("Asia/Singapore");
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZONE);
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZONE);
     private static final DateTimeFormatter SHORT_SECONDS = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZONE);
 
@@ -26,6 +28,11 @@ public final class SGT {
 
     public static String format(long epochMs) {
         return FMT.withZone(ZONE).format(Instant.ofEpochMilli(epochMs));
+    }
+
+    /** 带年份、到秒的 yyyy-MM-dd HH:mm:ss */
+    public static String formatSeconds(long epochMs) {
+        return SECONDS.format(Instant.ofEpochMilli(epochMs));
     }
 
     /** 不带年份的短写法 MM-dd HH:mm */

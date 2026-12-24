@@ -6,7 +6,6 @@ import com.mawai.wiibcommon.enums.KlineInterval;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.DepthStreamCache;
 import com.mawai.wiibcommon.market.ForceOrderService;
-import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibquant.market.domain.FeatureSnapshot;
 import com.mawai.wiibquant.market.collect.BuildFeaturesBuilder;
 import com.mawai.wiibquant.market.collect.CollectDataNode;
@@ -43,6 +42,8 @@ public class MarketDataService {
     private static final long FUNDING_MS = Duration.ofHours(8).toMillis();
     /** 盘口只认这么新的：feed 归并的那份超龄就当没有 */
     private static final long DEPTH_FRESH_MS = 2_000L;
+    /** 存档的盘口离要的那一刻差这么多以内才算数：feed 每分钟存一帧，漏存一帧也还够得着 */
+    private static final long DEPTH_ARCHIVE_TOLERANCE_MS = 90_000L;
 
     /** 资金费历史的兜底上限：8 小时结算一次，同一周期内这个值本就没变过；超了就是跨周期的错数 */
     private static final long FUNDING_MAX_STALE_MS = Duration.ofHours(8).toMillis();
@@ -104,15 +105,14 @@ public class MarketDataService {
                              ForceOrderService forceOrderService,
                              DepthStreamCache depthStreamCache,
                              DeribitClient deribitClient,
-                             OrderFlowAggregator orderFlowAggregator,
                              BinanceProperties binanceProperties,
                              @Value("${trading.decision-interval:M5}") KlineInterval decisionInterval,
                              @Value("${quant.toolkit.assembly-ttl-ms:60000}") long ttlMillis) {
         this.binanceRestClient = binanceRestClient;
         this.depthStreamCache = depthStreamCache;
-        this.collectNode = new CollectDataNode(binanceRestClient, forceOrderService, depthStreamCache, deribitClient,
-                Set.copyOf(binanceProperties.getFuturesOnlySymbols()), Set.copyOf(binanceProperties.getAllFuturesSymbols()));
-        this.featuresBuilder = new BuildFeaturesBuilder(orderFlowAggregator, decisionInterval);
+        this.collectNode = new CollectDataNode(binanceRestClient, forceOrderService, deribitClient,
+                Set.copyOf(binanceProperties.getAllFuturesSymbols()));
+        this.featuresBuilder = new BuildFeaturesBuilder(decisionInterval);
         this.ttlMillis = ttlMillis;
     }
 
@@ -175,7 +175,7 @@ public class MarketDataService {
     }
 
     /**
-     * 资金费上下文（下次结算时间 / 上次费率 / 标记价）。仅供 @Tool 层给 LLM 读，失败返回 null。
+     * 资金费上下文（下次结算时间 / 下次结算的预估费率 / 标记价）。仅供 @Tool 层给 LLM 读，失败返回 null。
      * <p>
      * 允许兜过期那份，上限 15 分钟——比资金费历史短一个量级，因为这里装着标记价，是实时价格。
      * 一刻钟内的价当"大致现价"给模型读还行，总比告诉它"没数据"强（不兜的话熔断期这里一 null
@@ -217,6 +217,14 @@ public class MarketDataService {
      */
     public DepthStreamCache.Snapshot orderbook(String symbol) {
         return depthStreamCache.getFreshLadders(QuantConstants.normalizeSymbolLenient(symbol), DEPTH_FRESH_MS);
+    }
+
+    /**
+     * 过去某一刻的合约盘口：feed 每分钟存一帧、留一个多小时，这里取离 atMs 最近的那帧，格式同 {@link #orderbook}，带它自己的时刻。
+     * 前后 90 秒内一帧都没存（那时 feed 没在跑，或这个币的盘口断着）返回 null，不拿别的时刻的顶
+     */
+    public DepthStreamCache.Snapshot orderbookAt(String symbol, long atMs) {
+        return depthStreamCache.getArchivedLadders(QuantConstants.normalizeSymbolLenient(symbol), atMs, DEPTH_ARCHIVE_TOLERANCE_MS);
     }
 
     /**

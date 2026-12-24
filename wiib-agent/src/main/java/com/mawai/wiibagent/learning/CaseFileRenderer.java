@@ -31,7 +31,7 @@ import static com.mawai.wiibagent.trader.trade.PlanWords.PLAN;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、出场之后、1h 收盘、计划（论点标签与论点、失效、开仓时写的行情判断与目标依据、修订史）、破例、入场上下文。
+ * 一笔已了结交易的事实表文本：交易行、入场安排、价格路径、出场之后、1h 收盘、计划（论点标签与论点、失效、开仓时写的行情判断、看法与目标依据、修订史；加过仓的另给加仓时的行情判断）、破例、入场上下文。
  * 数由 {@link CaseFileBuilder} 算好，这里只管写成行；行模板在 {@link CaseWords}。
  */
 @Component
@@ -73,9 +73,14 @@ public class CaseFileRenderer {
         if (plan == null) {
             sb.append(CASE.noPlan()).append('\n');
         } else {
+            // 计划上的行情判断会被加仓换掉：开仓时的取首批那一档的，加过仓的再给计划上现在这份
+            String openState = TradeGuard.marketName(CaseFileBuilder.openMarketState(plan));
+            String view = written(plan.getMarketView());
             sb.append(CASE.plan(plan.getPlayType() == null ? CASE.untyped() : plan.getPlayType(),
                     nullSafe(plan.getSignalsUsed()), nullSafe(plan.getInvalidationCondition()),
-                    TradeGuard.marketName(plan.getMarketState()), written(plan.getMarketView()),
+                    CaseFileBuilder.added(plan)
+                            ? CASE.readAfterAdd(openState, TradeGuard.marketName(plan.getMarketState()), view)
+                            : CASE.readAtEntry(openState, view),
                     TargetRung.of(plan).isEmpty() ? CASE.noTarget() : written(plan.getTargetBasis()),
                     revisions(plan.getRevisionsJson(), none))).append('\n').append(departures(plan));
         }
@@ -98,7 +103,7 @@ public class CaseFileRenderer {
         return said.isEmpty() ? "" : CASE.departures(String.join(" / ", said)) + "\n";
     }
 
-    /** 开仓时写下的一段话，老计划没写的写"没写" */
+    /** 计划上自己写下的一段话，老计划没写的写"没写" */
     private String written(String text) {
         return text == null ? TRADE.marketStateNone() : text;
     }

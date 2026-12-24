@@ -294,14 +294,16 @@ public class TradeTools {
     @Tool(name = "get_account")
     @Text(zh = """
             获取你的完整账户状态：权益、available（扣掉持仓保证金和挂单占用后，还能用来下新单的额度）、钱包余额、
-            在场持仓（含 id、方向、数量、开仓价、杠杆、未实现盈亏、强平价、当前止损/止盈）、未成交限价单，
+            在场持仓（含 id、方向、数量、开仓价、杠杆、未实现盈亏、强平价、当前止损/止盈各档的价和数量：数量按仓位现量由先触发的那一档摊起，摊不到的档不列）、未成交限价单，
             和还在盯的盯盘条件（盯哪个币的价格、为哪个币布的、条件、备注，带了预案的还有命中后平台会做的动作 action，标了证伪线的带 falsifies）。
             这份状态每轮已注入开场白的【当前账户】和各币的【你的承诺】。""",
           en = """
             Get your full account state: equity, available (what is still free for new orders after
             position margin and pending-order reservations), wallet balance, open positions (with id,
-            side, quantity, entry price, leverage, unrealized PnL, liquidation price, current
-            stop-loss/take-profit), pending limit orders, and the watch conditions still armed (whose
+            side, quantity, entry price, leverage, unrealized PnL, liquidation price, and each current
+            stop-loss / take-profit rung's price and quantity: the quantity is what the rung would close on the
+            position's current size, filled from the rung that fires first, and a rung with nothing left for it is
+            not listed), pending limit orders, and the watch conditions still armed (whose
             price is watched, which symbol it was set for, the condition, the note, for one with a standing
             order the action the platform takes when it hits, and falsifies on one flagged as a falsification line). This same state is
             already injected into your opening message every round (the [Account] block and each symbol's
@@ -340,8 +342,9 @@ public class TradeTools {
             row.put("margin", p.getMargin());
             row.put("unrealizedPnl", p.getUnrealizedPnl());
             row.put("liquidationPrice", p.getLiquidationPrice());
-            row.set("stopLosses", protections(p.getStopLosses()));
-            row.set("takeProfits", protections(p.getTakeProfits()));
+            // 各档数量按仓位现量摊过，和开场白【当前账户】里的同一个口径
+            row.set("stopLosses", protections(StopOrders.effective(p)));
+            row.set("takeProfits", protections(StopOrders.effectiveTargets(p)));
             row.put("lossAtStopPctOfEquity", pctOfEquity(StopOrders.lossAtStops(p), equity));
             ps.add(row);
         }
@@ -417,8 +420,12 @@ public class TradeTools {
             都对得上就只写一个「无」字。开场白里只给回前 100 字。
             各档、止损、目标、论点和这几项判断统一写入计划。回执逐档报结果：只成了一部分的以 PARTIAL: 开头，已成交的档留着；
             有档结果未知的以 UNKNOWN: 开头，先 get_account 核对，不要直接重下；整批被拒时，已挂上的档会撤回，返回 ERROR 和原因。
-            facts.batch 是本次情景估算：数量、加权均价、名义额、往返手续费、止损距离（% 与心跳 ATR14 倍数）、
-            止损处损失及权益占比；设了目标再给目标收益和盈亏比。facts.sameSide 是这个币这个方向现挂止损的合计情景估算。
+            facts.batch 是本次情景估算，按提交的全部档算（被拒、没下的档也在内）：数量、加权均价、名义额、往返手续费、
+            止损距离（stopDistancePct 是 %；stopDistanceAtr 是心跳周期 ATR14 的倍数；心跳不是 4h 的另给 stopDistanceAtrOf4h，4h ATR14 的倍数）、
+            止损处损失（lossAtStop，含往返手续费）及它占权益的百分比（riskPctOfEquity）；设了目标再给目标收益
+            （gainAtTargets：只算止盈档盖住的那部分仓位，已扣整笔的往返手续费）和盈亏比（rewardRiskAfterFees＝gainAtTargets ÷ lossAtStop）。
+            facts.sameSide 是这个币这个方向合计：下单前已有的仓位和挂单按现挂止损、加上本次留下的各档，全部被止损打掉的价差亏损（lossAtStops）
+            和它占权益的百分比（riskPctOfEquity），不含手续费。
             止损处损失按止损价算，不含出场滑点。""",
           en = """
             Open a futures position (cross margin) using entries: 1–5 rungs
@@ -452,10 +459,16 @@ public class TradeTools {
             The receipt lists each rung. If only part of the batch went through, the reply starts with
             PARTIAL: and the rungs that filled stay. If a rung's outcome is unknown it starts with UNKNOWN: —
             reconcile with get_account before resubmitting. If the whole batch is refused, rungs already
-            resting are withdrawn and the reply is an ERROR with the reason. facts.batch estimates quantity, weighted
-            entry, notional, round-trip fees, stop distance (% and heartbeat ATR14), loss at stop and equity
-            risk; targets add estimated gain and reward/risk. facts.sameSide estimates the total loss at
-            current stops for this symbol and direction. These are scenarios, excluding exit slippage.""")
+            resting are withdrawn and the reply is an ERROR with the reason. facts.batch is a scenario estimate for this
+            call over every rung submitted (rungs refused or not attempted included): quantity, weighted entry, notional,
+            round-trip fees, stop distance (stopDistancePct in %; stopDistanceAtr in ATR14 of your heartbeat interval; when
+            the heartbeat is not 4h, also stopDistanceAtrOf4h in 4h ATR14), loss at stop (lossAtStop, round-trip fees
+            included) and its share of equity (riskPctOfEquity); targets add the estimated gain (gainAtTargets: only the
+            part of the position the rungs cover, with the whole batch's round-trip fees taken off) and reward/risk
+            (rewardRiskAfterFees = gainAtTargets ÷ lossAtStop). facts.sameSide is the total for this symbol and direction:
+            the positions and pending orders already there at their current stops plus the rungs this call left in place,
+            the price-difference loss if every one of those stops fires (lossAtStops) and its share of equity
+            (riskPctOfEquity), fees not included. Losses at stop use the stop price, excluding exit slippage.""")
     public String openPosition(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                                @ToolParam(description = "LONG or SHORT") String side,
                                @ToolParam(description = "1–5 entry rungs {quantity, limitPrice}; omit limitPrice for market, at most one market rung") List<EntryRung> entries,
@@ -536,14 +549,24 @@ public class TradeTools {
             按 positionId（见开场白【当前账户】的持仓，或 get_account）市价平掉持仓的全部或一部分。
             quantity：要平的币数；传持仓全量即全平。reason：一句话说明为什么现在平，开场白里只给回前 100 字。
             全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；部分平仓、部分止盈不撤。
-            回执里 realizedPnl 是这次平掉的数量按成交价算的价差盈亏，不含手续费；commission 是这次平仓的手续费，开仓时收过的手续费不在这张回执里。""",
+            部分平仓只减仓位数量，现挂的止盈、止损单不改：之后哪一档触发，按这一档挂单上的数量和仓位剩下的数量取小来平。
+            例：仓位 1.0、两档止盈各 0.5，平掉 0.5 之后，近的那一档一到就把剩下的 0.5 全平，远的那一档轮不到。set_take_profit 的各档占比按仓位当前数量折算。
+            回执里 realizedPnl 是这次平掉的数量按成交价算的价差盈亏，不含手续费；commission 是这次平仓的手续费，开仓时收过的手续费不在这张回执里。
+            部分平仓的回执另带 remaining：仓位还剩多少（quantity），现挂止损（stopLosses）、止盈（takeProfits）各档的价和按剩下的数量实际会平掉的数量（由先触发的摊起，摊不到的档不列）。""",
           en = """
             Close (part of) an open position by positionId (from the [Account] block in your opening message, or get_account), at market price.
             quantity: coins to close; pass the full position quantity to close it entirely.
             reason: one sentence on why you are closing now; opening messages give back only its first 240 characters.
             A full close also cancels all unfilled grouped entry orders for this symbol and direction. Partial closes or partial targets leave them resting.
+            A partial close only reduces the position's quantity and leaves its resting take-profit and stop-loss orders unchanged:
+            when a rung fires later it closes the smaller of that order's quantity and what is left of the position.
+            Example: position 1.0 with two take-profit rungs of 0.5 each; after closing 0.5, the nearer rung closes the remaining 0.5
+            in full when it is reached and the farther rung never gets anything. set_take_profit works its percents out on the position's current quantity.
             In the receipt, realizedPnl is the price-difference PnL on the quantity closed, before fees; commission is this close's fee,
-            and the fees charged when the position was opened are not in this receipt.""")
+            and the fees charged when the position was opened are not in this receipt.
+            After a partial close the receipt also carries remaining: what is left of the position (quantity), and for the resting
+            stop-loss (stopLosses) and take-profit (takeProfits) rungs their price and the quantity each would actually close on what is
+            left (filled from the rung that fires first; a rung with nothing left for it is not listed).""")
     public String closePosition(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "Quantity in coins to close") double quantity,
                                 @ToolParam(description = "One sentence: why close now") String reason) {
@@ -562,11 +585,30 @@ public class TradeTools {
                 // 平掉的数量进修订史，理由是模型给的；全平后计划到下轮开头对账归档
                 revisePlan(pos.getSymbol(), pos.getSide(), PLAN.reviseClose(),
                         BigDecimal.valueOf(quantity).stripTrailingZeros().toPlainString(), reason);
-                return trail.ok("close_position", args, resp);
+                return trail.ok("close_position", args, closeReceipt(resp, positionId));
             } catch (SimOrderRetry.UnknownOutcome e) {
                 return trail.unknown("close_position", args, e);
             }
         });
+    }
+
+    /**
+     * 平仓回执：sim 的订单回执；只平了一部分、仓位还在的，再带上它还剩多少、现挂止损止盈各档按剩下的数量会平多少。
+     * 仓已经平了，查剩余那一步出错只记日志、回执照给：回错会诱导模型再平一次
+     */
+    private ObjectNode closeReceipt(FuturesOrderResponse resp, long positionId) {
+        ObjectNode receipt = MAPPER.valueToTree(resp);
+        try {
+            FuturesPositionDTO left = findPosition(positionId);
+            if (left != null) {
+                ObjectNode remaining = receipt.putObject("remaining").put("quantity", left.getQuantity());
+                remaining.set("stopLosses", protections(StopOrders.effective(left)));
+                remaining.set("takeProfits", protections(StopOrders.effectiveTargets(left)));
+            }
+        } catch (Exception e) {
+            log.warn("[TradeTools] 平仓后查剩余仓位失败 traderId={} positionId={} msg={}", ctx.traderId(), positionId, e.getMessage());
+        }
+        return receipt;
     }
 
     @Tool(name = "reverse_position")
@@ -1145,7 +1187,8 @@ public class TradeTools {
             symbol 是盯哪个币的价格，平台在采的币都可以盯，不限你可交易的那几个。
             每组条件挂在一个可交易币名下（平台规则），命中时叫醒的是只处理那个币的那一轮：盯的就是可交易币自己时不用写 forSymbol；
             盯别的币的价格时用 forSymbol 写明是为哪个可交易币布的（比如盯 BTCUSDT 的价格、forSymbol 填 ETHUSDT）。只处理一个币的那种轮次里，条件一律挂在那个币名下。
-            kind：TOUCH_ABOVE / TOUCH_BELOW 标记价触及 level；CLOSE_ABOVE / CLOSE_BELOW 某周期（period 5m/15m/1h/4h/1d）收盘站上 / 跌破 level，
+            kind：TOUCH_ABOVE / TOUCH_BELOW 标记价触及 level；CLOSE_ABOVE / CLOSE_BELOW 某周期（period 5m/15m/1h/4h/1d）一根 K 线的收盘价在 level 或以上 / 或以下，
+            只看这一根收盘在哪一侧，不看上一根在哪：布的时候价格已经在那一侧的，下一根收盘就命中（带预案的当场执行）；
             心跳及更长周期的收盘命中正赶上同一刻的例行唤醒，在那轮开场白里念给你，不另外叫醒；
             AT_TIME 到 at 时刻（新加坡时间 yyyy-MM-dd HH:mm，当前新加坡时间在【当前账户】的 nowSingapore）。
             note：给下一轮自己的一句话，这条命中意味着什么，不超过 200 字。
@@ -1157,9 +1200,10 @@ public class TradeTools {
             MOVE_STOP（positionId、stopLossPrice：把那个仓位的止损收紧到这个价）、CLOSE（positionId、closePercent：市价平掉那个仓位的
             百分之几，100 是全平）、CANCEL_ORDER（orderId：撤掉那张挂单）。没有开仓的动作。
             MOVE_STOP 和 CANCEL_ORDER 做成了不叫醒你：下一轮开场白报做了什么，在那之前这个币这个方向没有条件在盯。CLOSE 做成了叫醒你。
+            CLOSE 只平掉一部分时，那个仓位现挂的止盈、止损单不跟着改，之后各档怎么平同 close_position 说明里的部分平仓。
             动作没做成（仓位或挂单已经不在、新止损比现挂的松或站到了现价另一侧）也叫醒你并说明原因。
             falsifies：标 true 就是说这条是你对它挂在名下的那个币现在看法的证伪线。它命中时叫醒的还是只处理那个币的那一轮，开场白里的问题换成先复核看法；
-            命中时刻记进那个币的看法对账；【你的承诺】里这条后面注明是证伪线，get_account 的 watches 里这条带 falsifies。
+            命中后列进那个币的看法对账（那里只列现在这个 4h 看法开始之后布下的线，看法改了没重布的旧线不列）；【你的承诺】里这条后面注明是证伪线，get_account 的 watches 里这条带 falsifies。
             重布这一组时要留着它就照样带上 falsifies，不带就成了普通的盯盘条件。""",
           en = """
             Replace all your watch conditions on one symbol. symbol is the coin whose price is watched: any coin
@@ -1171,9 +1215,11 @@ public class TradeTools {
             symbol the conditions are for when you watch another coin's price (watch BTCUSDT with forSymbol ETHUSDT,
             for example). In a round that handles a single symbol the conditions always belong to that symbol.
             kind: TOUCH_ABOVE / TOUCH_BELOW (mark price touches level), CLOSE_ABOVE / CLOSE_BELOW (a candle of
-            period 5m/15m/1h/4h/1d closes above / below level; a close of your heartbeat period or longer lands on the
-            routine wake-up at that moment and is read out there, not as a separate wake-up), AT_TIME (at `at`,
-            Singapore time yyyy-MM-dd HH:mm).
+            period 5m/15m/1h/4h/1d closes at or above / at or below level; only the side that one close is on counts, not
+            where the previous candle closed, so a condition set while price is already on that side is hit at the next
+            close of that period, and a standing order on it is carried out then; a close of your heartbeat period or
+            longer lands on the routine wake-up at that moment and is read out there, not as a separate wake-up),
+            AT_TIME (at `at`, Singapore time yyyy-MM-dd HH:mm).
             The current Singapore time is nowSingapore in the [Account] block. note: one sentence to your next self about
             what it means when this fires, at most 400 characters. At most one upward (TOUCH_ABOVE / CLOSE_ABOVE), one downward
             (TOUCH_BELOW / CLOSE_BELOW) and one AT_TIME per set (platform rule): whichever comes first wakes you; in any
@@ -1188,14 +1234,17 @@ public class TradeTools {
             closePercent: close that percent of the position at market, 100 = all), CANCEL_ORDER (orderId: cancel
             that pending order). There is no action that opens a position. After MOVE_STOP or CANCEL_ORDER you are
             not woken: the next opening message reports what was done, and until then that direction on this
-            symbol has no condition armed. After CLOSE you are woken. If the action cannot be carried out (the
+            symbol has no condition armed. After CLOSE you are woken. When CLOSE closes only part of the position, the
+            take-profit and stop-loss orders resting on it are left as they are, and what each rung closes afterwards
+            is as described for a partial close in close_position. If the action cannot be carried out (the
             position or order is gone, the stop would loosen or sit on the wrong side of the price) you are woken
             with the reason.
             falsifies: true says this condition is the falsification line of your current view on the symbol it belongs
             to. When it fires it still wakes the round that handles only that symbol, and the opening's question becomes a
-            review of the view first; the hit time goes into that symbol's view check, [Your commitments] marks it as a
-            falsification line, and its row in get_account's watches carries falsifies. When you re-set the list and want
-            to keep it, pass falsifies again; without it the condition becomes an ordinary watch condition.""")
+            review of the view first; the hit is listed in that symbol's view check (which lists only lines set since
+            your current 4h view began, not an older line you did not re-set after changing the view), [Your commitments]
+            marks it as a falsification line, and its row in get_account's watches carries falsifies. When you re-set the
+            list and want to keep it, pass falsifies again; without it the condition becomes an ordinary watch condition.""")
     public String setWatch(@ToolParam(description = "Symbol whose price or candle these conditions watch, e.g. BTCUSDT") String symbol,
                            @ToolParam(description = "The whole new list for this symbol (at most one upward, one downward, one AT_TIME); an empty array clears it") List<WatchSpec> watches,
                            @ToolParam(required = false, description = "The tradable symbol these conditions are set for: a hit wakes the round that handles that symbol. Leave it out when it is the watched symbol itself") String forSymbol) {

@@ -8,12 +8,13 @@ import com.mawai.wiibcommon.enums.KlineInterval;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibcommon.market.DepthStreamCache;
 import com.mawai.wiibcommon.market.ForceOrderService;
-import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibquant.external.deribit.DeribitClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import tools.jackson.databind.node.ObjectNode;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -46,13 +48,34 @@ class MarketDataServiceTest {
     private final ForceOrderService forceOrderService = mock(ForceOrderService.class);
     private final DepthStreamCache depthStreamCache = mock(DepthStreamCache.class);
     private final DeribitClient deribitClient = mock(DeribitClient.class);
-    private final OrderFlowAggregator orderFlowAggregator = mock(OrderFlowAggregator.class);
 
-    private MarketDataService service(long ttlMillis) {
+    /** 配置币池里只有 HYPEUSDT：平台在采它的爆仓 */
+    private static BinanceProperties props() {
         BinanceProperties props = new BinanceProperties();
         props.setCryptoFuturesSymbols(List.of("HYPEUSDT"));
+        return props;
+    }
+
+    private MarketDataService service(long ttlMillis) {
         return new MarketDataService(binanceRestClient, forceOrderService, depthStreamCache,
-                deribitClient, orderFlowAggregator, props, KlineInterval.M5, ttlMillis);
+                deribitClient, props(), KlineInterval.M5, ttlMillis);
+    }
+
+    /** 真采集那一步先拖 300ms 撑开在途窗口、再炸的服务 */
+    private MarketDataService serviceWhoseAssemblyFails(Runnable failure) {
+        return new MarketDataService(binanceRestClient, forceOrderService, depthStreamCache,
+                deribitClient, props(), KlineInterval.M5, 60_000) {
+            @Override
+            MarketAssembly assembleFresh(String symbol) {
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+                failure.run();
+                throw new AssertionError("failure 没抛");
+            }
+        };
     }
 
     @Test
@@ -215,18 +238,15 @@ class MarketDataServiceTest {
      */
     @Test
     void 采集失败时等待者拿到降级快照() throws Exception {
-        stubSlowCollectableSymbol();
-        // 逐笔成交那段读数出得来，轮到查最近一笔成交时刻时炸
-        when(orderFlowAggregator.hasData("BTCUSDT")).thenReturn(true);
-        when(orderFlowAggregator.getMetrics("BTCUSDT", 180, 50_000)).thenReturn(new OrderFlowAggregator.Metrics(100, 100, 0, 0, 42, 180));
-        when(orderFlowAggregator.getLastUpdateMs("BTCUSDT")).thenThrow(new IllegalStateException("aggTrade 数据结构坏了"));
-        MarketDataService service = service(60_000);
+        MarketDataService service = serviceWhoseAssemblyFails(() -> {
+            throw new IllegalStateException("K 线回包形状坏了");
+        });
 
         Outcome outcome = assembleFromTwoThreads(service);
 
         assertThat(outcome.allFinished()).isTrue();
         assertThat(outcome.errors()).hasSize(1);
-        assertThat(outcome.errors().getFirst()).hasMessageContaining("aggTrade 数据结构坏了"); // 赢家原样抛出
+        assertThat(outcome.errors().getFirst()).hasMessageContaining("K 线回包形状坏了"); // 赢家原样抛出
         assertThat(outcome.results()).singleElement()
                 .matches(a -> !a.available()); // 等待者降级，没被别人的异常打断
     }
@@ -239,9 +259,9 @@ class MarketDataServiceTest {
     @Test
     void 采集线程遇Error时等待者不被挂死() throws Exception {
         ListAppender<ILoggingEvent> logs = captureServiceLogs();
-        stubSlowCollectableSymbol();
-        when(orderFlowAggregator.hasData("BTCUSDT")).thenThrow(new StackOverflowError("递归爆栈"));
-        MarketDataService service = service(60_000);
+        MarketDataService service = serviceWhoseAssemblyFails(() -> {
+            throw new StackOverflowError("递归爆栈");
+        });
 
         Outcome outcome = assembleFromTwoThreads(service);
 
@@ -262,22 +282,45 @@ class MarketDataServiceTest {
 
         assertThat(service.orderbook("btcusdt")).isEqualTo(ladders);
         assertThat(service.orderbook("ETHUSDT")).isNull();
-        verify(binanceRestClient, never()).getFuturesOrderbook(anyString(), anyInt());
+        verifyNoInteractions(binanceRestClient);
     }
 
-    /** 只有合约的币没有现货盘：现货 K 线、ticker、盘口都不请求，合约那边照常；有现货的币照常请求现货 */
+    /** 过去某一刻的盘口读 feed 每分钟存的那份，只认离那一刻 90 秒以内的 */
     @Test
-    void 只有合约的币不请求现货() {
+    void 过去某一刻的盘口读存档里最近的一帧() {
+        DepthStreamCache.Snapshot frame = new DepthStreamCache.Snapshot(1_700_000_020_000L, LADDERS);
+        when(depthStreamCache.getArchivedLadders("BTCUSDT", 1_700_000_000_000L, 90_000)).thenReturn(frame);
+
+        assertThat(service(60_000).orderbookAt("btcusdt", 1_700_000_000_000L)).isEqualTo(frame);
+    }
+
+    /**
+     * 平台在采爆仓的币（配置币池里的）：四个窗口各在库里汇总一次，连同强平流最近收到消息的时刻进读数；
+     * 池外的币不查库，也没有爆仓这一段
+     */
+    @Test
+    void 爆仓按四个窗口在库里汇总() {
+        when(binanceRestClient.getFuturesKlines(anyString(), anyString(), anyInt(), any())).thenReturn(ONE_KLINE);
+        when(binanceRestClient.getFutures24hTicker(anyString())).thenReturn("{\"lastPrice\":\"65000\"}");
+        // 2026-11-10 11:59 新加坡时间
+        when(forceOrderService.streamLastMessageMs()).thenReturn(1794283140000L);
+        when(forceOrderService.recentTotals(eq("HYPEUSDT"), anyInt())).thenAnswer(inv -> {
+            int minutes = inv.getArgument(1);
+            return new ForceOrderService.RecentTotals(new BigDecimal(minutes + ".49"), new BigDecimal("0.50"), minutes);
+        });
         MarketDataService service = service(60_000);
 
-        service.assemble("HYPEUSDT");
-        service.assemble("BTCUSDT");
+        ObjectNode readings = (ObjectNode) service.assemble("HYPEUSDT").featureOutput().get("readings");
+        ObjectNode outOfPool = (ObjectNode) service.assemble("BTCUSDT").featureOutput().get("readings");
 
-        verify(binanceRestClient, never()).getKlinesLight(eq("HYPEUSDT"), anyString(), anyInt(), any());
-        verify(binanceRestClient, never()).get24hTicker("HYPEUSDT");
-        verify(binanceRestClient, never()).getOrderbook(eq("HYPEUSDT"), anyInt());
-        verify(binanceRestClient).getFutures24hTicker("HYPEUSDT");
-        verify(binanceRestClient).get24hTicker("BTCUSDT");
+        assertThat(readings.path("liquidations").toString()).isEqualTo("{"
+                + "\"last5m\":{\"longUsd\":5,\"shortUsd\":1,\"count\":5},"
+                + "\"last30m\":{\"longUsd\":30,\"shortUsd\":1,\"count\":30},"
+                + "\"last4h\":{\"longUsd\":240,\"shortUsd\":1,\"count\":240},"
+                + "\"last24h\":{\"longUsd\":1440,\"shortUsd\":1,\"count\":1440},"
+                + "\"streamLastMessage\":\"11-10 11:59\"}");
+        assertThat(outOfPool.has("liquidations")).isFalse();
+        verify(forceOrderService, never()).recentTotals(eq("BTCUSDT"), anyInt());
     }
 
     /**
@@ -490,16 +533,6 @@ class MarketDataServiceTest {
         when(binanceRestClient.getFuturesKlines(eq("BTCUSDT"), anyString(), anyInt(), any()))
                 .thenReturn(ONE_KLINE);
         when(binanceRestClient.getFutures24hTicker("BTCUSDT")).thenReturn("{\"lastPrice\":\"65000\"}");
-    }
-
-    /** K线+ticker 齐活让 data_available=true 走进特征构建；ticker 拖 300ms 是为了撑开在途窗口 */
-    private void stubSlowCollectableSymbol() {
-        when(binanceRestClient.getFuturesKlines(eq("BTCUSDT"), anyString(), anyInt(), any()))
-                .thenReturn(ONE_KLINE);
-        when(binanceRestClient.getFutures24hTicker("BTCUSDT")).thenAnswer(inv -> {
-            Thread.sleep(300);
-            return "{\"lastPrice\":\"65000\"}";
-        });
     }
 
     /**

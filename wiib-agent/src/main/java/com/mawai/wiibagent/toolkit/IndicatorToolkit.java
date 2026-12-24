@@ -358,7 +358,7 @@ public class IndicatorToolkit {
 
     @Tool(name = "kline_structure")
     @Text(zh = """
-            与 `klines` 同一段 192 根窗口里已收盘 K 线的结构摘要——路径、摆动点、等分的分段量价、量价分布（量能密集带）、均线位置与关键价位，都替你算好；
+            与 `klines` 同一段 192 根窗口里已收盘 K 线的结构摘要——路径、摆动点、等分的分段量价、按价位分箱的成交量、均线位置与关键价位，都替你算好；
             `klines` 末行那根在走的不算进来。只给中性事实：不下趋势/反转结论，判断是你的事。
             传了 endTime 就是那一刻之前已收盘的那段历史窗口，和传同一个 endTime 的 `klines` 是同一段。
             几个算法参数都能传，不传用默认：swingWindow 摆动点半窗（默认 6）、lastN 近端根数（默认 20）、equalSegments 等分几段（1~12，默认 3）、
@@ -372,6 +372,10 @@ public class IndicatorToolkit {
               （右侧尚未确认），刚发生的转折不在里面。
             - segments_swing（相邻摆动点之间逐段的量价）占整份输出四成多，要传 includeSwingSegments=true 才带。它按摆动点切段，
               相邻段共享边界那一根，各段成交量相加会大于 volume.total，不要求和。
+            - 分段（segments_equal、segments_swing）里的 volume_vs_window 是这一段每根的均量 ÷ 整个窗口每根的均量，
+              和 `indicators` 的 volume_ratio（末根量 ÷ 近 20 根均量）不是一个东西。
+            - levels.vol_bins 把窗口的最高最低价之间等分成 volBinCount 箱，数每箱的成交量。每根 K 线的量整根记在它（最高价＋最低价）÷2 落进的那一箱，
+              没有摊到它走过的各个价位：振幅大的 K 线实际在哪些价位成交了多少，这里看不出来，箱的边界是粗的，周期越长越粗。
             - 所有 idx 都指向与 `klines` 同一 symbol+interval 的同一行序（`klines` 没传 last 时），只是在走的那一行这里没有。
               这里的时刻（各 *_time、swings 的 time、focus_bars 的 t）都是那根 K 线的开盘时刻，和 `klines` 每行的 time 同一种写法。
               两次调用之间若有一根收盘，窗口整体后移一行，这时按时刻对行，别按 idx。
@@ -379,7 +383,7 @@ public class IndicatorToolkit {
             要每一根原始 K 线请用 `klines`。""",
           en = """
             Structural summary of the closed candles in the same 192-bar window that `klines`
-            returns — path, swing points, price and volume over equal segments, volume-by-price (volume shelves),
+            returns — path, swing points, price and volume over equal segments, volume binned by price,
             where the close sits against moving averages, and key levels, computed for you. The
             still-forming last row of `klines` is left out. Neutral facts only: no trend or
             reversal calls, that judgement is yours. With endTime the window is the bars that had closed by that
@@ -400,6 +404,13 @@ public class IndicatorToolkit {
             - segments_swing (price and volume leg by leg between swing points) is a little under half of the whole
               output and is returned only with includeSwingSegments=true. It cuts at swing points and adjacent segments share their
               boundary bar, so their volumes add up to more than volume.total. Do not sum them.
+            - volume_vs_window in the segments (segments_equal, segments_swing) is that segment's average volume per bar
+              divided by the whole window's average per bar; it is not the volume_ratio of `indicators` (the last bar's
+              volume divided by the average of the last 20 bars).
+            - levels.vol_bins splits the range between the window's high and low into volBinCount equal bins and sums
+              the volume in each. A candle's whole volume goes into the one bin that holds its (high + low) / 2; it is
+              not spread over the prices the candle travelled. For a wide-range candle this does not show how much
+              traded at which price, and the bin edges are coarse, the more so the longer the interval.
             - every idx refers to the same row order as `klines` on this symbol+interval (when `klines` was
               called without last); the forming row is simply absent here. The times here (each *_time, a
               swing's time, a focus bar's t) are the candle's open time, written the same way as the time of

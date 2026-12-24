@@ -32,7 +32,9 @@ public interface CaseWords {
             是顺着这一单的方向，算法一样；一直没越过出场价的那一边是 0。出场价在入场价不利一侧的单子，\
             写这段里价格回没回到过入场价（交易行里的入场价，碰到就算）；设了止盈的，\
             写这段里到没到过第一档止盈（交易行目标里离入场价最近的那一档，碰到就算）。哪一段的 K 线还不全，那一段只写还不全。\
-            计划行里的行情判断（单边、震荡、说不准）、看法和目标依据是开仓时自己写的，老单子没写的写「没写」。\
+            计划行里的行情判断（单边、震荡、说不准）、看法和目标依据是自己写的，老单子没写的写「没写」：没加过仓的单子，\
+            这一行都是开仓时写的；加过仓的单子，论点标签、论点、失效、看法和目标依据是最近一次加仓时写的（被换掉的论点标签和失效在修订里），\
+            行情判断给两个，开仓时写的和最近一次加仓时写的。\
             有「破例」行的，是开仓、加仓那一刻自己写的：这一批和先前写的哪里对不上、为什么还做；破例是允许的，本身不算犯错""",
           en = """
             A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when \
@@ -50,8 +52,11 @@ public interface CaseWords {
             For a trade whose exit price is on the losing side of its entry, the row says whether price came back to the entry \
             price in that stretch (the entry in the trade row; touching counts); for a trade with a take-profit, whether price \
             reached the first take-profit (the rung of the trade row's target nearest the entry; touching counts). A stretch whose \
-            candles are not all in yet only says so. In the plan row, the market read at entry (trending, ranging, unsure), the \
-            view and the target basis were written when the trade was opened; older trades that never wrote them say not written. \
+            candles are not all in yet only says so. In the plan row, the market read (trending, ranging, unsure), the view and \
+            the target basis are what you wrote yourself; older trades that never wrote them say not written. For a trade never \
+            added to, the whole row was written at entry; for one that was added to, the thesis tag, the thesis, the \
+            invalidation, the view and the target basis are from the latest add (the thesis tag and invalidation it replaced are \
+            in the revisions), and the market read is given twice, as written at entry and as written at the latest add. \
             An Off plan row is what you wrote at the moment of opening or adding: where that batch did not match what you had \
             written before, and why you still took it; going off plan is allowed and is not a mistake in itself""")
     String guide();
@@ -127,14 +132,23 @@ public interface CaseWords {
           en = "  1h closes: {{closes}}")
     String hourly(String closes);
 
-    /** play 是论点标签；行情判断、看法、目标依据是开仓时自己写的，没设止盈的目标依据写"没设止盈"，老计划没写的写"没写" */
+    /** play 是论点标签；read 是行情判断和看法（下面两句之一）；没设止盈的目标依据写"没设止盈"，老计划没写的写"没写" */
     @Text(zh = """
-            \s 计划：{{play}} ｜ 论点 {{signals}} ｜ 失效 {{invalidation}} ｜ 开仓时判断行情 {{state}}，看法 {{view}} ｜ 目标依据 \
-            {{basis}} ｜ 修订 {{revisions}}""",
+            \s 计划：{{play}} ｜ 论点 {{signals}} ｜ 失效 {{invalidation}} ｜ {{read}} ｜ 目标依据 {{basis}} ｜ 修订 {{revisions}}""",
           en = """
-            \s Plan: {{play}} | thesis {{signals}} | invalidation {{invalidation}} | market read at entry {{state}}, view {{view}} \
-            | target basis {{basis}} | revisions {{revisions}}""")
-    String plan(String play, String signals, String invalidation, String state, String view, String basis, String revisions);
+            \s Plan: {{play}} | thesis {{signals}} | invalidation {{invalidation}} | {{read}} | target basis {{basis}} | revisions \
+            {{revisions}}""")
+    String plan(String play, String signals, String invalidation, String read, String basis, String revisions);
+
+    /** 没加过仓的单子：行情判断和看法都是开仓时写的 */
+    @Text(zh = "开仓时判断行情 {{state}}，看法 {{view}}",
+          en = "market read at entry {{state}}, view {{view}}")
+    String readAtEntry(String state, String view);
+
+    /** 加过仓的单子：开仓时的行情判断在首批那一档上留着；计划上的行情判断和看法是最近一次加仓时写的 */
+    @Text(zh = "开仓时判断行情 {{state}}；最近一次加仓时判断行情 {{addState}}，看法 {{view}}",
+          en = "market read at entry {{state}}; at the latest add, market read {{addState}}, view {{view}}")
+    String readAfterAdd(String state, String addState, String view);
 
     @Text(zh = "  破例：{{said}}",
           en = "  Off plan: {{said}}")

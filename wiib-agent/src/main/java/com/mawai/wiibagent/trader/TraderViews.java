@@ -3,6 +3,7 @@ package com.mawai.wiibagent.trader;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
@@ -37,8 +38,9 @@ import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
  * 对账在读的时候算，每个例行轮每个币算一个点（{@link #points}）：那一轮结束时这个币在用的看法，这一轮没重写就沿用之前最近写的那条。
  * 按 5m 收盘价对，口径同尺子：那一刻所在那根 5m 的收盘是基准，开盘晚它整 4h / 24h 的那根 5m 收盘比基准高算涨、低算跌、
  * 一样算没动；看涨对的是涨、看跌对的是跌，不确定不算对错。行情类型按那一根前后各 12 小时的 1h 路径效率，在同一批点里三等分（事后口径）。
- * 五处读：唤醒时【上一轮结论】每个币段下面的对账事实（{@link #facts}，只有现在的看法立了多久、价格怎么走了、命中的证伪线）、
- * 委托人页（{@link #summary}）、整理记忆的素材（{@link #reviewBlock}）、变动记录和动手前对照（{@link #settled}）
+ * 六处读：唤醒时【上一轮结论】每个币段下面的对账事实（{@link #facts}，只有现在的看法立了多久、价格怎么走了、给它布的证伪线里命中的）、
+ * 委托人页（{@link #summary}）、整理记忆的素材（{@link #reviewBlock}）、变动记录和动手前对照（{@link #settled}）、
+ * 证伪线命中时问的那一句（{@link #beforeSet}，布线之前定下的看法）
  */
 @Slf4j
 @Component
@@ -385,7 +387,7 @@ public class TraderViews {
     /**
      * 唤醒时【上一轮结论】每个币段下面跟的看法对账，只列事实，按币给；本局还没写过 4h 方向的币没有。
      * 现在的 4h 看法从什么时候起没变过（按写下的行认）、这期间过了几个例行轮、这段时间价格涨跌多少（第一次写下那根的收盘到唤醒前最后一根已收盘 5m 的收盘）；
-     * 这段时间命中过的证伪线
+     * 这个看法开始的那一轮和之后布下、已经命中的证伪线。更早布的线是给先前的看法布的，不算在这个看法头上
      */
     public Map<String, String> facts(AiTrader t, Collection<String> symbols, long wakeTime) {
         Map<String, String> out = new LinkedHashMap<>();
@@ -408,15 +410,38 @@ public class TraderViews {
             sb.append(VIEW.current(dirWord(current.dir()), SGT.shortFormat(current.from()),
                     points(views, rounds, current.from() - 1, wakeTime - 1).size(),
                     change(bars, bar(current.from()), toBar - BAR_MS))).append('\n');
-            List<String> hits = fired.stream().filter(w -> symbol.equals(w.getForSymbol()) && w.getFiredAt() >= current.from())
-                    .map(w -> VIEW.falsifiedRow(SGT.shortFormat(w.getFiredAt()),
-                            WatchText.detail(w, w.getFiredPrice()))).toList();
-            if (!hits.isEmpty()) {
-                sb.append(VIEW.falsified(String.join(VIEW.falsifiedSep(), hits))).append('\n');
+            List<AiTraderWatch> own = fired.stream().filter(w -> symbol.equals(w.getForSymbol())).toList();
+            if (!own.isEmpty()) {
+                // 这个看法是哪一轮开始的：那一轮醒来的时刻
+                long began = decisionMapper.selectById(runs.getLast().getFirst().getDecisionId()).getWakeTime();
+                List<String> hits = own.stream().filter(w -> w.getCreatedWakeTime() >= began)
+                        .map(w -> VIEW.falsifiedRow(SGT.shortFormat(w.getFiredAt()), WatchText.detail(w, w.getFiredPrice()),
+                                SGT.shortFormat(w.getCreatedWakeTime()))).toList();
+                if (!hits.isEmpty()) {
+                    sb.append(VIEW.falsified(String.join(VIEW.falsifiedSep(), hits))).append('\n');
+                }
             }
             out.put(symbol, sb.toString());
         }
         return out;
+    }
+
+    /**
+     * 布下这条盯盘条件之前，它挂在名下的那个币最近定下的那条写了 4h 方向的看法；本局那之前还没有给 null。
+     * 证伪线命中时拿它告诉模型布线时的看法
+     */
+    public AiTraderView beforeSet(AiTraderWatch w) {
+        long setAt = DbTime.msOf(w.getCreatedAt());
+        return mapper.selectList(new LambdaQueryWrapper<AiTraderView>()
+                        .eq(AiTraderView::getTraderId, w.getTraderId())
+                        .eq(AiTraderView::getRoundNo, w.getRoundNo())
+                        .eq(AiTraderView::getSymbol, w.getForSymbol())
+                        .isNotNull(AiTraderView::getDir4h)
+                        // 落库比定下晚，晚不过一轮，多取一轮再筛
+                        .le(AiTraderView::getWrittenAt, setAt + ROUND_MAX_MS)).stream()
+                .filter(v -> settledAt(v) <= setAt)
+                .max(Comparator.comparingLong(TraderViews::settledAt).thenComparing(AiTraderView::getId))
+                .orElse(null);
     }
 
     /** from 那根到 to 那根的收盘涨跌百分比，带正负号；缺一根写占位 */

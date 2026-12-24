@@ -2,6 +2,8 @@ package com.mawai.wiibcommon.market;
 
 import com.mawai.wiibcommon.mapper.ForceOrderMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -9,13 +11,16 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /** 首页爆仓卡的一小时汇总：库里按方向各给一行，这里拼成"多头被强平 / 空头被强平 / 总笔数" */
 class ForceOrderTotalsTest {
 
     private final ForceOrderMapper mapper = mock(ForceOrderMapper.class);
-    private final ForceOrderService service = new ForceOrderService(mapper);
+    private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+    private final ForceOrderService service = new ForceOrderService(mapper, redisTemplate);
 
     private static ForceOrderMapper.SideTotal row(String side, String amount, long count) {
         ForceOrderMapper.SideTotal t = new ForceOrderMapper.SideTotal();
@@ -47,5 +52,22 @@ class ForceOrderTotalsTest {
         assertThat(totals.longAmount()).isEqualByComparingTo("0");
         assertThat(totals.shortAmount()).isEqualByComparingTo("0");
         assertThat(totals.count()).isZero();
+    }
+
+    /** 强平流最近收到消息的时刻：5 秒内只写一次 Redis；读的时候从没写过是 0 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void 强平流的最后消息时刻节流写入_没写过读到零() {
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(ops);
+
+        service.touchStream(1_700_000_000_000L);
+        service.touchStream(1_700_000_004_999L);
+        service.touchStream(1_700_000_005_000L);
+
+        verify(ops).set("feed:last-msg:ForceOrder", "1700000000000");
+        verify(ops).set("feed:last-msg:ForceOrder", "1700000005000");
+        verifyNoMoreInteractions(ops);
+        assertThat(service.streamLastMessageMs()).isZero();
     }
 }

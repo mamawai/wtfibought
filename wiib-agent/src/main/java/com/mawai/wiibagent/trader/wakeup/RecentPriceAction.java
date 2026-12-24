@@ -24,11 +24,12 @@ import static com.mawai.wiibagent.trader.wakeup.MovesWords.MOVES;
 import static com.mawai.wiibagent.trader.wakeup.WakeWords.WAKE;
 
 /**
- * 开场白里的【近期走势】：每个币三行数字，代码按本地已收盘的 5m K 线算，窗口都以唤醒时刻之前最后一根已收盘的 5m 为终点。
- * 走势：近 6h / 24h / 72h 的净涨跌、高低幅、路径效率；急拉急砸：近 24h 单根 5m 实体达到这个币波动警报基准阈值的根数，
+ * 开场白里的【近期走势】：每个币三行数字，代码按本地已收盘的 5m K 线算，窗口都以唤醒时刻之前最后一根已收盘的 5m 为终点；
+ * 那一根还没入库（各币的收盘事件前后脚到）就退到它前一根，位置那一行写的收盘时刻跟着是那一根的。
+ * 走势：近 6h / 24h / 72h 的净涨跌、高低幅、路径效率（三段都按 1h 一根算）；急拉急砸：近 24h 单根 5m 实体达到这个币波动警报基准阈值的根数，
  * 其中后面 6 根都已收盘的根数，这些里随后 6 根内回吐一半以上的根数和没回吐到一半的根数；位置：最后一根已收盘 5m 的收盘价（带收盘时刻）
- * 在近 12h / 24h / 72h 高低区间里的百分位，1h ATR14 和它占这个收盘价多少，最近 1h / 3h 涨跌是几倍 ATR。
- * 只做计算和成文；那一段 5m 缺一根、没取到 ATR、分母是 0 的格写占位，整块取数失败就不出现，不挡唤醒
+ * 在近 12h / 24h / 72h 高低区间里的百分位，1h、4h 的 ATR14 和各自占这个收盘价多少，最近 1h / 3h 涨跌是几倍 1h ATR。
+ * 只做计算和成文；那一段 5m 中间缺一根、没取到 ATR、分母是 0 的格写占位，整块取数失败就不出现，不挡唤醒
  */
 @Slf4j
 @Component
@@ -37,11 +38,10 @@ class RecentPriceAction {
 
     private static final long BAR_MS = KlineHistoryStore.DEFAULT_BAR_MILLIS;
     private static final long HOUR_MS = 3_600_000L;
-    /** 一次取多长的 5m：最长那段，72h */
+    /** 最长那段，72h */
     private static final long LOOKBACK_MS = 72 * HOUR_MS;
-    /** 走势的三段，路径效率各按多长一根算：6h 按 5m、24h 按 15m、72h 按 1h */
-    private static final List<Span> SPANS = List.of(
-            new Span(6 * HOUR_MS, BAR_MS), new Span(24 * HOUR_MS, 15 * 60_000L), new Span(72 * HOUR_MS, HOUR_MS));
+    /** 走势的三段各多长 */
+    private static final List<Long> SPANS = List.of(6 * HOUR_MS, 24 * HOUR_MS, 72 * HOUR_MS);
     /** 急拉急砸看近多久，每根之后看几根 */
     private static final long SPIKE_MS = 24 * HOUR_MS;
     private static final int SPIKE_FOLLOW = 6;
@@ -49,20 +49,16 @@ class RecentPriceAction {
     private static final MathContext ATR_DIGITS = new MathContext(4, RoundingMode.HALF_UP);
 
     private final KlineHistoryStore historyStore;
-    /** 1h ATR14 从这里取，和 indicators 工具、开仓时记的同一个算法 */
+    /** 1h、4h 的 ATR14 从这里取，和 indicators 工具、开仓回执同一个算法 */
     private final EntryContext entryContext;
     /** 急拉急砸那一行用这个币波动警报现在的基准阈值 */
     private final VolatilitySentinel volatilitySentinel;
-
-    /** 走势的一段：多长，路径效率按多长一根算 */
-    private record Span(long ms, long candleMs) {
-    }
 
     /**
      * 整盘轮的块：和行情快照同样那几个币，不可交易的大盘参考那几行带同样的标注
      *
      * @param wakeTime 唤醒时刻，窗口截到它之前最后一根已收盘的 5m
-     * @param now      取 1h ATR 的此刻
+     * @param now      取 ATR 的此刻
      */
     String board(Collection<String> tradable, long wakeTime, long now) {
         return block(WakeObservation.board(tradable),
@@ -92,16 +88,19 @@ class RecentPriceAction {
 
     /** 一个币的三行：走势、急拉急砸（没有波动警报基准阈值的币没有这一行）、位置 */
     private String rows(String symbol, String tag, long wakeTime, long now) {
-        long toBar = WakeIntervals.align(wakeTime, BAR_MS);
-        List<KlineBar> bars = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, toBar - LOOKBACK_MS, toBar);
+        long closed = WakeIntervals.align(wakeTime, BAR_MS);
+        // 多取前面一根：窗口退一根时最长那段还是齐的
+        List<KlineBar> bars = historyStore.load(symbol, KlineHistoryStore.DEFAULT_INTERVAL, closed - LOOKBACK_MS - BAR_MS, closed);
+        // 刚收盘那根还没入库、它前一根在：窗口退到前一根为止
+        long toBar = !bars.isEmpty() && bars.getLast().openTime() == closed - 2 * BAR_MS ? closed - BAR_MS : closed;
         String none = WAKE.noData();
         List<String> spans = new ArrayList<>();
-        for (Span span : SPANS) {
-            List<KlineBar> w = window(bars, toBar, span.ms());
-            spans.add(MOVES.span(span.ms() / HOUR_MS,
+        for (long span : SPANS) {
+            List<KlineBar> w = window(bars, toBar, span);
+            spans.add(MOVES.span(span / HOUR_MS,
                     w == null ? none : pct(w.getLast().close().subtract(w.getFirst().open()), w.getFirst().open(), true, none),
                     w == null ? none : pct(high(w).subtract(low(w)), low(w), false, none),
-                    w == null ? none : efficiency(w, span.candleMs(), none)));
+                    w == null ? none : efficiency(w, none)));
         }
         StringBuilder sb = new StringBuilder(MOVES.trend(symbol, tag, String.join(MOVES.spanSep(), spans))).append('\n');
         BigDecimal threshold = volatilitySentinel.baseThreshold(symbol);
@@ -117,25 +116,34 @@ class RecentPriceAction {
         bars.forEach(b -> closes.put(b.openTime(), b.close()));
         BigDecimal price = closes.get(toBar - BAR_MS);
         BigDecimal atr = entryContext.atr14(symbol, "1h", now);
-        return sb.append(position(bars, closes, price, atr, toBar, none)).append('\n').toString();
+        BigDecimal atr4h = entryContext.atr14(symbol, "4h", now);
+        return sb.append(position(bars, closes, price, atr, atr4h, toBar, none)).append('\n').toString();
     }
 
     /**
-     * 位置一行：最后一根已收盘 5m 的收盘价和收盘时刻，这个价在三段区间里的百分位（带那段的最低、最高价）、1h ATR14 和它占这个价多少、
-     * 最近 1h / 3h 涨跌是几倍 ATR 和对应的百分比
+     * 位置一行：最后一根已收盘 5m 的收盘价和收盘时刻，这个价在三段区间里的百分位（带那段的最低、最高价）、1h 和 4h 的 ATR14 各自占这个价多少、
+     * 最近 1h / 3h 涨跌是几倍 1h ATR 和对应的百分比
      */
     private String position(List<KlineBar> bars, Map<Long, BigDecimal> closes, BigDecimal price, BigDecimal atr,
-                            long toBar, String none) {
+                            BigDecimal atr4h, long toBar, String none) {
         BigDecimal ref1h = closes.get(toBar - HOUR_MS - BAR_MS);
         BigDecimal ref3h = closes.get(toBar - 3 * HOUR_MS - BAR_MS);
         // 最后一根已收盘 5m 在窗口终点收盘
         return MOVES.position(price == null ? none : Decimals.plain(price), SGT.shortFormat(toBar),
                 percentile(price, window(bars, toBar, 12 * HOUR_MS), none), percentile(price, window(bars, toBar, 24 * HOUR_MS), none),
                 percentile(price, window(bars, toBar, 72 * HOUR_MS), none),
-                atr == null ? none : atr.round(ATR_DIGITS).stripTrailingZeros().toPlainString(),
-                atr == null || price == null ? none : pct(atr, price, false, none),
+                atrText(atr, none), atrShare(atr, price, none), atrText(atr4h, none), atrShare(atr4h, price, none),
                 changeInAtr(price, ref1h, atr, none), changeInAtr(price, ref3h, atr, none),
                 changePct(price, ref1h, none), changePct(price, ref3h, none));
+    }
+
+    private static String atrText(BigDecimal atr, String none) {
+        return atr == null ? none : atr.round(ATR_DIGITS).stripTrailingZeros().toPlainString();
+    }
+
+    /** ATR 占收盘价的百分之几；缺一样写占位 */
+    private static String atrShare(BigDecimal atr, BigDecimal price, String none) {
+        return atr == null || price == null ? none : pct(atr, price, false, none);
     }
 
     /** 从 ref 到现价的涨跌是几倍 ATR；缺一样写占位 */
@@ -151,21 +159,21 @@ class RecentPriceAction {
 
     /** [toBar − ms, toBar) 里的 5m；本地缺一根就算不出，给 null */
     private static List<KlineBar> window(List<KlineBar> bars, long toBar, long ms) {
-        List<KlineBar> w = bars.stream().filter(b -> b.openTime() >= toBar - ms).toList();
+        List<KlineBar> w = bars.stream().filter(b -> b.openTime() >= toBar - ms && b.openTime() < toBar).toList();
         return w.size() == ms / BAR_MS ? w : null;
     }
 
     /**
-     * 路径效率：|末根收盘 − 首根开盘| ÷ 逐根 |收 − 开| 之和。一根按 candleMs 由 5m 合成，按整点对齐，
+     * 路径效率：|末根收盘 − 首根开盘| ÷ 逐根 |收 − 开| 之和。一根是 1h，由 5m 合成，按整点对齐，
      * 窗口头尾不满一根的照算；每根都没动的算不出，写占位
      */
-    private static String efficiency(List<KlineBar> w, long candleMs, String none) {
+    private static String efficiency(List<KlineBar> w, String none) {
         BigDecimal path = BigDecimal.ZERO;
         long candle = Long.MIN_VALUE;
         BigDecimal open = null;
         BigDecimal close = null;
         for (KlineBar b : w) {
-            long at = WakeIntervals.align(b.openTime(), candleMs);
+            long at = WakeIntervals.align(b.openTime(), HOUR_MS);
             if (at != candle) {
                 if (open != null) {
                     path = path.add(close.subtract(open).abs());

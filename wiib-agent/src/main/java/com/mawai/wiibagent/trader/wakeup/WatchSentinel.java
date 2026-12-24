@@ -155,8 +155,9 @@ public class WatchSentinel implements MessageListener, Intake {
     }
 
     /**
-     * 这根 5m 收盘命中的收盘类条件：收盘时刻落在该条件周期的边界上，收盘价又站上 / 跌破价位的，CAS 命中后交给调度器，
-     * 由它决定并进例行唤醒还是单独叫醒。带动作的不在返回里：交给执行器，要叫醒时它自己广播。
+     * 这根 5m 收盘命中的收盘类条件：收盘时刻落在该条件周期的边界上，收盘价又在价位或以上 / 或以下的，CAS 命中后交给调度器，
+     * 由它决定并进例行唤醒还是单独叫醒。只比这一根的收盘价，不看上一根在哪一侧：布的时候价格已经在那一侧的，下一根收盘就命中。
+     * 带动作的不在返回里：交给执行器，要叫醒时它自己广播。
      */
     List<WatchTrigger> closeHits(String symbol, long closeTime, KlineBar bar) {
         List<AiTraderWatch> list = armed.get(symbol);

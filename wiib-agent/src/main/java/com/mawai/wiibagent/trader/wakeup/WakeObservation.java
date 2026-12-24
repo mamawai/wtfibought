@@ -7,6 +7,7 @@ import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderDecision;
 import com.mawai.wiibcommon.entity.AiTraderPlan;
 import com.mawai.wiibcommon.entity.AiTraderWatch;
+import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.enums.AgentLang;
 import com.mawai.wiibcommon.market.BinanceRestClient;
 import com.mawai.wiibagent.i18n.LangScope;
@@ -199,8 +200,19 @@ public class WakeObservation {
     private static String holding(List<FuturesPositionDTO> positions) {
         return positions.isEmpty() ? WAKE.coinFlat() : positions.stream()
                 .map(p -> WAKE.coinPosition(p.getSide(), Decimals.plain(p.getQuantity()), Decimals.price(p.getEntryPrice()),
-                        Decimals.plain(StopOrders.tightest(p))))
+                        stops(p)))
                 .collect(Collectors.joining(" / "));
+    }
+
+    /** 段头里的止损：只有一档写价；有几档的每档写价和它的数量，最紧的在前 */
+    private static String stops(FuturesPositionDTO p) {
+        List<FuturesStopLoss> rungs = StopOrders.effective(p);
+        if (rungs.size() < 2) {
+            return Decimals.plain(StopOrders.tightest(p));
+        }
+        return WAKE.coinStopRungs(rungs.stream()
+                .map(sl -> WAKE.coinStopRung(Decimals.plain(sl.getPrice()), Decimals.plain(sl.getQuantity())))
+                .collect(Collectors.joining(WAKE.coinStopSep())), rungs.size());
     }
 
     /**
@@ -298,7 +310,7 @@ public class WakeObservation {
             sb.append(WAKE.equitiesHeader()).append('\n');
             for (CrossAssetService.Quote e : equities) {
                 sb.append(WAKE.equityRow(EQUITY_NAMES.get(e.symbol()).get(), Decimals.plain(e.price()), signed(e.changePct1d()),
-                        SGT.format(e.timeMs()))).append('\n');
+                        recentPct(e.changePct1h()) + " / " + recentPct(e.changePct4h()), SGT.format(e.timeMs()))).append('\n');
             }
         }
         return sb.toString();
@@ -306,6 +318,11 @@ public class WakeObservation {
 
     private static String signed(BigDecimal v) {
         return v.signum() >= 0 ? "+" + v.toPlainString() : v.toPlainString();
+    }
+
+    /** 报价时刻前 1h / 4h 的涨跌，那一刻没有价的写占位 */
+    private static String recentPct(BigDecimal v) {
+        return v == null ? WAKE.noData() : signed(v) + "%";
     }
 
     /**
@@ -446,7 +463,8 @@ public class WakeObservation {
         StringBuilder sb = new StringBuilder("\n").append(WAKE.eventsHeader()).append('\n');
         for (AiTraderWatch w : firedQuietly) {
             sb.append(WAKE.eventWatchFired(SGT.format(w.getFiredAt()),
-                    WatchText.detail(w, w.getFiredPrice()) + WatchText.falsifyTag(w), WatchText.note(w))).append('\n');
+                    WatchText.detail(w, w.getFiredPrice()) + WatchText.falsifyTag(w),
+                    SGT.shortFormat(w.getCreatedWakeTime()), WatchText.note(w))).append('\n');
         }
         return sb.append(planEvents).toString();
     }
@@ -609,7 +627,7 @@ public class WakeObservation {
 
     /**
      * 一个币的承诺：持仓一行（失效条件 + 刚收盘那根心跳周期的开高低收）、开仓挂单各一行（离现价多远；失效条件和同方向上一行一样的写同上）、
-     * 为它布的盯盘条件各一行（离现价多远 / 还有多久，带预案的跟上命中后平台会做什么），一条都没布也说一句。只列事实，判断留给模型
+     * 为它布的盯盘条件各一行（哪一轮布的、离现价多远 / 还有多久，带预案的跟上命中后平台会做什么），一条都没布也说一句。只列事实，判断留给模型
      */
     private String commitments(AiTrader trader, String symbol, List<FuturesPositionDTO> positions,
                                List<FuturesOrderResponse> pendingOrders, List<AiTraderPlan> live, List<AiTraderWatch> armed,
@@ -638,12 +656,13 @@ public class WakeObservation {
         }
         for (AiTraderWatch w : armed) {
             String tags = WatchText.forTag(w) + WatchText.falsifyTag(w);
+            String setAt = SGT.shortFormat(w.getCreatedWakeTime());
             if (AiTraderWatch.AT_TIME.equals(w.getKind())) {
-                lines.add(WAKE.commitWatchTime(w.getSymbol(), SGT.format(w.getAtTime()), tags, w.getNote(),
+                lines.add(WAKE.commitWatchTime(w.getSymbol(), SGT.format(w.getAtTime()), tags, setAt, w.getNote(),
                         Math.max(0, (w.getAtTime() - wakeTime + 59_999) / 60_000))
                         + WatchText.action(w));
             } else {
-                lines.add(WAKE.commitWatchPrice(w.getSymbol(), WatchText.armed(w), tags, w.getNote(),
+                lines.add(WAKE.commitWatchPrice(w.getSymbol(), WatchText.armed(w), tags, setAt, w.getNote(),
                         distance(w.getLevel(), marks.get(w.getSymbol())))
                         + WatchText.action(w));
             }

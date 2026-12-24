@@ -26,8 +26,8 @@ public interface EconCalendarWords {
           en = "Released (last 3 days):")
     String published();
 
-    @Text(zh = "即将公布（今天剩余）：",
-          en = "Upcoming (rest of today):")
+    @Text(zh = "即将公布（未来 48 小时）：",
+          en = "Upcoming (next 48 hours):")
     String upcoming();
 
     @Text(zh = "实际:",

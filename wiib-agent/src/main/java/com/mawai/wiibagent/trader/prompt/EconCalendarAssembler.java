@@ -12,8 +12,8 @@ import java.util.List;
 import static com.mawai.wiibagent.trader.prompt.EconCalendarWords.ECON_CALENDAR;
 
 /**
- * 唤醒开场白的财经日历块，三段：刚公布（上一边界以来新落地的实际值，置顶重点）→ 过去 3 天已公布 → 今天剩余即将公布，
- * 例行/警报同享。只给事实不给指令——"公布前该不该持仓"是模型的判断，与行情快照同一条中性纪律；
+ * 唤醒开场白的财经日历块，三段：刚公布（上一边界以来新落地的实际值，置顶重点）→ 过去 3 天已公布 → 未来 48 小时即将公布，
+ * 整盘轮和单币轮都带。只给事实不给指令——"公布前该不该持仓"是模型的判断，与行情快照同一条中性纪律；
  * 唯一的措辞约束与休眠提示同款：事件临近不构成任何方向动作的理由。
  * <p>
  * 库里是全球的 High 级事件（采集侧服务端过滤级别），这里只留美国的。
@@ -27,6 +27,8 @@ import static com.mawai.wiibagent.trader.prompt.EconCalendarWords.ECON_CALENDAR;
 public class EconCalendarAssembler {
 
     static final long PAST_WINDOW_MS = 72 * 3_600_000L;
+    /** 即将公布往后列多久 */
+    static final long UPCOMING_WINDOW_MS = 48 * 3_600_000L;
 
     private final EconCalendarMapper mapper;
 
@@ -37,7 +39,7 @@ public class EconCalendarAssembler {
     public String assemble(long nowMs, long sinceMs) {
         List<EconCalendarMapper.Row> rows;
         try {
-            rows = mapper.selectWindow(nowMs - PAST_WINDOW_MS, endOfDay(nowMs)).stream()
+            rows = mapper.selectWindow(nowMs - PAST_WINDOW_MS, nowMs + UPCOMING_WINDOW_MS).stream()
                     .filter(r -> EconCalendarToolkit.COUNTRY.equals(r.getCountry())).toList();
         } catch (Exception e) {
             log.warn("[EconCalendar] 日历查询失败，本轮缺席: {}", e.toString());
@@ -50,20 +52,15 @@ public class EconCalendarAssembler {
         appendSection(sb, ECON_CALENDAR.justPublished(),
                 rows.stream().filter(r -> r.getEventTime() >= sinceMs && r.getEventTime() <= nowMs).toList(), true);
         appendSection(sb, ECON_CALENDAR.published(),
-                rows.stream().filter(r -> r.getEventTime() < sinceMs).toList(), false);
+                rows.stream().filter(r -> r.getEventTime() < sinceMs).toList(), true);
         appendSection(sb, ECON_CALENDAR.upcoming(),
                 rows.stream().filter(r -> r.getEventTime() > nowMs).toList(), false);
         return sb.toString();
     }
 
-    /** 新加坡时间当天 24:00 */
-    static long endOfDay(long nowMs) {
-        return SGT.dayStart(nowMs) + 86_400_000L;
-    }
-
-    /** @param justPublished 刚公布段：数字型事件（有预测或前值）到点了实际值还没到，明写"暂缺"，别让模型当成讲话类 */
+    /** @param due 这一段的事件已经到点：数字型事件（有预测或前值）实际值还没到的，明写"暂缺"，别让模型当成讲话类 */
     private void appendSection(StringBuilder sb, String label,
-                               List<EconCalendarMapper.Row> rows, boolean justPublished) {
+                               List<EconCalendarMapper.Row> rows, boolean due) {
         if (rows.isEmpty()) {
             return;
         }
@@ -74,7 +71,7 @@ public class EconCalendarAssembler {
                     .append(' ').append(r.getTitle());
             if (r.getActual() != null) {
                 sb.append(' ').append(ECON_CALENDAR.actual()).append(r.getActual());
-            } else if (justPublished && numeric) {
+            } else if (due && numeric) {
                 sb.append(' ').append(ECON_CALENDAR.actualPending());
             }
             if (r.getForecast() != null) {

@@ -66,11 +66,12 @@ public interface TriggerWords {
             condition were met, then answer what comes next for this symbol.""")
     String interjectStopped();
 
-    @Text(zh = "继续时先复核这个币的看法：这一下算不算把布它时的看法证伪了；再决定看法、仓位和挂单动不动。",
+    /** then 同 {@link #questionFalsified} */
+    @Text(zh = "继续时先复核这个币的看法：这一下算不算把布它时的看法证伪了{{then}}；再决定看法、仓位和挂单动不动。",
           en = """
-            As you continue, first review your view on this symbol: has this hit falsified the view you held when you set it; then \
-            decide whether the view, the position or the open orders change.""")
-    String interjectFalsified();
+            As you continue, first review your view on this symbol: has this hit falsified the view you held when you set \
+            it{{then}}; then decide whether the view, the position or the open orders change.""")
+    String interjectFalsified(String then);
 
     @Text(zh = "账户已经变了，继续时以最新账户为准。",
           en = "The account has changed; continue from the latest account.")
@@ -118,26 +119,48 @@ public interface TriggerWords {
             and the entries still pending. This round assesses only that.""")
     String questionLimitFilled();
 
+    /** 止损或强平之后那个仓位不在账户里了 */
     @Text(zh = """
-            上面这件事之后，这个币的仓位已经没了。先复核：这笔开仓时的论点是什么，\
+            上面这件事之后，这个币的 {{side}} 仓位已经没了。先复核：这笔开仓时的论点是什么，\
             你写下的失效条件到了没有（结局那一行带着当时的论点和失效条件）；再决定这个币接下来怎么办：观望、撤掉剩下的挂单、\
             同方向重进，还是反手。""",
           en = """
-            After the event above this symbol's position is gone. First review it: what was the thesis when you opened it, and has \
-            the invalidation condition you wrote been met (the outcome line carries the thesis and invalidation condition at the \
-            time); then decide what comes next for this symbol: stand aside, cancel the remaining orders, re-enter on the same \
-            side, or open the opposite side.""")
-    String questionStopped();
+            After the event above this symbol's {{side}} position is gone. First review it: what was the thesis when you opened \
+            it, and has the invalidation condition you wrote been met (the outcome line carries the thesis and invalidation \
+            condition at the time); then decide what comes next for this symbol: stand aside, cancel the remaining orders, \
+            re-enter on the same side, or open the opposite side.""")
+    String questionStopped(String side);
 
-    /** 标了证伪线的盯盘条件命中：问的是复核看法 */
+    /** 止损有几档、只打掉了一档：那个仓位还在账户里 */
     @Text(zh = """
-            上面命中的是你标成这个币看法证伪线的那条条件。先复核看法：布它时你的看法是什么，这一下算不算把它证伪了；\
+            上面这件事平掉的是 {{qty}}，这个币的 {{side}} 仓位还在，还剩 {{left}}（止损有几档时，触及一档只平这一档的数量；\
+            剩下的仓位和还挂着的止损在【当前账户】）。先复核：这笔的论点是什么，你写下的失效条件到了没有\
+            （计划在【当前账户】，失效条件在【你的承诺】）；再决定剩下的仓位和挂单怎么处理。""",
+          en = """
+            The event above closed {{qty}}, and this symbol's {{side}} position is still open with {{left}} left (when a stop has \
+            several rungs, a rung that is touched closes only its own quantity; what is left and the stops still resting are in \
+            [Account]). First review it: what is the trade's thesis, and has the invalidation condition you wrote been met (the \
+            plan is in [Account], the invalidation condition in [Your commitments]); then decide what to do with what is left of \
+            the position and with the open orders.""")
+    String questionStopPartial(String qty, String side, String left);
+
+    /** 标了证伪线的盯盘条件命中：问的是复核看法；then 是布它之前定下的看法（下面两句之一） */
+    @Text(zh = """
+            上面命中的是你标成这个币看法证伪线的那条条件。先复核看法：布它时你的看法是什么{{then}}，这一下算不算把它证伪了；\
             再决定看法改不改、仓位和挂单怎么处理。""",
           en = """
             What hit above is the condition you flagged as the falsification line of your view on this symbol. First review the \
-            view: what was your view when you set it, and has this hit falsified it; then decide whether the view changes and what \
-            to do with the position and open orders.""")
-    String questionFalsified();
+            view: what was your view when you set it{{then}}, and has this hit falsified it; then decide whether the view changes \
+            and what to do with the position and open orders.""")
+    String questionFalsified(String then);
+
+    @Text(zh = "（平台记下的：布它之前你最近定下的 4h 看法是「{{dir}}」，{{time}} 定下）",
+          en = " (on record: the 4h view you had most recently settled before setting it was \"{{dir}}\", settled {{time}})")
+    String falsifiedViewThen(String dir, String time);
+
+    @Text(zh = "（平台记下的：布它之前本局还没定下过 4h 看法）",
+          en = " (on record: no 4h view had been settled this game before you set it)")
+    String falsifiedNoViewThen();
 
     // 把它叫醒的事，一条一句：几条一起来的按先后报、各带自己的时刻；事实全代码注入
     @Text(zh = """
@@ -181,10 +204,10 @@ public interface TriggerWords {
           en = "Position event ({{time}}): {{detail}}")
     String eventHeader(String time, String detail);
 
-    /** 盯盘条件命中：模型自己布的，念回条件、命中价和它当时的备注 */
-    @Text(zh = "盯盘条件命中（{{time}}）：{{detail}}。你布它时的备注：{{note}}",
-          en = "Watch condition hit ({{time}}): {{detail}}. Your note when you set it: {{note}}")
-    String watchHeader(String time, String detail, String note);
+    /** 盯盘条件命中：模型自己布的，念回条件、命中价、它是哪一轮布的和当时的备注 */
+    @Text(zh = "盯盘条件命中（{{time}}）：{{detail}}。这条是 {{setAt}} 那一轮布的，你当时的备注：{{note}}",
+          en = "Watch condition hit ({{time}}): {{detail}}. You set it in the {{setAt}} round; your note then: {{note}}")
+    String watchHeader(String time, String detail, String setAt, String note);
 
     /** 权益回落警报：权益从上次回落警报以来的最高点回落到了委托人设的比例。叫醒的是一轮整盘的，走法和例行轮一样 */
     @Text(zh = """

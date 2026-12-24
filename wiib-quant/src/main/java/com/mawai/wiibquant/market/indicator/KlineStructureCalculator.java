@@ -337,7 +337,8 @@ public final class KlineStructureCalculator {
         m.put("low", price(l));
         m.put("volume_sum", volume(vsum));
         m.put("volume_avg", volume(vavg));
-        m.put("volume_ratio", globalVolAvg.signum() > 0
+        // 这一段每根均量 ÷ 整窗每根均量；和 indicators 的 volume_ratio（末根量 ÷ 近 N 根均量）不是一回事，名字分开
+        m.put("volume_vs_window", globalVolAvg.signum() > 0
                 ? divide(vavg, globalVolAvg).setScale(RATIO_SCALE, RoundingMode.HALF_UP) : null);
         return m;
     }

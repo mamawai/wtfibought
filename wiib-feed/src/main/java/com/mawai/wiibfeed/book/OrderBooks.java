@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * sim 中继到 /topic/depth/{symbol}，交易页的盘口订它；同一份也存进 Redis，agent 的 orderbook_depth 读它。
  * depth20 断着或卡着不推就不发也不存，前端收不到就知道断了。存的那份记的是这个币自己最近一帧的时刻，
  * agent 按它判超龄：别的币还在推、这个币停了，也当没有。
+ * 另外每分钟给每个币往 Redis 的存档里存一帧，留一个多小时。
  */
 @Slf4j
 @Component
@@ -64,6 +65,21 @@ public class OrderBooks {
                 broadcaster.broadcastDepth(symbol, json);
                 depthStreamCache.onLaddersUpdate(symbol, json, topAtBySymbol.get(symbol));
             }
+        });
+    }
+
+    /**
+     * 每分钟整给每个币存一帧归并好的盘口，agent 的 orderbook_depth 拿 15 分钟前、60 分钟前的跟现在的并排给。
+     * 这个币的 depth20 停着没在推就不存：那一分钟在存档里是空的，agent 那边就说那一帧没有
+     */
+    @Scheduled(cron = "0 * * * * *")
+    public void archive() {
+        long now = System.currentTimeMillis();
+        books.forEach((symbol, book) -> {
+            String json = book.snapshot();
+            if (json == null) return;
+            long at = topAtBySymbol.get(symbol);
+            if (now - at <= STALE_MS) depthStreamCache.archiveLadders(symbol, json, at);
         });
     }
 

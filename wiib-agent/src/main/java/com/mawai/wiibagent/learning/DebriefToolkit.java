@@ -105,18 +105,20 @@ public class DebriefToolkit {
 
         @Tool(name = "trade_history")
         @Text(zh = """
-                本局已了结的单子。不给 positionId：清单，新的在前，最多 50 笔，每笔有仓位编号、币、方向、单子类型、
-                开仓时写的行情判断（marketState）、开平时刻（新加坡时间）、
+                本局已了结的单子。不给 positionId：清单，新的在前，最多 50 笔，每笔有仓位编号、币、方向、
+                开仓时（首批下单时）写的单子类型（playType）和行情判断（marketState），加过仓的另带最近一次加仓时写的这两项
+                （lastAddPlayType、lastAddMarketState）、开平时刻（新加坡时间）、
                 了结方式（closeManner：stopLoss/takeProfit/manual/liquidated）、净盈亏，以及持仓期间的路径：
                 maxFavorableR 最大浮盈几 R、maxAdverseR 最大逆向几 R（R＝最终均价到首批下单时所带止损的距离，加仓时换的不算），
                 targets 首批下单时设了几档止盈（加仓时改的不算），targetsHit 按最大浮盈价到过其中几档。
                 不适用的那一项不出现：没配上计划的单子这几项都没有，另外没写行情判断的老单子、一直没到过入场价有利一侧的、
                 首批没设止盈的，各自对应那一项没有。
                 给 positionId：那一笔的事实表（factSheet：交易行、入场安排、价格路径、出场之后（止损带走的叫止损之后）、1h 收盘、计划、破例（破过的才有）和入场上下文，各占一行；
-                开仓时写的行情看法全文在计划那一行）。""",
+                行情看法全文在计划那一行，没加过仓的是开仓时写的，加过仓的是最近一次加仓时写的）。""",
               en = """
                 The closed trades of this game. Without positionId: the list, newest first, at most 50, each with position id, symbol,
-                side, setup type, the market state (marketState) written at entry, open and close times
+                side, the setup type (playType) and market state (marketState) written at entry (with the first batch), for a trade
+                that was added to also the two as written at the latest add (lastAddPlayType, lastAddMarketState), open and close times
                 (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated), net P&L, and the path while it was
                 held: maxFavorableR = the largest open profit in R, maxAdverseR = the largest move against the position in R
                 (R = distance from the final average entry to the stop the initial entry was placed with; a stop changed by a later add
@@ -127,7 +129,8 @@ public class DebriefToolkit {
                 older trade that wrote no market state, a trade never on the favourable side of entry, an initial entry with no
                 take-profit.
                 With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, after the exit (after the stop, for a trade taken by its stop), 1h closes, plan, off plan (only
-                when you went off plan) and entry context, one row each; the full market view written at entry is in the plan row).""")
+                when you went off plan) and entry context, one row each; the full market view is in the plan row, written at entry
+                for a trade never added to and at the latest add for one that was).""")
         public String tradeHistory(
                 @ToolParam(required = false, description = "Position id of a closed trade; give it to get that trade's fact sheet instead of the list")
                 Long positionId) {
@@ -232,8 +235,9 @@ public class DebriefToolkit {
 
     /**
      * 不给仓位编号：本局已了结的单子，新的在前，最多 {@value #LIST_LIMIT} 笔，委托人标了不算数的不列；
-     * 每笔带开仓时写的行情判断，和持仓期间的路径事实（{@link CaseFileBuilder#held}，平仓后不变，有缓存），不适用的那一项回包里不出现。
-     * 给仓位编号：那一笔的事实表（开仓时写的行情看法全文在里面）
+     * 每笔带开仓时（首批下单时）写的单子类型和行情判断，加过仓的另带最近一次加仓时写的，
+     * 和持仓期间的路径事实（{@link CaseFileBuilder#held}，平仓后不变，有缓存），不适用的那一项回包里不出现。
+     * 给仓位编号：那一笔的事实表（行情看法全文在里面）
      */
     String tradeHistory(AiTrader t, Long positionId) {
         List<FuturesPositionDTO> closed = simTradeClient.getClosedPositions(t.getSimUserId(), PlayStatsAssembler.FETCH_LIMIT);
@@ -250,12 +254,16 @@ public class DebriefToolkit {
             for (FuturesPositionDTO p : listed) {
                 AiTraderPlan plan = planByPos.get(p);
                 CaseFileBuilder.Held held = heldByPos.get(p.getId());
+                // 计划上的单子类型和行情判断会被加仓换掉：开仓时的取首批那一档的，加过仓的另给计划上现在这份
+                boolean added = plan != null && CaseFileBuilder.added(plan);
                 arr.addObject()
                         .put("positionId", p.getId())
                         .put("symbol", p.getSymbol())
                         .put("side", p.getSide())
-                        .put("playType", plan == null ? null : plan.getPlayType())
-                        .put("marketState", plan == null ? null : plan.getMarketState())
+                        .put("playType", plan == null ? null : CaseFileBuilder.openPlayType(plan))
+                        .put("marketState", plan == null ? null : CaseFileBuilder.openMarketState(plan))
+                        .put("lastAddPlayType", added ? plan.getPlayType() : null)
+                        .put("lastAddMarketState", added ? plan.getMarketState() : null)
                         .put("opened", SGT.format(DbTime.msOf(p.getCreatedAt())))
                         .put("closed", SGT.format(DbTime.msOf(p.getUpdatedAt())))
                         .put("closeManner", TradePairing.closeMannerKey(p))

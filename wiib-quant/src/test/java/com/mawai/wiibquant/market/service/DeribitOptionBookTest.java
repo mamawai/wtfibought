@@ -57,7 +57,26 @@ class DeribitOptionBookTest {
                 new DeribitOptionBook.Quote(90000, false, 99));
         assertThat(DeribitOptionBook.atmCallIv(quotes, 88000)).isEqualTo(55);
         assertThat(DeribitOptionBook.atmCallIv(
-                List.of(new DeribitOptionBook.Quote(90000, false, 99)), 88000)).isZero();
+                List.of(new DeribitOptionBook.Quote(90000, false, 99)), 88000)).isNull();
+    }
+
+    /** 虚值 call 和 put 一样贵，偏斜是真的 0；哪一边没有虚值档位，偏斜是没有；整个到期日没有 call 就不出这个到期日 */
+    @Test
+    void expiryIvsTellZeroSkewFromMissingSkew() {
+        DeribitOptionBook parsed = DeribitOptionBook.parse(book(
+                row("BTC-3JAN26-88000-C", 50, 88000), row("BTC-3JAN26-88000-P", 50, 88000),
+                row("BTC-3JAN26-93000-C", 60, 88000), row("BTC-3JAN26-83000-P", 60, 88000),
+                row("BTC-10JAN26-88000-C", 52, 88000), row("BTC-10JAN26-88000-P", 52, 88000),
+                row("BTC-10JAN26-93000-C", 61, 88000), row("BTC-10JAN26-70000-P", 70, 88000),
+                row("BTC-17JAN26-88000-P", 53, 88000), row("BTC-17JAN26-83000-P", 62, 88000),
+                row("BTC-17JAN26-80000-P", 65, 88000), row("BTC-17JAN26-70000-P", 72, 88000)));
+
+        List<DeribitOptionBook.ExpiryIv> ivs = parsed.expiryIvs(88000, Instant.parse("2026-01-01T00:00:00Z"));
+
+        assertThat(ivs).extracting(DeribitOptionBook.ExpiryIv::expiry)
+                .containsExactly(LocalDate.of(2026, 1, 3), LocalDate.of(2026, 1, 10));
+        assertThat(ivs.get(0).otmSkew()).isZero();
+        assertThat(ivs.get(1).otmSkew()).isNull();
     }
 
     @Test

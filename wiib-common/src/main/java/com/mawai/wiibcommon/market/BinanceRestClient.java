@@ -233,7 +233,10 @@ public class BinanceRestClient extends BaseRestClientConfig {
         return getGuarded(uri);
     }
 
-    /** premiumIndex 单次响应同时含 markPrice/indexPrice/lastFundingRate，mark 价与资金费率调用方共用。 */
+    /**
+     * premiumIndex 单次响应同时含 markPrice/indexPrice/lastFundingRate，mark 价与资金费率调用方共用。
+     * lastFundingRate 是下一次结算的预估费率，结算前会变；已结算的在 {@link #getFundingRateHistory}。
+     */
     public String getPremiumIndex(String symbol) {
         String baseUrl = props.getFuturesRestBaseUrl();
         if (baseUrl == null || baseUrl.isBlank()) return null;
@@ -245,15 +248,12 @@ public class BinanceRestClient extends BaseRestClientConfig {
     }
 
     /**
-     * 获取24h行情（涨跌幅/成交量/最高最低）
+     * 溢价指数 K 线：合约（盘口冲击买卖价）相对指数价的溢价率，值是小数（-0.0004 即 -4 个基点）。
+     * 每根 [开盘时刻, 开, 高, 低, 收, 忽略, 收盘时刻, 忽略...]，形状同普通 K 线，末根是还在走的那根。
      */
-    public String get24hTicker(String symbol) {
-        URI uri = UriComponentsBuilder
-                .fromUriString(props.getRestBaseUrl() + "/api/v3/ticker/24hr")
-                .queryParam("symbol", symbol)
-                .build().toUri();
-        log.info("Binance REST 24hTicker: {}", uri);
-        return getGuarded(uri);
+    public String getPremiumIndexKlines(String symbol, String interval, int limit) {
+        return callFuturesApi("/fapi/v1/premiumIndexKlines", "premiumIndexKlines",
+                b -> b.queryParam("symbol", symbol).queryParam("interval", interval).queryParam("limit", limit));
     }
 
     /**
@@ -269,16 +269,6 @@ public class BinanceRestClient extends BaseRestClientConfig {
                 .encode()
                 .build().toUri();
         log.info("Binance REST 24hTickers: {} symbols", symbols.size());
-        return getGuarded(uri);
-    }
-
-
-    public String getOrderbook(String symbol, int limit) {
-        URI uri = UriComponentsBuilder
-                .fromUriString(props.getRestBaseUrl() + "/api/v3/depth")
-                .queryParam("symbol", symbol)
-                .queryParam("limit", Math.min(limit, 400))
-                .build().toUri();
         return getGuarded(uri);
     }
 
@@ -385,17 +375,6 @@ public class BinanceRestClient extends BaseRestClientConfig {
                 .queryParam("symbol", symbol)
                 .build().toUri();
         log.info("Binance futures 24hTicker: {}", uri);
-        return getGuarded(uri);
-    }
-
-    public String getFuturesOrderbook(String symbol, int limit) {
-        String baseUrl = props.getFuturesRestBaseUrl();
-        if (baseUrl == null || baseUrl.isBlank()) return null;
-        URI uri = UriComponentsBuilder
-                .fromUriString(baseUrl + "/fapi/v1/depth")
-                .queryParam("symbol", symbol)
-                .queryParam("limit", Math.min(limit, 1000))
-                .build().toUri();
         return getGuarded(uri);
     }
 

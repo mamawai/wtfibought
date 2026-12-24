@@ -21,10 +21,8 @@ import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
-import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibcommon.dto.FuturesBracket;
-import com.mawai.wiibquant.whale.WhaleQueryService;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderPlanMapper;
@@ -106,7 +104,6 @@ class TraderToolI18nTest {
             new IndicatorToolkit(new KlineFetcher(binance, 60_000)),
             new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
             new DerivativesToolkit(mock(MarketDataService.class)),
-            new WhaleToolkit(mock(WhaleQueryService.class)),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             new CrossAssetToolkit(mock(CrossAssetService.class)),
             new EconCalendarToolkit(mock(EconCalendarMapper.class)), new FundFlowToolkit(mock(FundFlowService.class)),
@@ -134,7 +131,6 @@ class TraderToolI18nTest {
                         new IndicatorToolkit(new KlineFetcher(binance, 60_000)),
                         new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
                         new DerivativesToolkit(mock(MarketDataService.class)),
-                        new WhaleToolkit(mock(WhaleQueryService.class)),
                         new CrossAssetToolkit(mock(CrossAssetService.class)),
                         new EconCalendarToolkit(mock(EconCalendarMapper.class)),
                         new FundFlowToolkit(mock(FundFlowService.class)),

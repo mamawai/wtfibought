@@ -196,8 +196,9 @@ class PositionOpener {
         if (!REJECTED.equals(status)) {
             persistPlan(req, entryRef, coversPlan, positionId, groupId, planned);
         }
-        OpenFacts.addAtr(batch, req, entryRef, ctx.interval(),
-                entryContext.atr14(req.symbol(), ctx.interval(), System.currentTimeMillis()));
+        long now = System.currentTimeMillis();
+        OpenFacts.addAtr(batch, req, entryRef, ctx.interval(), entryContext.atr14(req.symbol(), ctx.interval(), now),
+                "4h".equals(ctx.interval()) ? null : entryContext.atr14(req.symbol(), "4h", now));
         ObjectNode facts = MAPPER.createObjectNode();
         facts.set("batch", batch);
         facts.set("sameSide", sameSideFacts(req, acct, planned, equity, mark));

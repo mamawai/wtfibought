@@ -16,15 +16,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 财经日历注入块：刚公布（上一边界以来，置顶）→ 过去 3 天已公布 → 今天剩余即将公布；
+ * 财经日历注入块：刚公布（上一边界以来，置顶）→ 过去 3 天已公布 → 未来 48 小时即将公布；
  * 无内容返回 null 整块缺席，与 PlayStatsAssembler 同语义。
  */
 @InLang(AgentLang.ZH)
 class EconCalendarAssemblerTest {
 
-    /** 2025-09-04 15:33:20 UTC = 新加坡 23:33:20，当天 24:00 是 26 分 40 秒之后 */
+    /** 2025-09-04 15:33:20 UTC = 新加坡 23:33:20 */
     private static final long NOW = 1_757_000_000_000L;
-    private static final long END_OF_DAY = NOW + 1_600_000L;
     private static final long HOUR = 3_600_000L;
     /** 1h 档：上一边界一小时前 */
     private static final long SINCE = NOW - HOUR;
@@ -58,21 +57,25 @@ class EconCalendarAssemblerTest {
         assertThat(block).contains(" CPI m/m 实际:0.4% 预测:0.3% 前值:0.2%").doesNotContain("CPI y/y").doesNotContain("USD");
         // 三段顺序：刚公布 → 已公布 → 即将公布
         assertThat(block.indexOf("刚公布")).isLessThan(block.indexOf("已公布"));
-        assertThat(block.indexOf("已公布")).isLessThan(block.indexOf("即将公布"));
+        assertThat(block.indexOf("已公布")).isLessThan(block.indexOf("即将公布（未来 48 小时）"));
         assertThat(block.indexOf("CPI m/m")).isLessThan(block.indexOf("GDP q/q"));
-        // 窗口钉死：过去 72h 到新加坡时间当天 24:00
-        verify(mapper).selectWindow(NOW - 72 * HOUR, END_OF_DAY);
+        // 还没到点的不写暂缺
+        assertThat(block).contains("Michigan Consumer Sentiment Prel 预测:51");
+        // 窗口钉死：过去 72h 到未来 48h
+        verify(mapper).selectWindow(NOW - 72 * HOUR, NOW + 48 * HOUR);
     }
 
+    /** 到了点的两段（刚公布、过去 3 天已公布）都写 */
     @Test
-    void 刚公布段_数字型事件缺实际值写暂缺_讲话类不写() {
+    void 已到点的数字型事件缺实际值写暂缺_讲话类不写() {
         when(mapper.selectWindow(anyLong(), anyLong())).thenReturn(List.of(
+                row(NOW - 5 * HOUR, "US", "USD", "Retail Sales m/m", null, "0.2%", "0.1%"),
                 row(NOW - 10 * 60_000L, "US", "USD", "PPI m/m", null, "0.3%", "0.2%"),
                 row(NOW - 10 * 60_000L, "US", "USD", "Fed Press Conference", null, null, null)));
 
         String block = assembler.assemble(NOW, SINCE);
 
-        assertThat(block).contains("PPI m/m 实际:暂缺 预测:0.3%");
+        assertThat(block).contains("PPI m/m 实际:暂缺 预测:0.3%").contains("Retail Sales m/m 实际:暂缺 预测:0.2%");
         assertThat(block).contains("Fed Press Conference\n");
     }
 

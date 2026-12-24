@@ -44,7 +44,7 @@ public class DerivativesToolkit {
             - topTraderPositionLsr：保证金余额前 20% 的账户，多头仓位名义 ÷ 空头仓位名义
             - takerBuySellRatio：周期内主动买入量 ÷ 主动卖出量；takerBuyVol / takerSellVol 是这两个量（币数）
             Binance 没返回的那条线列在 unavailable 里，行里就没有它的字段。
-            market_snapshot 只给这几个量的最新一个读数，这里给的是它们怎么变的。""",
+            market_snapshot 给持仓量和两个多空比的最新读数加 1 小时前、4 小时前的对照点，这里给的是整条序列。""",
           en = """
             Time series of Binance USDT-M perpetual derivatives statistics for a crypto symbol: the last 30
             points at the given period (5m / 15m / 30m / 1h / 2h / 4h / 1d; 5m = the last 2.5 hours, 1h = 30
@@ -58,7 +58,8 @@ public class DerivativesToolkit {
             - takerBuySellRatio: taker buy volume / taker sell volume within the period; takerBuyVol /
               takerSellVol are those two volumes in coins
             A series Binance did not return is listed in `unavailable` and its fields are missing from the
-            rows. market_snapshot gives only the latest reading of these; this gives how they moved.""")
+            rows. market_snapshot gives the latest reading of open interest and the two ratios with the points
+            1h and 4h earlier; this gives the whole series.""")
     public String derivativesHistory(
             @ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
             @ToolParam(description = "Period per point: 5m / 15m / 30m / 1h / 2h / 4h / 1d") String period) {

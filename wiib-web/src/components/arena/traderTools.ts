@@ -14,7 +14,7 @@ export const TRADE_TOOLS = [
 ] as const;
 export const DATA_TOOLS = [
   'klines', 'kline_structure', 'indicators', 'market_snapshot', 'funding_history', 'orderbook_depth', 'option_iv',
-  'derivatives_history', 'whale_positions', 'price_reach', 'news_search', 'cross_asset_snapshot', 'econ_calendar',
+  'derivatives_history', 'price_reach', 'news_search', 'cross_asset_snapshot', 'econ_calendar',
   'fund_flows', 'web_search', 'trade_history', 'change_log',
 ] as const;
 
@@ -27,7 +27,7 @@ const TOOL_KEY: Record<string, string> = {
   set_watch: 'tool.setWatch', get_account: 'tool.getAccount', klines: 'tool.klines', kline_structure: 'tool.klineStructure',
   indicators: 'tool.indicators', market_snapshot: 'tool.marketSnapshot', funding_history: 'tool.fundingHistory',
   orderbook_depth: 'tool.orderbookDepth', option_iv: 'tool.optionIv', news_search: 'tool.newsSearch',
-  derivatives_history: 'tool.derivativesHistory', whale_positions: 'tool.whalePositions', price_reach: 'tool.priceReach',
+  derivatives_history: 'tool.derivativesHistory', price_reach: 'tool.priceReach',
   cross_asset_snapshot: 'tool.crossAssetSnapshot', econ_calendar: 'tool.econCalendar', fund_flows: 'tool.fundFlows',
   web_search: 'tool.webSearch',
   // 用 agy 跑的 trader，联网搜索是 agy 自带的这个
@@ -36,8 +36,8 @@ const TOOL_KEY: Record<string, string> = {
   preset: 'tool.preset',
   // 查历史用的：trade_history、change_log 唤醒时挂，round_detail 整理记忆时挂
   round_detail: 'tool.roundDetail', trade_history: 'tool.tradeHistory', change_log: 'tool.changeLog',
-  // 只在老的唤醒轨迹里：读每日简报的工具
-  daily_briefs: 'tool.dailyBriefs',
+  // 只在老的唤醒轨迹里：读每日简报的工具、大户持仓
+  daily_briefs: 'tool.dailyBriefs', whale_positions: 'tool.whalePositions',
 };
 
 /** 工具的展示名；表里没有的（后端加了新工具）原样显示 id */

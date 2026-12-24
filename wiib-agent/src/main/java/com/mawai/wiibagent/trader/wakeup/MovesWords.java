@@ -9,17 +9,20 @@ public interface MovesWords {
     MovesWords MOVES = Texts.of(MovesWords.class);
 
     @Text(zh = """
-            【近期走势】（代码按已收盘的 5m K线算，只给数字。路径效率＝这一段的净涨跌÷逐根涨跌绝对值之和，1 是一路朝一个方向，\
-            越接近 0 越是来回走，6h / 24h / 72h 分别按 5m / 15m / 1h 一根算；位置是最后一根已收盘 5m \
-            的收盘价在这段高低区间里的百分位，0% 是这段区间的最低价、100% 是最高价，括号里就是这两个价；ATR 是 1h ATR14，和 indicators 工具 1h 的 \
-            atr14 是同一个数，开仓回执里的 ATR 按心跳周期算，心跳是 1h 时也是这个数）""",
+            【近期走势】（代码按已收盘的 5m K线算，只给数字，各段都截到位置那一行写的那根 5m 收盘。路径效率＝这一段的净涨跌÷逐根涨跌绝对值之和，\
+            1 是一路朝一个方向，越接近 0 越是来回走，6h / 24h / 72h 都按 1h 一根算（由 5m 合成，按整点对齐，头尾不满一小时的照算）；\
+            位置是最后一根已收盘 5m 的收盘价在这段高低区间里的百分位，0% 是这段区间的最低价、100% 是最高价，括号里就是这两个价；\
+            1h ATR14、4h ATR14 和 indicators 工具 1h、4h 的 atr14 是同一个数，最近 1h / 3h 涨跌的倍数按 1h ATR14 算；\
+            开仓回执里的 ATR 按心跳周期算，心跳不是 4h 的另给止损距离是几倍 4h ATR14）""",
           en = """
-            [Recent price action] (computed by code from closed 5m candles; numbers only. Path efficiency = the stretch's net \
-            change ÷ the sum of each candle's absolute change: 1 means it went one way all along, and the closer to 0 the more it \
-            went back and forth; a candle is 5m / 15m / 1h for 6h / 24h / 72h. Position is where the last closed 5m candle's close \
-            sits in the stretch's high-low range: 0% is the stretch's lowest price and 100% its highest, both given in brackets. \
-            ATR is the 1h ATR14, the same number as the 1h atr14 of the indicators tool; the ATR in an open receipt is on your \
-            heartbeat interval and is this same number when your heartbeat is 1h)""")
+            [Recent price action] (computed by code from closed 5m candles; numbers only; every stretch ends at the close of the \
+            5m candle named in the position row. Path efficiency = the stretch's net change ÷ the sum of each candle's absolute \
+            change: 1 means it went one way all along, and the closer to 0 the more it went back and forth; a candle is 1h for all \
+            of 6h / 24h / 72h (built from 5m candles, aligned to the hour, with a partial hour at either end counted as it is). \
+            Position is where the last closed 5m candle's close sits in the stretch's high-low range: 0% is the stretch's lowest \
+            price and 100% its highest, both given in brackets. The 1h ATR14 and 4h ATR14 are the same numbers as the 1h and 4h \
+            atr14 of the indicators tool, and the last 1h / 3h change is in multiples of the 1h ATR14; the ATR in an open receipt \
+            is on your heartbeat interval, and when the heartbeat is not 4h the receipt also gives the stop distance in 4h ATR14)""")
     String header();
 
     /** 单币轮另附的那份大盘参考的标注（整盘轮里不可交易的那一行用 {@link WakeWords#referenceTag}） */
@@ -50,14 +53,14 @@ public interface MovesWords {
 
     @Text(zh = """
             \s 位置：最后一根已收盘 5m 的收盘价 {{price}}（新加坡时间 {{time}} 收盘）在近 12h / 24h / 72h 高低区间的 {{p12}} / \
-            {{p24}} / {{p72}}；1h ATR14 {{atr}}（这个收盘价的 {{atrPct}}）；最近 1h / 3h 涨跌 {{m1}} / {{m3}} 倍 ATR（{{c1}} / \
-            {{c3}}）""",
+            {{p24}} / {{p72}}；1h ATR14 {{atr}}（这个收盘价的 {{atrPct}}），4h ATR14 {{atr4h}}（这个收盘价的 {{atr4hPct}}）；\
+            最近 1h / 3h 涨跌 {{m1}} / {{m3}} 倍 1h ATR（{{c1}} / {{c3}}）""",
           en = """
             \s position: the last closed 5m candle's close {{price}} (closed {{time}} Singapore time) sits at {{p12}} / {{p24}} / \
-            {{p72}} of its 12h / 24h / 72h high-low range; 1h ATR14 {{atr}} ({{atrPct}} of that close); last 1h / 3h change {{m1}} \
-            / {{m3}} ATR ({{c1}} / {{c3}})""")
-    String position(String price, String time, String p12, String p24, String p72, String atr, String atrPct, String m1,
-            String m3, String c1, String c3);
+            {{p72}} of its 12h / 24h / 72h high-low range; 1h ATR14 {{atr}} ({{atrPct}} of that close), 4h ATR14 {{atr4h}} \
+            ({{atr4hPct}} of that close); last 1h / 3h change {{m1}} / {{m3}} 1h ATR ({{c1}} / {{c3}})""")
+    String position(String price, String time, String p12, String p24, String p72, String atr, String atrPct, String atr4h,
+            String atr4hPct, String m1, String m3, String c1, String c3);
 
     /** 位置那一行里的一段：百分位，和这一段的最低、最高价 */
     @Text(zh = "{{pct}}%（{{low}}-{{high}}）",

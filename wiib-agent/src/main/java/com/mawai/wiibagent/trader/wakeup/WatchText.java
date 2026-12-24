@@ -45,7 +45,7 @@ public final class WatchText {
                 ? WATCH.falsifyTag(w.getForSymbol()) : "";
     }
 
-    /** 一条还在盯的价格类条件本身：触及 X 以上 / 1h 收盘站上 X，承诺块用；AT_TIME 另有写法不走这儿 */
+    /** 一条还在盯的价格类条件本身：触及 X 以上 / 1h 收盘价在 X 或以上，承诺块用；AT_TIME 另有写法不走这儿 */
     public static String armed(AiTraderWatch w) {
         String level = plain(w.getLevel());
         return switch (w.getKind()) {

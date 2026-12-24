@@ -175,6 +175,25 @@ class TraderWakeupRunnerAccountStateTest {
         assertThat(row.get("plan").get("targets").toString()).isEqualTo("[{\"price\":108,\"percent\":50}]");
     }
 
+    /**
+     * 仓位平掉一部分之后还剩 5，止损止盈单上的数量没跟着变：止损两档 99 × 4、98 × 6，止盈两档 108 × 5、110 × 5。
+     * 各档按仓位现量由先触发的摊起：止损 99 平 4、98 平剩下的 1；止盈 108 一到就平完 5，110 摊不到、不列
+     */
+    @Test
+    void positionRowGivesWhatEachProtectionRungWouldCloseNow() {
+        FuturesPositionDTO p = riskPosition(349L, "BTCUSDT", "LONG", "100", "104", "98", "5");
+        p.setStopLosses(List.of(new FuturesStopLoss("s1", new BigDecimal("98"), new BigDecimal("6")),
+                new FuturesStopLoss("s2", new BigDecimal("99"), new BigDecimal("4"))));
+        p.setTakeProfits(List.of(new FuturesTakeProfit("t2", new BigDecimal("110"), new BigDecimal("5")),
+                new FuturesTakeProfit("t1", new BigDecimal("108"), new BigDecimal("5"))));
+
+        JsonNode row = MAPPER.readTree(WakeAccountState.accountStateJson(s -> true, new BigDecimal("10000"),
+                List.of(p), List.of(), List.of(), BOUNDARY, Map.of())).get("positions").get(0);
+
+        assertThat(row.get("currentStopLoss").toString()).isEqualTo("[{\"price\":99,\"quantity\":4},{\"price\":98,\"quantity\":1}]");
+        assertThat(row.get("currentTakeProfit").toString()).isEqualTo("[{\"price\":108,\"quantity\":5}]");
+    }
+
     private static FuturesPositionDTO riskPosition(long id, String symbol, String side, String entry, String mark,
                                                    String stop, String qty) {
         FuturesStopLoss sl = new FuturesStopLoss();

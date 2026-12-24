@@ -32,7 +32,7 @@ class PositionPathTest {
         CaseFileBuilder.MarketWindow w = new CaseFileBuilder.MarketWindow("BTCUSDT", T0, T0 + 3 * M5,
                 new BigDecimal("100190"), new BigDecimal("100420"), T0 + M5, new BigDecimal("99610"), T0 + 2 * M5,
                 new BigDecimal("99880"));
-        when(caseFiles.market("BTCUSDT", T0, T0 + 3 * M5)).thenReturn(w);
+        when(caseFiles.unbroken("BTCUSDT", T0, T0 + 3 * M5)).thenReturn(w);
 
         assertThat(positionPath.build(position(T0 - 3600_000L), T0, T0 + 3 * M5)).isSameAs(w);
     }
@@ -42,7 +42,7 @@ class PositionPathTest {
     void openedAfterLastOkStartsFromEntryBar() {
         positionPath.build(position(T0 + M5 + 60_000L), T0, T0 + 3 * M5);
 
-        verify(caseFiles).market("BTCUSDT", T0 + M5, T0 + 3 * M5);
+        verify(caseFiles).unbroken("BTCUSDT", T0 + M5, T0 + 3 * M5);
     }
 
     /** 本局还没有 OK 轮次：从开仓所在那根算 */
@@ -50,7 +50,7 @@ class PositionPathTest {
     void noOkRoundStartsFromEntryBar() {
         positionPath.build(position(T0 + 2 * M5 + 30_000L), null, T0 + 3 * M5);
 
-        verify(caseFiles).market("BTCUSDT", T0 + 2 * M5, T0 + 3 * M5);
+        verify(caseFiles).unbroken("BTCUSDT", T0 + 2 * M5, T0 + 3 * M5);
     }
 
     /** 手动唤醒落在根中间：边界向下取整，那根不算 */
@@ -58,7 +58,7 @@ class PositionPathTest {
     void manualWakeInsideBarFloorsBoundary() {
         assertThat(positionPath.build(position(T0 - 3600_000L), T0 + 3 * M5, T0 + 3 * M5 + 120_000L)).isNull();
 
-        verify(caseFiles).market("BTCUSDT", T0 + 3 * M5, T0 + 3 * M5);
+        verify(caseFiles).unbroken("BTCUSDT", T0 + 3 * M5, T0 + 3 * M5);
     }
 
     /** 各币摘要的窗口：有 OK 轮从它所在那根起；没有就是边界前一个心跳周期 */
@@ -66,19 +66,34 @@ class PositionPathTest {
     void symbolWindowSinceLastOkOrOneInterval() {
         long hour = 3_600_000L;
         positionPath.symbol("BTCUSDT", T0 + 2 * M5 + 30_000L, T0 + 3 * M5, hour);
-        verify(caseFiles).market("BTCUSDT", T0 + 2 * M5, T0 + 3 * M5);
+        verify(caseFiles).unbroken("BTCUSDT", T0 + 2 * M5, T0 + 3 * M5);
 
         positionPath.symbol("ETHUSDT", null, T0 + 3 * M5 + 120_000L, hour);
-        verify(caseFiles).market("ETHUSDT", T0 + 3 * M5 - hour, T0 + 3 * M5);
+        verify(caseFiles).unbroken("ETHUSDT", T0 + 3 * M5 - hour, T0 + 3 * M5);
     }
 
-    /** 刚收盘那根心跳周期：边界对齐到周期，取它前面一整个周期 */
+    /** 刚收盘那根心跳周期：边界对齐到周期，取它前面一整个周期；5m 到齐了才给 */
     @Test
     void lastClosedBarIsThePreviousInterval() {
         long hour = 3_600_000L;
-        positionPath.lastClosedBar("BTCUSDT", T0 + hour + 7 * 60_000L, hour);
+        CaseFileBuilder.MarketWindow whole = window(T0, T0 + hour);
+        when(caseFiles.unbroken("BTCUSDT", T0, T0 + hour)).thenReturn(whole);
 
-        verify(caseFiles).market("BTCUSDT", T0, T0 + hour);
+        assertThat(positionPath.lastClosedBar("BTCUSDT", T0 + hour + 7 * 60_000L, hour)).isSameAs(whole);
+    }
+
+    /** 这一小时最后一根 5m 还没入库：凑不成完整的一根，不给 */
+    @Test
+    void lastClosedBarMissingItsLastFiveMinutesIsNotGiven() {
+        long hour = 3_600_000L;
+        when(caseFiles.unbroken("BTCUSDT", T0, T0 + hour)).thenReturn(window(T0, T0 + hour - M5));
+
+        assertThat(positionPath.lastClosedBar("BTCUSDT", T0 + hour, hour)).isNull();
+    }
+
+    private static CaseFileBuilder.MarketWindow window(long from, long to) {
+        return new CaseFileBuilder.MarketWindow("BTCUSDT", from, to, new BigDecimal("100"), new BigDecimal("101"), from,
+                new BigDecimal("99"), from, new BigDecimal("100.5"));
     }
 
     private static FuturesPositionDTO position(long openedMs) {

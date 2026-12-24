@@ -6,6 +6,7 @@ import com.mawai.wiibcommon.dto.FuturesStopLossRequest;
 import com.mawai.wiibcommon.dto.FuturesOrderProtectionRequest;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
+import com.mawai.wiibcommon.entity.FuturesTakeProfit;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 
 import java.math.BigDecimal;
@@ -55,7 +56,33 @@ public final class StopOrders {
         for (FuturesStopLoss sl : pos.getStopLosses().stream().sorted(isLong ? byPrice.reversed() : byPrice).toList()) {
             BigDecimal qty = sl.getQuantity().min(left);
             if (qty.signum() > 0) {
-                out.add(new FuturesStopLoss(sl.getId(), sl.getPrice(), qty));
+                FuturesStopLoss part = new FuturesStopLoss(sl.getId(), sl.getPrice(), qty);
+                part.setCreatedAt(sl.getCreatedAt());
+                out.add(part);
+                left = left.subtract(qty);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 仓位现挂的止盈单按触发先后（最近的先）摊到仓位现量上，摊不到的不算。
+     * 手动或预案平掉一部分之后 sim 只减仓位数量、不减止盈单的数量；真触发时 sim 按止盈单数量和仓位现量取小
+     */
+    public static List<FuturesTakeProfit> effectiveTargets(FuturesPositionDTO pos) {
+        if (pos.getTakeProfits() == null) {
+            return List.of();
+        }
+        boolean isLong = "LONG".equals(pos.getSide());
+        Comparator<FuturesTakeProfit> byPrice = Comparator.comparing(FuturesTakeProfit::getPrice);
+        List<FuturesTakeProfit> out = new ArrayList<>();
+        BigDecimal left = pos.getQuantity();
+        for (FuturesTakeProfit tp : pos.getTakeProfits().stream().sorted(isLong ? byPrice : byPrice.reversed()).toList()) {
+            BigDecimal qty = tp.getQuantity().min(left);
+            if (qty.signum() > 0) {
+                FuturesTakeProfit part = new FuturesTakeProfit(tp.getId(), tp.getPrice(), qty);
+                part.setCreatedAt(tp.getCreatedAt());
+                out.add(part);
                 left = left.subtract(qty);
             }
         }

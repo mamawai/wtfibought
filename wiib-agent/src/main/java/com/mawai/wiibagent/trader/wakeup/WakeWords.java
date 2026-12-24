@@ -56,25 +56,39 @@ public interface WakeWords {
           en = "no position")
     String coinFlat();
 
+    /** stop：只有一档时是止损价，有几档时是 {@link #coinStopRungs} */
     @Text(zh = "{{side}} {{qty}}，均价 {{entry}}，止损 {{stop}}",
           en = "{{side}} {{qty}}, average entry {{entry}}, stop {{stop}}")
     String coinPosition(String side, String qty, String entry, String stop);
+
+    /** 止损有几档（加仓带的止损和原来不同价）时段头里的写法：每档「价 × 这一档的数量」，最紧的在前 */
+    @Text(zh = "{{rungs}}（{{n}} 档，触及一档只平这一档的数量）",
+          en = "{{rungs}} ({{n}} rungs; a rung that is touched closes only its own quantity)")
+    String coinStopRungs(String rungs, int n);
+
+    @Text(zh = "{{price}} × {{qty}}",
+          en = "{{price}} × {{qty}}")
+    String coinStopRung(String price, String qty);
+
+    @Text(zh = "、",
+          en = ", ")
+    String coinStopSep();
 
     /** 账户概况：别的币只给数字，不给结论 */
     @Text(zh = "【账户概况】（实时数据，只给数字；别的币的判断不在这一轮）",
           en = "[Account overview] (live data, numbers only; judgements about the other symbols are not part of this round)")
     String singleAccountHeader();
 
-    @Text(zh = "权益 {{equity}} USDT，可用保证金 {{available}} USDT；全部持仓的止损同时被打掉，合计亏权益 {{lossAtStops}}%",
+    @Text(zh = "权益 {{equity}} USDT，可用保证金 {{available}} USDT；全部持仓的止损同时被打掉，相对各自开仓价合计亏权益 {{lossAtStops}}%（负数是锁住的利润）",
           en = """
-            Equity {{equity}} USDT, available margin {{available}} USDT; if every current stop fires at once, the total loss is \
-            {{lossAtStops}}% of equity""")
+            Equity {{equity}} USDT, available margin {{available}} USDT; if every current stop fires at once, the total loss \
+            measured from each entry price is {{lossAtStops}}% of equity (negative = profit locked in)""")
     String singleAccountLine(BigDecimal equity, String available, BigDecimal lossAtStops);
 
-    @Text(zh = "- {{symbol}} {{side}} 持仓 {{quantity}} @{{entry}}，{{leverage}} 倍，浮动盈亏 {{pnl}} USDT，止损被打掉亏权益 {{lossAtStop}}%",
+    @Text(zh = "- {{symbol}} {{side}} 持仓 {{quantity}} @{{entry}}，{{leverage}} 倍，浮动盈亏 {{pnl}} USDT，止损被打掉相对开仓价亏权益 {{lossAtStop}}%",
           en = """
             - {{symbol}} {{side}} position {{quantity}} @{{entry}}, {{leverage}}x, unrealized PnL {{pnl}} USDT, loss at stop \
-            {{lossAtStop}}% of equity""")
+            from entry {{lossAtStop}}% of equity""")
     String singleOtherPosition(String symbol, String side, String quantity, String entry, int leverage, String pnl,
             BigDecimal lossAtStop);
 
@@ -93,11 +107,11 @@ public interface WakeWords {
 
     /** 这个币自己的行情一行 */
     @Text(zh = """
-            {{symbol}} 标记价 {{price}}，1h / 4h / 24h 涨跌 {{changes}}（按已收盘的 5m K线算），资金费率 {{funding}}（原始小数、\
+            {{symbol}} 标记价 {{price}}，1h / 4h / 24h 涨跌 {{changes}}（按已收盘的 5m K线算），下一次结算的预估资金费率 {{funding}}（原始小数、\
             按每期计，0.0001＝0.01%）""",
           en = """
-            {{symbol}} mark price {{price}}, change over 1h / 4h / 24h {{changes}} (from closed 5m candles), funding rate \
-            {{funding}} (raw decimal per settlement, 0.0001 = 0.01%)""")
+            {{symbol}} mark price {{price}}, change over 1h / 4h / 24h {{changes}} (from closed 5m candles), estimated funding \
+            rate for the next settlement {{funding}} (raw decimal per settlement, 0.0001 = 0.01%)""")
     String singleQuote(String symbol, String price, String changes, String funding);
 
     @Text(zh = "—",
@@ -109,20 +123,26 @@ public interface WakeWords {
           en = " (market benchmark, not tradable)")
     String referenceTag();
 
-    @Text(zh = "- {{symbol}}{{tag}} 标记价 {{price}}，1h / 4h / 24h 涨跌 {{changes}}，资金费率 {{funding}}",
-          en = "- {{symbol}}{{tag}} mark price {{price}}, change over 1h / 4h / 24h {{changes}}, funding rate {{funding}}")
+    @Text(zh = "- {{symbol}}{{tag}} 标记价 {{price}}，1h / 4h / 24h 涨跌 {{changes}}，下一次结算的预估资金费率 {{funding}}",
+          en = """
+            - {{symbol}}{{tag}} mark price {{price}}, change over 1h / 4h / 24h {{changes}}, estimated funding rate for the next \
+            settlement {{funding}}""")
     String snapshotRow(String symbol, String tag, String price, String changes, String funding);
 
     /** 美股参考：CrossAssetService 缓存里的纳指期货、标普期货、VIX */
-    @Text(zh = "美股参考（Yahoo，可能晚 15 分钟；期货接近 24 小时交易；括号里是报价时刻，新加坡时间）：",
+    @Text(zh = """
+            美股参考（Yahoo，可能晚 15 分钟；期货接近 24 小时交易；括号里是报价时刻，新加坡时间；前 1h / 4h 涨跌从报价时刻往前算、\
+            按 5m 线，那一刻休市或没有数据的写 —）：""",
           en = """
             US equities reference (Yahoo, up to 15 minutes late; the futures trade nearly 24h; the bracket is the quote time, \
-            Singapore time):""")
+            Singapore time; the 1h / 4h changes count back from the quote time on 5m candles, and are - when the instrument \
+            was not trading or has no data at that moment):""")
     String equitiesHeader();
 
-    @Text(zh = "- {{name}} {{price}}，较昨收 {{change}}%（{{time}}）",
-          en = "- {{name}} {{price}}, {{change}}% vs previous close ({{time}})")
-    String equityRow(String name, String price, String change, String time);
+    /** recent 是报价时刻前 1h / 4h 的涨跌，各带 % 或占位 */
+    @Text(zh = "- {{name}} {{price}}，较昨收 {{change}}%，前 1h / 4h 涨跌 {{recent}}（{{time}}）",
+          en = "- {{name}} {{price}}, {{change}}% vs previous close, change over the last 1h / 4h {{recent}} ({{time}})")
+    String equityRow(String name, String price, String change, String recent, String time);
 
     /** 各币摘要（整盘轮第一段）：每个可交易币自上次完成决策以来的开高低收，代码按已收盘 5m 算 */
     @Text(zh = "【各币自上次唤醒以来】（代码按已收盘的 5m K线算）",
@@ -167,13 +187,14 @@ public interface WakeWords {
           en = "same invalidation as the {{side}} above")
     String commitSameInvalidation(String side);
 
-    @Text(zh = "- {{symbol}} {{condition}}{{forTag}}（备注：{{note}}）：未命中{{distance}}",
-          en = "- {{symbol}} {{condition}}{{forTag}} (note: {{note}}): not hit{{distance}}")
-    String commitWatchPrice(String symbol, String condition, String forTag, String note, String distance);
+    /** setAt 是布下它的那一轮醒来的时刻 */
+    @Text(zh = "- {{symbol}} {{condition}}{{forTag}}（{{setAt}} 那一轮布的；备注：{{note}}）：未命中{{distance}}",
+          en = "- {{symbol}} {{condition}}{{forTag}} (set in the {{setAt}} round; note: {{note}}): not hit{{distance}}")
+    String commitWatchPrice(String symbol, String condition, String forTag, String setAt, String note, String distance);
 
-    @Text(zh = "- {{symbol}} 到 {{at}}{{forTag}}（备注：{{note}}）：还有 {{minutes}} 分钟",
-          en = "- {{symbol}} at {{at}}{{forTag}} (note: {{note}}): {{minutes}} minutes to go")
-    String commitWatchTime(String symbol, String at, String forTag, String note, long minutes);
+    @Text(zh = "- {{symbol}} 到 {{at}}{{forTag}}（{{setAt}} 那一轮布的；备注：{{note}}）：还有 {{minutes}} 分钟",
+          en = "- {{symbol}} at {{at}}{{forTag}} (set in the {{setAt}} round; note: {{note}}): {{minutes}} minutes to go")
+    String commitWatchTime(String symbol, String at, String forTag, String setAt, String note, long minutes);
 
     @Text(zh = "；现价 {{mark}}，在 {{level}} 上方 {{pct}}%",
           en = "; mark {{mark}}, {{pct}}% above {{level}}")
@@ -230,9 +251,11 @@ public interface WakeWords {
     String eventTakeProfit(String symbol, String side, String time, String qty, String price);
 
     /** 盯盘条件命中了、还没哪轮告诉过它（休眠时段里命中的） */
-    @Text(zh = "- 盯盘条件在 {{time}} 命中（本轮才告诉你）：{{detail}}；你的备注：{{note}}",
-          en = "- Watch condition hit at {{time}} (you are hearing it now): {{detail}}; your note: {{note}}")
-    String eventWatchFired(String time, String detail, String note);
+    @Text(zh = "- 盯盘条件在 {{time}} 命中（本轮才告诉你）：{{detail}}；这条是 {{setAt}} 那一轮布的，你当时的备注：{{note}}",
+          en = """
+            - Watch condition hit at {{time}} (you are hearing it now): {{detail}}; you set it in the {{setAt}} round, your note \
+            then: {{note}}""")
+    String eventWatchFired(String time, String detail, String setAt, String note);
 
     @Text(zh = """
             【当前账户】（不是指令；权益/持仓/挂单/计划已给出，其中权益、持仓、挂单是实时数据，计划是最近一次开仓、\

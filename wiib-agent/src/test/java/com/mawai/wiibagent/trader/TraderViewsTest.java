@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.mapper.AiTraderViewMapper;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -234,7 +235,8 @@ class TraderViewsTest {
 
     /**
      * 唤醒回注：BTC 80 小时前看跌，30 小时前起看涨，之后四个例行轮里三轮重写了（30、20、2 小时前），10 小时前那一轮没重写，
-     * 现在的看涨从 30 小时前起算过了 4 个例行轮；这段价格 100 → 104；命中过的证伪线只数这段时间的。
+     * 现在的看涨从 30 小时前起算过了 4 个例行轮；这段价格 100 → 104。
+     * 证伪线只列看涨开始的那一轮和之后布下的：看跌时布下、看涨之后才命中的那条不列。
      * ETH 本局没写过看法，没有它；SOL 只写过行情类型、没写过 4h 方向，也没有它
      */
     @Test
@@ -250,7 +252,11 @@ class TraderViewsTest {
                 routine(3L, wake - 20 * HOUR), routine(4L, wake - 10 * HOUR), routine(5L, wake - 2 * HOUR)));
         when(store.load("BTCUSDT", "5m", wake - 30 * HOUR, wake)).thenReturn(List.of(
                 bar(wake - 30 * HOUR, "100"), bar(wake - 300_000L, "104")));
-        when(watchStore.firedFalsifiers(7L, 2)).thenReturn(List.of(falsifier(wake - 50 * HOUR), falsifier(wake - 12 * HOUR)));
+        // 看涨是 2 号那一轮开始的，它在 30 小时零 5 分钟前醒来
+        long began = wake - 30 * HOUR - 300_000L;
+        when(decisionMapper.selectById(2L)).thenReturn(routine(2L, wake - 30 * HOUR));
+        when(watchStore.firedFalsifiers(7L, 2)).thenReturn(List.of(
+                falsifier(wake - 60 * HOUR, wake - 12 * HOUR), falsifier(began, wake - 6 * HOUR)));
 
         Map<String, String> facts = views.facts(trader(), List.of("BTCUSDT", "ETHUSDT", "SOLUSDT"), wake);
 
@@ -258,22 +264,44 @@ class TraderViewsTest {
         assertThat(facts.get("BTCUSDT")).isEqualTo("  看法对账（代码按已收盘的 5m 算）：\n"
                 + "  - 现在的 4h 看法「看涨」从 " + SGT.shortFormat(wake - 30 * HOUR) + " 起没变过，这期间过了 4 个例行轮；"
                 + "这段时间价格 +4.00%（第一次写下那根 5m 的收盘到最近一根已收盘 5m 的收盘）\n"
-                + "  - 这个 4h 看法开始以来命中过的证伪线：" + SGT.shortFormat(wake - 12 * HOUR)
-                + " BTCUSDT 标记价 98.9 触及 99 以下\n");
+                + "  - 这个 4h 看法开始之后布下、已经命中的证伪线：" + SGT.shortFormat(wake - 6 * HOUR)
+                + " BTCUSDT 标记价 98.9 触及 99 以下（" + SGT.shortFormat(began) + " 那一轮布的）\n");
     }
 
-    /** 一条命中了的证伪线 */
-    private static AiTraderWatch falsifier(long firedAt) {
+    /** 一条命中了的证伪线：setAt 是布下它的那一轮醒来的时刻 */
+    private static AiTraderWatch falsifier(long setAt, long firedAt) {
         AiTraderWatch w = new AiTraderWatch();
+        w.setTraderId(7L);
+        w.setRoundNo(2);
         w.setSymbol("BTCUSDT");
         w.setForSymbol("BTCUSDT");
         w.setKind(AiTraderWatch.TOUCH_BELOW);
         w.setLevel(new BigDecimal("99"));
         w.setStatus(AiTraderWatch.STATUS_FIRED);
+        w.setCreatedWakeTime(setAt);
         w.setFiredAt(firedAt);
         w.setFiredPrice(new BigDecimal("98.9"));
         w.setFalsifies(true);
         return w;
+    }
+
+    /**
+     * 布线之前最近定下的 4h 看法：按进交易决策段那一刻算先后。布线前 1 分钟定下、布线后才落库的那条看跌算数，
+     * 布线之后才定下的那条看涨不算
+     */
+    @Test
+    void viewBeforeAWatchWasSetGoesByWhenItWasSettled() {
+        long setAt = T + 10 * HOUR;
+        AiTraderWatch w = falsifier(setAt - 180_000L, setAt + HOUR);
+        w.setCreatedAt(DbTime.localOf(setAt));
+        AiTraderView earlier = view("BTCUSDT", setAt - 5 * HOUR, "UP", null, null);
+        AiTraderView settledBefore = view("BTCUSDT", setAt + 120_000L, "DOWN", null, null);
+        settledBefore.setDecidedAt(setAt - 60_000L);
+        AiTraderView settledAfter = view("BTCUSDT", setAt + 600_000L, "UP", null, null);
+        settledAfter.setDecidedAt(setAt + 300_000L);
+        when(mapper.selectList(any())).thenReturn(List.of(earlier, settledBefore, settledAfter));
+
+        assertThat(views.beforeSet(w)).isSameAs(settledBefore);
     }
 
     /**

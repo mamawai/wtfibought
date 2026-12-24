@@ -8,6 +8,7 @@ import com.mawai.wiibagent.mapper.AiTraderDecisionMapper;
 import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
+import com.mawai.wiibagent.trader.trade.PlanEntry;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
@@ -207,6 +208,55 @@ class DebriefToolkitTest {
         assertThat(one).contains("\"factSheet\":\"- [42] BTCUSDT LONG ").contains("99000~101500 来回")
                 .contains("价格路径").contains("止损之后");
         assertThat(toolkit.tradeHistory(trader(), 43L)).contains("\"available\":false");
+    }
+
+    /**
+     * 加过仓的单子：计划上的单子类型、行情判断、看法已经换成加仓时写的。清单里开仓时的两项取首批那一档的，另带最近一次加仓时写的；
+     * 事实表的计划行两个行情判断都给，看法注明是加仓时的
+     */
+    @Test
+    void tradeAddedToKeepsWhatWasWrittenAtEntryApartFromTheLatestAdd() {
+        FuturesPositionDTO pos = new FuturesPositionDTO();
+        pos.setId(42L);
+        pos.setSymbol("BTCUSDT");
+        pos.setSide("LONG");
+        pos.setStatus("CLOSED");
+        pos.setEntryPrice(new BigDecimal("100000"));
+        pos.setClosedPrice(new BigDecimal("101000"));
+        pos.setClosedPnl(new BigDecimal("50"));
+        pos.setCreatedAt(Instant.ofEpochMilli(T0).atZone(ZoneId.systemDefault()).toLocalDateTime());
+        pos.setUpdatedAt(Instant.ofEpochMilli(T0 + H).atZone(ZoneId.systemDefault()).toLocalDateTime());
+        when(simTradeClient.getClosedPositions(eq(99L), anyInt())).thenReturn(List.of(pos));
+        AiTraderPlan plan = new AiTraderPlan();
+        plan.setPositionId(42L);
+        plan.setPlayType("BREAKOUT");
+        plan.setMarketState("RANGING");
+        plan.setMarketView("加仓时：区间上沿放量");
+        plan.setStopLossPrice(new BigDecimal("99000"));
+        PlanEntry first = entry(false, "PULLBACK", "TRENDING");
+        PlanEntry add = entry(true, "BREAKOUT", "RANGING");
+        PlanEntry.save(plan, List.of(first, add));
+        when(planStore.listAll(7L, 1)).thenReturn(List.of(plan));
+        when(historyStore.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of());
+
+        assertThat(toolkit.tradeHistory(trader(), null)).contains("\"playType\":\"PULLBACK\"").contains("\"marketState\":\"TRENDING\"")
+                .contains("\"lastAddPlayType\":\"BREAKOUT\"").contains("\"lastAddMarketState\":\"RANGING\"");
+        assertThat(toolkit.tradeHistory(trader(), 42L))
+                .contains("开仓时判断行情 单边；最近一次加仓时判断行情 震荡，看法 加仓时：区间上沿放量");
+    }
+
+    /** 一档成交了的入场：是不是加仓带来的、下单时写的单子类型和行情判断 */
+    private static PlanEntry entry(boolean add, String playType, String marketState) {
+        PlanEntry e = new PlanEntry();
+        e.setAdd(add);
+        e.setPlayType(playType);
+        e.setMarketState(marketState);
+        e.setQuantity(new BigDecimal("0.01"));
+        e.setStop(new BigDecimal("99000"));
+        e.setStatus("FILLED");
+        e.setFilledPrice(new BigDecimal("100000"));
+        e.setClosedAt(T0);
+        return e;
     }
 
     private static KlineBar bar(long openTime, String o, String h, String l, String c) {

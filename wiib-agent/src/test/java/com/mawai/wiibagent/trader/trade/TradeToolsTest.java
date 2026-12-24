@@ -678,6 +678,44 @@ class TradeToolsTest {
                 .isEqualTo("2026-11-10 12:00");
     }
 
+    /**
+     * 仓位 0.01、止损 95000 × 0.01、两档止盈各 0.005，平掉 0.005：sim 只减仓位数量，止损止盈单上的数量不变。
+     * 回执带还剩 0.005，各档按剩下的数量摊：止损 0.005，近的那档止盈把 0.005 占满，远的那档摊不到、不列；get_account 同一个口径
+     */
+    @Test
+    void partialCloseReceiptTellsWhatEachRestingRungWouldCloseNow() {
+        TradeTools book = roundTools(null, new AccountGate());
+        FuturesPositionDTO before = btcLong("0.01");
+        before.setTakeProfits(List.of(new FuturesTakeProfit("t1", new BigDecimal("105000"), new BigDecimal("0.005")),
+                new FuturesTakeProfit("t2", new BigDecimal("110000"), new BigDecimal("0.005"))));
+        FuturesPositionDTO after = btcLong("0.005");
+        after.setTakeProfits(before.getTakeProfits());
+        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(before));
+        when(simTradeClient.getBalanceDetail(99L)).thenReturn(Map.of("balance", "10000", "frozenBalance", "0", "equity", "10000"));
+        when(simTradeClient.closePosition(eq(99L), any())).thenAnswer(_ -> {
+            when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(after));
+            return reverseCloseReceipt("FILLED");
+        });
+
+        JsonNode remaining = MAPPER.readTree(book.closePosition(5L, 0.005, "先减一半")).path("remaining");
+
+        assertThat(remaining.path("quantity").asDecimal()).isEqualByComparingTo("0.005");
+        assertThat(remaining.path("stopLosses")).hasSize(1);
+        assertThat(remaining.path("stopLosses").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
+        assertThat(remaining.path("takeProfits")).hasSize(1);
+        assertThat(remaining.path("takeProfits").get(0).path("price").asDecimal()).isEqualByComparingTo("105000");
+        assertThat(remaining.path("takeProfits").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
+        JsonNode held = MAPPER.readTree(book.getAccount()).path("positions").get(0);
+        assertThat(held.path("stopLosses").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
+        assertThat(held.path("takeProfits")).hasSize(1);
+        // 全平之后仓位不在了，回执不带 remaining
+        when(simTradeClient.closePosition(eq(99L), any())).thenAnswer(_ -> {
+            when(simTradeClient.getAllPositions(99L)).thenReturn(List.of());
+            return reverseCloseReceipt("FILLED");
+        });
+        assertThat(MAPPER.readTree(book.closePosition(5L, 0.005, "剩下的也平掉")).has("remaining")).isFalse();
+    }
+
     /** 别的轮只给 BTC 的条件加了预案（价位、备注都没变）：动 BTC 之前照样看得出变了，说明里带着那条预案 */
     @Test
     void presetAddedToAWatchCountsAsAChange() {
@@ -1397,13 +1435,14 @@ class TradeToolsTest {
 
     /**
      * 回执带 facts：市价开 taker 0.05% + 平仓 taker 0.05%，名义 1000 → 往返 1；
-     * 止损 5000 = 5% = 2.5 倍 1h ATR(2000)；止损打掉亏 50+1、到目标赚 100−1，R=1.94；亏 51 占权益 10000 的 0.51%。
+     * 止损 5000 = 5% = 2.5 倍 1h ATR(2000) = 1.25 倍 4h ATR(4000)；止损打掉亏 50+1、到目标赚 100−1，R=1.94；亏 51 占权益 10000 的 0.51%。
      * 只有这些数，没有历史上够不够得着的比例
      */
     @Test
     void openReceiptCarriesFacts() {
         EntryContext entryContext = mock(EntryContext.class);
         when(entryContext.atr14(eq("BTCUSDT"), eq("1h"), anyLong())).thenReturn(new BigDecimal("2000"));
+        when(entryContext.atr14(eq("BTCUSDT"), eq("4h"), anyLong())).thenReturn(new BigDecimal("4000"));
         TradeTools withAtr = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
                 sym -> new BigDecimal("100000"),
                 planStore, watchStore,
@@ -1427,6 +1466,8 @@ class TradeToolsTest {
         assertThat(facts.path("stopDistancePct").asDecimal()).isEqualByComparingTo("5");
         assertThat(facts.path("atrInterval").asString(null)).isEqualTo("1h");
         assertThat(facts.path("stopDistanceAtr").asDecimal()).isEqualByComparingTo("2.5");
+        assertThat(facts.path("atr14Of4h").asDecimal()).isEqualByComparingTo("4000");
+        assertThat(facts.path("stopDistanceAtrOf4h").asDecimal()).isEqualByComparingTo("1.25");
         assertThat(facts.path("lossAtStop").asDecimal()).isEqualByComparingTo("51");
         assertThat(facts.path("gainAtTargets").asDecimal()).isEqualByComparingTo("99");
         assertThat(facts.path("rewardRiskAfterFees").asDecimal()).isEqualByComparingTo("1.94");
@@ -1434,6 +1475,32 @@ class TradeToolsTest {
         assertThat(facts.path("riskPctOfEquity").asDecimal()).isEqualByComparingTo("0.51");
         assertThat(facts.has("stopReach")).isFalse();
         assertThat(facts.has("targetReach")).isFalse();
+    }
+
+    /** 心跳本身是 4h：回执里心跳周期的那几项就是 4h 的，不再另给一份 */
+    @Test
+    void fourHourHeartbeatReceiptDoesNotRepeatTheFourHourAtr() {
+        EntryContext entryContext = mock(EntryContext.class);
+        when(entryContext.atr14(eq("BTCUSDT"), eq("4h"), anyLong())).thenReturn(new BigDecimal("4000"));
+        TradeTools fourHour = new TradeTools(simTradeClient, 99L, Set.of("BTCUSDT"), Set.of("BTCUSDT", "ETHUSDT"),
+                sym -> new BigDecimal("100000"),
+                planStore, watchStore,
+                new TradeTools.WakeCtx(7L, 1, "4h", 1785171600000L, DEADLINE,
+                        new TraderRiskConfig(1, 20, new BigDecimal("50"), true, true), null),
+                MESSAGES, entryContext, () -> true, _ -> null, new AccountGate(), shadowStore);
+        FuturesOrderResponse resp = new FuturesOrderResponse();
+        resp.setStatus("FILLED");
+        resp.setUpdatedAt(LocalDateTime.now());
+        resp.setOrderId(892L);
+        when(simTradeClient.openPosition(eq(99L), any())).thenReturn(resp);
+        when(planMapper.selectOne(any())).thenReturn(null);
+
+        JsonNode facts = MAPPER.readTree(openOnce(fourHour)).path("facts").path("batch");
+
+        assertThat(facts.path("atrInterval").asString(null)).isEqualTo("4h");
+        assertThat(facts.path("stopDistanceAtr").asDecimal()).isEqualByComparingTo("1.25");
+        assertThat(facts.has("atr14Of4h")).isFalse();
+        assertThat(facts.has("stopDistanceAtrOf4h")).isFalse();
     }
 
     /** 限价单按限价计算、开仓手续费按 maker 0.02%：名义 960 → 往返 960×(0.02%+0.05%)=0.67；ATR 取不到就没有那几项 */

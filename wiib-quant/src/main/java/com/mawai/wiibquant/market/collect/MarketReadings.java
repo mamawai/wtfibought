@@ -16,44 +16,44 @@ import java.util.Map;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 
 /**
- * 衍生品与微结构的原始读数：每个数据源取最新一个点原样给，再带一两个对照点，不打分。
+ * 衍生品与微结构的原始读数：每个数据源的最新值原样给，再带上之前是多少（1 小时前、4 小时前、24 小时里的最低最高），不打分。
  * 哪个数据源这次没取到、或者回包算不出来，它那一段就不出现；爆仓那段只有平台在采的币才有，在采而没有记录是 0。
- * 时刻都按新加坡时间成文。
+ * 逐笔成交那段不在 {@link #build} 里，调用方要的时候用 {@link #trades} 现算。时刻都按新加坡时间成文。
  */
 @Slf4j
 public final class MarketReadings {
 
-    private static final DateTimeFormatter TIME =
-            DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.of("Asia/Singapore"));
-    /** 持仓量、大户多空比都是 5 分钟一个点：1 小时前就是往回数 12 个 */
-    private static final int POINTS_PER_HOUR = 12;
-    /** 盘口合计前几档 */
-    private static final int BOOK_LEVELS = 5;
-    /** 逐笔成交默认看最近多少秒；调用方可以另给 */
+    private static final ZoneId ZONE = ZoneId.of("Asia/Singapore");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZONE);
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm").withZone(ZONE);
+    private static final long HOUR_MS = 3_600_000L;
+    /** 持仓量、两个多空比、溢价指数 K 线都是 5 分钟一个点 */
+    private static final long POINT_MS = 300_000L;
+    /** 对照点给几小时前的 */
+    private static final int[] AGO_HOURS = {1, 4};
+    /** 主动买卖量给最近多少根走完的 5m K 线（一小时） */
+    private static final int TAKER_ROWS = 12;
+    private static final BigDecimal BPS = BigDecimal.valueOf(10_000);
+    /** 逐笔成交只传了大单门槛时看最近多少秒 */
     public static final int TRADES_WINDOW_SECONDS = 180;
     /** 逐笔成交少于这么多笔当没有 */
     private static final int MIN_TRADES = 10;
+    /** 成交 Stream 超过这么久没来新成交算断流 */
+    private static final long TRADES_STALE_MS = 30_000L;
 
     private MarketReadings() {
     }
 
     /** @param rawData {@link CollectDataNode#collect} 的回包 */
-    public static ObjectNode build(String symbol, Map<String, Object> rawData, OrderFlowAggregator orderFlow, long nowMs) {
+    public static ObjectNode build(String symbol, Map<String, Object> rawData, long nowMs) {
         ObjectNode out = MAPPER.createObjectNode();
         section(out, "accountLongShort", symbol, () -> accountLongShort(out, raw(rawData, "long_short_ratio_map", symbol)));
         section(out, "openInterest", symbol, () -> openInterest(out, raw(rawData, "oi_hist_map", symbol)));
         section(out, "topTraderPositionLongShort", symbol, () -> topTrader(out, raw(rawData, "top_trader_position_map", symbol)));
-        section(out, "takerVolume5m", symbol, () -> takerVolume(out, raw(rawData, "taker_long_short_map", symbol)));
+        section(out, "takerVolume5m", symbol, () -> takerVolume(out, klines5m(rawData, symbol), nowMs));
         section(out, "funding", symbol, () -> funding(out, raw(rawData, "funding_rate_map", symbol)));
-        section(out, "liquidations", symbol, () -> liquidations(out, raw(rawData, "force_orders_map", symbol), nowMs));
-        section(out, "futuresBookTop5", symbol, () -> book(out, "futuresBookTop5", raw(rawData, "orderbook_map", symbol)));
-        section(out, "spotBookTop5", symbol, () -> book(out, "spotBookTop5", raw(rawData, "spot_orderbook_map", symbol)));
-        section(out, "trades", symbol, () -> {
-            ObjectNode trades = trades(symbol, orderFlow, TRADES_WINDOW_SECONDS, OrderFlowAggregator.LARGE_TRADE_USDT);
-            if (trades != null) {
-                out.set("trades", trades);
-            }
-        });
+        section(out, "premiumIndex", symbol, () -> premiumIndex(out, raw(rawData, "premium_kline_map", symbol), nowMs));
+        section(out, "liquidations", symbol, () -> liquidations(out, raw(rawData, "force_orders_map", symbol)));
         return out;
     }
 
@@ -74,16 +74,81 @@ public final class MarketReadings {
             return null;
         }
         JsonNode node = MAPPER.readTree(json);
-        // 资金费和盘口是单个对象，包成一个元素的数组，取法统一
+        // 资金费和爆仓汇总是单个对象，包成一个元素的数组，取法统一
         return node.isArray() ? (ArrayNode) node : MAPPER.createArrayNode().add(node);
     }
 
-    /** 账户多空比：最新一个点的比值与多空账户占比，加这一串点（24 小时）里比值的最低和最高 */
+    @SuppressWarnings("unchecked")
+    private static ArrayNode klines5m(Map<String, Object> rawData, String symbol) {
+        var klineMap = (Map<String, Map<String, String>>) rawData.getOrDefault("kline_map", Map.of());
+        String json = klineMap.getOrDefault(symbol, Map.of()).get("5m");
+        return json == null ? null : (ArrayNode) MAPPER.readTree(json);
+    }
+
+    /** 账户多空比：最新一个点的比值与多空账户占比，加 1 小时前、4 小时前的比值和 24 小时里的最低最高 */
     private static void accountLongShort(ObjectNode out, ArrayNode points) {
         if (points == null || points.isEmpty()) {
             return;
         }
         JsonNode last = points.get(points.size() - 1);
+        ObjectNode lsr = out.putObject("accountLongShort")
+                .put("ratio", last.path("longShortRatio").asDecimal(null))
+                .put("longAccount", last.path("longAccount").asDecimal(null))
+                .put("shortAccount", last.path("shortAccount").asDecimal(null))
+                .put("time", time(last));
+        ratioHistory(lsr, points);
+    }
+
+    /** 持仓量：最新一个点的币数和美元值，加 1 小时前、4 小时前的 */
+    private static void openInterest(ObjectNode out, ArrayNode points) {
+        if (points == null || points.isEmpty()) {
+            return;
+        }
+        JsonNode last = points.get(points.size() - 1);
+        ObjectNode oi = out.putObject("openInterest")
+                .put("coins", coins(last))
+                .put("usd", usd(last))
+                .put("time", time(last));
+        for (int hours : AGO_HOURS) {
+            JsonNode ago = pointBefore(points, hours);
+            if (ago != null) {
+                oi.put("coins" + hours + "hAgo", coins(ago)).put("usd" + hours + "hAgo", usd(ago));
+            }
+        }
+    }
+
+    /** 币数去掉补位的尾零 */
+    private static BigDecimal coins(JsonNode point) {
+        BigDecimal v = point.path("sumOpenInterest").asDecimal(null).stripTrailingZeros();
+        // 整千整万去完尾零会变成科学计数
+        return v.scale() < 0 ? v.setScale(0) : v;
+    }
+
+    /** 美元值只留到整数 */
+    private static BigDecimal usd(JsonNode point) {
+        return point.path("sumOpenInterestValue").asDecimal(null).setScale(0, RoundingMode.HALF_UP);
+    }
+
+    /** 大户持仓多空比：最新一个点，加 1 小时前、4 小时前的比值和 24 小时里的最低最高 */
+    private static void topTrader(ObjectNode out, ArrayNode points) {
+        if (points == null || points.isEmpty()) {
+            return;
+        }
+        JsonNode last = points.get(points.size() - 1);
+        ObjectNode lsr = out.putObject("topTraderPositionLongShort")
+                .put("ratio", last.path("longShortRatio").asDecimal(null))
+                .put("time", time(last));
+        ratioHistory(lsr, points);
+    }
+
+    /** 多空比的对照：1 小时前、4 小时前的比值，和这一串点（24 小时）里比值的最低最高 */
+    private static void ratioHistory(ObjectNode lsr, ArrayNode points) {
+        for (int hours : AGO_HOURS) {
+            JsonNode ago = pointBefore(points, hours);
+            if (ago != null) {
+                lsr.put("ratio" + hours + "hAgo", ago.path("longShortRatio").asDecimal(null));
+            }
+        }
         BigDecimal low = null;
         BigDecimal high = null;
         for (JsonNode p : points) {
@@ -91,64 +156,47 @@ public final class MarketReadings {
             low = low == null ? ratio : low.min(ratio);
             high = high == null ? ratio : high.max(ratio);
         }
-        out.putObject("accountLongShort")
-                .put("ratio", last.path("longShortRatio").asDecimal(null))
-                .put("longAccount", last.path("longAccount").asDecimal(null))
-                .put("shortAccount", last.path("shortAccount").asDecimal(null))
-                .put("low24h", low)
-                .put("high24h", high)
-                .put("time", time(last));
+        lsr.put("low24h", low).put("high24h", high);
     }
 
-    /** 持仓量：最新一个点的币数和美元值，加 1 小时前、这一串点最早那个（约 4 小时前）的值 */
-    private static void openInterest(ObjectNode out, ArrayNode points) {
-        if (points == null || points.isEmpty()) {
+    /** 比最新那个点早 hours 小时的点：按时间戳找最近的，离那一刻超过一个点距（5 分钟）就是没有 */
+    private static JsonNode pointBefore(ArrayNode points, int hours) {
+        long target = points.get(points.size() - 1).path("timestamp").asLong() - hours * HOUR_MS;
+        JsonNode nearest = points.get(0);
+        for (JsonNode p : points) {
+            if (Math.abs(p.path("timestamp").asLong() - target) < Math.abs(nearest.path("timestamp").asLong() - target)) {
+                nearest = p;
+            }
+        }
+        return Math.abs(nearest.path("timestamp").asLong() - target) > POINT_MS ? null : nearest;
+    }
+
+    /**
+     * 主动买卖量：最近 12 根走完的 5m K 线，每根一行 [开盘时刻, 主动买量, 主动卖量]（币数），旧在前。
+     * 卖量是成交量减主动买量；末尾还在走的那根不给
+     */
+    private static void takerVolume(ObjectNode out, ArrayNode klines, long nowMs) {
+        if (klines == null) {
             return;
         }
-        JsonNode last = points.get(points.size() - 1);
-        ObjectNode oi = out.putObject("openInterest")
-                .put("coins", last.path("sumOpenInterest").asDecimal(null))
-                .put("usd", last.path("sumOpenInterestValue").asDecimal(null))
-                .put("time", time(last));
-        if (points.size() > POINTS_PER_HOUR) {
-            JsonNode hourAgo = points.get(points.size() - 1 - POINTS_PER_HOUR);
-            oi.put("coins1hAgo", hourAgo.path("sumOpenInterest").asDecimal(null))
-                    .put("usd1hAgo", hourAgo.path("sumOpenInterestValue").asDecimal(null));
+        // [0] 开盘时刻 [5] 成交量 [6] 收盘时刻 [9] 主动买量
+        int end = klines.size();
+        if (end > 0 && klines.get(end - 1).get(6).asLong() >= nowMs) {
+            end--;
         }
-        JsonNode first = points.get(0);
-        oi.put("coinsEarliest", first.path("sumOpenInterest").asDecimal(null))
-                .put("usdEarliest", first.path("sumOpenInterestValue").asDecimal(null))
-                .put("earliestTime", time(first));
-    }
-
-    /** 大户持仓多空比：最新一个点，加这一串点最早那个（约 2 小时前） */
-    private static void topTrader(ObjectNode out, ArrayNode points) {
-        if (points == null || points.isEmpty()) {
+        if (end == 0) {
             return;
         }
-        JsonNode last = points.get(points.size() - 1);
-        JsonNode first = points.get(0);
-        out.putObject("topTraderPositionLongShort")
-                .put("ratio", last.path("longShortRatio").asDecimal(null))
-                .put("time", time(last))
-                .put("ratioEarliest", first.path("longShortRatio").asDecimal(null))
-                .put("earliestTime", time(first));
-    }
-
-    /** 主动买卖：最新 5 分钟的买量、卖量（币数）和比值 */
-    private static void takerVolume(ObjectNode out, ArrayNode points) {
-        if (points == null || points.isEmpty()) {
-            return;
+        ArrayNode rows = out.putArray("takerVolume5m");
+        for (int i = Math.max(0, end - TAKER_ROWS); i < end; i++) {
+            JsonNode k = klines.get(i);
+            BigDecimal buy = k.get(9).asDecimal();
+            rows.addArray().add(CLOCK.format(Instant.ofEpochMilli(k.get(0).asLong())))
+                    .add(buy).add(k.get(5).asDecimal().subtract(buy));
         }
-        JsonNode last = points.get(points.size() - 1);
-        out.putObject("takerVolume5m")
-                .put("buy", last.path("buyVol").asDecimal(null))
-                .put("sell", last.path("sellVol").asDecimal(null))
-                .put("buySellRatio", last.path("buySellRatio").asDecimal(null))
-                .put("time", time(last));
     }
 
-    /** 资金费：当期费率、下次结算时刻、标记价、指数价 */
+    /** 资金费：下一次结算的预估费率（结算前会变）、下次结算时刻、标记价、指数价 */
     private static void funding(ObjectNode out, ArrayNode premium) {
         if (premium == null) {
             return;
@@ -162,57 +210,58 @@ public final class MarketReadings {
     }
 
     /**
-     * 爆仓：最近 5 分钟和最近 30 分钟各自的多头爆仓额、空头爆仓额（USDT）和笔数。
-     * 平台没在采这个币的爆仓（orders 为 null）就不出这一段；在采、这段时间没有记录是 0
+     * 溢价指数（合约相对指数价的溢价，基点）：现在的值、1 小时前、4 小时前，和这一串 K 线（24 小时）各根收盘值里的最低最高。
+     * 现在的值是末根（还在走）的收盘；N 小时前取那一刻之前最后一根收盘的 K 线的收盘，它离那一刻超过一根（5 分钟）就是没有
      */
-    private static void liquidations(ObjectNode out, ArrayNode orders, long nowMs) {
-        if (orders == null) {
+    private static void premiumIndex(ObjectNode out, ArrayNode klines, long nowMs) {
+        if (klines == null || klines.isEmpty()) {
             return;
         }
+        // [4] 收盘 [6] 收盘时刻
+        ObjectNode premium = out.putObject("premiumIndex").put("bps", bps(klines.get(klines.size() - 1).get(4).asDecimal()));
+        for (int hours : AGO_HOURS) {
+            long target = nowMs - hours * HOUR_MS;
+            JsonNode closed = null;
+            for (JsonNode k : klines) {
+                if (k.get(6).asLong() <= target) {
+                    closed = k;
+                }
+            }
+            if (closed != null && target - closed.get(6).asLong() <= POINT_MS) {
+                premium.put("bps" + hours + "hAgo", bps(closed.get(4).asDecimal()));
+            }
+        }
+        // 最低最高按各根的收盘值取：根内的最高最低是瞬时尖刺，量级比平常水平大几倍
+        BigDecimal low = klines.get(0).get(4).asDecimal();
+        BigDecimal high = low;
+        for (JsonNode k : klines) {
+            low = low.min(k.get(4).asDecimal());
+            high = high.max(k.get(4).asDecimal());
+        }
+        premium.put("low24h", bps(low)).put("high24h", bps(high));
+    }
+
+    /** 小数溢价率转基点：-0.0004 → -4.00 */
+    private static BigDecimal bps(BigDecimal rate) {
+        return rate.multiply(BPS).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 爆仓：最近 5 分钟、30 分钟、4 小时、24 小时各自的多头爆仓额、空头爆仓额（USDT）和笔数（{@link CollectDataNode} 在库里汇总好的），
+     * 外加 feed 最近一次收到强平流消息的时刻，从没收到过就没有这一项。
+     * 平台没在采这个币的爆仓（collected 为 null）就不出这一段；在采、这段时间没有记录是 0
+     */
+    private static void liquidations(ObjectNode out, ArrayNode collected) {
+        if (collected == null) {
+            return;
+        }
+        JsonNode totals = collected.get(0);
         ObjectNode liq = out.putObject("liquidations");
-        liq.set("last5m", liquidationWindow(orders, nowMs - 5 * 60_000L));
-        liq.set("last30m", liquidationWindow(orders, nowMs - 30 * 60_000L));
-    }
-
-    private static ObjectNode liquidationWindow(ArrayNode orders, long sinceMs) {
-        BigDecimal longUsd = BigDecimal.ZERO;
-        BigDecimal shortUsd = BigDecimal.ZERO;
-        int count = 0;
-        for (JsonNode o : orders) {
-            if (o.path("time").asLong() < sinceMs) {
-                continue;
-            }
-            BigDecimal usd = o.path("price").asDecimal(null).multiply(o.path("origQty").asDecimal(null));
-            // 强平单方向 SELL 是多头被平，BUY 是空头被平
-            if ("SELL".equals(o.path("side").asString(null))) {
-                longUsd = longUsd.add(usd);
-            } else {
-                shortUsd = shortUsd.add(usd);
-            }
-            count++;
+        liq.setAll((ObjectNode) totals.get("windows"));
+        long streamMs = totals.get("streamLastMessageMs").asLong();
+        if (streamMs > 0) {
+            liq.put("streamLastMessage", TIME.format(Instant.ofEpochMilli(streamMs)));
         }
-        return MAPPER.createObjectNode()
-                .put("longUsd", longUsd.setScale(0, RoundingMode.HALF_UP))
-                .put("shortUsd", shortUsd.setScale(0, RoundingMode.HALF_UP))
-                .put("count", count);
-    }
-
-    /** 盘口前 5 档的买量合计、卖量合计（币数） */
-    private static void book(ObjectNode out, String field, ArrayNode depth) {
-        if (depth == null) {
-            return;
-        }
-        out.putObject(field)
-                .put("bidQty", sumLevels(depth.get(0).path("bids")))
-                .put("askQty", sumLevels(depth.get(0).path("asks")));
-    }
-
-    private static BigDecimal sumLevels(JsonNode levels) {
-        BigDecimal sum = BigDecimal.ZERO;
-        for (int i = 0; i < Math.min(levels.size(), BOOK_LEVELS); i++) {
-            sum = sum.add(levels.get(i).path(1).asDecimal(null));
-        }
-        return sum;
     }
 
     /**
@@ -221,7 +270,7 @@ public final class MarketReadings {
      * 平台没在采这个币的逐笔成交、或这段时间不到 {@value #MIN_TRADES} 笔，给 null
      */
     public static ObjectNode trades(String symbol, OrderFlowAggregator orderFlow, int windowSeconds, double largeUsd) {
-        if (orderFlow == null || !orderFlow.hasData(symbol)) {
+        if (!orderFlow.hasData(symbol)) {
             return null;
         }
         OrderFlowAggregator.Metrics m = orderFlow.getMetrics(symbol, windowSeconds, largeUsd);
@@ -236,6 +285,19 @@ public final class MarketReadings {
                 .put("largeSellUsd", Math.round(m.largeSellUsdt()))
                 .put("largeThresholdUsd", (long) largeUsd)
                 .put("count", m.tradeCount());
+    }
+
+    /**
+     * {@link #trades} 这次算出来的结果对应的质量标记：没有这一段是 NO_AGG_TRADE；
+     * 有，但成交 Stream 超过 30 秒没来新成交（断流或卡顿）是 STALE_AGG_TRADE；都不是给 null
+     */
+    public static String tradesFlag(String symbol, OrderFlowAggregator orderFlow, ObjectNode trades, long nowMs) {
+        if (trades == null) {
+            return "NO_AGG_TRADE";
+        }
+        long lastTrade = orderFlow.getLastUpdateMs(symbol);
+        // 0 是这次没读到时间，不算
+        return lastTrade > 0 && nowMs - lastTrade > TRADES_STALE_MS ? "STALE_AGG_TRADE" : null;
     }
 
     private static String time(JsonNode point) {

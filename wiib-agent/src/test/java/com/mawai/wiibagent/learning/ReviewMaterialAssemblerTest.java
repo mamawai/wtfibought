@@ -897,7 +897,7 @@ class ReviewMaterialAssemblerTest {
         assertThat(block).startsWith("【盯盘布防】")
                 .contains("- 期间布防 2 条（BTCUSDT）；命中 1 条；整理记忆时仍在盯 1 条\n")
                 .contains("- " + TIME.format(Instant.ofEpochMilli(FROM + 3 * H))
-                        + " 命中：BTCUSDT 1h 收盘 63120 站上 63000 ｜ 布时备注：突破确认 ｜ 得知于 "
+                        + " 命中：BTCUSDT 1h 收盘价 63120，在 63000 或以上 ｜ 布时备注：突破确认 ｜ 得知于 "
                         + TIME.format(Instant.ofEpochMilli(FROM + 3 * H + 1))
                         + "（WATCH）｜ 那轮对该币的交易动作：" + TIME.format(Instant.ofEpochMilli(openedAt))
                         + " open_position, set_watch（被拒）, close_position（失败） ｜ 那轮该币结论（"
@@ -969,7 +969,7 @@ class ReviewMaterialAssemblerTest {
 
         assertThat(block)
                 .contains("- 期间布防 1 条（SOLUSDT）；命中 1 条；整理记忆时仍在盯 0 条\n")
-                .contains("命中：BTCUSDT 1h 收盘 63120 站上 63000（为 SOLUSDT 布的）")
+                .contains("命中：BTCUSDT 1h 收盘价 63120，在 63000 或以上（为 SOLUSDT 布的）")
                 .contains("命中时 " + TIME.format(Instant.ofEpochMilli(FROM + 2 * H)) + " 开始的那一轮（TRADE）正在跑，"
                         + TIME.format(Instant.ofEpochMilli(toldAt)) + " 中途告诉了它 ｜ 那轮在这之后对该币的交易动作："
                         + TIME.format(Instant.ofEpochMilli(toldAt + 60_000L)) + " close_position ｜")

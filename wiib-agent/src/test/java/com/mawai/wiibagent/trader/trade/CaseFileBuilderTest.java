@@ -514,6 +514,20 @@ class CaseFileBuilderTest {
         assertThat(w.lowToHighPct()).isEqualByComparingTo("10.20");
     }
 
+    /** 开场白用的窗口：末根还没到的照给，to 是实际末根的收盘；首末根之间缺了根的不给 */
+    @Test
+    void unbrokenWindowRefusesAGapInTheMiddle() {
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, new double[]{100, 101, 99, 100.5}),
+                bar(T0 + M5, new double[]{100.5, 108, 100, 107})));
+        assertThat(builder.unbroken("BTCUSDT", T0, T0 + 3 * M5).to()).isEqualTo(T0 + 2 * M5);
+
+        when(store.load(anyString(), anyString(), anyLong(), anyLong())).thenReturn(List.of(
+                bar(T0, new double[]{100, 101, 99, 100.5}),
+                bar(T0 + 2 * M5, new double[]{107, 107.5, 98, 99})));
+        assertThat(builder.unbroken("BTCUSDT", T0, T0 + 3 * M5)).isNull();
+    }
+
     /** 涨跌拿最近一根收盘的 5m 比若干时长之前那一根；边界落在根中间向下对齐，本地缺那根的一格为 null */
     @Test
     void changesCompareLastClosedBarWithEarlierOnes() {

@@ -16,12 +16,13 @@ public interface WatchWords {
           en = "{{symbol}} mark price {{price}} touched {{level}} or below")
     String touchBelow(String symbol, String price, String level);
 
-    @Text(zh = "{{symbol}} {{period}} 收盘 {{price}} 站上 {{level}}",
-          en = "{{symbol}} {{period}} close {{price}} is above {{level}}")
+    // 收盘类：只比这一根收盘价在价位哪一侧，不看上一根在哪
+    @Text(zh = "{{symbol}} {{period}} 收盘价 {{price}}，在 {{level}} 或以上",
+          en = "{{symbol}} {{period}} close {{price}} is at or above {{level}}")
     String closeAbove(String symbol, String period, String price, String level);
 
-    @Text(zh = "{{symbol}} {{period}} 收盘 {{price}} 跌破 {{level}}",
-          en = "{{symbol}} {{period}} close {{price}} is below {{level}}")
+    @Text(zh = "{{symbol}} {{period}} 收盘价 {{price}}，在 {{level}} 或以下",
+          en = "{{symbol}} {{period}} close {{price}} is at or below {{level}}")
     String closeBelow(String symbol, String period, String price, String level);
 
     @Text(zh = "{{symbol}} 到了你定的时刻 {{at}}，当时标记价 {{price}}",
@@ -47,12 +48,12 @@ public interface WatchWords {
           en = "touch {{level}} or below")
     String armedTouchBelow(String level);
 
-    @Text(zh = "{{period}} 收盘站上 {{level}}",
-          en = "{{period}} close above {{level}}")
+    @Text(zh = "{{period}} 收盘价在 {{level}} 或以上",
+          en = "{{period}} close at or above {{level}}")
     String armedCloseAbove(String period, String level);
 
-    @Text(zh = "{{period}} 收盘跌破 {{level}}",
-          en = "{{period}} close below {{level}}")
+    @Text(zh = "{{period}} 收盘价在 {{level}} 或以下",
+          en = "{{period}} close at or below {{level}}")
     String armedCloseBelow(String period, String level);
 
     // 预案：条件带的动作（接在承诺块那条条件后面），和命中后的执行结果（接在备注后面）

@@ -27,8 +27,8 @@ class CrossAssetRealRunTest {
     void 九个品种都拿得到() {
         List<Quote> quotes = new CrossAssetService(new YahooFinanceClient()).snapshot();
 
-        quotes.forEach(q -> log.info("{} {} price={} 1d={}% 5d={}% at={}",
-                q.symbol(), q.name(), q.price(), q.changePct1d(), q.changePct5d(), q.timeMs()));
+        quotes.forEach(q -> log.info("{} {} price={} 1h={}% 4h={}% 1d={}% 5d={}% at={}",
+                q.symbol(), q.name(), q.price(), q.changePct1h(), q.changePct4h(), q.changePct1d(), q.changePct5d(), q.timeMs()));
         assertThat(quotes).hasSize(CrossAssetService.INSTRUMENTS.size());
         long weekAgo = System.currentTimeMillis() - 7 * 86_400_000L;
         assertThat(quotes).allSatisfy(q -> {

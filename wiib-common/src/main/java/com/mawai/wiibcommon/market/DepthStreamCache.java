@@ -6,13 +6,15 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.Comparator;
 
 /**
- * depth20@100ms WS 快照缓存（合约、现货各一份）。比 REST 轮询更新鲜（100ms 级），合约那份供 CollectDataNode 优先使用。
- * 另有一份 feed 按几个价格单位归并好的合约盘口（每半秒一份），agent 的 orderbook_depth 读它。
+ * depth20@100ms WS 快照缓存（合约、现货各一份），sim 按它算成交价。
+ * 另有一份 feed 按几个价格单位归并好的合约盘口（每半秒一份），agent 的 orderbook_depth 读它；
+ * 这份盘口 feed 每分钟另存一帧，留一个多小时，orderbook_depth 拿 15 分钟前、60 分钟前的跟现在的并排给。
  *
- * <p>存储后端为 Redis KV：feed 进程写、agent 进程 {@link #getFreshDepth} 读，
- * 天然跨进程——两边各跑一个实例、共享同一 Redis，无需额外消费者。</p>
+ * <p>存储后端为 Redis：feed 进程写、sim 和 agent 进程读，
+ * 天然跨进程——各跑各的实例、共享同一 Redis，无需额外消费者。</p>
  */
 @Slf4j
 @Component
@@ -24,8 +26,12 @@ public class DepthStreamCache {
     private static final String SPOT_KEY_PREFIX = "market:spot-depth:";
     /** 归并好的合约盘口 */
     private static final String LADDERS_KEY_PREFIX = "market:depth-ladders:";
+    /** 归并好的合约盘口每分钟一帧的存档：zset，score 是那一帧的时刻，member 是「atMs|JSON」 */
+    private static final String LADDERS_HISTORY_KEY_PREFIX = "market:depth-ladders-history:";
     // Redis 兜底 TTL（防 symbol 下线后键残留）；真正的新鲜度判定在读侧按收到时刻 + maxAgeMs
     private static final Duration REDIS_TTL = Duration.ofMinutes(5);
+    /** 存档留多久：最远要读 60 分钟前的那帧，多留几分钟 */
+    private static final Duration LADDERS_HISTORY_KEEP = Duration.ofMinutes(65);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -53,6 +59,23 @@ public class DepthStreamCache {
         return s;
     }
 
+    /** 归并好的合约盘口存一帧进存档，过了保留时长的旧帧顺手裁掉；atMs 是这个币最近一帧 depth20 收到的时刻 */
+    public void archiveLadders(String symbol, String json, long atMs) {
+        String key = LADDERS_HISTORY_KEY_PREFIX + symbol;
+        redisTemplate.opsForZSet().add(key, atMs + "|" + json, atMs);
+        redisTemplate.opsForZSet().removeRangeByScore(key, Double.NEGATIVE_INFINITY, atMs - LADDERS_HISTORY_KEEP.toMillis());
+        redisTemplate.expire(key, LADDERS_HISTORY_KEEP);
+    }
+
+    /** 存档里离 targetMs 最近的那一帧，带它自己的时刻；前后 toleranceMs 以内一帧都没存返回 null */
+    public Snapshot getArchivedLadders(String symbol, long targetMs, long toleranceMs) {
+        return redisTemplate.opsForZSet()
+                .rangeByScore(LADDERS_HISTORY_KEY_PREFIX + symbol, targetMs - toleranceMs, targetMs + toleranceMs)
+                .stream().map(DepthStreamCache::parse)
+                .min(Comparator.comparingLong(s -> Math.abs(s.atMs() - targetMs)))
+                .orElse(null);
+    }
+
     /** 写失败降级，不拖垮 WS 线程 */
     private void write(String prefix, String symbol, String rawJson, long atMs) {
         try {
@@ -60,17 +83,6 @@ public class DepthStreamCache {
         } catch (Exception e) {
             log.warn("[DepthStream] 写 Redis 失败 key={}{}: {}", prefix, symbol, e.toString());
         }
-    }
-
-    /**
-     * 获取缓存的合约深度快照。
-     * @param maxAgeMs 最大允许年龄（毫秒，按 feed 收到的时刻算），超龄返回 null
-     * @return 原始 JSON 或 null（Redis 异常/脏数据/无数据时一律 null，调用方有 REST 兜底）
-     */
-    public String getFreshDepth(String symbol, long maxAgeMs) {
-        Snapshot s = snapshot(symbol);
-        if (s == null || System.currentTimeMillis() - s.atMs() > maxAgeMs) return null;
-        return s.json();
     }
 
     /** 一份快照：feed 收到它的时刻 + 原始 JSON */
@@ -89,12 +101,15 @@ public class DepthStreamCache {
     private Snapshot read(String prefix, String symbol) {
         try {
             String value = redisTemplate.opsForValue().get(prefix + symbol);
-            if (value == null) return null;
-            int sep = value.indexOf('|');
-            if (sep < 0) return null;
-            return new Snapshot(Long.parseLong(value.substring(0, sep)), value.substring(sep + 1));
+            return value == null ? null : parse(value);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 「atMs|JSON」拆回一份快照 */
+    private static Snapshot parse(String value) {
+        int sep = value.indexOf('|');
+        return new Snapshot(Long.parseLong(value.substring(0, sep)), value.substring(sep + 1));
     }
 }

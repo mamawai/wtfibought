@@ -17,7 +17,6 @@ import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
 import com.mawai.wiibagent.toolkit.MarketToolkit;
 import com.mawai.wiibagent.toolkit.NewsToolkit;
-import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibagent.trader.ChangeLog;
 import com.mawai.wiibagent.trader.trade.PriceReachToolkit;
 import com.mawai.wiibagent.trader.trade.ShadowTool;
@@ -61,7 +60,6 @@ class WakeSession {
     private final IndicatorToolkit indicatorToolkit;
     private final MarketToolkit marketToolkit;
     private final DerivativesToolkit derivativesToolkit;
-    private final WhaleToolkit whaleToolkit;
     private final NewsToolkit newsToolkit;
     private final CrossAssetToolkit crossAssetToolkit;
     private final EconCalendarToolkit econCalendarToolkit;
@@ -236,7 +234,7 @@ class WakeSession {
      */
     List<ToolCallback> wakeTools(AiTrader trader, TradeTools tradeTools, WebSearchTool webSearch) {
         List<Object> toolkits = new ArrayList<>(List.of(tradeTools, tradeTools.shadowTool(), indicatorToolkit, marketToolkit, derivativesToolkit,
-                whaleToolkit, crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
+                crossAssetToolkit, econCalendarToolkit, fundFlowToolkit, priceReachToolkit,
                 newsToolkit, debriefToolkit.tradeHistoryFor(trader), changeLog.toolFor(trader)));
         if (webSearch != null) {
             toolkits.add(webSearch);

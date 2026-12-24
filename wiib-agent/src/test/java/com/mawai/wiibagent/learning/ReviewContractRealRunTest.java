@@ -97,8 +97,9 @@ class ReviewContractRealRunTest {
                         new CaseFileBuilder.After(new BigDecimal("0.35"), new BigDecimal("1.68"), null, true),
                         new CaseFileBuilder.After(new BigDecimal("0.35"), new BigDecimal("2.37"), null, true)) + "\n"
                 + CASE.hourly("100600 101300 101400") + "\n"
-                + CASE.plan("PULLBACK", "1h EMA20 回踩企稳 + 量比 1.6", "1h 收盘跌破 99000", TradeGuard.marketName("TRENDING"),
-                        zh ? "1h 高点低点都在抬高，回踩 EMA20 没破" : "1h highs and lows both rising, the pullback held above EMA20",
+                + CASE.plan("PULLBACK", "1h EMA20 回踩企稳 + 量比 1.6", "1h 收盘跌破 99000",
+                        CASE.readAtEntry(TradeGuard.marketName("TRENDING"),
+                                zh ? "1h 高点低点都在抬高，回踩 EMA20 没破" : "1h highs and lows both rising, the pullback held above EMA20"),
                         zh ? "前高 102000" : "prior high at 102000", none) + "\n"
                 + CASE.ctx("420", "2.4", "1.0", none, "", "9", "0.0001", "MARKET", "10", "") + "\n";
         String lost = CASE.trade(2241, "BTCUSDT", "LONG", "10-09 16:00", "10-09 17:40", CASE.minutes(100),
@@ -108,8 +109,9 @@ class ReviewContractRealRunTest {
                         new CaseFileBuilder.After(new BigDecimal("0.45"), new BigDecimal("0.95"), false, false),
                         new CaseFileBuilder.After(new BigDecimal("1.30"), new BigDecimal("0.95"), false, false)) + "\n"
                 + CASE.hourly("100800 99950") + "\n"
-                + CASE.plan("PULLBACK", "1h EMA20 回踩 + 量比 1.1", "1h 收盘跌破 100000", TradeGuard.marketName("UNSURE"),
-                        zh ? "1h 冲高回落以后横着走，方向说不清" : "1h going sideways after a spike and pullback, direction unclear",
+                + CASE.plan("PULLBACK", "1h EMA20 回踩 + 量比 1.1", "1h 收盘跌破 100000",
+                        CASE.readAtEntry(TradeGuard.marketName("UNSURE"),
+                                zh ? "1h 冲高回落以后横着走，方向说不清" : "1h going sideways after a spike and pullback, direction unclear"),
                         zh ? "前高 103000" : "prior high at 103000", none) + "\n"
                 + CASE.ctx("380", "2.6", "1.0", "45", "CPI", "16", "0.0003", "MARKET", "10", "") + "\n";
         // 按平仓先后排：赚的那笔先平

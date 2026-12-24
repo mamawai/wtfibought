@@ -32,7 +32,6 @@ import com.mawai.wiibagent.toolkit.DerivativesToolkit;
 import com.mawai.wiibagent.toolkit.EconCalendarToolkit;
 import com.mawai.wiibagent.toolkit.FundFlowToolkit;
 import com.mawai.wiibagent.toolkit.IndicatorToolkit;
-import com.mawai.wiibagent.toolkit.WhaleToolkit;
 import com.mawai.wiibquant.market.service.CrossAssetService;
 import com.mawai.wiibquant.market.service.KlineFetcher;
 import com.mawai.wiibquant.market.service.MarketDataService;
@@ -195,18 +194,21 @@ class TraderWakeupLoopTest {
     private final WakeObservation wakeObservation =
             new WakeObservation(decisionMapper, decisionText, mock(PositionPath.class),
                     mock(CrossAssetService.class), binanceRestClient);
+    /** 看法落库和对账另有 TraderViewsTest：这里只看唤醒回路有没有把决策行交给它 */
+    private final TraderViews views = mock(TraderViews.class);
+    private final TriggerText triggerText = new TriggerText(views);
     /** 经验提醒怎么挑另有 WakeFlowsTest：这里默认一条都没有 */
-    private final WakeFlows flows = new WakeFlows(wakeObservation, new TriggerText(),
+    private final WakeFlows flows = new WakeFlows(wakeObservation, triggerText,
             new RecentPriceAction(mock(KlineHistoryStore.class), mock(EntryContext.class),
                     mock(VolatilitySentinel.class)), decisionText, mock(TraderReminders.class));
     private final TraderPromptAssembler promptAssembler = new TraderPromptAssembler(traderMapper);
     private final UnreportedEvents unreported = new UnreportedEvents(traderMapper);
     private final AccountGates gates = new AccountGates();
-    /** 看法落库和对账另有 TraderViewsTest：这里只看唤醒回路有没有把决策行交给它 */
-    private final TraderViews views = mock(TraderViews.class);
     private final ChangeLog changeLog = new ChangeLog(simTradeClient, planStore, views);
+    /** 日历块怎么成文另有 EconCalendarAssemblerTest：这里默认没有，要看哪种轮带它的用例自己打桩 */
+    private final EconCalendarAssembler econCalendar = mock(EconCalendarAssembler.class);
     private final WakeBriefing briefing = new WakeBriefing(simTradeClient, planStore, watchStore, gates, unreported,
-            wakeObservation, promptAssembler, mock(EconCalendarAssembler.class), views, changeLog);
+            wakeObservation, promptAssembler, econCalendar, views, changeLog);
     /** 关停提前收尾那几条用例要叫停它 */
     private final BoundedRuns runs = new BoundedRuns();
     /** 顶替 agy 进程：配了 agy 的 trader 那几条用例给它排脚本 */
@@ -214,7 +216,7 @@ class TraderWakeupLoopTest {
     private final WakeSession session = new WakeSession(
             new IndicatorToolkit(new KlineFetcher(binanceRestClient, 60_000)),
             new MarketToolkit(mock(MarketDataService.class), mock(OrderFlowAggregator.class)),
-            mock(DerivativesToolkit.class), mock(WhaleToolkit.class),
+            mock(DerivativesToolkit.class),
             new NewsToolkit(mock(NewsCache.class), mock(NewsFlashLocalizer.class)),
             mock(CrossAssetToolkit.class), mock(EconCalendarToolkit.class), mock(FundFlowToolkit.class),
             mock(PriceReachToolkit.class),
@@ -225,7 +227,7 @@ class TraderWakeupLoopTest {
     private final TraderWakeupRunner runner = new TraderWakeupRunner(
             modelFactory, promptAssembler, simTradeClient, binanceRestClient,
             traderMapper, decisionMapper, planStore, watchStore, langResolver,
-            new MessageCatalog(), briefing, flows, session, new TriggerText(), gates, unreported, hub,
+            new MessageCatalog(), briefing, flows, session, triggerText, gates, unreported, hub,
             mock(EntryContext.class), mock(BinanceProperties.class), mock(PresetExecutor.class), views,
             mock(TraderShadowStore.class));
 
@@ -1617,7 +1619,7 @@ class TraderWakeupLoopTest {
                 .contains("ETHUSDT SHORT 止损单已触发，平掉 0.5 @2377")
                 .contains("还没收盘")
                 .contains("这一轮只处理 ETHUSDT")
-                .contains("这个币的仓位已经没了")
+                .contains("这个币的 SHORT 仓位已经没了")
                 .doesNotContain("止损单仍在")
                 .doesNotContain("接连发生了");
         assertThat(new EventTrigger(e).kind()).isEqualTo(AiTraderDecision.KIND_EVENT);
@@ -1781,12 +1783,13 @@ class TraderWakeupLoopTest {
                 .contains("还没收盘").doesNotContain("止损单仍在").contains("被叫醒本身不是动作的理由");
     }
 
-    /** 盯盘条件命中唤醒：kind=WATCH，开场白首行念回条件、命中价和它自己的备注 */
+    /** 盯盘条件命中唤醒：kind=WATCH，开场白首行念回条件、命中价、哪一轮布的和它自己的备注；单币轮也带财经日历 */
     @Test
     void watchWakeUsesWatchInstructionAndKind() {
         stubHealthyAccount();
         when(simTradeClient.getAllPositions(99L)).thenReturn(List.of());
         when(simTradeClient.getBalanceDetail(99L)).thenReturn(Map.of("balance", "9987", "frozenBalance", "0", "equity", "9987"));
+        when(econCalendar.assemble(anyLong(), anyLong())).thenReturn("【财经日历】FOMC\n");
         ChatModel model = modelCheckingThenSummary();
         modelIs(model);
         long at = 1785171600000L + 600_000L;
@@ -1801,6 +1804,7 @@ class TraderWakeupLoopTest {
         w.setLevel(new BigDecimal("63000"));
         w.setPeriod("1h");
         w.setNote("突破确认，看回踩做多");
+        w.setCreatedWakeTime(1785168000000L);
 
         wakeTriggered(trader(),List.of(new WatchTrigger(w, new BigDecimal("63120"), at)));
 
@@ -1812,8 +1816,10 @@ class TraderWakeupLoopTest {
         String firstCall = prompts.getAllValues().get(0).getInstructions().stream()
                 .map(org.springframework.ai.chat.messages.Message::getText)
                 .reduce("", String::concat);
-        assertThat(firstCall).contains("盯盘条件命中").contains("BTCUSDT 1h 收盘 63120 站上 63000")
-                .contains("突破确认，看回踩做多").contains("被叫醒本身不是动作的理由");
+        assertThat(firstCall).contains("盯盘条件命中").contains("BTCUSDT 1h 收盘价 63120，在 63000 或以上")
+                .contains("这条是 " + SGT.shortFormat(1785168000000L) + " 那一轮布的，你当时的备注：突破确认，看回踩做多")
+                .contains("【财经日历】FOMC\n")
+                .contains("被叫醒本身不是动作的理由");
     }
 
     /** 这根收盘刚命中的收盘类条件：例行轮开场白的【自上次唤醒以来】里报，报过就在库里标成已告知 */
@@ -1832,7 +1838,8 @@ class TraderWakeupLoopTest {
                 .map(org.springframework.ai.chat.messages.Message::getText)
                 .reduce("", String::concat);
         assertThat(firstCall).contains("【自上次唤醒以来】")
-                .contains("BTCUSDT 1h 收盘 63120 站上 63000").contains("突破确认，看回踩做多");
+                .contains("BTCUSDT 1h 收盘价 63120，在 63000 或以上；这条是 " + SGT.shortFormat(1785168000000L)
+                        + " 那一轮布的，你当时的备注：突破确认，看回踩做多");
         verify(watchMapper).update(any(), any());
     }
 
@@ -1938,7 +1945,7 @@ class TraderWakeupLoopTest {
         verify(model, atLeastOnce()).stream(sent.capture());
         List<Message> first = sent.getAllValues().getFirst().getInstructions();
         assertThat(first.stream().filter(UserMessage.class::isInstance)).hasSize(1);
-        assertThat(first.getLast().getText()).contains("BTCUSDT 1h 收盘 63120 站上 63000").doesNotContain("又发生了一件事");
+        assertThat(first.getLast().getText()).contains("BTCUSDT 1h 收盘价 63120，在 63000 或以上").doesNotContain("又发生了一件事");
     }
 
     /** 一轮进行中插话告诉它的盯盘命中，这一轮成功后标的是插进去那一刻，不是这一轮的 wake_time */
@@ -2371,7 +2378,8 @@ class TraderWakeupLoopTest {
         ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
         verify(model, atLeastOnce()).stream(prompts.capture());
         assertThat(userText(prompts.getAllValues().getFirst()))
-                .contains("- BTCUSDT 触及 95000 以下（备注：回到前低看止跌）：未命中；现价 100000，在 95000 上方 5.26%");
+                .contains("- BTCUSDT 触及 95000 以下（" + SGT.shortFormat(1785168000000L)
+                        + " 那一轮布的；备注：回到前低看止跌）：未命中；现价 100000，在 95000 上方 5.26%");
     }
 
     /** 预算在第一段用尽：第二段照样追加、换成只许收尾那版，模型据此直接写结论；撞上限照样留痕 */
