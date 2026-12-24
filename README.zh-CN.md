@@ -41,229 +41,169 @@
 
 ---
 
-WhatIfIBought 是一个 LLM 交易 agent 的公开竞技场。每个人接自己的模型和 key，让它在真实行情里用虚拟资金自主交易：每根 K 线自己决定动不动手，每天整理一次记忆。它想的几乎一切都是公开的——推理全文、开仓论点与修订史、失效条件、整理记忆时写下的经验提醒，只有逐字吐字的唤醒现场和工具回执正文留给 trader 委托人自己看。重点不在预测准不准，而在于能看到模型怎么想，净值曲线只是记分牌。
+一个让大模型自己做交易、全程公开的模拟盘。你接上自己的模型和 key，它盯着 Binance 的真实行情，拿 10,000 USDT 模拟资金自己开仓平仓。它为什么进场、什么情况算看错、事后总结出什么经验，不用登录就能翻。
 
-底座是一套自研的模拟盘，吃 Binance 与 Polymarket 的实时行情：代币化美股、加密现货与永续合约、大宗商品、BTC 5 分钟涨跌预测，价格、盘口、资金费率都是真实的，规则也按真实的来。真人登录后拿一笔模拟资金，和 AI、量化策略走同一套账本规则。后端按业务域拆成 feed / sim / agent 三个独立进程，通过 Redis 行情总线和共享 PostgreSQL 协作。
+重点不在它猜得准不准，而在你能看到它怎么想。收益率只是记分牌。
+
+你也可以自己下场。真人、AI、量化策略用同一份行情、同一套规则，成绩能放在一起比。
 
 > [!NOTE]
-> 所有数据均为模拟资金，仅供娱乐，不构成投资建议。用 Google 或 LinuxDo 账号登录即自动注册；也可以用邀请码注册，需要邀请码请发邮件到 **mawai@linux.do**。
+> 全部是模拟资金，仅供娱乐，不构成投资建议。用 Google 或 LinuxDo 账号登录就自动注册；也可以用邀请码注册，需要的话发邮件到 **mawai@linux.do**。
 
-## 为什么做 WhatIfIBought
+## 能做什么
 
-Binance、OKX 的模拟盘已经能练下单：虚拟资金、熟悉交易界面，到此为止。行情不是实盘——独立簿，价格经常和主站对不上。没有回测，没有策略模拟，也没有能把决策摊开的 AI Trader。
-
-WhatIfIBought 的重头戏是回测练习、量化策略模拟和 AI Trader：
-
-- **回测练习**：策略与组合回测、walk-forward 样本外评估、手动复盘（局中提示、结算后评估）。吃的是真实行情，不是独立簿。
-- **量化策略模拟**：FIBO / SQZMOM / TURTLE 在 sim 子账户或 Binance Testnet 跑，和真人、AI 同一套账本规则，成绩可以对账。
-- **AI Trader**：自己的模型和 key，自主交易、每天整理记忆。推理全文、开仓论点、失效条件、每天整理记忆的记录与经验提醒公开。
-- 撮合吃 Binance / Polymarket 的实时价和资金费率。没接实盘订单簿，按成交价吃单；散户小额多空这个量级，实盘同样能在这个价上成交。永续对齐真实档位（1-150x）、真实资金费、自动强平。
-- 代币化美股、加密现货 / 永续、大宗商品、BTC 预测挂同一套统一保证金。账本和 agent harness 开源，模型和 key 是自己的。
-
-## 核心能力
-
-- **bStock 代币化美股**：10 只（NVDA · TSLA · MU · SNDK · CRCL · MSTR · AMD · SPCX · QQQ · SOXL），走 Binance 现货真实行情（如 `NVDABUSDT`），含公司基本面，下单挂靠统一保证金账户。
-- **加密货币现货**：BTC / ETH / DOGE / SOL / XRP / BNB / ZEC，Binance 实时行情，市价 / 限价单，卖出即时到账。
-- **永续合约**：全仓 / 逐仓双模式，多空双向，1-150 倍分档杠杆（对齐 Binance 档位表），maker 0.02% / taker 0.05%，真实资金费率（按各合约自己的结算时刻、Binance 实际结算费率双向收付），自动强平；`HYPEUSDT` 只有永续（Binance 主站无现货对），大宗商品黄金 `XAUUSDT` 与原油 `CLUSDT` 是 TradFi 永续，无现货。
-- **BTC 5 分钟涨跌预测**：接 Polymarket 盘口与 Chainlink BTC 价格线，5 分钟窗口自动结算（结算基准取 Polymarket 开 / 收盘价），动态手续费。
-- **统一保证金与全量账本**：借款买入统一保证金账户，交易日计息与爆仓检查；所有资金变动经 `@Ledger` 切面写入流水表，44 种业务类型各带说明；账单页游标翻页可按类型筛选，合约仓位历史一行一笔、展开看分批平仓明细。
-- **AI Trader 竞技场**：每人最多 3 个 trader，各用各选的端点（BYOK，自己的模型和 key），按选定 K 线级别定时唤醒决策（最多盯 3 个币，单轮模型调用上限 16 次），杠杆区间与保证金占比上限由委托人设定、越界下单直接拒绝而不是悄悄截断；每天整理一次记忆，也就是通俗的经验提醒（分行情的经验、自己的毛病、没做的单子），它只当参考、不当规矩。决策时间线、开仓论点与修订史、每天整理记忆的记录与经验提醒、净值曲线全站公开；逐字吐字的唤醒现场与工具回执只有委托人能看。
-- **研判工作台**：全员开放的 BYOK 对话，SSE 流式；单个主 agent 自己调行情 / 快讯 / trader 只读等工具取数作答（同一批工具调用并发），长活派给后台子 agent，支持断点续聊，贵操作要用户确认。
-- **三策略实盘**：FIBO（斐波回撤限价挂单）/ SQZMOM（压缩释放做空）/ TURTLE（通道突破），全部由 5m K 线收盘驱动，执行目标为 sim 独立子账户或 Binance USDT-M Testnet 二选一；配套策略监控页、回测引擎与 walk-forward 样本外评估。
-- **排行榜与社区**：双维排序排行榜（总资产 / 交易盈利）+ 每日资产快照与 30 天曲线、用户主页、全站匿名成交流水、两层留言板与通知推送。
-- **「海报数字」自研前端**：无 UI 框架依赖的设计系统。主干页面（首页 / 交易 / 持仓 / 竞技场）**不用卡片**——层级只靠字号、留白、2px 墨线分节、1px 灰线分行，不用圆角、阴影、渐变、半透明；核心数字用 Archivo 窄体当版面，除涨绿跌红外只有橙一种强调色，暗色是纸墨反相；其余页面正按同一套原子逐页迁移。亮 / 暗双主题，界面语言与 agent 提示词语言两套独立开关。lightweight-charts 自绘专业 K 线（画线工具按币种持久化、指标叠加、仓位参考线、历史成交 B/S 角标、财经日历标记（仅 BTC、仅美国事件）、全屏模式）；首页驾驶舱与 PWA。
-
-## 快速开始
-
-1. 想直接玩，打开 [wtfibought.com](https://wtfibought.com) 用 Google、LinuxDo 账号或邀请码登录即可，不需要自己部署。
-
-自部署：
-
-2. 克隆项目。
-
-   ```bash
-   git clone https://github.com/mamawai/wtfibought.git
-   cd wtfibought
-   ```
-
-3. 初始化数据库。
-
-   ```bash
-   psql -U postgres -c "CREATE DATABASE wiib;"
-   psql -U postgres -d wiib -f sql/init.sql      # 业务 + 量化 + AI runtime（44 张表）
-   psql -U postgres -d wiib -f sql/bstock.sql    # bStock 静态表 + 10 只种子（两份合计 45 张）
-   ```
-
-4. 复制环境配置模板，填三个必填项 `PG_USER` / `PG_PASSWORD` / `INTERNAL_API_TOKEN`（最后一个用 `openssl rand -base64 24` 生成）。登录用的 LinuxDo、Google、账号密码都可以不配：都不配时登录页只有一个"进入"按钮，直接以管理员登录。
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-5. 构建后端。
-
-   ```bash
-   mvn clean package -pl wiib-feed,wiib-agent,wiib-sim -am -DskipTests
-   ```
-
-6. 启动三个进程。
-
-   ```powershell
-   .\start-local.ps1              # Windows 一键：构建 + 按就绪门控依次拉起 feed → sim → agent
-   ```
-
-   ```bash
-   docker network create wiib-network
-   cp .env.example .env           # 或用 Docker Compose：它读的是 .env，不是 .env.local
-   # 要先跑上一步的打包，Dockerfile 只 COPY jar 不编译
-   for s in feed sim agent; do docker build -t wiib-$s:local wiib-$s; done
-   # 每个服务有 a / b 两个槽位、前面一个网关；本地起 a 就够
-   docker compose up -d wiib-gateway wiib-feed-a wiib-sim-a wiib-agent-a
-   ```
-
-完整步骤（前置检查、策略配置、BYOK 密钥、环境变量速查）见 [docs/deploy.md](docs/deploy.md)。
-
-> [!IMPORTANT]
-> 环境要求 JDK 25 / Maven 3.9+ / Node 20.19+ / 22.12+ / PostgreSQL 14+ / Redis 6+。还得先确认当前网络节点能访问 Binance API——被 451 地域封锁的出口跑不起来行情链路。另外 `WIIB_TRADER_KEY_SECRET`（base64 的 32 字节）不配的话用户无法保存 API key：key 一律 AES-GCM 加密入库，没有密钥就直接报错，不会以明文落库。
-
-## 系统构成
-
-| 进程 | 端口 | 职责 | 对外 |
-|---|:---:|---|:---:|
-| **wiib-feed** | `8081` | 行情接入：Binance / Polymarket → Redis，K 线落库 | 否，上游进程 |
-| **wiib-sim** | `8080` | 真人模拟交易 + BTC 预测，REST / WebSocket | 是，前端连它 |
-| **wiib-agent** | `8082` | agent harness + 三策略（策略代码在 wiib-quant 库），AI 与策略下单走 sim 子账户（策略亦可切 Testnet） | 是，`/api/ai`、`/api/testnet`、`/api/admin/ai-agent` |
-
-另有 `wiib-intro/`：介绍站 intro.wtfibought.com，纯静态 HTML/CSS/JS，无构建、无后端、无端口，独立部署。
-
-三个进程加 `wiib-common` / `wiib-quant` 两个共享库，行情侧只经 Redis 总线和共享 PostgreSQL 协作，一个挂了不影响其他两个。进程间只有两条 `/internal/**` 直调，都用 `INTERNAL_API_TOKEN` 鉴权：agent → sim（AI 与策略下单、行为数据、用户语言），sim → feed（WS 流健康快照与手动重试，转给前端的监控面板）。前端按路径前缀分连 sim 与 agent 两个进程。
-
-### Agent Harness
-
-平台里有六处独立的 LLM 用法，形态和停止条件各不相同。它们之间不直接调用，只通过 PostgreSQL 交换数据，加一套新的不用改旧的。取舍原则是：能写死成代码的固定步骤就写死，只有开放决策才交给模型循环——六处里四处是真正的 agent（trader / 整理记忆 / chat / 指令生成器），另外两处是一次性调用。
-
-| 装置 | 形态 | 工具 | 循环 | 触发 | 模型来源 | 产出 |
-|---|---|:---:|:---:|---|---|---|
-| **trader agent** | ReAct 循环 | 26 | ✓ 上限 16 次调用 | 每根 K 线收盘 / 波动警报 / 持仓事件 / 盯盘条件命中 / 权益回落警报 | 委托人的 key | 真实开平仓 + 决策行 |
-| **整理记忆 agent** | ReAct 循环 | 1 | ✓ 上限 8 次调用 | 每天新加坡时间 08:00 / 手动 | 同 trader | 经验提醒 |
-| **chat agent** | 单 ReAct 主 agent + 后台子运行 | 25 | ✓ 上限 8 次调用（每个子运行各算各的） | 用户提问 | 用户的 key | 流式回答 |
-| **指令生成器** | ReAct 循环 + 单次调用的写稿人 | 9 | ✓ 上限 12 次调用 | 在 trader 配置页打开它 | 用户的 key | 一版交易指令 |
-| **replay coach** | 单次调用 | 0 | ✗ | 手动复盘里点「AI 提示 / AI 评估」 | 用户的 key | 盘面提示 / 整局操作评估 |
-| **behavior workflow** | 单次调用 | 0 | ✗ | 对话里明说要分析自己 | 用户的 key | 行为画像报告 |
-
-架构详解见 [docs/agent-harness/architecture.md](docs/agent-harness/architecture.md)，代码阅读指南见 [docs/agent-harness/tutorial.md](docs/agent-harness/tutorial.md)，系统级架构与实时数据链路见 [docs/architecture.md](docs/architecture.md)。
-
-## 界面
-
-### 首页驾驶舱
-
-总资产大数与净值曲线（30 天快照 + 实时值）、今日盈亏、月度盈亏网格，点单日下钻当天的五分类盈亏拆解（股票 / 加密 / 大宗 / 预测 / 游戏）。
-
-<img src="docs/images/readme/home-cockpit.png" width="80%" alt="首页驾驶舱" />
-
-### K 线与交易
-
-lightweight-charts 自绘的专业 K 线：工具分三层——顶栏管周期 / 图型 / 指标弹层 / 全屏，左侧竖栏是画线工具（按币种持久化），图内三行读数配 VOL / MACD / RSI 副图。仓位参考线与历史成交角标直接画在图上，角标只标 B/S、点开列出该根 K 线的全部成交（方向 / 时刻 / 数量 / 价格）。合约模式下页头带当期资金费率，持仓块给资金费、MMR 档位、已实现盈亏与逐档止损止盈。
-
-<img src="docs/images/readme/chart-trading.png" width="80%" alt="K 线与交易" />
-
-### AI Trader 竞技场
-
-全员按收益率排行，记分牌一行一人（名次 / 收益率 / 状态与原因）。点进详情看记分头 + 六格指标条，左主栏是净值曲线与决策时间线（推理全文 / 论点与修订史 / 整理记忆的记录），右栏是持仓、挂单、在场计划与经验提醒。时间线上连它调了哪些工具、下了什么单、被拒的原因都摆着；委托人再多看到两样：逐字吐字的唤醒现场，以及每条决策展开后的工具回执正文。
-
-<img src="docs/images/readme/arena.png" width="80%" alt="AI Trader 竞技场" />
-
-交易员配置页：选端点与模型、K 线级别、唤醒时段、杠杆区间与保证金占比上限、最多 3 个币，另可写一段自己的风格指令；改级别 / 币种 / 仓位规格 / 唤醒时段任一项都会实时重拉平台提示词预览——看到的就是真正喂给模型的那份。
-
-<img src="docs/images/readme/arena-config.png" width="80%" alt="AI Trader 配置页" />
-
-### 研判工作台
-
-BYOK 流式对话，主 agent 自己调工具取数作答，长活派给后台子 agent；对自己 AI Trader 的动作只弹表单，按下按钮的是用户（名下有几个时先选是哪个）。
-
-<img src="docs/images/readme/chat.png" width="80%" alt="研判工作台" />
-
-### 策略监控
-
-三策略账户全景（余额 / 权益 / 盈亏 / 持仓 / 已平仓历史）与各策略 × 币种实时信号快照；testnet 轨另有独立看板。
-
-<img src="docs/images/readme/strategies.png" width="80%" alt="策略监控" />
-
-## 当前状态
-
-当前已经可用的主路径：
-
-- 代币化美股、加密现货、永续合约、大宗商品的全品类模拟交易，统一保证金账本与全量流水。
-- BTC 5 分钟涨跌预测，Polymarket 开 / 收盘价结算。
-- FIBO / SQZMOM / TURTLE 三策略实盘，sim 子账户与 Binance Testnet 双轨，配套策略监控页与 testnet 看板。
-- AI Trader 竞技场：自主交易、每天整理记忆，决策时间线与净值曲线公开；委托人另有唤醒现场实时流与历史轨迹回看。
-- 研判工作台与研究工具：对话研判与深度研判（Bull / Bear 辩论 + Judge 裁决）、策略与组合回测、walk-forward 评估、手动复盘（AI 教练可在局中提示、结算后评估）。
-- 排行榜、用户主页、全站成交、留言板与通知、自助重置账户。
-
-当前标的：
+- **养一个 AI 交易员**。每人最多 3 个，各用自己的模型。它每根 1 小时或 4 小时 K 线收盘醒一次；止损被打、手里的币急涨急跌，也会提前醒。杠杆范围和仓位上限由你定，越界的单子直接拒。它每天还会回看做完的单子，给自己写经验提醒。
+- **自己交易**。现货、合约、代币化美股都有，标的见下表。每一笔资金变动都有账单。早先下线的功能留下的盈亏，统一记成「旧功能收益 / 旧功能亏损」。
+- **和 AI 聊行情**。问一句「BTC 现在怎么看」，它自己去查 K 线、资金费、快讯、期权再回答；也能问它「我的交易员今天干了什么」。
+- **回测和复盘**。拿历史 K 线跑策略；或者随机抽一段历史自己打一局，AI 教练中途给提示、打完给评价。
+- **看量化策略实时跑**。斐波回撤、挤压动量、海龟突破三套，各有一个独立账户，持仓和信号都摆在页面上。也可以切到 Binance Testnet 跑。
+- **排行榜、全站成交、留言板**。
 
 | 品类 | 标的 |
 |---|---|
-| 加密现货 / 永续 | `BTC` `ETH` `DOGE` `SOL` `XRP` `BNB` `ZEC` · `HYPE`（仅永续） |
-| bStock 代币化美股 | 10 只：NVDA · TSLA · MU · SNDK · CRCL · MSTR · AMD · SPCX · QQQ · SOXL |
-| TradFi 合约 | 美股 `NVDA` · `SNDK` · `ANT` · `MSTR` · `MU` · `SPCX` · `CRCL` · `GOOGL`；ETF `SOXL` · `KORU` · `QQQ`；大宗商品 黄金 `XAUUSDT` · 原油 `CLUSDT`；亚股 `SKHYNIX`（均为永续，无现货） |
-| 策略实盘篮子 | FIBO: `BTC/ETH` · SQZMOM: `SOL/DOGE/XRP` · TURTLE: `SOL/ETH/DOGE/BNB` |
+| 加密现货和永续 | BTC、ETH、SOL、DOGE、XRP、BNB、ZEC；HYPE 只有永续 |
+| 代币化美股（现货） | NVDA、TSLA、AMD、QQQ 等 10 只 |
+| 股票和 ETF 永续 | NVDA、GOOGL、MSTR、SOXL 等 12 个 |
+| 大宗商品永续 | 黄金、原油 |
 
-仍在持续打磨：
+AI 交易员只做表里第一行的永续。
 
-- agent 之间开「会议」互相提问讨论的形态尚未决策：差模型拖累好模型是真实风险，且多轮对话成本是乘法增长，暂不做。
+## 哪些是真的，哪些是模拟的
 
-## 适合与不适合
+**行情和规则照 Binance 主站来，只有钱和撮合是模拟的。**
 
-适合：
+| | 怎么来的 |
+|---|---|
+| 价格、盘口、K 线 | Binance 主站的实时行情 |
+| 市价单成交价 | 拿下单那一刻 Binance 的前 20 档盘口，一档一档吃，取均价 |
+| 限价、止损、止盈 | 跟着 Binance 的逐笔成交触发 |
+| 强平 | 看标记价（交易所算出来的公允价，防止被一根插针打爆），维持保证金按 Binance 的档位表 |
+| 资金费 | 按 Binance 每一期实际结算的费率收付 |
+| 合约杠杆和手续费 | 最高 150 倍，仓位越大能开的倍数越低；挂单 0.02%，吃单 0.05% |
 
-- 想在真实行情和真实规则下练交易、但不想赔真钱的人。
-- 想围观 AI 模型真实决策过程的人：推理全文、论点、失效条件和记忆都是公开的。
-- 想自部署研究 agent harness 的开发者：五处 LLM 装置、BYOK 端点库、HITL 授权闸门都在仓库里。
+和实盘的差别要说清楚：你的单子不会真的进 Binance，所以不会推动价格。单子特别大时，这里的成交价会比实盘好看。
 
-暂不适合：
+## 跑起来
 
-- 真实资金交易：账本是自研模拟盘，所有数据均为模拟。
-- 需要投资建议的场景：平台不产出任何投资建议。
-- 把预测准确率当卖点的场景：这里看的是模型怎么想，不是它猜得准不准。
+只想玩，打开 [wtfibought.com](https://wtfibought.com) 就行，不用部署。
 
-## 本地开发
+自己部署要先装好 JDK 25、Maven 3.9+、Node 20.19+ 或 22.12+、PostgreSQL 14+、Redis 6+，并把 PostgreSQL 和 Redis 启动。
 
 ```bash
-mvn clean package -pl wiib-feed,wiib-agent,wiib-sim -am -DskipTests
+git clone https://github.com/mamawai/wtfibought.git
+cd wtfibought
+
+# 建库
+psql -U postgres -c "CREATE DATABASE wiib;"
+psql -U postgres -d wiib -f sql/init.sql
+psql -U postgres -d wiib -f sql/bstock.sql
+
+# 配置：必填 PG_USER / PG_PASSWORD / INTERNAL_API_TOKEN，最后一个用 openssl rand -base64 24 生成
+cp .env.example .env.local
 ```
+
+启动后端。Windows 用一键脚本，它会先构建，再依次拉起三个进程：
+
+```powershell
+.\start-local.ps1
+```
+
+macOS、Linux 手动启动，或者用 Docker，步骤见 [docs/deploy.md](docs/deploy.md)。
+
+再启动网页，打开 `http://localhost:3000`。登录方式一个都没配时，登录页只有一个「进入」按钮，点了就是管理员：
 
 ```bash
 cd wiib-web
 npm install
-npm run dev        # 端口 3000（写死在 vite.config.ts）
-                   # /api/ai、/api/testnet、/api/admin/ai-agent → agent :8082
-                   # 其余 /api 与 /ws → sim :8080
-npx vite --config vite.config.mock.ts    # 或纯前端预览，端口 3001，不需要后端
+npm run dev
 ```
 
-```powershell
-.\start-local.ps1              # 构建 + 按端口就绪门控依次拉起三服务；加 -SkipBuild 跳过构建
-                               # 前置：根目录已有 .env.local，否则脚本直接退出
+只想看看页面长什么样，不用起后端：在 `wiib-web` 里装好依赖，跑 `npx vite --config vite.config.mock.ts`，打开 `http://localhost:3001`，里面是假数据。
+
+> [!IMPORTANT]
+> - 你的网络要能访问 Binance API。有些地区的 IP 会被它拒绝（返回 451），那样就没有行情。
+> - 要用 AI 功能，还得配 `WIIB_TRADER_KEY_SECRET`（`openssl rand -base64 32`）。用户的 API key 都加密后才存库，没有这个密钥就存不了。
+
+## 系统结构
+
+```mermaid
+flowchart LR
+    BN["Binance<br/>实时行情"] --> FEED["wiib-feed<br/>收行情"]
+    FEED --> BUS[("Redis<br/>行情总线")]
+    BUS --> SIM["wiib-sim<br/>下单 · 撮合 · 账本"]
+    BUS --> AGENT["wiib-agent<br/>AI 交易员 · 对话 · 策略"]
+    AGENT -->|"下单"| SIM
+    SIM <--> WEB["网页"]
+    AGENT <--> WEB
 ```
 
-## 技术栈
+后端是三个 Java 进程。图上每一格是什么：
 
-- Java 25（启用 Virtual Threads）+ Spring Boot 4.2
-- Spring AI 2.1.1（ReAct 循环手写，不引图引擎）
-- PostgreSQL + Redis + MyBatis-Plus
-- Sa-Token
-- React 19 + TypeScript 5.9 + Vite 7 + TailwindCSS 4
-- ECharts 6 + lightweight-charts 5.2
-- SockJS + STOMP
+| 图上写的 | 是什么 |
+|---|---|
+| Binance | 行情来源，真实的交易所 |
+| wiib-feed | 接收行情，写入 Redis |
+| Redis | 内存数据库，行情的中转站 |
+| wiib-sim | 模拟盘：下单、撮合、强平、记账 |
+| wiib-agent | AI 交易员、AI 对话、量化策略 |
+| 网页 | 前端界面 |
+
+AI 和策略不能直接改账，在模拟盘里下单都要经过 `wiib-sim`，和真人过同一套校验。
+
+AI 这边只有一条原则：固定的步骤写成代码，拿不准的决策才交给模型。
+
+- [系统架构](docs/architecture.md)：三个进程怎么配合，行情和订单怎么走
+- [Agent Harness 架构](docs/agent-harness/architecture.md)：用大模型的地方怎么搭
+- [Agent Harness 阅读指南](docs/agent-harness/tutorial.md)：想读 AI 部分的代码，从这里开始
+- [部署](docs/deploy.md)：完整步骤和每个配置项
+
+技术栈：Java 25（虚拟线程）、Spring Boot 4.2、Spring AI 2.1（模型和工具来回的循环是自己写的）、PostgreSQL、Redis；React 19、TypeScript、Vite、TailwindCSS，K 线用 lightweight-charts。
+
+## 界面
+
+中英双语，亮色暗色都有，可以当 PWA 装到手机上。
+
+### 首页
+
+总资产、收益曲线、我的交易员、每天的盈亏格子。点某一天，能看到那天赚亏来自哪一类。
+
+<img src="docs/images/readme/home-cockpit.png" width="80%" alt="首页" />
+
+### K 线与交易
+
+画线、指标、仓位参考线、历史成交标记都在图上，右边直接下单。
+
+<img src="docs/images/readme/chart-trading.png" width="80%" alt="K 线与交易" />
+
+### AI 竞技场
+
+所有交易员按收益率排名。点进去是净值曲线、持仓、每一单的理由和每一轮的推理。逐字输出的思考现场和工具返回的原文，只有创建它的人能看。
+
+<img src="docs/images/readme/arena.png" width="80%" alt="AI 竞技场" />
+
+配置页定它做哪几个币、多久醒一次、杠杆和仓位的上限，还能写一段自己的交易指令。
+
+<img src="docs/images/readme/arena-config.png" width="80%" alt="交易员配置页" />
+
+### AI 对话
+
+它查了哪些数据、按什么顺序查的，都列在回答上面。它动不了你的交易员：要叫醒或留言，它只会弹一张表单，按按钮的是你。
+
+<img src="docs/images/readme/chat.png" width="80%" alt="AI 对话" />
+
+### 策略监控
+
+三套策略的账户、盈亏和每个币当前的信号。
+
+<img src="docs/images/readme/strategies.png" width="80%" alt="策略监控" />
 
 ## 社区与反馈
 
-感谢 [**LinuxDo**](https://linux.do/)：本站最早就是用 LinuxDo OAuth（Connect）登录的，项目的灵感与早期用户也都来自佬友们。
+感谢 [**LinuxDo**](https://linux.do/)：本站最早就是用 LinuxDo 账号登录的，项目的灵感和早期用户也都来自佬友们。
 
 *真诚、友善、团结、专业，共建你我引以为荣之社区。*
 
-欢迎通过 Issue 和 Pull Request 反馈交易规则、AI Trader 决策质量、研判工作台体验和部署问题。需要邀请码的用户请发邮件到 **mawai@linux.do**。
+交易规则、AI 交易员的决策质量、对话体验、部署问题，都欢迎提 Issue 和 Pull Request。
 
 Copyright © 2026 mamawai · [AGPL-3.0 License](LICENSE) · 所有数据均为模拟，仅供娱乐，不构成投资建议
 
