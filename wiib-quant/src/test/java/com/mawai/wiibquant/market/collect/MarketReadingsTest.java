@@ -20,8 +20,11 @@ class MarketReadingsTest {
     private static final long M5 = 300_000L;
     private static final long HOUR = 3_600_000L;
 
+    /** K 线那一层采集时总在，这里一个周期都没取到 */
+    private static final Map<String, Map<String, String>> NO_KLINES = Map.of("ETHUSDT", Map.of());
+
     private static Map<String, Object> raw(String key, String json) {
-        return Map.of(key, Map.of("ETHUSDT", json));
+        return Map.of("kline_map", NO_KLINES, key, Map.of("ETHUSDT", json));
     }
 
     /** 一串 5m 点：第 i 个（0 最早）在 NOW 往前 (count-1-i) 个 5 分钟，字段由 fields 给；给 null 的那个点缺着 */
@@ -134,13 +137,14 @@ class MarketReadingsTest {
     /** 什么都没取到：一段都不出现 */
     @Test
     void missingSourcesAreAbsent() {
-        assertThat(MarketReadings.build("ETHUSDT", Map.of(), NOW).isEmpty()).isTrue();
+        assertThat(MarketReadings.build("ETHUSDT", Map.of("kline_map", NO_KLINES), NOW).isEmpty()).isTrue();
     }
 
     /** 一个数据源的回包不是预期的形状：只丢它那一段，别的段照出 */
     @Test
     void malformedSourceDropsOnlyItsOwnSection() {
         Map<String, Object> raw = Map.of(
+                "kline_map", NO_KLINES,
                 "oi_hist_map", Map.of("ETHUSDT", "<html>502 Bad Gateway</html>"),
                 "funding_rate_map", Map.of("ETHUSDT", "{\"markPrice\":\"2001.50\",\"indexPrice\":\"2002.10\","
                         + "\"lastFundingRate\":\"0.00004567\",\"nextFundingTime\":" + (NOW + 4 * HOUR) + "}"));

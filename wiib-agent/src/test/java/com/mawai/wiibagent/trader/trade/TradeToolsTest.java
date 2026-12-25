@@ -679,41 +679,25 @@ class TradeToolsTest {
     }
 
     /**
-     * 仓位 0.01、止损 95000 × 0.01、两档止盈各 0.005，平掉 0.005：sim 只减仓位数量，止损止盈单上的数量不变。
-     * 回执带还剩 0.005，各档按剩下的数量摊：止损 0.005，近的那档止盈把 0.005 占满，远的那档摊不到、不列；get_account 同一个口径
+     * 仓位平掉一半后还剩 0.005，sim 不改挂单上的数量：止损单上还是 0.01，两档止盈各 0.005。
+     * get_account 各档按仓位现量摊：止损 0.005，近的那档止盈把 0.005 占满，远的那档摊不到、不列
      */
     @Test
-    void partialCloseReceiptTellsWhatEachRestingRungWouldCloseNow() {
+    void accountGivesWhatEachRestingRungWouldCloseNow() {
         TradeTools book = roundTools(null, new AccountGate());
-        FuturesPositionDTO before = btcLong("0.01");
-        before.setTakeProfits(List.of(new FuturesTakeProfit("t1", new BigDecimal("105000"), new BigDecimal("0.005")),
+        FuturesPositionDTO half = btcLong("0.005");
+        half.setTakeProfits(List.of(new FuturesTakeProfit("t1", new BigDecimal("105000"), new BigDecimal("0.005")),
                 new FuturesTakeProfit("t2", new BigDecimal("110000"), new BigDecimal("0.005"))));
-        FuturesPositionDTO after = btcLong("0.005");
-        after.setTakeProfits(before.getTakeProfits());
-        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(before));
+        when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(half));
         when(simTradeClient.getBalanceDetail(99L)).thenReturn(Map.of("balance", "10000", "frozenBalance", "0", "equity", "10000"));
-        when(simTradeClient.closePosition(eq(99L), any())).thenAnswer(_ -> {
-            when(simTradeClient.getAllPositions(99L)).thenReturn(List.of(after));
-            return reverseCloseReceipt("FILLED");
-        });
 
-        JsonNode remaining = MAPPER.readTree(book.closePosition(5L, 0.005, "先减一半")).path("remaining");
-
-        assertThat(remaining.path("quantity").asDecimal()).isEqualByComparingTo("0.005");
-        assertThat(remaining.path("stopLosses")).hasSize(1);
-        assertThat(remaining.path("stopLosses").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
-        assertThat(remaining.path("takeProfits")).hasSize(1);
-        assertThat(remaining.path("takeProfits").get(0).path("price").asDecimal()).isEqualByComparingTo("105000");
-        assertThat(remaining.path("takeProfits").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
         JsonNode held = MAPPER.readTree(book.getAccount()).path("positions").get(0);
+
+        assertThat(held.path("stopLosses")).hasSize(1);
         assertThat(held.path("stopLosses").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
         assertThat(held.path("takeProfits")).hasSize(1);
-        // 全平之后仓位不在了，回执不带 remaining
-        when(simTradeClient.closePosition(eq(99L), any())).thenAnswer(_ -> {
-            when(simTradeClient.getAllPositions(99L)).thenReturn(List.of());
-            return reverseCloseReceipt("FILLED");
-        });
-        assertThat(MAPPER.readTree(book.closePosition(5L, 0.005, "剩下的也平掉")).has("remaining")).isFalse();
+        assertThat(held.path("takeProfits").get(0).path("price").asDecimal()).isEqualByComparingTo("105000");
+        assertThat(held.path("takeProfits").get(0).path("quantity").asDecimal()).isEqualByComparingTo("0.005");
     }
 
     /** 别的轮只给 BTC 的条件加了预案（价位、备注都没变）：动 BTC 之前照样看得出变了，说明里带着那条预案 */

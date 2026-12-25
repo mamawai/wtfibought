@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -65,5 +66,16 @@ class DepthStreamCacheTest {
 
         when(zsetOps.rangeByScore(key, at - 90_000, at + 90_000)).thenReturn(Set.of());
         assertThat(cache.getArchivedLadders("BTCUSDT", at, 90_000)).isNull();
+    }
+
+    /** 存档读写时 Redis 出错都不往外抛：写的那一帧缺着，读的当作那一刻没存 */
+    @Test
+    void 归并盘口的存档_Redis出错时写不抛_读回空() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        when(redisTemplate.opsForZSet()).thenThrow(new IllegalStateException("redis down"));
+        DepthStreamCache cache = new DepthStreamCache(redisTemplate);
+
+        assertThatCode(() -> cache.archiveLadders("BTCUSDT", "{\"bid\":1}", 1_794_285_000_000L)).doesNotThrowAnyException();
+        assertThat(cache.getArchivedLadders("BTCUSDT", 1_794_285_000_000L, 90_000)).isNull();
     }
 }

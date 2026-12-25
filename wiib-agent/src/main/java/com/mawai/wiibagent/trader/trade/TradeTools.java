@@ -551,8 +551,7 @@ public class TradeTools {
             全平时，平台一并撤掉这个币这个方向带组标识的未成交入场单；部分平仓、部分止盈不撤。
             部分平仓只减仓位数量，现挂的止盈、止损单不改：之后哪一档触发，按这一档挂单上的数量和仓位剩下的数量取小来平。
             例：仓位 1.0、两档止盈各 0.5，平掉 0.5 之后，近的那一档一到就把剩下的 0.5 全平，远的那一档轮不到。set_take_profit 的各档占比按仓位当前数量折算。
-            回执里 realizedPnl 是这次平掉的数量按成交价算的价差盈亏，不含手续费；commission 是这次平仓的手续费，开仓时收过的手续费不在这张回执里。
-            部分平仓的回执另带 remaining：仓位还剩多少（quantity），现挂止损（stopLosses）、止盈（takeProfits）各档的价和按剩下的数量实际会平掉的数量（由先触发的摊起，摊不到的档不列）。""",
+            回执里 realizedPnl 是这次平掉的数量按成交价算的价差盈亏，不含手续费；commission 是这次平仓的手续费，开仓时收过的手续费不在这张回执里。""",
           en = """
             Close (part of) an open position by positionId (from the [Account] block in your opening message, or get_account), at market price.
             quantity: coins to close; pass the full position quantity to close it entirely.
@@ -563,10 +562,7 @@ public class TradeTools {
             Example: position 1.0 with two take-profit rungs of 0.5 each; after closing 0.5, the nearer rung closes the remaining 0.5
             in full when it is reached and the farther rung never gets anything. set_take_profit works its percents out on the position's current quantity.
             In the receipt, realizedPnl is the price-difference PnL on the quantity closed, before fees; commission is this close's fee,
-            and the fees charged when the position was opened are not in this receipt.
-            After a partial close the receipt also carries remaining: what is left of the position (quantity), and for the resting
-            stop-loss (stopLosses) and take-profit (takeProfits) rungs their price and the quantity each would actually close on what is
-            left (filled from the rung that fires first; a rung with nothing left for it is not listed).""")
+            and the fees charged when the position was opened are not in this receipt.""")
     public String closePosition(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "Quantity in coins to close") double quantity,
                                 @ToolParam(description = "One sentence: why close now") String reason) {
@@ -585,30 +581,11 @@ public class TradeTools {
                 // 平掉的数量进修订史，理由是模型给的；全平后计划到下轮开头对账归档
                 revisePlan(pos.getSymbol(), pos.getSide(), PLAN.reviseClose(),
                         BigDecimal.valueOf(quantity).stripTrailingZeros().toPlainString(), reason);
-                return trail.ok("close_position", args, closeReceipt(resp, positionId));
+                return trail.ok("close_position", args, resp);
             } catch (SimOrderRetry.UnknownOutcome e) {
                 return trail.unknown("close_position", args, e);
             }
         });
-    }
-
-    /**
-     * 平仓回执：sim 的订单回执；只平了一部分、仓位还在的，再带上它还剩多少、现挂止损止盈各档按剩下的数量会平多少。
-     * 仓已经平了，查剩余那一步出错只记日志、回执照给：回错会诱导模型再平一次
-     */
-    private ObjectNode closeReceipt(FuturesOrderResponse resp, long positionId) {
-        ObjectNode receipt = MAPPER.valueToTree(resp);
-        try {
-            FuturesPositionDTO left = findPosition(positionId);
-            if (left != null) {
-                ObjectNode remaining = receipt.putObject("remaining").put("quantity", left.getQuantity());
-                remaining.set("stopLosses", protections(StopOrders.effective(left)));
-                remaining.set("takeProfits", protections(StopOrders.effectiveTargets(left)));
-            }
-        } catch (Exception e) {
-            log.warn("[TradeTools] 平仓后查剩余仓位失败 traderId={} positionId={} msg={}", ctx.traderId(), positionId, e.getMessage());
-        }
-        return receipt;
     }
 
     @Tool(name = "reverse_position")

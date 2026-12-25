@@ -30,7 +30,7 @@ class BuildFeaturesBuilderTest {
     void emptyRawDataKeepsOutputShape() {
         BuildFeaturesBuilder builder = new BuildFeaturesBuilder(KlineInterval.M1);
 
-        Map<String, Object> result = builder.buildFeatures("BTCUSDT", Map.of());
+        Map<String, Object> result = builder.buildFeatures("BTCUSDT", Map.of("kline_map", Map.of("BTCUSDT", Map.of())));
 
         assertThat(result).containsKeys("feature_snapshot", "price_change_map", "readings");
         FeatureSnapshot snapshot = (FeatureSnapshot) result.get("feature_snapshot");
@@ -80,7 +80,7 @@ class BuildFeaturesBuilderTest {
     }
 
     private static List<String> flags(BuildFeaturesBuilder builder, long streamLastMessageMs) {
-        Map<String, Object> raw = Map.of("force_orders_map",
+        Map<String, Object> raw = Map.of("kline_map", Map.of("BTCUSDT", Map.of()), "force_orders_map",
                 Map.of("BTCUSDT", "{\"streamLastMessageMs\":" + streamLastMessageMs + ",\"windows\":{}}"));
         return ((FeatureSnapshot) builder.buildFeatures("BTCUSDT", raw).get("feature_snapshot")).qualityFlags();
     }

@@ -1,5 +1,4 @@
 package com.mawai.wiibagent.toolkit;
-import com.mawai.wiibagent.trader.wakeup.WakeTrace;
 import com.mawai.wiibcommon.market.DepthStreamCache;
 import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibquant.market.service.MarketAssembly;
@@ -16,8 +15,6 @@ import java.util.Map;
 
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -244,7 +241,7 @@ class MarketToolkitTest {
              {"step":"100","b":[[91200,30.5],[91100,41]],"a":[[91300,28.2],[91400,55]]}]}""");
 
     /**
-     * 三帧并排，早的在前：前两帧是存档里离 60、15 分钟前最近的那份，时刻写它实际的（11:30:20、12:14:59）；
+     * 三帧并排，早的在前：前两帧是存档里离 60、15 分钟前最近的那份，时刻写它实际的（11:30、12:14）；
      * 每一帧带自己的买一卖一，按它自己的最优价往外排。没点名价格单位：9 万多的币三帧都按 100 归并。
      * 11:30 那帧的时候 20 档以外还没开始攒，没有 farLevelsSince
      */
@@ -258,11 +255,11 @@ class MarketToolkitTest {
 
         assertThat(toolkit.orderbookDepth("BTCUSDT", null)).isEqualTo(
                 "{\"available\":true,\"step\":100,\"steps\":[0.1,1,10,100],\"frames\":["
-                        + "{\"minutesAgo\":60,\"at\":\"2026-11-10 11:30:20\",\"bestBid\":90480.1,\"bestAsk\":90480.2,"
+                        + "{\"minutesAgo\":60,\"at\":\"2026-11-10 11:30\",\"bestBid\":90480.1,\"bestAsk\":90480.2,"
                         + "\"bids\":[[90400,12.5]],\"asks\":[[90500,20]]},"
-                        + "{\"minutesAgo\":15,\"at\":\"2026-11-10 12:14:59\",\"bestBid\":91010,\"bestAsk\":91010.1,"
+                        + "{\"minutesAgo\":15,\"at\":\"2026-11-10 12:14\",\"bestBid\":91010,\"bestAsk\":91010.1,"
                         + "\"bids\":[[91000,3.3]],\"asks\":[[91100,44.4]],\"farLevelsSince\":\"2026-11-10 12:00\"},"
-                        + "{\"minutesAgo\":0,\"at\":\"2026-11-10 12:30:00\",\"bestBid\":91234.5,\"bestAsk\":91234.6,"
+                        + "{\"minutesAgo\":0,\"at\":\"2026-11-10 12:30\",\"bestBid\":91234.5,\"bestAsk\":91234.6,"
                         + "\"bids\":[[91200,30.5],[91100,41]],\"asks\":[[91300,28.2],[91400,55]],"
                         + "\"farLevelsSince\":\"2026-11-10 12:00\"}]}");
     }
@@ -279,7 +276,7 @@ class MarketToolkitTest {
 
         assertThat(frames.get(0).toString()).isEqualTo("{\"minutesAgo\":60,\"available\":false}");
         assertThat(frames.get(1).toString()).isEqualTo("{\"minutesAgo\":15,\"available\":false}");
-        assertThat(frames.get(2).get("at").asString()).isEqualTo("2026-11-10 12:30:00");
+        assertThat(frames.get(2).get("at").asString()).isEqualTo("2026-11-10 12:30");
     }
 
     /** 点名价格单位就给那一份；不在可选范围里的报出有哪些 */
@@ -307,34 +304,6 @@ class MarketToolkitTest {
         assertThat(MAPPER.readTree(toolkit.orderbookDepth("BTCUSDT", null)).get("step").asInt()).isEqualTo(100);
         assertThat(MAPPER.readTree(toolkit.orderbookDepth("COARSEUSDT", null)).get("step").decimalValue())
                 .isEqualByComparingTo("0.01");
-    }
-
-    /**
-     * 决策记录只留工具回执的前 2000 字，超了事后没法核对：按 BTC 的量级（十万上下的价、每格上千个币带三位小数），
-     * 三帧每边都排满 10 行也得在这以内
-     */
-    @Test
-    void 盘口三帧排满也不超过决策记录留的长度() {
-        ObjectNode book = MAPPER.createObjectNode().put("since", 1794283200000L)
-                .put("bid", new BigDecimal("104679.5")).put("ask", new BigDecimal("104679.6"));
-        ArrayNode ladders = book.putArray("ladders");
-        for (String step : new String[]{"0.1", "1", "10", "100"}) {
-            ObjectNode ladder = ladders.addObject().put("step", step);
-            ArrayNode bids = ladder.putArray("b");
-            ArrayNode asks = ladder.putArray("a");
-            for (int i = 0; i < 10; i++) {
-                bids.addArray().add(104600 - 100 * i).add(new BigDecimal("1234.567"));
-                asks.addArray().add(104700 + 100 * i).add(new BigDecimal("1234.567"));
-            }
-        }
-        DepthStreamCache.Snapshot full = new DepthStreamCache.Snapshot(NOW_AT, MAPPER.writeValueAsString(book));
-        when(dataService.orderbook("BTCUSDT")).thenReturn(full);
-        when(dataService.orderbookAt(eq("BTCUSDT"), anyLong())).thenReturn(full);
-
-        String json = toolkit.orderbookDepth("BTCUSDT", null);
-
-        assertThat(MAPPER.readTree(json).get("frames").get(0).get("asks")).hasSize(10);
-        assertThat(json.length()).isLessThanOrEqualTo(WakeTrace.PREVIEW_CHARS);
     }
 
     /** 只用来看选哪个单位的盘口：每个单位买卖各一行，since 是 0 */

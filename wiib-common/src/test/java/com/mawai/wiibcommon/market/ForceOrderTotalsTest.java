@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -69,5 +70,13 @@ class ForceOrderTotalsTest {
         verify(ops).set("feed:last-msg:ForceOrder", "1700000005000");
         verifyNoMoreInteractions(ops);
         assertThat(service.streamLastMessageMs()).isZero();
+    }
+
+    /** 记这个时刻时 Redis 出错不往外抛：feed 是在处理这一帧强平消息的开头调它的，抛了这一帧就不入库了 */
+    @Test
+    void 强平流的最后消息时刻写不进Redis也不抛() {
+        when(redisTemplate.opsForValue()).thenThrow(new IllegalStateException("redis down"));
+
+        assertThatCode(() -> service.touchStream(1_700_000_000_000L)).doesNotThrowAnyException();
     }
 }

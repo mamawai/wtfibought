@@ -418,7 +418,7 @@ public class MarketToolkit {
         if (ladder == null) {
             return frame.put("available", false);
         }
-        frame.put("at", SGT.formatSeconds(snapshot.atMs()));
+        frame.put("at", SGT.format(snapshot.atMs()));
         frame.put("bestBid", book.get("bid").decimalValue());
         frame.put("bestAsk", book.get("ask").decimalValue());
         frame.set("bids", ladder.get("b"));

@@ -80,8 +80,8 @@ public final class MarketReadings {
 
     @SuppressWarnings("unchecked")
     private static ArrayNode klines5m(Map<String, Object> rawData, String symbol) {
-        var klineMap = (Map<String, Map<String, String>>) rawData.getOrDefault("kline_map", Map.of());
-        String json = klineMap.getOrDefault(symbol, Map.of()).get("5m");
+        var klineMap = (Map<String, Map<String, String>>) rawData.get("kline_map");
+        String json = klineMap.get(symbol).get("5m");
         return json == null ? null : (ArrayNode) MAPPER.readTree(json);
     }
 
@@ -181,11 +181,8 @@ public final class MarketReadings {
         }
         // [0] 开盘时刻 [5] 成交量 [6] 收盘时刻 [9] 主动买量
         int end = klines.size();
-        if (end > 0 && klines.get(end - 1).get(6).asLong() >= nowMs) {
+        if (klines.get(end - 1).get(6).asLong() >= nowMs) {
             end--;
-        }
-        if (end == 0) {
-            return;
         }
         ArrayNode rows = out.putArray("takerVolume5m");
         for (int i = Math.max(0, end - TAKER_ROWS); i < end; i++) {

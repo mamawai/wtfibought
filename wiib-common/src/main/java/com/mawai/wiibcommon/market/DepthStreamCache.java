@@ -59,21 +59,32 @@ public class DepthStreamCache {
         return s;
     }
 
-    /** 归并好的合约盘口存一帧进存档，过了保留时长的旧帧顺手裁掉；atMs 是这个币最近一帧 depth20 收到的时刻 */
+    /**
+     * 归并好的合约盘口存一帧进存档，过了保留时长的旧帧顺手裁掉；atMs 是这个币最近一帧 depth20 收到的时刻。
+     * 写失败只记日志：这一帧缺着，别的币照存
+     */
     public void archiveLadders(String symbol, String json, long atMs) {
         String key = LADDERS_HISTORY_KEY_PREFIX + symbol;
-        redisTemplate.opsForZSet().add(key, atMs + "|" + json, atMs);
-        redisTemplate.opsForZSet().removeRangeByScore(key, Double.NEGATIVE_INFINITY, atMs - LADDERS_HISTORY_KEEP.toMillis());
-        redisTemplate.expire(key, LADDERS_HISTORY_KEEP);
+        try {
+            redisTemplate.opsForZSet().add(key, atMs + "|" + json, atMs);
+            redisTemplate.opsForZSet().removeRangeByScore(key, Double.NEGATIVE_INFINITY, atMs - LADDERS_HISTORY_KEEP.toMillis());
+            redisTemplate.expire(key, LADDERS_HISTORY_KEEP);
+        } catch (Exception e) {
+            log.warn("[DepthStream] 存档写 Redis 失败 key={}: {}", key, e.toString());
+        }
     }
 
-    /** 存档里离 targetMs 最近的那一帧，带它自己的时刻；前后 toleranceMs 以内一帧都没存返回 null */
+    /** 存档里离 targetMs 最近的那一帧，带它自己的时刻；前后 toleranceMs 以内一帧都没存、或 Redis 出错，返回 null */
     public Snapshot getArchivedLadders(String symbol, long targetMs, long toleranceMs) {
-        return redisTemplate.opsForZSet()
-                .rangeByScore(LADDERS_HISTORY_KEY_PREFIX + symbol, targetMs - toleranceMs, targetMs + toleranceMs)
-                .stream().map(DepthStreamCache::parse)
-                .min(Comparator.comparingLong(s -> Math.abs(s.atMs() - targetMs)))
-                .orElse(null);
+        try {
+            return redisTemplate.opsForZSet()
+                    .rangeByScore(LADDERS_HISTORY_KEY_PREFIX + symbol, targetMs - toleranceMs, targetMs + toleranceMs)
+                    .stream().map(DepthStreamCache::parse)
+                    .min(Comparator.comparingLong(s -> Math.abs(s.atMs() - targetMs)))
+                    .orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 写失败降级，不拖垮 WS 线程 */

@@ -47,11 +47,15 @@ public class ForceOrderService {
         log.info("[ForceOrder] {} {} qty={} avgPrice={} amount={}", symbol, side, qty, avgPrice, order.getAmount());
     }
 
-    /** feed 每收到一帧强平流消息调一次，不入库的币也算；Redis 5 秒写一次 */
+    /** feed 每收到一帧强平流消息调一次，不入库的币也算；Redis 5 秒写一次，写失败只记日志，这一帧照常往下处理 */
     public void touchStream(long receivedAtMs) {
         if (receivedAtMs - lastStreamWriteMs < STREAM_WRITE_INTERVAL_MS) return;
         lastStreamWriteMs = receivedAtMs;
-        redisTemplate.opsForValue().set(STREAM_LAST_MSG_KEY, String.valueOf(receivedAtMs));
+        try {
+            redisTemplate.opsForValue().set(STREAM_LAST_MSG_KEY, String.valueOf(receivedAtMs));
+        } catch (Exception e) {
+            log.warn("[ForceOrder] 写强平流最近消息时刻失败: {}", e.toString());
+        }
     }
 
     /** feed 最近一次收到强平流消息的时刻（比实际最多晚 5 秒）；从没写过是 0 */
