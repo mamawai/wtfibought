@@ -198,8 +198,6 @@ public class ChangeLog {
                 cancellations, stop and take-profit moves, and closes, with the reasons and off-plan notes you wrote then, one item
                 per line, by symbol and in the order they happened, written the same way as each symbol's [Your own opens and
                 closes, last 24h, and other changes] in the opening message. This game only.
-                `from` and `to` are Singapore time yyyy-MM-dd HH:mm; the `from` moment is included and the `to` moment is not.
-                Without `to` it runs to the present, and without symbol it covers every symbol.
                 At most 200 rows at a time, listed from the `from` end. remaining is how many rows were not listed; when some
                 were not, `next` is the value to pass as `from` to go on.""")
         public String changeLog(

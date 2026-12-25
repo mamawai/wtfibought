@@ -59,10 +59,9 @@ public class NewsToolkit {
           en = """
             Important news flashes (title + full body + time; times are UTC+8). A flash is already the complete
             text — there is no such thing as deep-reading a single one. A flash not translated yet comes in Chinese.
-            Without keyword and hours: the latest batch. With keyword (matched in title or body, Chinese and
-            English both searched) or hours (how far back to look, 1-168, clamped to that range; 24 when only a
-            keyword is given): search the local archive, newest first, at most 30 flashes. titlesOnly=true gives
-            titles and times only, without bodies, and an archive search then returns up to 100.
+            Without keyword and hours: the latest batch. With keyword (Chinese and English both searched) or hours
+            (clamped to its range): search the local archive, newest first, at most 30 flashes, or up to 100 with
+            titlesOnly=true.
             In the reply, matched is how many flashes in the window fit, returned is how many this call gives
             and flashes holds them; matched larger than returned means the earlier ones were left out. An archive search
             also returns archiveLatest, the time of the newest flash in the archive (whatever the keyword and hours): the

@@ -95,64 +95,60 @@ public class MarketToolkit {
             that source was not available or could not be worked out this time. Times are UTC+8.
             - asOf: when this snapshot was collected (it is cached for up to a minute)
             - lastPrice; atr is the 5m atr14; other timeframes are in `indicators`
-            - price_change: {5m,15m,30m,1h,4h,24h} percent change, the current price against the close that
-              long ago. The window is measured back from the close time of the last closed candle (1m candles
-              for 5m-1h, 5m candles for 4h, 15m candles for 24h) and runs up to the current price, so the real
-              span is longer than the window by less than one candle
+            - price_change: {5m,15m,30m,1h,4h,24h} percent change of the current price against the close that
+              long ago, counted back from the close of the last closed candle (1m candles for 5m-1h, 5m for 4h,
+              15m for 24h), so the real span is longer than the window by less than one candle
             - accountLongShort: Binance long/short account ratio at the latest 5m point (`time`): ratio,
-              longAccount and shortAccount (shares of accounts); ratio1hAgo / ratio4hAgo = the ratio at the point
-              1h / 4h before `time`; low24h / high24h = the lowest and highest ratio over the last 24h
-            - openInterest: the latest 5m point (`time`) in coins and usd, and the same at the points 1h and 4h
-              before `time` (coins1hAgo / usd1hAgo, coins4hAgo / usd4hAgo)
+              longAccount and shortAccount (shares of accounts); ratio1hAgo / ratio4hAgo = the ratio 1h / 4h
+              before `time`; low24h / high24h = its lowest and highest over the last 24h
+            - openInterest: the latest 5m point (`time`) in coins and usd, and the same 1h and 4h before `time`
+              (coins1hAgo / usd1hAgo, coins4hAgo / usd4hAgo)
             - topTraderPositionLongShort: top traders' position long/short ratio at the latest 5m point
               (`time`), with ratio1hAgo / ratio4hAgo and low24h / high24h as above
               (in these three sections an ...hAgo field is absent when Binance has no point at that time)
-            - takerVolume5m: one row per 5 minutes over the last hour, [start time of the 5 minutes, taker buy
-              volume, taker sell volume] in coins, taken from the 5m futures candles, oldest first, finished
-              5-minute periods only
+            - takerVolume5m: one row per finished 5 minutes over the last hour, oldest first: [start time, taker
+              buy volume, taker sell volume] in coins, from the 5m futures candles
             - funding: rate = the estimated rate of the next settlement, a raw decimal per settlement (0.0001 =
               0.01%); it keeps changing until the settlement and the settled value is the one that counts;
               nextFundingTime, markPrice, indexPrice
             - premiumIndex: Binance's premium index, the premium of the perpetual (by the impact bid/ask prices
               of its order book) over the index price, in basis points, positive = the perpetual is richer.
-              bps = the value now; bps1hAgo / bps4hAgo = 1h / 4h ago (the close of the last 5m candle that had
-              closed by then); low24h / high24h = the lowest and highest close of the 5m candles over the last
-              24h, not counting momentary spikes inside a candle
+              bps = now; bps1hAgo / bps4hAgo = the close of the last 5m candle that had closed by 1h / 4h ago;
+              low24h / high24h = the lowest and highest 5m close over the last 24h, not counting spikes inside
+              a candle
             - liquidations: last5m, last30m, last4h and last24h, each with longUsd (longs liquidated), shortUsd
-              (shorts liquidated) and count. Binance only; its liquidation stream is sampled, not complete, so
-              the amounts are a lower bound and fall further short the faster the market moves; only for coins
-              the platform collects liquidations for. streamLastMessage = when the platform last received a
-              message (for any coin) on that stream; when it is more than 3 minutes old, qualityFlags carries
-              STALE_FORCE_ORDER and a 0 in the windows may be a message that was never received. Liquidations
-              that happened while the platform was disconnected are in none of the windows
+              (shorts liquidated) and count. Binance only, and only for coins the platform collects them for;
+              the stream is sampled, not complete, so the amounts are a lower bound and fall further short the
+              faster the market moves. streamLastMessage = when the platform last received a message (for any
+              coin) on that stream; when it is more than 3 minutes old, qualityFlags carries STALE_FORCE_ORDER
+              and a 0 in the windows may be a message that was never received. Liquidations that happened
+              while the platform was disconnected are in none of the windows
             - trades: present only when tradesWindowSeconds or largeTradeUsd is passed; worked out on the spot,
               asOf = when. Taker buy and taker sell notional (USDT) over the last windowSeconds seconds
               (takerBuyUsd / takerSellUsd), how much of each came from single trades above largeThresholdUsd
-              (largeBuyUsd / largeSellUsd), and count = the number of trades. tradesWindowSeconds takes 30-1800,
-              largeTradeUsd 1000-10000000, values outside are clamped to the range; when only one is passed the
-              other is 180 seconds / 50,000 USDT (the same threshold for every coin). The section is absent when
-              the window holds fewer than 10 trades or the platform does not stream trades for the coin. Trades
-              are Binance aggregate trades (aggTrade): the fills of one taker order at one price are merged into
-              one record and an order that sweeps several prices becomes several records, so a record is not an
-              independent order. The platform keeps only about the last 30,000 trades per coin, so in a busy market they do not
-              reach back the whole window; windowSeconds is the number of seconds actually covered this time
-            - fearGreed: the Fear & Greed Index (alternative.me), 0-100, 0 = most fearful; absent when it was not available
+              (largeBuyUsd / largeSellUsd), and count = the number of trades. Values outside the parameters'
+              ranges are clamped; when only one is passed the other is 180 seconds / 50,000 USDT (the same
+              threshold for every coin). The section is absent when the window holds fewer than 10 trades or
+              the platform does not stream trades for the coin. Trades are Binance aggregate trades (aggTrade):
+              the fills of one taker order at one price are merged into one record and an order that sweeps
+              several prices becomes several records, so a record is not an independent order. The platform
+              keeps only about the last 30,000 trades per coin, so in a busy market they do not reach back the
+              whole window; windowSeconds is the number of seconds actually covered this time
+            - fearGreed: the Fear & Greed Index (alternative.me), 0-100, 0 = most fearful
             - qualityFlags: which inputs had a problem this time; absent when none had.
-              NO_* = that input was not fetched: NO_PRICE the price, NO_INDICATORS the indicators of every
-              timeframe, NO_ATR, NO_FUNDING, NO_PREMIUM_INDEX, NO_LONG_SHORT_RATIO the account ratio,
-              NO_TOP_TRADER the top-trader ratio, NO_OI_HISTORY open interest, NO_FEAR_GREED, NO_OPTION_IV (the
-              coin has options on Deribit but they were not fetched this time);
-              MISSING_TF_<timeframe> = the candles of that timeframe were not fetched (timeframes are written
-              1M / 5M / 15M / 1H / 4H / 1D, 1M being one minute), and PARTIAL_KLINE_DATA comes with any of
-              them; INSUFFICIENT_BARS_<timeframe> = fewer than 30 candles came back for that timeframe;
-              STALE_FORCE_ORDER: see liquidations; when a trades parameter is passed there can also be
-              NO_AGG_TRADE (there is no trades section) and STALE_AGG_TRADE (no new trade has arrived for more
-              than 30 seconds)
+              NO_<input> = that input was not fetched (NO_INDICATORS: every timeframe's indicators;
+              NO_LONG_SHORT_RATIO: the account ratio; NO_OI_HISTORY: open interest; NO_OPTION_IV: the coin has
+              options on Deribit but they were not fetched this time);
+              MISSING_TF_<timeframe> = that timeframe's candles were not fetched (written 1M / 5M / 15M / 1H /
+              4H / 1D, 1M being one minute), and PARTIAL_KLINE_DATA comes with any of them;
+              INSUFFICIENT_BARS_<timeframe> = fewer than 30 candles came back for it; STALE_FORCE_ORDER: see
+              liquidations; with a trades parameter there can also be NO_AGG_TRADE (no trades section) and
+              STALE_AGG_TRADE (no new trade for more than 30 seconds)
             To see how open interest and the ratios moved over time, use derivatives_history.""")
     public String marketSnapshot(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
-                                 @ToolParam(required = false, description = "Window of the trades section in seconds (30-1800); the section is only returned when this or largeTradeUsd is passed")
+                                 @ToolParam(required = false, description = "Window of the trades section in seconds (30-1800)")
                                  Integer tradesWindowSeconds,
-                                 @ToolParam(required = false, description = "A single trade above this many USDT counts as large in the trades section (1000-10000000); the section is only returned when this or tradesWindowSeconds is passed")
+                                 @ToolParam(required = false, description = "A single trade above this many USDT counts as large in the trades section (1000-10000000)")
                                  Long largeTradeUsd) {
         MarketAssembly a = dataService.assemble(symbol);
         if (!a.available()) {
@@ -211,12 +207,11 @@ public class MarketToolkit {
           en = """
             Get option implied-volatility context for a crypto symbol from Deribit.
             Coverage: BTC/ETH have the DVOL index plus ATM IV; SOL/XRP have ATM IV only (USDC-settled options,
-            no DVOL); any other symbol has no options on Deribit and comes back available:false with a reason
-            saying so; a symbol that has options but for which nothing was fetched this time comes back
-            available:false with a reason saying that.
-            - asOf: when this option data was collected (UTC+8; collected together with market_snapshot's, cached for up to a minute)
+            no DVOL). A symbol with no options on Deribit, or one that has them but for which nothing was fetched
+            this time, comes back available:false with a reason saying which.
+            - asOf: when this option data was collected (UTC+8; together with market_snapshot's, cached for up to a minute)
             - dvolIndex: Deribit's 30-day implied volatility index (annualized %) now; dvolIndex24hAgo = its
-              value at the top of the hour 24 hours ago; both present only for BTC/ETH
+              value at the top of the hour 24 hours ago; both BTC/ETH only
             - expiries: every expiry more than a day away, nearest first, one row each. The field is absent
               when the option book was not fetched this time (or the price was not, so the strike nearest the
               money cannot be told); an empty array means it was fetched but no expiry has enough contracts.
@@ -348,24 +343,22 @@ public class MarketToolkit {
             挂单随时可以撤改，每一帧只是那一刻的样子，两帧之间发生过什么不在里面。""",
           en = """
             The futures order book of a perpetual symbol as three frames side by side: 60 minutes ago, 15 minutes
-            ago and now. Each frame is the book as it was at that moment, merged by one price step: up to 10 rows
-            per side, from that frame's own best price outward. Only the perpetuals listed on this platform have
-            one; any other symbol comes back unavailable, and so does a book whose latest frame has not been
-            updated for 2 seconds.
+            ago and now. Each frame is the book at that moment, merged by one price step: up to 10 rows per side,
+            from that frame's own best price outward. Only perpetuals listed on this platform have one; any other
+            symbol comes back unavailable, and so does a book whose latest frame has not been updated for 2 seconds.
             - step: the price step used, the same for all three frames; steps: the steps available for this symbol
               (its tick size times 1, 10, 100, 1000). Without step, the one that keeps 3 significant digits of the
               current price is used (100 for a price in the tens of thousands, 1 for a price in the hundreds)
             - frames: the three frames, earliest first. In each frame:
               - minutesAgo: which moment was asked for (60, 15, 0); at: when this frame was actually taken (UTC+8).
                 The two earlier frames come from the copies of the book the platform saves once a minute, taking the
-                one nearest to that moment, so `at` can differ from the exact 60 or 15 minutes by up to a minute
-                and a half
-              - available false: the platform has no book to give near that moment (it was not saving one then, or
-                the book was disconnected or had just reconnected); such a frame has no other fields
+                one nearest to that moment, so `at` can be off the exact 60 or 15 minutes by up to a minute and a half
+              - available false: the platform has no book near that moment (it was not saving one then, or the
+                book was disconnected or had just reconnected); such a frame has no other fields
               - bestBid / bestAsk: the unmerged best bid and best ask at that moment
-              - bids / asks: rows of [price, quantity], quantity in coins, summed over the resting orders that fall
-                in the row. A bid row's price is the lower edge of its range, an ask row's the upper edge; the first
-                row of each side only reaches as far as the best price, not a full range; a range with no resting
+              - bids / asks: rows of [price, quantity], quantity in coins, summed over the resting orders in the
+                row. A bid row's price is the lower edge of its range, an ask row's the upper edge; the first row
+                of each side only reaches as far as the best price, not a full range; a range with no resting
                 orders has no row
               - farLevelsSince: in this frame, orders beyond the best 20 levels are collected from order book updates
                 since this time (UTC+8); an order unchanged since then is not included, so rows far from the best
@@ -375,9 +368,8 @@ public class MarketToolkit {
             at that moment, and what happened between two frames is not in it.""")
     public String orderbookDepth(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                                  @ToolParam(required = false, description = """
-                                         Price step the book is merged by: one of the steps the reply lists for the symbol
-                                         (its tick size times 1, 10, 100, 1000). Default: the step that keeps 3 significant
-                                         digits of the price, e.g. 100 for a price in the tens of thousands""")
+                                         Price step the book is merged by: one of `steps` in the reply (the symbol's tick
+                                         size times 1, 10, 100, 1000). Omit for the default""")
                                  BigDecimal step) {
         DepthStreamCache.Snapshot now = dataService.orderbook(symbol);
         if (now == null) {

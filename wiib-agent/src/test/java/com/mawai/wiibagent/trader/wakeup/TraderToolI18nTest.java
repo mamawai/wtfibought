@@ -11,6 +11,7 @@ import com.mawai.wiibcommon.market.OrderFlowAggregator;
 import com.mawai.wiibagent.agy.AgyRunner;
 import com.mawai.wiibagent.agy.RealAgy;
 import com.mawai.wiibagent.i18n.InLang;
+import com.mawai.wiibagent.i18n.LangScope;
 import com.mawai.wiibagent.llm.ModelCallLimiter;
 import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
@@ -61,8 +62,10 @@ import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.node.ArrayNode;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -151,6 +154,28 @@ class TraderToolI18nTest {
         });
     }
 
+    /**
+     * agy 收工具定义有总量上限：全部工具加起来超了，它会丢掉最大的那个，模型就看不到这个工具。
+     * 量的是发给 agy 的那份工具列表。两个数都是实测收得下的量：59600 字符（英文），60500 字节（中文）；
+     * 按字符算还是按字节算没测出来，所以两个都卡。
+     */
+    @Test
+    void 全部工具的定义加起来在agy收得下的量以内() throws Exception {
+        for (AgentLang lang : AgentLang.values()) {
+            String toolList = LangScope.call(lang, () -> {
+                ArrayNode tools = MAPPER.createArrayNode();
+                for (ToolCallback cb : runner.wakeTools(trader, tradeTools, null)) {
+                    tools.addObject().put("name", cb.getToolDefinition().name())
+                            .put("description", cb.getToolDefinition().description())
+                            .set("inputSchema", MAPPER.readTree(cb.getToolDefinition().inputSchema()));
+                }
+                return MAPPER.writeValueAsString(tools);
+            });
+            assertThat(toolList.length()).as("%s 字符数", lang.code()).isLessThanOrEqualTo(59_600);
+            assertThat(toolList.getBytes(StandardCharsets.UTF_8).length).as("%s 字节数", lang.code()).isLessThanOrEqualTo(60_500);
+        }
+    }
+
     /** 工具表由 LocalizedToolCallbacks 出之后，挂上去的工具一个不能多一个不能少 */
     @Test
     void 工具集与注解自动推导那份逐个对得上() {
@@ -216,36 +241,50 @@ class TraderToolI18nTest {
 
     /**
      * 真跑验收（默认跳过，只在服务器上跑，跑法见 AgyRunnerRealRunTest）：唤醒真正挂的那批工具的定义，加上真的系统提示词，
-     * 真的 agy 收得下。工具定义里有它不认的写法的话，这一下就报错
+     * 真的 agy 收得下，模型看得到的工具一个不少。两门语言的定义长短差得多，各跑一遍
      */
     @Test
     @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
-    void 真的agy收得下唤醒的工具定义和系统提示词(@TempDir Path workspaces) throws Exception {
+    void realAgySeesEveryWakeToolZh(@TempDir Path workspaces) throws Exception {
+        realAgySeesEveryWakeTool(AgentLang.ZH, workspaces);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "WIIB_REAL_RUN", matches = "1")
+    void realAgySeesEveryWakeToolEn(@TempDir Path workspaces) throws Exception {
+        realAgySeesEveryWakeTool(AgentLang.EN, workspaces);
+    }
+
+    private void realAgySeesEveryWakeTool(AgentLang lang, Path workspaces) throws Exception {
         AiTrader t = new AiTrader();
         t.setId(7L);
         t.setUserId(1L);
         t.setSymbols("BTCUSDT");
         t.setIntervalCode("1h");
         t.setAgyModel("gemini-4-hydrogen-low");
-        String system = new TraderPromptAssembler(mock(AiTraderMapper.class)).assemble(t);
-        List<ToolCallback> tools = runner.wakeTools(t, tradeTools, null);
-        try (RealAgy agy = new RealAgy(workspaces)) {
-            AgyRunner.Round round = agy.runner().open(new AgyRunner.Job(t.getUserId(), "t7/board", t.getAgyModel(), system, false, tools,
-                    new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()),
-                    AGY.builtinResult()), mock(AgyRunner.Trace.class), List::of);
-            List<String> replies;
-            AgyRunner.Tally tally;
-            try {
-                replies = round.run("real wake tools", "这是一次联通检查，不是真实唤醒：不要调用任何工具。只回答两件事："
-                                + "你能用的工具里名字以 mcp_wiib_ 开头的一共有几个；任选三个报出名字。",
-                        (reply, exhausted) -> Optional.empty(), System.currentTimeMillis() + 240_000, Duration.ofSeconds(30));
-            } finally {
-                tally = round.close(Duration.ofSeconds(30));
+        LangScope.call(lang, () -> {
+            String system = new TraderPromptAssembler(mock(AiTraderMapper.class)).assemble(t);
+            List<ToolCallback> tools = runner.wakeTools(t, tradeTools, null);
+            try (RealAgy agy = new RealAgy(workspaces)) {
+                AgyRunner.Round round = agy.runner().open(new AgyRunner.Job(t.getUserId(), "t7/board", t.getAgyModel(), system, false, tools,
+                        new ModelCallLimiter(TraderWakeupRunner.MAX_MODEL_CALLS, LLM.callLimitNotExecuted(), LLM.callLimitLastCall()),
+                        AGY.builtinResult()), mock(AgyRunner.Trace.class), List::of);
+                List<String> replies;
+                AgyRunner.Tally tally;
+                try {
+                    replies = round.run("real wake tools", "This is a connectivity check, not a real wake-up: call no tool. "
+                                    + "List every tool you can use whose name starts with mcp_wiib_, one name per line, nothing else.",
+                            (reply, exhausted) -> Optional.empty(), System.currentTimeMillis() + 240_000, Duration.ofSeconds(30));
+                } finally {
+                    tally = round.close(Duration.ofSeconds(30));
+                }
+                LoggerFactory.getLogger(TraderToolI18nTest.class).info("[AgyRealRun] {} 唤醒工具 {} 个，系统提示词 {} 字，回复={} prompt={}",
+                        lang.code(), tools.size(), system.length(), replies, tally.usage().promptTokens());
+                assertThat(replies).singleElement().asString().contains(
+                        tools.stream().map(cb -> "mcp_wiib_" + cb.getToolDefinition().name()).toList());
+                assertThat(tally.usage().promptTokens()).isPositive();
             }
-            LoggerFactory.getLogger(TraderToolI18nTest.class).info("[AgyRealRun] 唤醒工具 {} 个，系统提示词 {} 字，回复={} prompt={}",
-                    tools.size(), system.length(), replies, tally.usage().promptTokens());
-            assertThat(replies).singleElement().asString().contains("mcp_wiib_");
-            assertThat(tally.usage().promptTokens()).isPositive();
-        }
+            return null;
+        });
     }
 }

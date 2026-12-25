@@ -84,9 +84,8 @@ public class IndicatorToolkit {
     private static final String SERIES_CLOSE = "close";
     /** 三个工具共用的截止时间参数说明 */
     private static final String END_TIME_DESC = """
-            Optional window end, "yyyy-MM-dd HH:mm" in UTC+8 (Singapore time): the 192 bars then end with the
-            last bar that had closed by that moment; the bar containing that moment is left out. Use it for a past
-            stretch (a specific day, around an event). Omit for the latest bars ending now.""";
+            Window end, "yyyy-MM-dd HH:mm" UTC+8: the 192 bars end with the last bar closed by that moment (the
+            bar containing it is left out). For a past stretch; omit for the latest bars.""";
 
     private final KlineFetcher klineFetcher;
     /** 墙钟注入点：末根走没走完要测得了 */
@@ -116,16 +115,13 @@ public class IndicatorToolkit {
             whether the last row is still forming by its time: time plus one interval later
             than now means it is still running. This is the only tool that includes that forming row;
             `indicators` and `kline_structure` work on closed bars only.
-            Optional last (1-192, clamped to that range): only the most recent that many rows; omit for all 192.
-            interval: 5m/15m/1h/4h/1d — 192 bars span 16h / 2d / 8d / 32d / 192d respectively.
-            Optional endTime ("yyyy-MM-dd HH:mm", UTC+8) makes the window the 192 bars that had closed by that
-            moment instead of now; the bar containing that moment is left out and every row is complete — for a
-            specific day or the stretch around an event. The three tools called with the same endTime still read
-            one shared window.
-            This is the only tool that gives you every bar — `kline_structure` carries raw candles
-            too, but only the recent ones and those around each key point.
-            If you also call `kline_structure` on the same symbol+interval, pass
-            includeBars=false there so its focus_bars don't repeat these rows.""")
+            last (clamped to 1-192) keeps only the most recent rows. interval: 5m/15m/1h/4h/1d — 192 bars span
+            16h / 2d / 8d / 32d / 192d respectively.
+            With endTime every row is complete (the bar containing that moment is left out), and the three tools
+            called with the same endTime still read one shared window.
+            `kline_structure` carries raw candles too, but only the recent ones and those around each key point; if
+            you also call it on the same symbol+interval, pass includeBars=false there so its focus_bars don't
+            repeat these rows.""")
     public String klines(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                          @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,
                          @ToolParam(required = false, description = END_TIME_DESC) String endTime,
@@ -173,12 +169,10 @@ public class IndicatorToolkit {
             每一根按窗口里截到它为止的那一段算，越早的点用到的 K 线越少（最少 144 根）：截到那一根不够周期要的，那一格是 null；
             递推的那几个和传 endTime 以那一根结尾单查一次的值会有差别。""",
           en = """
-            Get the full classic technical indicator set for a crypto perpetual symbol, computed
-            on the requested interval (5m/15m/1h/4h/1d) over the closed candles of the same 192-bar
-            window `klines` returns. The still-forming candle is left out, so "last bar" below always
-            means the bar that just closed. With endTime the window is the bars that had closed by that past
-            moment instead (the same window `klines` gives for the same endTime). Every field is a number; these are
-            the field names with the default periods:
+            Get the full classic technical indicator set for a crypto perpetual symbol on the requested interval,
+            computed over the closed candles of the same 192-bar window `klines` returns (with endTime, the window
+            `klines` gives for that endTime). The still-forming candle is left out, so "last bar" below always
+            means the bar that just closed. Every field is a number; these are the field names with the default periods:
             time (the last bar's open time, UTC+8);
             ma7/ma25/ma99 + ema12/ema20/ema26 (moving averages);
             rsi14;
@@ -188,23 +182,17 @@ public class IndicatorToolkit {
             atr14 (Wilder RMA volatility);
             kdj_k/d/j (9/3/3); adx + plus_di/minus_di (14);
             obv/obv_ma20 + volume_ma20/volume_ratio (volume_ratio = last bar volume / 20-bar average).
-            Every indicator's periods can be passed, the defaults above otherwise: maPeriods moving-average periods
-            (1 to 4, each 2-180, default [7, 25, 99]), emaPeriods (1 to 4, each 2-180, default [12, 20, 26]),
-            rsiPeriod (2-100, default 14), macdPeriods [fast, slow, signal] (each 2-90, fast below slow, default [12, 26, 9]),
-            bollPeriod (2-180, default 20), bollStdDev how many standard deviations the bands sit from the middle
-            (0.5-5, default 2), atrPeriod (2-100, default 14), kdjPeriods [RSV bars, K smoothing, D smoothing] (RSV bars
-            2-100, each smoothing 1-20, default [9, 3, 3]), adxPeriod (2-50, default 14), volumePeriod the period of
-            volume_ma, volume_ratio and obv_ma (2-180, default 20). A value outside its range returns an error stating the range.
+            Every indicator's periods can be passed (ranges and defaults are on the parameters), the defaults above
+            otherwise. A value outside its range returns an error stating the range.
             Field names contain the period actually used: maPeriods=[20, 50] gives ma20/ma50, rsiPeriod=21 gives rsi21,
             and likewise for ema, atr, volume_ma and obv_ma; the other names stay the same. A field whose period needs
             more closed bars than the window holds (a recently listed coin, say) is left out; with fewer than 30 closed
             bars the whole reply is a single error line.
             EMA, RSI, MACD, ATR, KDJ and ADX are recursive from the window's first bar: the longer the period, the more
             they differ from values computed over a longer history.
-            With series (1-48, clamped to that range) the reply also carries a series block: the close and the indicator
-            values on each of that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
-            (that candle's close) plus one column per indicator, oldest first. With fields it carries only the
-            columns named there; an unknown name returns an error listing the available ones. Each candle is computed on the part of the window up to
+            With series (clamped to 1-48) the reply also carries a series block: one row per recent closed candle,
+            oldest first, with a time column (the candle's open time, UTC+8), a close column and one column per
+            indicator, or only the columns named in fields. Each candle is computed on the part of the window up to
             and including it, so earlier points use fewer candles (144 at the least): where that is fewer than a period
             needs, the cell is null, and the recursive ones differ from a single query ending at that candle via endTime.""")
     public String indicators(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
@@ -383,44 +371,34 @@ public class IndicatorToolkit {
             给到你的是算好的路径加 focus_bars——最近 N 根与各关键点附近的原始 K 线，传 includeBars=false 就不带；
             要每一根原始 K 线请用 `klines`。""",
           en = """
-            Structural summary of the closed candles in the same 192-bar window that `klines`
-            returns — path, swing points, price and volume over equal segments, volume binned by price,
-            where the close sits against moving averages, and key levels, computed for you. The
-            still-forming last row of `klines` is left out. Neutral facts only: no trend or
-            reversal calls, that judgement is yours. With endTime the window is the bars that had closed by that
-            past moment instead (the same window `klines` gives for the same endTime).
-            The calculation parameters can all be passed, defaults otherwise: swingWindow swing half-window (1-50, default 6),
-            lastN recent bars (1-192, default 20), equalSegments how many equal segments (1-12, default 3), focusRadius bars on
-            each side of a key point in focus_bars (0-10, default 3), topVolumeBars how many highest-volume bars to list
-            (1-30, default 8), maPeriods moving-average periods (1 to 4, each 2-180, default [20, 60]), atrPeriod ATR period
-            (2-100, default 14), volBinCount how many bins the volume profile has (1-96, default 24), volBinTop how many of
-            the heaviest bins to return (1 to volBinCount, default 8), recentSwingLevels how many recent swing highs and lows
-            (1-20, default 5); values outside a range are clamped to it.
+            Structural summary of the closed candles in the same 192-bar window that `klines` returns (with endTime,
+            the window `klines` gives for that endTime): path, swing points, price and volume over equal segments,
+            volume binned by price, where the close sits against moving averages, and key levels, computed for you.
+            The still-forming last row of `klines` is left out. Neutral facts only: no trend or reversal calls, that
+            judgement is yours.
+            The calculation parameters can all be passed (ranges and defaults are on the parameters); values outside a
+            range are clamped to it.
             Read these before using the numbers:
-            - atr14 is Wilder RMA — the exact same value the `indicators` tool reports; with another atrPeriod the field
-              names follow it (atr20, avg_tr_20). avg_tr_* is a
-              plain arithmetic mean of True Range: shorter memory, tracks current volatility, and is
-              not ATR; never mix the two.
+            - atr14 is Wilder RMA, the exact same value `indicators` reports; with another atrPeriod the field names
+              follow it (atr20, avg_tr_20). avg_tr_* is a plain arithmetic mean of True Range: shorter memory, tracks
+              current volatility, and is not ATR; never mix the two.
             - swings are local extremes over ±swingWindow bars. The last swingWindow bars can never
               qualify (their right side isn't confirmed yet), so a turn that just happened is missing.
-            - segments_swing (price and volume leg by leg between swing points) is a little under half of the whole
-              output and is returned only with includeSwingSegments=true. It cuts at swing points and adjacent segments share their
-              boundary bar, so their volumes add up to more than volume.total. Do not sum them.
+            - segments_swing (price and volume leg by leg between swing points) is returned only with
+              includeSwingSegments=true. It cuts at swing points and adjacent segments share their boundary bar, so
+              their volumes add up to more than volume.total. Do not sum them.
             - in the segments (segments_equal, segments_swing), i0 / i1 are the start and end idx, i0 included and i1
               not; volume_vs_window is that segment's average volume per bar divided by the whole window's average per
-              bar; it is not the volume_ratio of `indicators` (the last bar's volume divided by the average of the last
-              20 bars).
+              bar, not the volume_ratio of `indicators` (the last bar's volume divided by the 20-bar average).
             - levels.vol_bins splits the range between the window's high and low into volBinCount equal bins and sums
               the volume in each. A candle's whole volume goes into the one bin that holds its (high + low) / 2; it is
               not spread over the prices the candle travelled. For a wide-range candle this does not show how much
               traded at which price, and the bin edges are coarse, the more so the longer the interval.
-            - every idx refers to the same row order as `klines` on this symbol+interval (when `klines` was
-              called without last); the forming row is simply absent here. The times here (each *_time, a
-              swing's time, a focus bar's t) are the candle's open time, written the same way as the time of
-              a `klines` row. If a bar closed between the two calls the window has slid by one row — match
-              rows by time then, not by idx.
-            What you get is the computed path plus focus_bars — the last N candles and the ones
-            around each key point, left out with includeBars=false; `klines` is the tool that hands you every raw bar instead.""")
+            - every idx is the row order of `klines` on this symbol+interval (called without last); the forming row
+              is simply absent here. The times here (each *_time, a swing's time, a focus bar's t) are the candle's
+              open time, written as in a `klines` row. If a bar closed between the two calls the window has slid by
+              one row: match rows by time then, not by idx.
+            focus_bars are the last N candles and the ones around each key point; `klines` hands you every raw bar.""")
     public String klineStructure(
             @ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
             @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,

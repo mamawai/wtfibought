@@ -56,25 +56,21 @@ public class ShadowTool {
             只处理一个币的那种轮次里，只能给那个币记。""",
           en = """
             Record a shadow order: a trade you seriously considered but decided not to take for real. It uses no
-            margin and does not touch the account. The simulator runs it under the same rules as a real order:
-            without entryPrice it fills now at the order book; with one it is a limit: when the book within the limit can
-            fill the whole quantity it fills now at the order book, otherwise it stays pending and fills at the limit only once
-            price trades through it (the simulator reads the top 20 book levels only: when all 20 are within the limit and
-            still do not cover the quantity, the rest fills at once at the 20th level's price).
+            margin and does not touch the account. The simulator runs it under the same rules as a real order, order
+            book, limit fills and fees included: without entryPrice it fills now at the order book; with one it is a
+            limit, and one left pending fills at the limit only once price trades through it.
             A stop or target touched closes it at the order book of that moment, the stop first when both are
             touched together; if neither is touched by expiry, it closes at the market then.
-            lifeHours is how many hours after recording it expires: 24 when omitted, a whole number from 1 to 168 allowed (platform rule).
-            Fees are charged as for a real order and funding is charged at each settlement while it is held.
+            lifeHours must be a whole number (platform rule). Funding is charged at each settlement while it is held.
             A limit that never filled does not count. The result is not reported to you on the spot, does not wake you and is
             not shown to you separately afterwards; it is only material for the daily memory update.
-            quantity is required: the size you would have used for real (step size and minimum notional as for a real order).
+            quantity must meet the step size and minimum notional of a real order.
             stopLossPrice and targetPrice are required, each on its proper side of the entry (for a long the stop
             below and the target above, the reverse for a short); the stop must be at least twice the round-trip fees
             away from the entry (platform rule; entry side at the maker rate with entryPrice and the taker rate without, exit side at
             the taker rate at the stop price), and a closer one is rejected; one that fills at once (no entryPrice, or a
             limit that fills at once) is checked again against the actual fill with the entry side at the taker rate,
-            and the order is not recorded if the fill leaves the stop too close; whyNot is one
-            sentence on why you are not taking it for real.
+            and the order is not recorded if the fill leaves the stop too close.
             Only one shadow order may be open per symbol per direction at a time; no new one can be recorded until it
             has a result or expires, and a recorded one cannot be withdrawn (platform rule).
             In a round that handles one symbol only, you can record one for that symbol only.""")

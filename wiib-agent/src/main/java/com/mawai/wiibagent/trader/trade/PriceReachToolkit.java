@@ -48,13 +48,13 @@ public class PriceReachToolkit {
             starts 是起点个数（后面那段 K线一根不缺的才算），upPct / downPct 是这些起点里 hours 小时内最高价到过起点收盘 ×（1 + 距离）、
             最低价到过起点收盘 ×（1 − 距离）的比例（%）。本地没存这个币的 K线，或者按 ATR 倍数算时取不到 1h ATR，available=false。""",
           en = """
-            Uses the closed 5m candles stored locally by the platform. Over the last lookbackDays days (default 7, 1-30), starting
-            from any 5m close, counts the share of starts where price went up, and went down, by a given distance within the
-            next `hours` hours (default 4, 1-72).
-            Give the distance one of two ways: distancePct as a percent (0.05-50), or atrMultiple as a multiple of the 1h ATR14
-            (0.1-20; 1x when neither is passed); lookbackDays, hours and the distance are clamped to their ranges. An ATR
-            multiple is turned into a percent with the latest closed 5m close, and each start measures that percent from its
-            own close; passing both is rejected.
+            Uses the closed 5m candles stored locally by the platform. Over the last lookbackDays days, starting from any
+            5m close, counts the share of starts where price went up, and went down, by a given distance within the next
+            `hours` hours.
+            Give the distance as distancePct (a percent) or atrMultiple (a multiple of the 1h ATR14; 1x when neither is
+            passed); passing both is rejected. Ranges and defaults are on the parameters, and values outside are clamped.
+            An ATR multiple is turned into a percent with the latest closed 5m close, and each start measures that percent
+            from its own close.
             Returns: from / to = the span of candles used (Singapore time); distancePct = the distance actually used, plus
             atrMultiple, atr1h and lastClose when an ATR multiple was passed; starts = the number of starts (only those with no
             candle missing after them count); upPct / downPct = the share (%) of starts whose high within `hours` reached
