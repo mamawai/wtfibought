@@ -255,7 +255,7 @@ class ChangeLogTest {
     }
 
     /**
-     * 修订史两门语言写的都认，内容照抄；续立抄过去的那份不重复；委托人标了不算数的单子，成交、挂单、移止损都不列。
+     * 修订史两门语言写的都认（旧的英文移止盈 target moved 也认），内容照抄；续立抄过去的那份不重复；委托人标了不算数的单子，成交、挂单、移止损都不列。
      * 理由压成一行，超过 100 字的截掉后面
      */
     @Test
@@ -264,7 +264,8 @@ class ChangeLogTest {
         AiTraderPlan first = plan(1, "BTCUSDT", "LONG", null, moved, revision("14:01:00", "加仓", "旧论点被新论点覆盖", "加仓不在这里"));
         AiTraderPlan carried = plan(2, "BTCUSDT", "LONG", null, moved,
                 revision("14:05:00", "stop moved by standing order", "98→99", "lock it in"),
-                revision("14:06:00", "移动止盈", "110(50%)→112(50%)", "往外挪"));
+                revision("14:06:00", "移动止盈", "110(50%)→112(50%)", "往外挪"),
+                revision("14:08:00", "target moved", "112(50%)→113(50%)", "wider"));
         AiTraderPlan ignored = plan(3, "ETHUSDT", "SHORT", 9L, revision("14:07:00", "移动止损", "3100→3000", "不算数"));
         ignored.setStale(true);
         ignored.setEntriesJson(MAPPER.writeValueAsString(List.of(rung(41, false, "3100"))));
@@ -275,7 +276,8 @@ class ChangeLogTest {
         assertThat(recent(null, List.of(position), List.of(), carried, ignored, first)).containsOnly(Map.entry("BTCUSDT", List.of(
                 "- 12-22 14:00 仓位 移动止损 LONG 100→98；仓位没确认改成。原因：一 " + "长".repeat(98) + "…",
                 "- 12-22 14:05 仓位 stop moved by standing order LONG 98→99。原因：lock it in",
-                "- 12-22 14:06 仓位 移动止盈 LONG 110(50%)→112(50%)。原因：往外挪")));
+                "- 12-22 14:06 仓位 移动止盈 LONG 110(50%)→112(50%)。原因：往外挪",
+                "- 12-22 14:08 仓位 target moved LONG 112(50%)→113(50%)。原因：wider")));
     }
 
     /** 没动过是空的，这次没取到是 null */

@@ -1,13 +1,11 @@
 package com.mawai.wiibagent.learning;
 
 import com.mawai.wiibagent.i18n.InLang;
-import com.mawai.wiibcommon.entity.AiTraderReminder;
 import com.mawai.wiibcommon.enums.AgentLang;
 import org.junit.jupiter.api.Test;
 
 import static com.mawai.wiibagent.i18n.Langs.en;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.DOWN;
-import static com.mawai.wiibagent.learning.TraderReminders.Regime.RANGE;
 import static com.mawai.wiibagent.learning.TraderReminders.Regime.UP;
 import static com.mawai.wiibagent.learning.TraderReminders.Verdict.ABSENT;
 import static com.mawai.wiibagent.learning.TraderReminders.Verdict.NO_TRADE;
@@ -31,8 +29,8 @@ class ReviewOutputParserTest {
                 【记忆更新】
                 新增 行情经验 ｜ 下跌 ｜ 草稿里的，不算
                 【记忆更新】
-                - 新增 行情经验 ｜ 下跌 ｜ 下跌行情里：反抽到跌破的位置再空比较顺。不是下跌行情时别这么空。
-                新增 没做的单子 ｜ 震荡 ｜ 想做没做、后来到了目标：12-02 ETHUSDT 做多 ｜ 区间下沿
+                - 新增 行情经验 ｜ 下跌 ｜ 下跌行情里：12-02 ETHUSDT 空，等反抽到跌破的位置才空 ｜ 后来到了目标。
+                新增 没做的单子 ｜ 震荡 ｜ 想做没做、后来到了目标：12-02 ETHUSDT 做多
                 新增 毛病 ｜ 追晚了 ｜ 要提前埋伏 ｜ 最近一次：12-03 BTCUSDT 做空，跌了一大段才追
                 改写 #12 ｜ 上涨 ｜ 上涨行情里：回踩不破再多比较顺。
                 删除 #13
@@ -44,8 +42,7 @@ class ReviewOutputParserTest {
 
         assertThat(parsed.noUpdates()).isTrue();
         assertThat(parsed.ops()).containsExactly(
-                new TraderReminders.Add(AiTraderReminder.KIND_MARKET, DOWN, "下跌行情里：反抽到跌破的位置再空比较顺。不是下跌行情时别这么空。"),
-                new TraderReminders.Add(AiTraderReminder.KIND_UNTAKEN, RANGE, "想做没做、后来到了目标：12-02 ETHUSDT 做多 ｜ 区间下沿"),
+                new TraderReminders.Add(DOWN, "下跌行情里：12-02 ETHUSDT 空，等反抽到跌破的位置才空 ｜ 后来到了目标。"),
                 new TraderReminders.AddMistake("追晚了", "要提前埋伏", "12-03 BTCUSDT 做空，跌了一大段才追"),
                 new TraderReminders.Rewrite(12L, UP, "上涨行情里：回踩不破再多比较顺。"),
                 new TraderReminders.Delete(13L),
@@ -82,7 +79,7 @@ class ReviewOutputParserTest {
 
         assertThat(parsed.noUpdates()).isFalse();
         assertThat(parsed.ops()).containsExactly(
-                new TraderReminders.Add(AiTraderReminder.KIND_MARKET, DOWN, "In a falling market, shorting the bounce went smoothly."),
+                new TraderReminders.Add(DOWN, "In a falling market, shorting the bounce went smoothly."),
                 new TraderReminders.AddMistake("Chased late", "get in before the move", "12-03 BTCUSDT SHORT, chased after the drop"),
                 new TraderReminders.Delete(13L),
                 new TraderReminders.Judge(3L, PRESENT, null));

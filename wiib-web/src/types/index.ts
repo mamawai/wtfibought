@@ -826,7 +826,7 @@ export interface TraderShadow {
 /** 经验提醒标的行情：下跌 / 上涨 / 震荡 */
 export type TraderRegime = 'DOWN' | 'UP' | 'RANGE';
 
-/** 一条行情经验，或一条没做的单子（影子单得来的，分量低）：都标着在哪种行情下 */
+/** 一条行情经验（真做过的单子里的一段具体经历）：标着在哪种行情下 */
 export interface TraderRegimeReminder {
   id: number;
   regime: TraderRegime;
@@ -850,11 +850,10 @@ export interface TraderMistakeReminder {
   updatedAt: string;
 }
 
-/** 委托人页的经验提醒：行情经验、自己的毛病、没做的单子三类 */
+/** 委托人页的经验提醒：行情经验、自己的毛病两类 */
 export interface TraderReminders {
   market: TraderRegimeReminder[];
   mistakes: TraderMistakeReminder[];
-  untaken: TraderRegimeReminder[];
 }
 
 /**
@@ -1102,7 +1101,7 @@ export interface TraderDetailView {
   positions: FuturesPosition[];
   pendingOrders: FuturesOrder[];
   plans: AiTraderPlanView[];
-  /** 本局在用的经验提醒（行情经验、自己的毛病、没做的单子）；公开，谁都看得到；过期的毛病不在里面 */
+  /** 本局在用的经验提醒（行情经验、自己的毛病）；公开，谁都看得到；过期的不在里面 */
   reminders: TraderReminders;
   /** 最近一次整理记忆的 wakeTime(ms)，没有=null */
   lastReviewAt: number | null;

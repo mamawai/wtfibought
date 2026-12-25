@@ -218,12 +218,14 @@ class PromptI18nTest {
         String p = REVIEW.system();
         assertThat(p)
                 .as("① 通俗易懂、不写公式").contains("通俗易懂").contains("不写公式").contains("不出现指标阈值")
-                .as("② 行情经验带行情、写不是这种行情时注意什么").contains("写明在哪种行情下").contains("不是这种行情时要注意什么")
+                .as("② 行情经验带行情、只写经历不写做法").contains("写明在哪种行情下").contains("只写经历，不写结论")
+                .contains("不写换一种行情要注意什么")
                 .as("③ 毛病的日子由代码记，模型只判三选一").contains("你不用写日期").contains("「还有」").contains("「没有」").contains("「没碰到」")
                 .as("④ 最近一次只写事实").contains("只写事实")
                 .as("⑤ 不挂战绩").contains("不挂战绩").contains("不写几胜几负")
-                .as("⑥ 记忆只是参考，没做的单子是猜测").contains("记忆只是参考").contains("只是你自己的猜测")
+                .as("⑥ 记忆只是参考，影子单只当素材").contains("记忆只是参考").contains("影子单只当判断毛病的素材")
                 .as("⑦ 例子只用占位").contains("〈什么行情〉里").contains("不要照抄")
+                .as("⑧ 毛病的提醒是一个问题，不看赚亏只看判断过程").contains("提醒写成一个问题").contains("不看这笔最后赚了还是亏了")
                 .contains("【记忆更新】")
                 .as("旧做法一句不许回来").doesNotContain("账本").doesNotContain("分组").doesNotContain("简报").doesNotContain("转正");
     }
@@ -276,7 +278,7 @@ class PromptI18nTest {
         for (AgentLang lang : AgentLang.values()) {
             LangScope.run(lang, () -> {
                 assertDistinct("行首词", OP.add(), OP.rewrite(), OP.delete(), OP.noUpdates());
-                assertDistinct("种类词", OP.kindMarket(), OP.kindUntaken(), OP.kindMistake());
+                assertDistinct("种类词", OP.kindMarket(), OP.kindMistake());
                 assertDistinct("判定词", OP.verdictPresent(), OP.verdictAbsent(), OP.verdictNoTrade());
                 List<String> regimes = normalized(OP.regimeDown(), OP.regimeUp(), OP.regimeRange());
                 for (String a : regimes) {
@@ -478,6 +480,7 @@ class PromptI18nTest {
         market.setRegime("DOWN");
         market.setText("In a falling market, shorting the bounce into broken support went smoothly.");
         market.setStatus(AiTraderReminder.STATUS_ACTIVE);
+        market.setCreatedAt(at(TO));
         AiTraderReminder mistake = new AiTraderReminder();
         mistake.setId(2L);
         mistake.setKind(AiTraderReminder.KIND_MISTAKE);

@@ -79,9 +79,10 @@ public class ChangeLog {
     private static final int NOTE_MAX_ZH = 100;
     private static final int NOTE_MAX = 240;
 
-    /** 修订史里算变动的三种，和平仓的两种。类型存的是当时那门语言的字，两门都认 */
-    private static final Set<String> MOVES =
-            inBothLangs(PLAN::reviseMoveStop, PLAN::reviseMoveTarget, PLAN::revisePresetMoveStop);
+    /** 修订史里算变动的三种，和平仓的两种。类型存的是当时那门语言的字，两门都认；库里旧的英文移止盈存的是 target moved，也认 */
+    private static final Set<String> MOVES = Stream.concat(
+            inBothLangs(PLAN::reviseMoveStop, PLAN::reviseMoveTarget, PLAN::revisePresetMoveStop).stream(),
+            Stream.of("target moved")).collect(Collectors.toUnmodifiableSet());
     private static final Set<String> CLOSES = inBothLangs(PLAN::reviseClose, PLAN::revisePresetClose);
 
     /** 一条看法里的三项：4h 方向、24h 方向、行情类型 */

@@ -190,7 +190,7 @@ class ReviewLoopTest {
 
         // 现在的记忆：两条在用的毛病；#4 最后一次出现在 07-19，这一篇（记在 07-28）没碰到，到期该过期了
         AiTraderReminder late = mistake(3L, "追晚了", "要提前埋伏", "07-25 ETHUSDT 做空，跌完才追",
-                "[{\"state\":\"SEEN\",\"from\":\"2026-07-25\",\"to\":\"2026-07-25\"}]");
+                "[{\"state\":\"SEEN\",\"from\":\"2026-07-25\",\"to\":\"2026-07-27\"}]");
         AiTraderReminder tight = mistake(4L, "止损太窄", "止损放在正常波动之外", null,
                 "[{\"state\":\"SEEN\",\"from\":\"2026-07-18\",\"to\":\"2026-07-19\"}]");
         List<AiTraderReminder> inserted = new ArrayList<>();
@@ -235,7 +235,7 @@ class ReviewLoopTest {
         assertThat(all).contains("入场上下文：1h ATR 320 ｜ 止损 3.1 个 ATR");                  // 入场上下文
         assertThat(all).contains("计划：BREAKOUT ｜ 论点 突破前高100200").contains("失效 1h收盘跌回99500下方");       // 计划
         assertThat(all).contains("【本期行情】").contains("- BTCUSDT 100000 → 99300");             // 行情
-        assertThat(all).contains("#3 追晚了 ｜ 要提前埋伏 ｜ 07-25 出现 ｜ 最近一次：07-25 ETHUSDT 做空，跌完才追")
+        assertThat(all).contains("#3 追晚了 ｜ 要提前埋伏 ｜ 07-25 到 07-27 出现 ｜ 最近一次：07-25 ETHUSDT 做空，跌完才追")
                 .contains("#4 止损太窄 ｜ 止损放在正常波动之外 ｜ 07-18 到 07-19 出现 ｜ 最近一次：—");
 
         // 新增的行情经验落库，记上这次整理

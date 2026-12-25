@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mawai.wiibagent.i18n.InLang;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
 import com.mawai.wiibagent.mapper.AiTraderReminderMapper;
+import com.mawai.wiibagent.toolkit.DbTime;
+import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.entity.AiTrader;
 import com.mawai.wiibcommon.entity.AiTraderReminder;
 import com.mawai.wiibcommon.enums.AgentLang;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +39,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 经验提醒：毛病的时间段由代码按三选一的判定记、最后一次出现 7 天以前就过期（没素材那天也看）、过期后又出现回到在用；
- * 行情经验的新增、改写、删除；trader 每轮只看它判断出的那几种行情的行情经验，毛病每轮都看；全文不分行情全列。
+ * 行情经验的新增、改写、删除，写入满 7 天过期；trader 每轮只看它判断出的那几种行情的行情经验，毛病每轮都看；全文不分行情全列。
  * 库是 mock 的：每次落改动前按那一刻库里的样子给行，断言看写进库的值
  */
 @InLang(AgentLang.ZH)
@@ -52,13 +55,15 @@ class TraderRemindersTest {
     private final AiTraderMapper traderMapper = mock(AiTraderMapper.class);
     private final TraderReminders reminders = new TraderReminders(mapper, traderMapper);
 
-    private static AiTraderReminder market(long id, String kind, String regime, String text) {
+    /** 一条在用的行情经验，新加坡时间 12-04 中午写入的（记在 12-03 那一天） */
+    private static AiTraderReminder market(long id, String regime, String text) {
         AiTraderReminder r = new AiTraderReminder();
         r.setId(id);
-        r.setKind(kind);
+        r.setKind(AiTraderReminder.KIND_MARKET);
         r.setRegime(regime);
         r.setText(text);
         r.setStatus(AiTraderReminder.STATUS_ACTIVE);
+        r.setCreatedAt(DbTime.localOf(LocalDateTime.parse("2026-12-04T12:00:00").atZone(SGT.ZONE).toInstant().toEpochMilli()));
         return r;
     }
 
@@ -99,13 +104,16 @@ class TraderRemindersTest {
     private static final String SEEN_01_04 = "{\"state\":\"SEEN\",\"from\":\"2026-12-01\",\"to\":\"2026-12-04\"}";
 
     /**
-     * 还有：最后一段是出现就延到这一天，带了经过就换上；没有：新开一段正常；没碰到：不写库；
-     * 正常之后又还有：新开一段出现，没带经过的不动经过
+     * 还有：最后一段是出现、又是接着的日子就延到这一天，带了经过就换上；中间隔了没判的日子，新开一段出现；
+     * 没有：新开一段正常；没碰到：不写库；正常之后又还有：新开一段出现，没带经过的不动经过
      */
     @Test
     void verdictsExtendOrOpenSpans() {
         stored(mistake(3L, AiTraderReminder.STATUS_ACTIVE, "[" + SEEN_01_03 + "]"));
         assertThat(apply("2026-12-04", judge(3L, PRESENT, "12-04 ZECUSDT 做空，跌完才追"))).containsExactly("- #3 追晚了：这一期还有");
+
+        stored(mistake(3L, AiTraderReminder.STATUS_ACTIVE, "[" + SEEN_01_03 + "]"));
+        assertThat(apply("2026-12-05", judge(3L, PRESENT, null))).containsExactly("- #3 追晚了：这一期还有");
 
         stored(mistake(3L, AiTraderReminder.STATUS_ACTIVE, "[" + SEEN_01_04 + "]"));
         assertThat(apply("2026-12-05", judge(3L, ABSENT, null))).containsExactly("- #3 追晚了：这一期没有");
@@ -115,13 +123,15 @@ class TraderRemindersTest {
         assertThat(apply("2026-12-08", judge(3L, NO_TRADE, null))).isEmpty();
         assertThat(apply("2026-12-08", judge(3L, PRESENT, null))).containsExactly("- #3 追晚了：这一期还有");
 
-        List<LambdaUpdateWrapper<AiTraderReminder>> up = updates(3);
+        List<LambdaUpdateWrapper<AiTraderReminder>> up = updates(4);
         assertThat(up.get(0).getParamNameValuePairs()).containsValues("[" + SEEN_01_04 + "]", "12-04 ZECUSDT 做空，跌完才追", 900L);
         assertThat(up.get(1).getParamNameValuePairs()).containsValue(
-                "[" + SEEN_01_04 + ",{\"state\":\"CLEAR\",\"from\":\"2026-12-05\",\"to\":\"2026-12-05\"}]");
+                "[" + SEEN_01_03 + ",{\"state\":\"SEEN\",\"from\":\"2026-12-05\",\"to\":\"2026-12-05\"}]");
         assertThat(up.get(2).getParamNameValuePairs()).containsValue(
+                "[" + SEEN_01_04 + ",{\"state\":\"CLEAR\",\"from\":\"2026-12-05\",\"to\":\"2026-12-05\"}]");
+        assertThat(up.get(3).getParamNameValuePairs()).containsValue(
                 cleared.substring(0, cleared.length() - 1) + ",{\"state\":\"SEEN\",\"from\":\"2026-12-08\",\"to\":\"2026-12-08\"}]");
-        assertThat(up.get(2).getSqlSet()).doesNotContain("latest_case");
+        assertThat(up.get(3).getSqlSet()).doesNotContain("latest_case");
     }
 
     /** 同一天整理了两次、判得不一样：这一天算出现。先还有后没有的不动；先没有后还有的，把这一天从正常那段里拿出来 */
@@ -189,19 +199,18 @@ class TraderRemindersTest {
     }
 
     /**
-     * 新增行情经验、没做的单子和毛病（毛病从这一天出现记起），改写、删除行情经验；
+     * 新增行情经验和毛病（毛病从这一天出现记起），改写、删除行情经验；
      * 改写、删除对的是毛病或者本局没有的编号，判定对的是行情经验，都丢掉
      */
     @Test
     void addRewriteDeleteAndDropWhatDoesNotFit() {
-        AiTraderReminder old = market(1L, AiTraderReminder.KIND_MARKET, "DOWN", "下跌行情里：旧的一条。");
-        AiTraderReminder gone = market(2L, AiTraderReminder.KIND_UNTAKEN, "RANGE", "想做没做：要删的一条。");
+        AiTraderReminder old = market(1L, "DOWN", "下跌行情里：旧的一条。");
+        AiTraderReminder gone = market(2L, "RANGE", "震荡行情里：要删的一条。");
         AiTraderReminder m = mistake(3L, AiTraderReminder.STATUS_ACTIVE, "[" + SEEN_01_03 + "]");
         when(mapper.selectList(any())).thenReturn(List.of(old, gone, m));
 
         List<String> changes = apply("2026-12-04",
-                new TraderReminders.Add(AiTraderReminder.KIND_MARKET, UP, "上涨行情里：回踩不破再多比较顺。"),
-                new TraderReminders.Add(AiTraderReminder.KIND_UNTAKEN, RANGE, "想做没做、后来到了目标：12-03 ETHUSDT 做多。"),
+                new TraderReminders.Add(UP, "上涨行情里：12-03 ETHUSDT 多，等回踩才接，后来到了目标。"),
                 new TraderReminders.AddMistake("止损太窄", "止损放在正常波动之外", "12-03 BTCUSDT 做多，刚进去就被扫掉"),
                 new TraderReminders.Rewrite(1L, DOWN, "下跌行情里：改写后的一条。"),
                 new TraderReminders.Delete(2L),
@@ -210,18 +219,17 @@ class TraderRemindersTest {
                 judge(1L, PRESENT, null));
 
         assertThat(changes).containsExactly(
-                "- 新增行情经验（上涨行情）：上涨行情里：回踩不破再多比较顺。",
-                "- 新增没做的单子（震荡行情）：想做没做、后来到了目标：12-03 ETHUSDT 做多。",
+                "- 新增行情经验（上涨行情）：上涨行情里：12-03 ETHUSDT 多，等回踩才接，后来到了目标。",
                 "- 新增毛病：止损太窄：止损放在正常波动之外",
                 "- 改写 #1（下跌行情）：下跌行情里：改写后的一条。",
-                "- 删除 #2：想做没做：要删的一条。");
+                "- 删除 #2：震荡行情里：要删的一条。");
         ArgumentCaptor<AiTraderReminder> inserted = ArgumentCaptor.forClass(AiTraderReminder.class);
-        verify(mapper, times(3)).insert(inserted.capture());
-        AiTraderReminder untaken = inserted.getAllValues().get(1);
-        assertThat(untaken.getKind()).isEqualTo(AiTraderReminder.KIND_UNTAKEN);
-        assertThat(untaken.getRegime()).isEqualTo("RANGE");
-        assertThat(untaken.getCreatedReviewId()).isEqualTo(900L);
-        AiTraderReminder added = inserted.getAllValues().get(2);
+        verify(mapper, times(2)).insert(inserted.capture());
+        AiTraderReminder experience = inserted.getAllValues().get(0);
+        assertThat(experience.getKind()).isEqualTo(AiTraderReminder.KIND_MARKET);
+        assertThat(experience.getRegime()).isEqualTo("UP");
+        assertThat(experience.getCreatedReviewId()).isEqualTo(900L);
+        AiTraderReminder added = inserted.getAllValues().get(1);
         assertThat(added.getKind()).isEqualTo(AiTraderReminder.KIND_MISTAKE);
         assertThat(added.getRegime()).isNull();
         assertThat(added.getLatestCase()).isEqualTo("12-03 BTCUSDT 做多，刚进去就被扫掉");
@@ -232,13 +240,22 @@ class TraderRemindersTest {
         assertThat(up.get(1).getParamNameValuePairs()).containsValues(AiTraderReminder.STATUS_DELETED, 900L);
     }
 
-    /** 一局的记忆：三种行情的经验各一条，一条没做的单子，一条在用的毛病，一条过期的毛病 */
+    /** 行情经验写入满 7 天过期：12-03 那一天写入的，到 12-09 还在，12-10 过期 */
+    @Test
+    void marketExperienceExpiresSevenDaysAfterItWasWritten() {
+        when(mapper.selectList(any())).thenReturn(List.of(market(1L, "DOWN", "下跌行情里：旧的一条。")));
+        assertThat(apply("2026-12-09")).isEmpty();
+        assertThat(apply("2026-12-10")).containsExactly("- #1 写入满 7 天，不再提醒：下跌行情里：旧的一条。");
+
+        assertThat(updates(1).getFirst().getParamNameValuePairs()).containsValues(AiTraderReminder.STATUS_EXPIRED, 900L);
+    }
+
+    /** 一局的记忆：三种行情的经验各一条，一条在用的毛病，一条过期的毛病 */
     private void stubMemory() {
         when(mapper.selectList(any())).thenReturn(List.of(
-                market(1L, AiTraderReminder.KIND_MARKET, "DOWN", "下跌行情里：等反抽到前面跌破的位置再空比较顺。不是下跌行情时，别把反抽当成空的机会。"),
-                market(2L, AiTraderReminder.KIND_MARKET, "UP", "上涨行情里：回踩不破再多比较顺。不是上涨行情时，回踩可能就是开始跌。"),
-                market(3L, AiTraderReminder.KIND_MARKET, "RANGE", "震荡行情里：冲到区间上沿先别追。不是震荡行情时，冲过上沿可能就一路走了。"),
-                market(4L, AiTraderReminder.KIND_UNTAKEN, "DOWN", "想做没做、后来到了目标：12-02 ZECUSDT 做空。"),
+                market(1L, "DOWN", "下跌行情里：12-02 ZECUSDT 空，等反抽到前面跌破的位置才空，后来到了目标。"),
+                market(2L, "UP", "上涨行情里：12-02 BTCUSDT 多，回踩不破才接，移损后被打掉又涨了一段。"),
+                market(3L, "RANGE", "震荡行情里：12-03 ETHUSDT 多，冲到区间上沿追进去，随后回落止损。"),
                 mistake(5L, AiTraderReminder.STATUS_ACTIVE, "[" + SEEN_01_03 + ","
                         + "{\"state\":\"CLEAR\",\"from\":\"2026-12-04\",\"to\":\"2026-12-04\"}]"),
                 mistake(6L, AiTraderReminder.STATUS_EXPIRED, "[{\"state\":\"SEEN\",\"from\":\"2026-11-01\",\"to\":\"2026-11-02\"}]")));
@@ -253,7 +270,7 @@ class TraderRemindersTest {
 
     /**
      * 一轮里：毛病（过期的不算）每轮都给；行情经验只给判断出来的行情，按行情分组、写明它把哪几个币判成这种行情；
-     * 没判出行情的币不在映射里，不给。没做的单子另起一块。一条都给不出来返回 null
+     * 没判出行情的币不在映射里，不给。一条都给不出来返回 null
      */
     @Test
     void forWakeGivesMistakesAndOnlyTheJudgedRegimes() {
@@ -268,24 +285,19 @@ class TraderRemindersTest {
 
                 行情经验
 
-                按你在本轮看法块里写的 4h 方向和行情类型，BTCUSDT、ZECUSDT 归为下跌行情，下面这些只在下跌行情里用；看法变了就不适用。
-                - 下跌行情里：等反抽到前面跌破的位置再空比较顺。不是下跌行情时，别把反抽当成空的机会。
+                按你在本轮看法块里写的 4h 方向和行情类型，BTCUSDT、ZECUSDT 归为下跌行情，下面是你在下跌行情里的经历，只是发生过的事；看法变了就不适用。
+                - 下跌行情里：12-02 ZECUSDT 空，等反抽到前面跌破的位置才空，后来到了目标。
 
-                按你在本轮看法块里写的 4h 方向和行情类型，ETHUSDT 归为震荡行情，下面这些只在震荡行情里用；看法变了就不适用。
-                - 震荡行情里：冲到区间上沿先别追。不是震荡行情时，冲过上沿可能就一路走了。
+                按你在本轮看法块里写的 4h 方向和行情类型，ETHUSDT 归为震荡行情，下面是你在震荡行情里的经历，只是发生过的事；看法变了就不适用。
+                - 震荡行情里：12-03 ETHUSDT 多，冲到区间上沿追进去，随后回落止损。
 
                 自己的毛病
                 - 追晚了：要提前埋伏
                   - 12-01 到 12-03 出现；12-04 正常。
-                  - 最近一次：12-03 BTCUSDT 做空，跌了一大段才追
-
-                【没做的单子】这些是你当时想做、但没真做的单子（影子单）整理的。它们从来没有真成交过，结果是模拟盘算出来的，只是你自己的猜测，分量比上面真做过的经验低。同样先看盘判断是什么行情，再看哪条用得上。
-
-                按你在本轮看法块里写的 4h 方向和行情类型，BTCUSDT、ZECUSDT 归为下跌行情，下面这些只在下跌行情里用；看法变了就不适用。
-                - 想做没做、后来到了目标：12-02 ZECUSDT 做空。""");
+                  - 最近一次：12-03 BTCUSDT 做空，跌了一大段才追""");
 
         when(mapper.selectList(any())).thenReturn(List.of(
-                market(1L, AiTraderReminder.KIND_MARKET, "DOWN", "下跌行情里：……"),
+                market(1L, "DOWN", "下跌行情里：……"),
                 mistake(6L, AiTraderReminder.STATUS_EXPIRED, "[{\"state\":\"SEEN\",\"from\":\"2026-11-01\",\"to\":\"2026-11-02\"}]")));
         assertThat(reminders.forWake(trader(), Map.of("ETHUSDT", UP))).isNull();
     }
@@ -301,23 +313,18 @@ class TraderRemindersTest {
                 行情经验
 
                 下跌行情：
-                - 下跌行情里：等反抽到前面跌破的位置再空比较顺。不是下跌行情时，别把反抽当成空的机会。
+                - 下跌行情里：12-02 ZECUSDT 空，等反抽到前面跌破的位置才空，后来到了目标。
 
                 上涨行情：
-                - 上涨行情里：回踩不破再多比较顺。不是上涨行情时，回踩可能就是开始跌。
+                - 上涨行情里：12-02 BTCUSDT 多，回踩不破才接，移损后被打掉又涨了一段。
 
                 震荡行情：
-                - 震荡行情里：冲到区间上沿先别追。不是震荡行情时，冲过上沿可能就一路走了。
+                - 震荡行情里：12-03 ETHUSDT 多，冲到区间上沿追进去，随后回落止损。
 
                 自己的毛病
                 - 追晚了：要提前埋伏
                   - 12-01 到 12-03 出现；12-04 正常。
-                  - 最近一次：12-03 BTCUSDT 做空，跌了一大段才追
-
-                【没做的单子】从影子单整理的：没有真成交过，结果是模拟盘算的，分量比真做过的低；trader 同样只看对应行情的那部分。
-
-                下跌行情：
-                - 想做没做、后来到了目标：12-02 ZECUSDT 做空。""";
+                  - 最近一次：12-03 BTCUSDT 做空，跌了一大段才追""";
         assertThat(reminders.writeMemory(trader())).isEqualTo(all);
         @SuppressWarnings({"unchecked", "rawtypes"})
         ArgumentCaptor<LambdaUpdateWrapper<AiTrader>> up = ArgumentCaptor.forClass((Class) LambdaUpdateWrapper.class);

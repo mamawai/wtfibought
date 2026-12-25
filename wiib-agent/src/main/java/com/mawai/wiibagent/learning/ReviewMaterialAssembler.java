@@ -29,6 +29,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -110,14 +111,10 @@ public class ReviewMaterialAssembler {
     }
 
     /**
-     * 有这一批单子（和 {@link #assemble} 收单子同一个口径），或者有出了结果（有 R）、还没在整理记忆时看过的影子单，才有素材。
-     * 限价没成交的、K 线不全算不出的影子单不单独算素材
+     * 有这一批单子（和 {@link #assemble} 收单子同一个口径）才有素材。
+     * 影子单只是判断毛病的素材，不单独算：没有单子的那一期不整理，它们留到下一篇有单子时再给
      */
     public boolean hasNewMaterial(AiTrader trader, long toMs) {
-        if (shadowStore.list(trader.getId(), trader.getRoundNo()).stream()
-                .anyMatch(s -> AiTraderShadow.STATUS_SETTLED.equals(s.getStatus()) && unreviewedBy(s, toMs))) {
-            return true;
-        }
         Map<Long, AiTraderPlan> planByPosition = unreviewed(plans(trader));
         return !planByPosition.isEmpty()
                 && simTradeClient.getClosedPositions(trader.getSimUserId(), CLOSED_FETCH_LIMIT).stream()
@@ -151,7 +148,8 @@ public class ReviewMaterialAssembler {
                 traderViews.reviewBlock(trader, fromMs, toMs),
                 marketBlock(trader, fromMs, toMs),
                 watchBlock(trader, plans, fromMs, toMs),
-                remindersBlock(reminders.list(trader.getId(), trader.getRoundNo())),
+                remindersBlock(reminders.list(trader.getId(), trader.getRoundNo()),
+                        ReviewRunner.day(toMs + ReviewRunner.WINDOW_LAG_MS)),
                 cases.stream().map(c -> c.plan().getId()).toList(),
                 due.stream().map(AiTraderShadow::getId).toList());
     }
@@ -175,28 +173,27 @@ public class ReviewMaterialAssembler {
     // ==================== 现在的记忆 ====================
 
     /**
-     * 现在的记忆：行情经验、没做的单子（各带编号和行情），还在提醒的毛病（名字、提醒、哪几天出现哪几天正常、最近一次），
-     * 再是过期的毛病（又犯了可以判还有）。行情词用记忆更新里的那一套
+     * 现在的记忆：行情经验（带编号和行情），还在提醒的毛病（名字、提醒、哪几天出现哪几天正常、最近一次），
+     * 再是过期的毛病（又犯了可以判还有）。行情词用记忆更新里的那一套。
+     * 这一篇落库时就到期的行情经验不列：改写了它也留不下
+     *
+     * @param day 这一篇记在哪一天（{@link ReviewRunner#day}）
      */
-    private String remindersBlock(List<AiTraderReminder> entries) {
+    private String remindersBlock(List<AiTraderReminder> entries, LocalDate day) {
         StringBuilder sb = new StringBuilder(REVIEW.remindersHeader()).append('\n');
-        if (entries.isEmpty()) {
-            return sb.append(REVIEW.remindersNone()).append('\n').toString();
-        }
-        appendMarket(sb, entries, AiTraderReminder.KIND_MARKET, REVIEW.remindersMarket());
-        appendMarket(sb, entries, AiTraderReminder.KIND_UNTAKEN, REVIEW.remindersUntaken());
+        int headerLength = sb.length();
+        appendMarket(sb, entries.stream().filter(r -> AiTraderReminder.KIND_MARKET.equals(r.getKind())
+                && AiTraderReminder.STATUS_ACTIVE.equals(r.getStatus()) && !TraderReminders.marketExpired(r, day)).toList());
         appendMistakes(sb, entries, AiTraderReminder.STATUS_ACTIVE, REVIEW.remindersMistakes());
         appendMistakes(sb, entries, AiTraderReminder.STATUS_EXPIRED, REVIEW.remindersExpired());
-        return sb.toString();
+        return sb.length() == headerLength ? sb.append(REVIEW.remindersNone()).append('\n').toString() : sb.toString();
     }
 
-    /** kind 是 MARKET（行情经验）或 UNTAKEN（没做的单子） */
-    private void appendMarket(StringBuilder sb, List<AiTraderReminder> entries, String kind, String header) {
-        List<AiTraderReminder> list = entries.stream().filter(r -> kind.equals(r.getKind())).toList();
+    private void appendMarket(StringBuilder sb, List<AiTraderReminder> list) {
         if (list.isEmpty()) {
             return;
         }
-        sb.append(header).append('\n');
+        sb.append(REVIEW.remindersMarket()).append('\n');
         for (AiTraderReminder r : list) {
             String regime = switch (TraderReminders.Regime.valueOf(r.getRegime())) {
                 case DOWN -> OP.regimeDown();

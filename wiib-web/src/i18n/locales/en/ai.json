@@ -325,8 +325,8 @@
     "clearTip": "Delete every reminder of this round; it can't be undone",
     "regime": { "DOWN": "Falling market", "UP": "Rising market", "RANGE": "Ranging market" },
     "market": {
-      "title": "Market lessons",
-      "hint": "What tends to work in a given kind of market. Kept apart by market: once it judges which kind of market a coin is in, it sees only the lessons for that kind; if it can't tell, it sees none."
+      "title": "Market experience",
+      "hint": "Concrete episodes from trades it actually took: what it thought, what it chose and what happened next, with nothing on what to do in future. Kept apart by market: once it judges which kind of market a coin is in, it sees only the ones for that kind; if it can't tell, it sees none. Each is removed 7 days after it was written."
     },
     "mistakes": {
       "title": "Its own mistakes",
@@ -340,10 +340,6 @@
       "showExpired_one": "Show {{count}} expired",
       "showExpired_other": "Show {{count}} expired",
       "hideExpired": "Hide expired"
-    },
-    "untaken": {
-      "title": "Trades not taken",
-      "note": "These come from shadow orders: trades it wanted to take but did not. The outcomes are computed by the simulator, not real fills, so they carry less weight than the two kinds above."
     }
   },
   "book": {
@@ -355,7 +351,7 @@
   },
   "shadow": {
     "title": "Shadow orders",
-    "desc": "Trades it seriously considered but did not take, run by the simulator under the rules of real orders to show how they would have gone. Only you see each result here; the memory update reads the results and turns them into its \"trades not taken\" reminders.",
+    "desc": "Trades it seriously considered but did not take, run by the simulator under the rules of real orders to show how they would have gone. Only you see each result here, the trader does not; the memory update uses them only as material for judging its mistakes.",
     "emptySub": "Once it records the first one, each order and how it would have gone is listed here",
     "stat": {
       "settled": "With a result, had all been taken",
@@ -743,7 +739,7 @@
       "set_take_profit": "Replaces the whole set of take-profit orders: up to 3 rungs, each a price plus the percent of the position it closes; they may move nearer, farther, or be removed. <0>Every rung must stay on the profit side of the current price</0>; to leave right now it has to close.",
       "write_plan": "Only for a position with no plan on record, market read included; plans are immutable — a new thesis means adding or re-opening.",
       "cancel_order": "Cancel one or more pending limit orders.",
-      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, with a quantity, an entry, a stop, a target and why it is not taking it for real. The simulator runs it under the rules of real orders: fills at the order book, closes when the stop or target is touched, closes at the market at the expiry it set when recording (24 hours when not given, 1 to 168 hours allowed), fees and funding charged. <0>Only one may be open per coin per direction</0>. It does not see each result; the memory update reads them and writes its \"trades not taken\" reminders, which carry less weight than trades it actually made.",
+      "open_shadow": "Records a trade it seriously considered but decided not to take: no margin, with a quantity, an entry, a stop, a target and why it is not taking it for real. The simulator runs it under the rules of real orders: fills at the order book, closes when the stop or target is touched, closes at the market at the expiry it set when recording (24 hours when not given, 1 to 168 hours allowed), fees and funding charged. <0>Only one may be open per coin per direction</0>. It does not see each result; the memory update uses them only as material for judging its mistakes and writes no reminders of their own from them.",
       "set_watch": "Watch conditions on one coin: price touches a level, a candle of some period closes at or above / at or below it, or a set time arrives. It is woken the moment one is met, and is told which condition fired, the round that set it and its note from then; at most one upward, one downward and one timed per coin, each fires once. Any coin the platform tracks can be watched, not only the tradable ones. A condition may also carry a standing order: when it fires the platform itself moves a stop, closes part or all of a position, or cancels a pending order — <0>risk-reducing only, never an entry</0>. A condition can also be flagged as the falsification line of its view on that coin; when it fires, the round it wakes first asks it to review the view.",
       "get_account": "Balance / positions / pending orders. Already injected every round; normally only called to re-check after its own orders.",
       "klines": "192 raw OHLCV bars, each with its taker buy volume, last one still forming; it can also ask for just the most recent few. For bar-by-bar pattern checks or its own swing rules.",

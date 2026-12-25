@@ -674,9 +674,9 @@ export const traderApi = {
   /** 标记/取消忽略一笔已了结交易（仅本人、仅CLOSED）：AI 统计与整理记忆不再参考，公开记录不变 */
   setPlanStale: (id: number, planId: number, stale: boolean) =>
     api.post<unknown, void>(`/ai/trader/${id}/plan/${planId}/stale`, { stale }),
-  /** 经验提醒（仅委托人）：行情经验、自己的毛病（含过期的）、没做的单子 */
+  /** 经验提醒（仅委托人）：在用的行情经验、自己的毛病（含过期的） */
   reminders: (id: number) => api.get<unknown, TraderReminders>(`/ai/trader/${id}/reminders`),
-  /** 删一条经验提醒（仅委托人），三类都走这个；rid 是那一条的 id */
+  /** 删一条经验提醒（仅委托人），两类都走这个；rid 是那一条的 id */
   deleteReminder: (id: number, rid: number) => api.delete<unknown, void>(`/ai/trader/${id}/reminder/${rid}`),
   /** 清空这一局的全部经验提醒（仅委托人），过期的毛病也清 */
   clearReminders: (id: number) => api.delete<unknown, void>(`/ai/trader/${id}/reminders`),

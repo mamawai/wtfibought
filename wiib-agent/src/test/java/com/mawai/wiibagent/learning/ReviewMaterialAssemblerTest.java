@@ -13,6 +13,7 @@ import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
 import com.mawai.wiibagent.trader.trade.TraderWatchStore;
+import com.mawai.wiibagent.toolkit.DbTime;
 import com.mawai.wiibagent.toolkit.SGT;
 import com.mawai.wiibcommon.dto.FuturesPositionDTO;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -716,17 +717,20 @@ class ReviewMaterialAssemblerTest {
     }
 
     /**
-     * 现在的记忆按四段列：真做过的单子来的行情经验、影子单来的没做的单子（各带编号和行情，行情词是记忆更新里那一套）、
+     * 现在的记忆按三段列：行情经验（带编号和行情，行情词是记忆更新里那一套；这一篇落库时就到期的不列）、
      * 还在提醒的毛病（名字、提醒、代码记的时间段、最近一次）、过期的毛病
      */
     @Test
     void remindersBlockListsEverythingWithIds() {
         AiTraderReminder market = reminder(1L, AiTraderReminder.KIND_MARKET, AiTraderReminder.STATUS_ACTIVE);
         market.setRegime("DOWN");
-        market.setText("下跌行情里：反抽到跌破的位置再空比较顺。不是下跌行情时别这么空。");
-        AiTraderReminder untaken = reminder(2L, AiTraderReminder.KIND_UNTAKEN, AiTraderReminder.STATUS_ACTIVE);
-        untaken.setRegime("RANGE");
-        untaken.setText("想做没做、后来到了目标：07-26 ETHUSDT 做多。");
+        market.setText("下跌行情里：07-25 BTCUSDT 空，等反抽到跌破的位置才空，后来到了目标。");
+        market.setCreatedAt(DbTime.localOf(TO));
+        AiTraderReminder due = reminder(2L, AiTraderReminder.KIND_MARKET, AiTraderReminder.STATUS_ACTIVE);
+        due.setRegime("RANGE");
+        due.setText("震荡行情里：写入满 7 天的一条。");
+        // 写入那天记的是 07-21，这一篇记在 07-28，正好满 7 天
+        due.setCreatedAt(DbTime.localOf(TO - 6 * 86_400_000L));
         AiTraderReminder mistake = reminder(3L, AiTraderReminder.KIND_MISTAKE, AiTraderReminder.STATUS_ACTIVE);
         mistake.setTitle("追晚了");
         mistake.setText("要提前埋伏");
@@ -737,16 +741,14 @@ class ReviewMaterialAssemblerTest {
         expired.setTitle("止损太窄");
         expired.setText("止损放在正常波动之外");
         expired.setSpansJson("[{\"state\":\"SEEN\",\"from\":\"2026-07-01\",\"to\":\"2026-07-03\"}]");
-        when(reminderMapper.selectList(any())).thenReturn(List.of(market, untaken, mistake, expired));
+        when(reminderMapper.selectList(any())).thenReturn(List.of(market, due, mistake, expired));
 
         String block = assembler.assemble(trader(), FROM, TO).remindersBlock();
 
         assertThat(block).isEqualTo("""
                 【现在的记忆】（每条前面 # 后面是编号，记忆更新里用）
                 行情经验（真做过的单子来的）：
-                #1 下跌 ｜ 下跌行情里：反抽到跌破的位置再空比较顺。不是下跌行情时别这么空。
-                没做的单子（影子单来的）：
-                #2 震荡 ｜ 想做没做、后来到了目标：07-26 ETHUSDT 做多。
+                #1 下跌 ｜ 下跌行情里：07-25 BTCUSDT 空，等反抽到跌破的位置才空，后来到了目标。
                 自己的毛病（还在提醒的，每条都要判一次）：
                 #3 追晚了 ｜ 要提前埋伏 ｜ 07-20 到 07-25 出现；07-26 正常 ｜ 最近一次：07-25 BTCUSDT 做空，跌完才追
                 过期的毛病（不再提醒；这一期又犯了就判「还有」，它会重新提醒）：
@@ -785,7 +787,7 @@ class ReviewMaterialAssemblerTest {
     /**
      * 这一期收的影子单：不再开着（出了结果、限价到期没成交、K 线不全算不出）、还没在整理记忆时看过、结果不晚于窗口右端的，按出结果的先后；
      * 还开着的、在整理记忆时看过的、结果晚于窗口右端的不收。每张下面跟记下它的那一轮对这个币的结论（同一毫秒醒的别的币的单币轮不算），
-     * 和它开着时同币同向的真单；不给合计。一笔真单都没有、只有影子单出了结果，也算有素材；只有没成交、算不出的不算
+     * 和它开着时同币同向的真单；不给合计。一笔真单都没有时，影子单不单独算素材
      */
     @Test
     void shadowBlockListsThisPeriodsOrdersWithTheirRoundAndRealTrades() {
@@ -806,11 +808,9 @@ class ReviewMaterialAssemblerTest {
         AiTraderShadow open = shadow(10L, "LONG", TO - 2 * H, 0, AiTraderShadow.STATUS_OPEN);
         open.setSettledAt(null);
 
-        // 只有没成交、算不出的：不算有素材；有一张出了结果：算
-        when(shadowStore.list(7L, 1)).thenReturn(List.of(open, later, noData, unfilled, earlier));
-        assertThat(assembler.hasNewMaterial(trader(), TO)).isFalse();
+        // 一笔真单都没有：出了结果的影子单不单独算素材
         when(shadowStore.list(7L, 1)).thenReturn(List.of(open, later, noData, unfilled, stopped, earlier));
-        assertThat(assembler.hasNewMaterial(trader(), TO)).isTrue();
+        assertThat(assembler.hasNewMaterial(trader(), TO)).isFalse();
 
         // 一笔这一批的多单在 7 号开着时在场，还有一笔多单现在还拿着
         FuturesPositionDTO batch = closedPos("LONG", "100000", "99000", "-100", FROM + 3 * H, FROM + 5 * H);

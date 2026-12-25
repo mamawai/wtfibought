@@ -1,6 +1,5 @@
 package com.mawai.wiibagent.learning;
 
-import com.mawai.wiibcommon.entity.AiTraderReminder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -66,7 +65,7 @@ public class ReviewOutputParser {
     }
 
     /**
-     * 一行：#编号 判定 [｜ 最近一次]；新增 行情经验|没做的单子 ｜ 行情 ｜ 经验；新增 毛病 ｜ 叫什么 ｜ 提醒 [｜ 最近一次]；
+     * 一行：#编号 判定 [｜ 最近一次]；新增 行情经验 ｜ 行情 ｜ 经验；新增 毛病 ｜ 叫什么 ｜ 提醒 [｜ 最近一次]；
      * 改写 #编号 ｜ 行情 ｜ 经验；删除 #编号。认不出返回 null
      */
     private static TraderReminders.Op op(String[] parts, Words w) {
@@ -91,11 +90,9 @@ public class ReviewOutputParser {
                 }
                 return new TraderReminders.AddMistake(parts[1].strip(), parts[2].strip(), w.latest(joinFrom(parts, 3)));
             }
-            String kind = rest.equals(w.market) ? AiTraderReminder.KIND_MARKET
-                    : rest.equals(w.untaken) ? AiTraderReminder.KIND_UNTAKEN : null;
             TraderReminders.Regime regime = parts.length >= 3 ? w.regime(parts[1]) : null;
             String text = text(parts);
-            return kind == null || regime == null || text == null ? null : new TraderReminders.Add(kind, regime, text);
+            return !rest.equals(w.market) || regime == null || text == null ? null : new TraderReminders.Add(regime, text);
         }
         if ((rest = after(head, w.rewrite)) != null) {
             Long id = id(rest);
@@ -138,7 +135,6 @@ public class ReviewOutputParser {
         final String delete;
         final String noUpdates;
         final String market;
-        final String untaken;
         final String mistake;
         /** 「最近一次」：模型自己在经过前面写了这个词就剥掉，渲染时代码会加 */
         private final String latest;
@@ -151,7 +147,6 @@ public class ReviewOutputParser {
             delete = OP.delete();
             noUpdates = OP.noUpdates();
             market = OP.kindMarket();
-            untaken = OP.kindUntaken();
             mistake = OP.kindMistake();
             latest = OP.latest();
             regimes = Map.of(

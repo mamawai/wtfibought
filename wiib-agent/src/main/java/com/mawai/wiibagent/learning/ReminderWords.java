@@ -4,35 +4,28 @@ import com.mawai.wiibagent.i18n.Text;
 import com.mawai.wiibagent.i18n.Texts;
 
 /**
- * 经验提醒（{@link TraderReminders}）渲染出来的字：trader 每轮看到的两块、写进 ai_trader.memory 的全文、
+ * 经验提醒（{@link TraderReminders}）渲染出来的字：trader 每轮看到的那一块、写进 ai_trader.memory 的全文、
  * 整理记忆 REVIEW 行公开正文里的本期改动。
  */
 public interface ReminderWords {
 
     ReminderWords REMINDER = Texts.of(ReminderWords.class);
 
-    // trader 每轮看到的（forWake）：先给真做过的单子来的，再给影子单来的
+    // trader 每轮看到的（forWake）
     @Text(zh = "【经验提醒】这些是从你真做过的单子里整理出来的记忆，只是参考。先看盘，自己判断现在是什么行情，再看哪条用得上。",
           en = """
             [EXPERIENCE REMINDERS] These are memories gathered from trades you actually took. They are only a reference: read the \
             market first and judge for yourself what kind of market it is, then see which of these apply.""")
     String wakeTakenHeader();
 
-    @Text(zh = """
-            【没做的单子】这些是你当时想做、但没真做的单子（影子单）整理的。它们从来没有真成交过，结果是模拟盘算出来的，\
-            只是你自己的猜测，分量比上面真做过的经验低。同样先看盘判断是什么行情，再看哪条用得上。""",
-          en = """
-            [TRADES NOT TAKEN] Gathered from trades you wanted to take but did not (shadow orders). They were never actually \
-            traded: the results were worked out by the simulator and are only your own guesses, so they carry less weight than the \
-            experience above from trades you actually took. Here too, read the market and judge what kind it is first, then see \
-            which apply.""")
-    String wakeUntakenHeader();
-
     /** 行情经验按行情分组：symbols 是代码按它这一轮看法块里的 4h 方向和行情类型归成这种行情的币 */
-    @Text(zh = "按你在本轮看法块里写的 4h 方向和行情类型，{{symbols}} 归为{{regime}}，下面这些只在{{regime}}里用；看法变了就不适用。",
+    @Text(zh = """
+            按你在本轮看法块里写的 4h 方向和行情类型，{{symbols}} 归为{{regime}}，下面是你在{{regime}}里的经历，\
+            只是发生过的事；看法变了就不适用。""",
           en = """
             From the 4h direction and market type you wrote in this round's views block, code files {{symbols}} under a \
-            {{regime}}; the entries below only apply in a {{regime}}. If the view changes, they no longer apply.""")
+            {{regime}}; below are things that happened to you in a {{regime}} - only what happened. If the view changes, they no \
+            longer apply.""")
     String wakeRegimeIntro(String symbols, String regime);
 
     // 写进 ai_trader.memory 的全文（renderAll）：不分行情全列，给对话看，时间线上整理记忆的那一行里也有一份
@@ -41,12 +34,6 @@ public interface ReminderWords {
             [EXPERIENCE REMINDERS] Memories gathered from trades actually taken. Each round the trader first judges what kind of \
             market each symbol is in and only sees the market experience for that kind; its own mistakes it sees every round.""")
     String allTakenHeader();
-
-    @Text(zh = "【没做的单子】从影子单整理的：没有真成交过，结果是模拟盘算的，分量比真做过的低；trader 同样只看对应行情的那部分。",
-          en = """
-            [TRADES NOT TAKEN] Gathered from shadow orders: never actually traded, results worked out by the simulator, so they \
-            carry less weight than trades actually taken; the trader likewise only sees the part for the market it judged.""")
-    String allUntakenHeader();
 
     @Text(zh = "{{regime}}：",
           en = "In a {{regime}}:")
@@ -126,9 +113,9 @@ public interface ReminderWords {
           en = "- Added market experience ({{regime}}): {{text}}")
     String changeAddMarket(String regime, String text);
 
-    @Text(zh = "- 新增没做的单子（{{regime}}）：{{text}}",
-          en = "- Added a trade not taken ({{regime}}): {{text}}")
-    String changeAddUntaken(String regime, String text);
+    @Text(zh = "- #{{id}} 写入满 {{days}} 天，不再提醒：{{text}}",
+          en = "- #{{id}} written {{days}} days ago, no longer shown: {{text}}")
+    String changeMarketExpired(long id, int days, String text);
 
     @Text(zh = "- 新增毛病：{{title}}：{{text}}",
           en = "- Added a mistake: {{title}}: {{text}}")

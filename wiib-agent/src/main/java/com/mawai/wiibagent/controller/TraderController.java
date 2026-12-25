@@ -283,7 +283,7 @@ public class TraderController {
 
     // ========== 经验提醒（委托人看、删；公开详情里也带一份在用的） ==========
 
-    /** 一条行情经验或没做的单子：regime 是 DOWN / UP / RANGE */
+    /** 一条行情经验：regime 是 DOWN / UP / RANGE */
     public record ReminderView(long id, String regime, String text, LocalDateTime updatedAt) {
     }
 
@@ -292,12 +292,12 @@ public class TraderController {
                               List<TraderReminders.Span> spans, LocalDateTime updatedAt) {
     }
 
-    /** 经验提醒三类：market 是真做过的单子来的行情经验，mistakes 是自己的毛病（委托人页含过期的），untaken 是影子单来的没做的单子 */
-    public record RemindersView(List<ReminderView> market, List<MistakeView> mistakes, List<ReminderView> untaken) {
+    /** 经验提醒两类：market 是在用的行情经验，mistakes 是自己的毛病（委托人页含过期的） */
+    public record RemindersView(List<ReminderView> market, List<MistakeView> mistakes) {
     }
 
     @GetMapping("/{id}/reminders")
-    @Operation(summary = "我的 trader 的经验提醒（仅委托人；本局没删的：行情经验、自己的毛病含过期的、没做的单子）")
+    @Operation(summary = "我的 trader 的经验提醒（仅委托人；本局的：在用的行情经验、自己的毛病含过期的）")
     public Result<RemindersView> reminders(@CurrentUserId long userId, @PathVariable long id) {
         AiTrader t = traderService.owned(userId, id);
         if (t == null) {
@@ -306,20 +306,15 @@ public class TraderController {
         return Result.ok(remindersView(reminders.list(t.getId(), t.getRoundNo())));
     }
 
-    /** 一批经验提醒按三类分好 */
+    /** 一批经验提醒按两类分好；过期的行情经验不给 */
     private static RemindersView remindersView(List<AiTraderReminder> all) {
         return new RemindersView(
-                marketViews(all, AiTraderReminder.KIND_MARKET),
+                all.stream().filter(r -> AiTraderReminder.KIND_MARKET.equals(r.getKind())
+                                && AiTraderReminder.STATUS_ACTIVE.equals(r.getStatus()))
+                        .map(r -> new ReminderView(r.getId(), r.getRegime(), r.getText(), r.getUpdatedAt())).toList(),
                 all.stream().filter(r -> AiTraderReminder.KIND_MISTAKE.equals(r.getKind()))
                         .map(r -> new MistakeView(r.getId(), r.getTitle(), r.getText(), r.getLatestCase(), r.getStatus(),
-                                TraderReminders.spans(r), r.getUpdatedAt())).toList(),
-                marketViews(all, AiTraderReminder.KIND_UNTAKEN));
-    }
-
-    /** kind 是 MARKET（行情经验）或 UNTAKEN（没做的单子） */
-    private static List<ReminderView> marketViews(List<AiTraderReminder> all, String kind) {
-        return all.stream().filter(r -> kind.equals(r.getKind()))
-                .map(r -> new ReminderView(r.getId(), r.getRegime(), r.getText(), r.getUpdatedAt())).toList();
+                                TraderReminders.spans(r), r.getUpdatedAt())).toList());
     }
 
     @DeleteMapping("/{id}/reminder/{rid}")

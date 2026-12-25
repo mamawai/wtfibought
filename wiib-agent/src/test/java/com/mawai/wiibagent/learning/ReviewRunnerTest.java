@@ -17,7 +17,6 @@ import com.mawai.wiibagent.i18n.LocalizedToolCallbacks;
 import com.mawai.wiibagent.trader.trade.CaseFileBuilder;
 import com.mawai.wiibagent.trader.trade.TraderPlanStore;
 import com.mawai.wiibagent.trader.trade.TraderShadowStore;
-import com.mawai.wiibcommon.entity.AiTraderReminder;
 import com.mawai.wiibcommon.market.KlineHistoryStore;
 import com.mawai.wiibquant.external.sim.SimTradeClient;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -169,7 +168,7 @@ class ReviewRunnerTest {
             新增 行情经验 ｜ 下跌 ｜ 下跌行情里：等反抽到前面跌破的位置再空比较顺。不是下跌行情时，别把反抽当成空的机会。""";
     private static final List<TraderReminders.Op> OPS = List.of(
             new TraderReminders.Judge(3L, TraderReminders.Verdict.PRESENT, "07-27 BTCUSDT 做空，跌了一大段才追进去，反抽就被止损"),
-            new TraderReminders.Add(AiTraderReminder.KIND_MARKET, TraderReminders.Regime.DOWN,
+            new TraderReminders.Add(TraderReminders.Regime.DOWN,
                     "下跌行情里：等反抽到前面跌破的位置再空比较顺。不是下跌行情时，别把反抽当成空的机会。"));
 
     private static String allText(Prompt p) {

@@ -46,7 +46,7 @@ public class ShadowTool {
             （sim 只看盘口前 20 档：前 20 档都在限价以内、量还不够的，剩下的按第 20 档的价当场成交）。
             碰到止损或目标按那一刻的盘口平，同时碰到算止损；到期两个都没碰到，到点按盘口市价平。
             lifeHours 是记下之后几小时到期：不填是 24，能填 1 到 168 的整数（平台规则）。
-            手续费同真单，拿着期间每次资金费结算照收。限价一直没成交的不算。结果不会当场告诉你，也不会叫醒你。
+            手续费同真单，拿着期间每次资金费结算照收。限价一直没成交的不算。结果不会当场告诉你，也不会叫醒你，之后也不单独给你看，只在每天整理记忆时当素材。
             quantity 必填：你要是真做会开多少（步长、最小名义额同真单）。
             stopLossPrice、targetPrice 必填，各在入场价该在的那一侧（做多止损在下、目标在上，做空反过来）；
             止损离入场价不能小于来回手续费的 2 倍（平台规则；入场一侧填了 entryPrice 按 maker、不填按 taker，出场一侧按止损价 taker），近了记不下；
@@ -65,7 +65,8 @@ public class ShadowTool {
             touched together; if neither is touched by expiry, it closes at the market then.
             lifeHours is how many hours after recording it expires: 24 when omitted, a whole number from 1 to 168 allowed (platform rule).
             Fees are charged as for a real order and funding is charged at each settlement while it is held.
-            A limit that never filled does not count. The result is not reported to you on the spot and does not wake you.
+            A limit that never filled does not count. The result is not reported to you on the spot, does not wake you and is
+            not shown to you separately afterwards; it is only material for the daily memory update.
             quantity is required: the size you would have used for real (step size and minimum notional as for a real order).
             stopLossPrice and targetPrice are required, each on its proper side of the entry (for a long the stop
             below and the target above, the reverse for a short); the stop must be at least twice the round-trip fees

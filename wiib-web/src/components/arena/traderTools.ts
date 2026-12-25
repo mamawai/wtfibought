@@ -1,8 +1,8 @@
 import i18n from '../../i18n';
 import type { AiTraderDecisionView, AiTraderPlanView, PlanRevision, TraderPlanEntry, TraderReminders } from '../../types';
 
-/** 经验提醒三类加起来一条都没有 */
-export const noReminders = (d: TraderReminders) => d.market.length + d.mistakes.length + d.untaken.length === 0;
+/** 经验提醒两类加起来一条都没有 */
+export const noReminders = (d: TraderReminders) => d.market.length + d.mistakes.length === 0;
 
 /**
  * trader agent 每次唤醒拿到的全部工具（与后端 WakeSession.wakeTools 同一份清单）：

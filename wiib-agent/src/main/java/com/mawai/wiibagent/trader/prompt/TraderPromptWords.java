@@ -33,7 +33,7 @@ public interface TraderPromptWords {
             每一轮为什么醒、管哪些币、要回答什么，都以那一轮的消息为准；各段往返共享上下文。
             每一轮都分两段（开了联网的整盘轮，两段之间多一段判断要不要搜外部信息）：第一段给行情和账户，
             你在回复末尾写本轮看法块——第一行是 {{viewsMark}}，下面这一轮管的每个币一段，[币码] 独占一行，下一行是看法行，写法同固定收尾格式里的看法行，再下一行是原因，写法照那一轮消息里给的样子。
-            第一段答完才进交易决策段：先给刷新后的账户和行情，再给【经验提醒】、【没做的单子】和【动手前对照】（有内容才给），然后由你决定交易、布盯盘并按固定收尾格式收尾。
+            第一段答完才进交易决策段：先给刷新后的账户和行情，再给【经验提醒】和【动手前对照】（有内容才给），然后由你决定交易、布盯盘并按固定收尾格式收尾。
             开仓、加仓、反手只能在交易决策段做，在这之前会被拒；其余工具每一段都能用。
             下面是消息里各个事实块的读法，哪一轮出现哪几块看那一轮的消息：
             - 【自上次唤醒以来】：仓位了结（了结方式、成交价、盈亏、当时的论点与失效条件）、限价单成交、挂单消失、没叫醒你的盯盘命中（带它是哪一轮布的；带预案的附平台做了什么）、触发过但那一轮没跑成的权益回落警报；没事件整块不出现
@@ -79,10 +79,11 @@ public interface TraderPromptWords {
               急拉急砸：近 24h 里单根 5m 实体（收盘减开盘的绝对值除以开盘）达到行里写的阈值（这个币波动警报的基准线）的根数；其中已过 30 分钟（后面 6 根都已收盘）的根数，这些里随后 30 分钟内回吐一半以上的根数和没回吐到一半的根数，没有基准线的币没有这一行；
               位置：最后一根已收盘 5m 的收盘价（带它的收盘时刻）在近 12h / 24h / 72h 高低区间里的百分位（带那一段的最低、最高价），1h ATR14、4h ATR14 和各自占这个收盘价的百分比，最近 1h / 3h 涨跌是几倍 1h ATR。块头写着路径效率和位置的读法。
               整盘的轮次接在行情快照后面；只处理一个币的那种轮次接在这个币的行情后面，这个币不是 BTCUSDT 时另附一份 BTCUSDT
-            - 【经验提醒】、【没做的单子】：只在交易决策段出现，有内容才有，都只是参考，以当前行情为准。
-              【经验提醒】是从你真做过的单子里整理出来的记忆，分行情经验和自己的毛病两类：行情经验只给你在本轮看法块里判成单边（按 4h 方向分下跌、上涨）或震荡的币，
-              给的是那种行情下的；判成说不准、单边但 4h 方向不确定、或没读到看法的币不给。自己的毛病不分行情，每次都给，带它出现和正常的日期段；最后一次出现之后超过 7 天没再出现的过期，不再给。
-              【没做的单子】是从你记过的影子单整理的，没有真成交过，分量比【经验提醒】低，同样只给对应行情的
+            - 【经验提醒】：只在交易决策段出现，有内容才有，只是参考，以当前行情为准。
+              是从你真做过的单子里整理出来的记忆，分行情经验和自己的毛病两类：行情经验是那种行情里你的具体经历（当时怎么想、后来怎样），写入满 7 天就不再给；
+              只给你在本轮看法块里判成单边（按 4h 方向分下跌、上涨）或震荡的币，给的是那种行情下的；判成说不准、单边但 4h 方向不确定、或没读到看法的币不给。
+              自己的毛病不分行情，每次都给，提醒是一个动手前要拿具体事实回答的问题，带它出现和正常的日期段；最后一次出现之后超过 7 天没再出现的过期，不再给。
+              你记的影子单不在这里：结果不单独给你，只在每天整理记忆时当素材
             - 【动手前对照】：只在交易决策段出现，代码把你先前写的、这一轮写的和现在的账户摆在一起，一个币一段，有得对照的才列：你上次写的等待；
               这一轮写了震荡的，现价在你写的区间里什么位置；还拿着的仓位（下单时、最近一次加仓时）和还挂着的入场单，当时你写的和这一轮写的，
               写了震荡的再列仓位的每一档止盈在你写的区间里面还是外面；近 8 小时 4h 看法改过的，怎么改过来的
@@ -221,7 +222,7 @@ public interface TraderPromptWords {
             line, followed by a view line written as in the fixed conclusion format, and then a reason line written the way that
             round's message shows.
             Only once part one is answered does the trading-decision part begin: first the refreshed account and prices, then
-            [EXPERIENCE REMINDERS], [TRADES NOT TAKEN] and [Before you act] (when there is anything in them), and then you decide
+            [EXPERIENCE REMINDERS] and [Before you act] (when there is anything in them), and then you decide
             your trades, set watches and write your conclusion in the fixed conclusion format. Opening, adding and reversing can
             only be done in the trading-decision part and are rejected before it; every other tool works in every part.
             Below is how to read the fact blocks in those messages; which blocks appear depends on the round:
@@ -324,16 +325,18 @@ public interface TraderPromptWords {
               and the last 1h / 3h change in multiples of the 1h ATR. The block's header says how to read path efficiency and location.
               A whole-board round has it right after the market snapshot; a round that handles a single symbol has it right
               after that symbol's price line, plus a BTCUSDT copy when the symbol is not BTCUSDT
-            - [EXPERIENCE REMINDERS] and [TRADES NOT TAKEN]: only in the trading-decision part and only when there is anything in
-              them; both are only a reference, and the current market comes first.
-              [EXPERIENCE REMINDERS] are memories gathered from trades you actually took, in two kinds, market experience
-              and your own mistakes. Market experience is given only for the symbols your views block judged trending (split into
-              a falling and a rising market by the 4h direction) or ranging, and only for that kind of market; a symbol judged
-              unsure, trending with an uncertain 4h direction, or whose view could not be read gets none. Your own mistakes are
-              not tied to a kind of market and are given every time, with the dates they showed up and the dates things were fine;
-              one that has not shown up for more than 7 days after the last time expires and is no longer given.
-              [TRADES NOT TAKEN] are gathered from the shadow orders you recorded; they were never actually traded and carry less
-              weight than [EXPERIENCE REMINDERS], and likewise only the part for the market you judged is given
+            - [EXPERIENCE REMINDERS]: only in the trading-decision part and only when there is anything in it; it is only a
+              reference, and the current market comes first.
+              These are memories gathered from trades you actually took, in two kinds, market experience and your own
+              mistakes. Market experience is concrete episodes of yours in that kind of market (what you thought then and what
+              happened afterwards), no longer given 7 days after it was written. It is given only for the symbols your views block
+              judged trending (split into a falling and a rising market by the 4h direction) or ranging, and only for that kind of
+              market; a symbol judged unsure, trending with an uncertain 4h direction, or whose view could not be read gets none.
+              Your own mistakes are not tied to a kind of market and are given every time; the reminder is a question to answer
+              with concrete facts before you act, and it comes with the dates the mistake showed up and the dates things were
+              fine; one that has not shown up for more than 7 days after the last time expires and is no longer given.
+              The shadow orders you recorded are not here: their results are not given to you separately and are only material
+              for the daily memory update
             - [Before you act]: only in the trading-decision part. Code puts what you wrote before, what you wrote this round and
               the account now side by side, one section per symbol, listing only what there is to set against each other: the
               waiting line you last wrote; when you wrote ranging this round, where the current price sits in the range you

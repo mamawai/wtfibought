@@ -32,14 +32,10 @@ public interface ReviewOpWords {
           en = "NO_UPDATES")
     String noUpdates();
 
-    // 新增行的种类：真做过的单子来的行情经验、影子单来的没做的单子、自己的毛病
+    // 新增行的种类：真做过的单子来的行情经验、自己的毛病
     @Text(zh = "行情经验",
           en = "MARKET")
     String kindMarket();
-
-    @Text(zh = "没做的单子",
-          en = "UNTAKEN")
-    String kindUntaken();
 
     @Text(zh = "毛病",
           en = "MISTAKE")
