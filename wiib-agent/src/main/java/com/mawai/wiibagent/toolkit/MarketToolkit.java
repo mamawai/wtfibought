@@ -77,7 +77,7 @@ public class MarketToolkit {
               这时窗口里的 0 可能是没收到。平台没连着的那段时间里的爆仓不在任何窗口里
             - trades：只有传了 tradesWindowSeconds 或 largeTradeUsd 才有这一段，当场现算，asOf 是算它的时刻。最近 windowSeconds 秒的
               主动买入额 takerBuyUsd、主动卖出额 takerSellUsd（USDT），其中单笔超过 largeThresholdUsd 的 largeBuyUsd、largeSellUsd，以及成交笔数 count。
-              tradesWindowSeconds 可传 30~1800，largeTradeUsd 可传 1000~10000000；只传一个时另一个是 180 秒 / 5 万 USDT（门槛所有币同一个）。
+              tradesWindowSeconds 可传 30~1800，largeTradeUsd 可传 1000~10000000，超出的按边界取；只传一个时另一个是 180 秒 / 5 万 USDT（门槛所有币同一个）。
               窗口里不到 10 笔成交、或平台没在采这个币的逐笔成交时没有这一段。笔数和"单笔"按 Binance 的聚合成交记录（aggTrade）计：
               一笔吃单在同一价位的成交合成一条、扫过几个价位就是几条，不等于独立订单。平台只留着每个币最近约 3 万笔成交，
               成交密的时候盖不满要的窗口，windowSeconds 写的是这次实际盖住的秒数
@@ -128,13 +128,13 @@ public class MarketToolkit {
             - trades: present only when tradesWindowSeconds or largeTradeUsd is passed; worked out on the spot,
               asOf = when. Taker buy and taker sell notional (USDT) over the last windowSeconds seconds
               (takerBuyUsd / takerSellUsd), how much of each came from single trades above largeThresholdUsd
-              (largeBuyUsd / largeSellUsd), and the trade count. tradesWindowSeconds takes 30-1800,
-              largeTradeUsd 1000-10000000; when only one is passed the other is 180 seconds / 50,000 USDT (the
-              same threshold for every coin). The section is absent when the window holds fewer than 10 trades
-              or the platform does not stream trades for the coin. Trades are Binance aggregate trades
-              (aggTrade): the fills of one taker order at one price are merged into one record and an order
-              that sweeps several prices becomes several records, so a record is not an independent order.
-              The platform keeps only about the last 30,000 trades per coin, so in a busy market they do not
+              (largeBuyUsd / largeSellUsd), and count = the number of trades. tradesWindowSeconds takes 30-1800,
+              largeTradeUsd 1000-10000000, values outside are clamped to the range; when only one is passed the
+              other is 180 seconds / 50,000 USDT (the same threshold for every coin). The section is absent when
+              the window holds fewer than 10 trades or the platform does not stream trades for the coin. Trades
+              are Binance aggregate trades (aggTrade): the fills of one taker order at one price are merged into
+              one record and an order that sweeps several prices becomes several records, so a record is not an
+              independent order. The platform keeps only about the last 30,000 trades per coin, so in a busy market they do not
               reach back the whole window; windowSeconds is the number of seconds actually covered this time
             - fearGreed: the Fear & Greed Index (alternative.me), 0-100, 0 = most fearful; absent when it was not available
             - qualityFlags: which inputs had a problem this time; absent when none had.
@@ -224,7 +224,7 @@ public class MarketToolkit {
               atmIv = mark IV of the call nearest the money in that expiry, annualized %;
               otmSkew = avg IV of calls 5-8% OTM minus avg IV of puts 5-8% OTM (positive = calls richer, 0 =
               the same on both sides), picked by moneyness, not 25-delta; the field is absent when either
-              side has no strike that far out. Every expiry uses the same 5-8% OTM strikes, which sit
+              side has no strike in that 5-8% band. Every expiry uses the same 5-8% OTM strikes, which sit
               relatively closer to the money the further away the expiry is, so otmSkew is not directly
               comparable between expiries""")
     public String optionIv(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol) {

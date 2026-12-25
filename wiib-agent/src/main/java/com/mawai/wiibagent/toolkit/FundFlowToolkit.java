@@ -39,9 +39,9 @@ public class FundFlowToolkit {
           en = """
             Money-flow snapshot, two parts, both daily data (amounts in millions of USD, "Musd"):
             - btcSpotEtf: US spot Bitcoin ETFs (TFTC, compiled from issuer disclosures). updatedThrough = the
-              last session in the data; daily = net flow per session for the last 10 sessions;
-              cumulativeNetFlowMusd = net inflow since the January 2024 launch; totalNetAssetsMusd = total
-              net assets; latestPerEtfMusd = the last session's net flow per fund, keyed by fund ticker
+              last session in the data; daily = net inflow per session for the last 10 sessions (negative = net
+              outflow); cumulativeNetFlowMusd = net inflow since the January 2024 launch; totalNetAssetsMusd =
+              total net assets; latestPerEtfMusd = the last session's net inflow per fund, keyed by fund ticker
               (IBIT, FBTC, GBTC, ...; "BTC" there is the Grayscale Bitcoin Mini Trust, not bitcoin itself).
               Bitcoin ETFs only; ETH ETF flows are not included.
             - stablecoins: USD-pegged stablecoin circulating supply (DefiLlama). total = all USD stablecoins,

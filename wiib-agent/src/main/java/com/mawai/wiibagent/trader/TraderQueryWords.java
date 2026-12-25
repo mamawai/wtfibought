@@ -46,9 +46,10 @@ public interface TraderQueryWords {
             是开仓时设的止盈分档（price 价位、percent 平掉仓位的百分之几），空数组=没设止盈；revisions 是止损止盈、\
             预案执行的修订留痕""",
           en = """
-            invalidationCondition is the invalidation clause set when the position was opened; marketState is its judgement of the \
-            market at entry (TRENDING moving one way / RANGING going back and forth / UNSURE cannot tell), marketView the view of \
-            the market it wrote, targetBasis what it wrote the targets are based on - older plans have none of the three; targets \
+            invalidationCondition is the invalidation condition set when the position was opened; marketState is its judgement of \
+            the market at entry (TRENDING = trending, moving one way / RANGING = ranging, going back and forth / UNSURE = unsure, \
+            cannot tell), marketView the view of the market it wrote, targetBasis what it wrote the targets are based on - older \
+            plans have none of the three; targets \
             are the take-profit rungs set at entry (price, and percent of the position that rung closes), an empty array means no \
             take-profit was set; revisions is the audit trail of stop-loss/take-profit moves and standing orders carried out""")
     String planNote();

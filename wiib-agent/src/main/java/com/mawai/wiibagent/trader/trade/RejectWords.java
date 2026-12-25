@@ -12,12 +12,12 @@ public interface RejectWords {
 
     @Text(zh = "这档下单结果未知，可能已经成交。先调用 get_account 核对持仓和挂单，切勿直接重复下单",
           en = """
-            this entry's outcome is unknown and may have filled; call get_account to reconcile positions and pending orders before \
-            resubmitting""")
+            the outcome of this entry order is unknown and it may already have filled. Call get_account first to check positions \
+            and pending orders; do not simply place it again""")
     String orderUnknown();
 
     @Text(zh = "{{reason}}；本次已挂上的 {{n}} 档已全部撤回，没有留下任何订单",
-          en = "{{reason}}; the {{n}} entries already resting from this call were all withdrawn, no order is left")
+          en = "{{reason}}; the {{n}} entries already pending from this call were all withdrawn, no order is left")
     String entriesWithdrawn(String reason, int n);
 
     @Text(zh = "symbol不是委托人选的可交易币，可交易: {{whitelist}}，你给了{{given}}。重试时必须完整给出全部参数，不能只给改动项",
@@ -61,16 +61,16 @@ public interface RejectWords {
 
     @Text(zh = "止损价站错边：当前现价{{mark}}，{{rule}}，你给的{{given}}会立刻触发＝变相市价平仓",
           en = """
-            the stop is on the wrong side: mark is {{mark}}, {{rule}}, and the {{given}} you gave would trigger instantly - a \
-            market exit in disguise""")
+            the stop is on the wrong side: the mark price is {{mark}}, {{rule}}, and the {{given}} you gave would trigger \
+            instantly - a market exit in disguise""")
     String stopWrongSide(String mark, String rule, String given);
 
     @Text(zh = "LONG止损必须低于现价",
-          en = "a LONG stop must be below the mark")
+          en = "a LONG stop must be below the mark price")
     String stopRuleLong();
 
     @Text(zh = "SHORT止损必须高于现价",
-          en = "a SHORT stop must be above the mark")
+          en = "a SHORT stop must be above the mark price")
     String stopRuleShort();
 
     @Text(zh = "预案的 MOVE_STOP 只能把止损收紧（平台规则；多单上移/空单下移，当前止损{{current}}）",
@@ -79,16 +79,16 @@ public interface RejectWords {
 
     @Text(zh = "止盈价站错边：当前现价{{mark}}，{{rule}}，你给的{{given}}会立刻触发＝变相市价平仓",
           en = """
-            the target is on the wrong side: mark is {{mark}}, {{rule}}, and the {{given}} you gave would trigger instantly - a \
-            market exit in disguise""")
+            the take-profit is on the wrong side: the mark price is {{mark}}, {{rule}}, and the {{given}} you gave would trigger \
+            instantly - a market exit in disguise""")
     String targetWrongSide(String mark, String rule, String given);
 
     @Text(zh = "LONG每档止盈必须高于现价",
-          en = "every LONG take-profit rung must be above the mark")
+          en = "every LONG take-profit rung must be above the mark price")
     String targetRuleLong();
 
     @Text(zh = "SHORT每档止盈必须低于现价",
-          en = "every SHORT take-profit rung must be below the mark")
+          en = "every SHORT take-profit rung must be below the mark price")
     String targetRuleShort();
 
     @Text(zh = "该持仓已有计划，计划写下后不能改（平台规则）；加仓时写的新论点会覆盖旧的，平仓后重开会立新计划",
@@ -151,6 +151,10 @@ public interface RejectWords {
           en = ": {{changes}}")
     String changedBy(String changes);
 
+    @Text(zh = "；",
+          en = "; ")
+    String changeSep();
+
     @Text(zh = "{{round}}在 {{time}} 做了 {{action}}",
           en = "{{round}} did {{action}} at {{time}}")
     String changedLine(String round, String time, String action);
@@ -168,8 +172,8 @@ public interface RejectWords {
             原因: {{cause}}""",
           en = """
             UNKNOWN: the order outcome is unknown - sim did not confirm within the retries, so it may well have filled. Call \
-            get_account to reconcile your positions and open orders before doing anything; do not simply place it again. Cause: \
-            {{cause}}""")
+            get_account to reconcile your positions and pending orders before doing anything; do not simply place it again. \
+            Cause: {{cause}}""")
     String unknown(String cause);
 
     @Text(zh = "旧仓已被强平，未发起反向开仓。",

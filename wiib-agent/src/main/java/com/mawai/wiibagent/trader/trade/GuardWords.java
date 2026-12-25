@@ -29,8 +29,8 @@ public interface GuardWords {
 
     @Text(zh = "同向仓位、挂单和本次入场的合计名义额{{notional}}超出{{leverage}}倍杠杆允许范围，名义额上限为{{cap}}（不含）",
           en = """
-            Position, same-side pending and new entries total {{notional}} notional, outside the {{leverage}}x tier; the notional \
-            cap is {{cap}} (exclusive)""")
+            the same-side position, same-side pending orders and this batch's entries total {{notional}} notional, above what the \
+            notional brackets allow at {{leverage}}x leverage; the notional cap is {{cap}} (exclusive)""")
     String bracketExceeded(String notional, int leverage, String cap);
 
     @Text(zh = "数量必须为正数",
@@ -61,8 +61,8 @@ public interface GuardWords {
     /** 开仓时写下的行情判断：只查写没写 */
     @Text(zh = "marketState必须是: {{states}}（TRENDING 单边、RANGING 震荡、UNSURE 说不准；平台规则）",
           en = """
-            marketState must be one of: {{states}} (TRENDING moving one way, RANGING going back and forth, UNSURE cannot tell; \
-            platform rule)""")
+            marketState must be one of: {{states}} (TRENDING = trending, moving one way; RANGING = ranging, going back and forth; \
+            UNSURE = unsure, cannot tell; platform rule)""")
     String marketStateInvalid(List<String> states);
 
     @Text(zh = "必须给marketView：你对现在行情的看法（平台规则）",
@@ -81,7 +81,7 @@ public interface GuardWords {
     String offPlanRequired();
 
     @Text(zh = "限价偏离现价{{pct}}%，超过5%上限（平台规则；现价{{mark}}）",
-          en = "the limit price is {{pct}}% away from the mark, over the 5% cap (platform rule; mark {{mark}})")
+          en = "the limit price is {{pct}}% away from the mark price, over the 5% cap (platform rule; mark price {{mark}})")
     String limitTooFar(BigDecimal pct, String mark);
 
     // set_watch 的拒因
@@ -141,8 +141,8 @@ public interface GuardWords {
 
     @Text(zh = "{{kind}} {{level}} 已被现价 {{mark}} 越过，布下去会立刻触发；要盯的是还没到的价位（平台规则）",
           en = """
-            {{kind}} {{level}} is already past the current price {{mark}}; it would fire at once - watch a level that has not been \
-            reached yet (platform rule)""")
+            the mark price {{mark}} has already passed {{kind}} {{level}}, so it would fire at once - watch a level that has not \
+            been reached yet (platform rule)""")
     String watchAlreadyMet(String kind, String level, String mark);
 
     @Text(zh = "{{kind}} 这条没写 note：给下一轮自己的一句话，这条命中意味着什么（平台规则）",
@@ -163,13 +163,17 @@ public interface GuardWords {
 
     @Text(zh = "{{symbol}}已有{{lev}}倍仓位/挂单，同币杠杆必须一致（交易所规则），本次也得用{{lev}}倍",
           en = """
-            {{symbol}} already has a position/order at {{lev}}x; leverage must match across one symbol (exchange rule), so use \
-            {{lev}}x here too""")
+            {{symbol}} already has a position/pending order at {{lev}}x; leverage must match across one symbol (exchange rule), so \
+            use {{lev}}x here too""")
     String symbolLeverageMismatch(String symbol, int lev);
 
     @Text(zh = "委托人设定只允许同时持有一个仓位，当前已占用：{{occupied}}。要换标的先平掉现有仓位",
           en = "your owner allows only one position at a time and the slot is taken: {{occupied}}. Close it before switching symbols")
     String singlePositionOnly(String occupied);
+
+    @Text(zh = "、",
+          en = ", ")
+    String occupiedSep();
 
     @Text(zh = "{{symbol}}已有反向仓位，委托人未开启多空双开——同一个币不能同时做多做空",
           en = """
@@ -181,9 +185,9 @@ public interface GuardWords {
             本次与同向挂单的合计保证金{{margin}}占权益{{pct}}%，超过委托人设定的上限{{max}}%。扣掉同向挂单已占的部分，\
             按本次加权均价和{{lev}}倍杠杆，本次各档合计数量最多 {{qtyMax}}""",
           en = """
-            batch plus same-side pending margin {{margin}} is {{pct}}% of equity, above your owner's {{max}}% cap. After the \
-            margin same-side pending orders already take, at this batch's weighted entry and {{lev}}x this batch can total at most \
-            {{qtyMax}}""")
+            this batch plus same-side pending orders take {{margin}} of margin, {{pct}}% of equity, above your owner's {{max}}% \
+            cap. After subtracting the margin that same-side pending orders already take, at this batch's weighted entry price \
+            and {{lev}}x leverage, the total quantity of this batch's rungs can be at most {{qtyMax}}""")
     String marginOverMax(BigDecimal margin, String pct, String max, int lev, String qtyMax);
 
     @Text(zh = "必须设置止损价（平台规则）",

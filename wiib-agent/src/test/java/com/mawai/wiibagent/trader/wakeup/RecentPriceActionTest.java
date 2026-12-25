@@ -115,10 +115,10 @@ class RecentPriceActionTest {
         assertThat(en).contains("- BTCUSDT moves: 6h net +3.20%, range 3.50%, path efficiency 1.00 | ")
                 .contains("  spikes: over the last 24h, 5 single 5m candles with a body of at least 0.6%; "
                         + "of the 4 of them with 30 minutes already past, 1 gave back at least half within the next 30 minutes and 3 did not\n")
-                .endsWith("  position: the last closed 5m candle's close 103.2 (closed 07-28 01:00 Singapore time) sits at"
+                .endsWith("  location: the last closed 5m candle's close 103.2 (closed 07-28 01:00 Singapore time) sits at"
                         + " 91% (100-103.5) / 93% (99.5-103.5) / 93% (99-103.5) of its 12h / 24h / 72h high-low range;"
                         + " 1h ATR14 1.6 (1.55% of that close), 4h ATR14 3.2 (3.10% of that close);"
-                        + " last 1h / 3h change +0.1 / +0.8 1h ATR (+0.19% / +1.18%)\n");
+                        + " last 1h / 3h change = +0.1 / +0.8 times the 1h ATR14 (+0.19% / +1.18%)\n");
     }
 
     /**

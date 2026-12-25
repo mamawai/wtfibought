@@ -99,7 +99,7 @@ public class IndicatorToolkit {
             最后一行是尚未走完的当前 K 线（其 close 即最新价，volume 只是部分量），刚收盘的那根是它前一行。
             末行是否走完按 time 判断：time 加一个周期晚于现在就还在走。只有这个工具带着在走的那根；
             `indicators` 与 `kline_structure` 都只按已收盘的算。
-            可选 last（1~192）：只要最近这么多行，不传给全部 192 行。
+            可选 last（1~192，超出的按边界取）：只要最近这么多行，不传给全部 192 行。
             interval：5m/15m/1h/4h/1d——192 根分别覆盖 16小时 / 2天 / 8天 / 32天 / 192天。
             可选 endTime（新加坡时间 yyyy-MM-dd HH:mm）：窗口改为那一刻之前已经收盘的 192 根，那一刻所在的那根不算，每一行都已走完；
             看过去某一天、某次事件前后用；不传就是截止现在。三个工具传同一个 endTime 还是同一段数据。
@@ -116,7 +116,7 @@ public class IndicatorToolkit {
             whether the last row is still forming by its time: time plus one interval later
             than now means it is still running. This is the only tool that includes that forming row;
             `indicators` and `kline_structure` work on closed bars only.
-            Optional last (1-192): only the most recent that many rows; omit for all 192.
+            Optional last (1-192, clamped to that range): only the most recent that many rows; omit for all 192.
             interval: 5m/15m/1h/4h/1d — 192 bars span 16h / 2d / 8d / 32d / 192d respectively.
             Optional endTime ("yyyy-MM-dd HH:mm", UTC+8) makes the window the 192 bars that had closed by that
             moment instead of now; the bar containing that moment is left out and every row is complete — for a
@@ -168,7 +168,7 @@ public class IndicatorToolkit {
             字段名里的周期跟着实际用的走：maPeriods=[20, 50] 出 ma20/ma50，rsiPeriod=21 出 rsi21，ema、atr、volume_ma、obv_ma 同理；
             其余字段名不变。窗口里已收盘的根数不够某个周期要的（比如上市不久的币），那个字段不出；已收盘的不到 30 根，整份只回一句报错。
             EMA、RSI、MACD、ATR、KDJ、ADX 从窗口第一根起递推，周期越长，和用更长的历史算出的值差得越多。
-            传 series（1~48）另带一段 series：最近这么多根已收盘 K 线各自的收盘价和指标值，time 一列（那根 K 线的开盘时刻，新加坡时间）、
+            传 series（1~48，超出的按边界取）另带一段 series：最近这么多根已收盘 K 线各自的收盘价和指标值，time 一列（那根 K 线的开盘时刻，新加坡时间）、
             close 一列（那根的收盘价）加各指标一列，旧在前；fields 给了就只带这几列，不认识的名字会报错并列出可用的。
             每一根按窗口里截到它为止的那一段算，越早的点用到的 K 线越少（最少 144 根）：截到那一根不够周期要的，那一格是 null；
             递推的那几个和传 endTime 以那一根结尾单查一次的值会有差别。""",
@@ -201,8 +201,8 @@ public class IndicatorToolkit {
             bars the whole reply is a single error line.
             EMA, RSI, MACD, ATR, KDJ and ADX are recursive from the window's first bar: the longer the period, the more
             they differ from values computed over a longer history.
-            With series (1-48) the reply also carries a series block: the close and the indicator values on each of
-            that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
+            With series (1-48, clamped to that range) the reply also carries a series block: the close and the indicator
+            values on each of that many most recent closed candles, as a time column (the candle's open time, UTC+8), a close column
             (that candle's close) plus one column per indicator, oldest first. With fields it carries only the
             columns named there; an unknown name returns an error listing the available ones. Each candle is computed on the part of the window up to
             and including it, so earlier points use fewer candles (144 at the least): where that is fewer than a period
@@ -361,10 +361,11 @@ public class IndicatorToolkit {
             与 `klines` 同一段 192 根窗口里已收盘 K 线的结构摘要——路径、摆动点、等分的分段量价、按价位分箱的成交量、均线位置与关键价位，都替你算好；
             `klines` 末行那根在走的不算进来。只给中性事实：不下趋势/反转结论，判断是你的事。
             传了 endTime 就是那一刻之前已收盘的那段历史窗口，和传同一个 endTime 的 `klines` 是同一段。
-            几个算法参数都能传，不传用默认：swingWindow 摆动点半窗（默认 6）、lastN 近端根数（默认 20）、equalSegments 等分几段（1~12，默认 3）、
+            几个算法参数都能传，不传用默认：swingWindow 摆动点半窗（1~50，默认 6）、lastN 近端根数（1~192，默认 20）、equalSegments 等分几段（1~12，默认 3）、
             focusRadius focus_bars 里关键点左右各几根（0~10，默认 3）、topVolumeBars 列几根放量最大的（1~30，默认 8）、
             maPeriods 均线周期（1~4 个，每个 2~180，默认 [20, 60]）、atrPeriod ATR 周期（2~100，默认 14）、
-            volBinCount 量价分布分几箱（1~96，默认 24）、volBinTop 给量最大的几箱（默认 8）、recentSwingLevels 最近几个摆动高低点（1~20，默认 5）。
+            volBinCount 量价分布分几箱（1~96，默认 24）、volBinTop 给量最大的几箱（1 到 volBinCount，默认 8）、
+            recentSwingLevels 最近几个摆动高低点（1~20，默认 5）；超出的按边界取。
             用数字前先读这几条：
             - atr14 是 Wilder RMA——与 `indicators` 工具报的完全同值；换了 atrPeriod，字段名跟着变（atr20、avg_tr_20）。avg_tr_* 是 True Range 的
               简单算术平均：记忆更短、更贴当前波动，但它不是 ATR，两者绝不能混用。
@@ -372,7 +373,7 @@ public class IndicatorToolkit {
               （右侧尚未确认），刚发生的转折不在里面。
             - segments_swing（相邻摆动点之间逐段的量价）占整份输出四成多，要传 includeSwingSegments=true 才带。它按摆动点切段，
               相邻段共享边界那一根，各段成交量相加会大于 volume.total，不要求和。
-            - 分段（segments_equal、segments_swing）里的 volume_vs_window 是这一段每根的均量 ÷ 整个窗口每根的均量，
+            - 分段（segments_equal、segments_swing）里 i0、i1 是起止 idx，含 i0、不含 i1；volume_vs_window 是这一段每根的均量 ÷ 整个窗口每根的均量，
               和 `indicators` 的 volume_ratio（末根量 ÷ 近 20 根均量）不是一个东西。
             - levels.vol_bins 把窗口的最高最低价之间等分成 volBinCount 箱，数每箱的成交量。每根 K 线的量整根记在它（最高价＋最低价）÷2 落进的那一箱，
               没有摊到它走过的各个价位：振幅大的 K 线实际在哪些价位成交了多少，这里看不出来，箱的边界是粗的，周期越长越粗。
@@ -388,12 +389,13 @@ public class IndicatorToolkit {
             still-forming last row of `klines` is left out. Neutral facts only: no trend or
             reversal calls, that judgement is yours. With endTime the window is the bars that had closed by that
             past moment instead (the same window `klines` gives for the same endTime).
-            The calculation parameters can all be passed, defaults otherwise: swingWindow swing half-window (default 6),
-            lastN recent bars (default 20), equalSegments how many equal segments (1-12, default 3), focusRadius bars on
+            The calculation parameters can all be passed, defaults otherwise: swingWindow swing half-window (1-50, default 6),
+            lastN recent bars (1-192, default 20), equalSegments how many equal segments (1-12, default 3), focusRadius bars on
             each side of a key point in focus_bars (0-10, default 3), topVolumeBars how many highest-volume bars to list
             (1-30, default 8), maPeriods moving-average periods (1 to 4, each 2-180, default [20, 60]), atrPeriod ATR period
             (2-100, default 14), volBinCount how many bins the volume profile has (1-96, default 24), volBinTop how many of
-            the heaviest bins to return (default 8), recentSwingLevels how many recent swing highs and lows (1-20, default 5).
+            the heaviest bins to return (1 to volBinCount, default 8), recentSwingLevels how many recent swing highs and lows
+            (1-20, default 5); values outside a range are clamped to it.
             Read these before using the numbers:
             - atr14 is Wilder RMA — the exact same value the `indicators` tool reports; with another atrPeriod the field
               names follow it (atr20, avg_tr_20). avg_tr_* is a
@@ -404,9 +406,10 @@ public class IndicatorToolkit {
             - segments_swing (price and volume leg by leg between swing points) is a little under half of the whole
               output and is returned only with includeSwingSegments=true. It cuts at swing points and adjacent segments share their
               boundary bar, so their volumes add up to more than volume.total. Do not sum them.
-            - volume_vs_window in the segments (segments_equal, segments_swing) is that segment's average volume per bar
-              divided by the whole window's average per bar; it is not the volume_ratio of `indicators` (the last bar's
-              volume divided by the average of the last 20 bars).
+            - in the segments (segments_equal, segments_swing), i0 / i1 are the start and end idx, i0 included and i1
+              not; volume_vs_window is that segment's average volume per bar divided by the whole window's average per
+              bar; it is not the volume_ratio of `indicators` (the last bar's volume divided by the average of the last
+              20 bars).
             - levels.vol_bins splits the range between the window's high and low into volBinCount equal bins and sums
               the volume in each. A candle's whole volume goes into the one bin that holds its (high + low) / 2; it is
               not spread over the prices the candle travelled. For a wide-range candle this does not show how much
@@ -422,11 +425,11 @@ public class IndicatorToolkit {
             @ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
             @ToolParam(description = "Interval: 5m/15m/1h/4h/1d") String interval,
             @ToolParam(required = false, description = """
-                    Swing half-window in bars (default 6). Smaller = more and finer turns;
+                    Swing half-window in bars (1-50, default 6). Smaller = more and finer turns;
                     larger = only the major ones.""")
             Integer swingWindow,
             @ToolParam(required = false, description = """
-                    Recent-window size (default 20): drives the volume/volatility ratios and how many
+                    Recent-window size (1-192, default 20): drives the volume/volatility ratios and how many
                     candles focus_bars.last carries.""")
             Integer lastN,
             @ToolParam(required = false, description = """

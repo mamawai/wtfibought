@@ -204,7 +204,7 @@ public class CaseFileRenderer {
             parts.add(CASE.revision(r.path("type").asString(""), r.path("change").asString(""),
                     reason.length() > 60 ? reason.substring(0, 60) + "…" : reason));
         }
-        return parts.isEmpty() ? none : String.join("；", parts);
+        return parts.isEmpty() ? none : String.join(CASE.revisionSep(), parts);
     }
 
     /** 时长写成几分钟、几小时、几天：不到 2 小时写分钟，不到 2 天写小时 */

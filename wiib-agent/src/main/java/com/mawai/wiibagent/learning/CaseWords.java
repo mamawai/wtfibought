@@ -22,7 +22,7 @@ public interface CaseWords {
 
     /** 事实表的读法：目标、入场安排、路径行、出场之后那一行各是什么意思 */
     @Text(zh = """
-            目标写成「价位(平掉仓位的百分之几)」，分批止盈的有几档，没设止盈的写无。分档入场的单子多一行「入场安排」：每档的价位 × \
+            目标写成「价位(平掉仓位的百分之几)」，分批止盈的有几档，没设止盈的写「—」。分档入场的单子多一行「入场安排」：每档的价位 × \
             数量，后面是成交或撤单的时刻与理由。交易行里的止损是首批下单时带的（加仓时换的不算）。路径行以仓位最终均价为参照，\
             它的 R＝最终均价到这个止损的距离。成交那一根、\
             平仓那一根 5m 里分不清先后：路径行的顺向在这两根只认确定在持仓期间出现过的价（成交那一根是收盘价，\
@@ -37,11 +37,11 @@ public interface CaseWords {
             行情判断给两个，开仓时写的和最近一次加仓时写的。\
             有「破例」行的，是开仓、加仓那一刻自己写的：这一批和先前写的哪里对不上、为什么还做；破例是允许的，本身不算犯错""",
           en = """
-            A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, none when \
-            no take-profit was set. A trade entered in rungs has an extra entry-plan row: each rung's price × quantity, followed \
-            by when it filled or was cancelled and why. The stop in the trade row is the one the first batch was placed with (a \
-            stop changed by a later add does not count). The path row is measured from the position's final average entry, and its \
-            R = the distance from that average to that stop. Inside the 5m candle of the fill and the 5m candle of the \
+            A target is written as price(percent of the position it closes), several rungs for a laddered take-profit, "—" when \
+            no take-profit was set. A trade entered in rungs has an extra "Entry arrangement" row: each rung's price × quantity, \
+            followed by when it filled or was cancelled and why. The stop in the trade row is the one the first batch was placed \
+            with (a stop changed by a later add does not count). The path row is measured from the position's final average entry, \
+            and its R = the distance from that average to that stop. Inside the 5m candle of the fill and the 5m candle of the \
             close, what happened first cannot be told: the favourable side of the path row counts only prices that were certainly \
             seen while the position was open (the close of the fill candle; the open and the exit price in the closing candle; \
             only the exit price when both fall in the same candle), the adverse side counts the whole candle. The row under the \
@@ -52,11 +52,11 @@ public interface CaseWords {
             For a trade whose exit price is on the losing side of its entry, the row says whether price came back to the entry \
             price in that stretch (the entry in the trade row; touching counts); for a trade with a take-profit, whether price \
             reached the first take-profit (the rung of the trade row's target nearest the entry; touching counts). A stretch whose \
-            candles are not all in yet only says so. In the plan row, the market read (trending, ranging, unsure), the view and \
+            candles are not all in yet only says so. In the plan row, the market state (trending, ranging, unsure), the view and \
             the target basis are what you wrote yourself; older trades that never wrote them say not written. For a trade never \
             added to, the whole row was written at entry; for one that was added to, the thesis tag, the thesis, the \
             invalidation, the view and the target basis are from the latest add (the thesis tag and invalidation it replaced are \
-            in the revisions), and the market read is given twice, as written at entry and as written at the latest add. \
+            in the revisions), and the market state is given twice, as written at entry and as written at the latest add. \
             An Off plan row is what you wrote at the moment of opening or adding: where that batch did not match what you had \
             written before, and why you still took it; going off plan is allowed and is not a mistake in itself""")
     String guide();
@@ -142,12 +142,12 @@ public interface CaseWords {
 
     /** 没加过仓的单子：行情判断和看法都是开仓时写的 */
     @Text(zh = "开仓时判断行情 {{state}}，看法 {{view}}",
-          en = "market read at entry {{state}}, view {{view}}")
+          en = "market state at entry {{state}}, view {{view}}")
     String readAtEntry(String state, String view);
 
     /** 加过仓的单子：开仓时的行情判断在首批那一档上留着；计划上的行情判断和看法是最近一次加仓时写的 */
     @Text(zh = "开仓时判断行情 {{state}}；最近一次加仓时判断行情 {{addState}}，看法 {{view}}",
-          en = "market read at entry {{state}}; at the latest add, market read {{addState}}, view {{view}}")
+          en = "market state at entry {{state}}; at the latest add, market state {{addState}}, view {{view}}")
     String readAfterAdd(String state, String addState, String view);
 
     @Text(zh = "  破例：{{said}}",
@@ -183,6 +183,10 @@ public interface CaseWords {
           en = "{{type}} {{change}} ({{reason}})")
     String revision(String type, String change, String reason);
 
+    @Text(zh = "；",
+          en = "; ")
+    String revisionSep();
+
     @Text(zh = """
             \s 入场上下文：1h ATR {{atr}} ｜ 止损 {{stopAtr}} 个 ATR（{{stopPct}}%）｜ 距最近的美国 High 事件 {{eventMin}} 分 \
             {{eventTitle}} ｜ 新加坡时间 {{hour}} 时 ｜ 资金费 {{funding}} ｜ {{orderType}} {{leverage}}x{{pending}}""",
@@ -193,7 +197,7 @@ public interface CaseWords {
             String orderType, String leverage, String pending);
 
     @Text(zh = "（挂了 {{held}} 才成交）",
-          en = " (rested {{held}} before filling)")
+          en = " (pending {{held}} before filling)")
     String pending(String held);
 
     @Text(zh = "{{price}} × {{qty}}{{add}}：{{state}}",

@@ -85,7 +85,7 @@ public class TradeTools {
             "open_position", "close_position", "reverse_position", "set_stop_loss", "set_take_profit", "write_plan", "cancel_order", "set_watch");
 
     /** 开仓、反手、补计划三个工具共用的两项参数说明 */
-    private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (moving one way), RANGING (going back and forth) or UNSURE (cannot tell)";
+    private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (trending: moving one way), RANGING (ranging: going back and forth) or UNSURE (unsure: cannot tell)";
     private static final String MARKET_VIEW_DESC = "Your view of the market right now, in your own words";
     /** 开仓、反手共用 */
     private static final String OFF_PLAN_DESC = "Where this trade does not match the waiting line you last wrote or the view you wrote this round (what you waited for has not arrived, the waiting line did not mention this trade, or the play or the targets do not fit the view) and why you still take it; just the word none when everything matches";
@@ -287,7 +287,7 @@ public class TradeTools {
         List<String> lines = gate.changes(this).stream()
                 .filter(c -> others != symbol.equals(c.symbol()) && c.no() > seen.actionNo(c.symbol()))
                 .map(AccountGate.Change::text).toList();
-        return lines.isEmpty() ? "" : REJECT.changedBy(String.join("；", lines));
+        return lines.isEmpty() ? "" : REJECT.changedBy(String.join(REJECT.changeSep(), lines));
     }
 
     // 只客观说"返回什么"，不下行为指令：系统提示词明说账户状态每轮已注入，这里再写"每次都查"就是两条强指令打架
@@ -296,16 +296,22 @@ public class TradeTools {
             获取你的完整账户状态：权益、available（扣掉持仓保证金和挂单占用后，还能用来下新单的额度）、钱包余额、
             在场持仓（含 id、方向、数量、开仓价、杠杆、未实现盈亏、强平价、当前止损/止盈各档的价和数量：数量按仓位现量由先触发的那一档摊起，摊不到的档不列）、未成交限价单，
             和还在盯的盯盘条件（盯哪个币的价格、为哪个币布的、条件、备注，带了预案的还有命中后平台会做的动作 action，标了证伪线的带 falsifies）。
+            止损全被打掉亏权益的百分之几（按开仓价算，不含手续费，负数是已锁住的利润）：lossAtStopPctOfEquity 是单个仓位或挂单的，
+            lossAtAllStopsPctOfEquity 是全部持仓合计，lossIfPendingFillPctOfEquity 是挂单全成交再全止损另外多亏的。
             这份状态每轮已注入开场白的【当前账户】和各币的【你的承诺】。""",
           en = """
             Get your full account state: equity, available (what is still free for new orders after
             position margin and pending-order reservations), wallet balance, open positions (with id,
             side, quantity, entry price, leverage, unrealized PnL, liquidation price, and each current
             stop-loss / take-profit rung's price and quantity: the quantity is what the rung would close on the
-            position's current size, filled from the rung that fires first, and a rung with nothing left for it is
-            not listed), pending limit orders, and the watch conditions still armed (whose
+            position's current size, allocated starting with the rung that fires first, and a rung with nothing
+            left for it is not listed), pending limit orders, and the watch conditions still armed (whose
             price is watched, which symbol it was set for, the condition, the note, for one with a standing
-            order the action the platform takes when it hits, and falsifies on one flagged as a falsification line). This same state is
+            order the action the platform takes when it hits, and falsifies on one flagged as a falsification line).
+            Loss as a % of equity if the stops fire (from the entry price, fees not included, negative = profit
+            already locked in): lossAtStopPctOfEquity for one position or pending order, lossAtAllStopsPctOfEquity for
+            all positions together, lossIfPendingFillPctOfEquity = the extra loss if every pending order fills and is
+            then stopped out. This same state is
             already injected into your opening message every round (the [Account] block and each symbol's
             [Your commitments]).""")
     public String getAccount() {
@@ -430,42 +436,45 @@ public class TradeTools {
           en = """
             Open a futures position (cross margin) using entries: 1–5 rungs
             {quantity, limitPrice}. Omit limitPrice for a market rung; at most one market rung per call (platform rule).
-            Resting limits go first; rungs that fill at once (the market rung, limits that fill when placed) go last.
+            Limit rungs that will stay pending go first; rungs that fill at once (the market rung, limits that fill when placed) go last.
             Limits must be within 5% of mark (platform rule); a LONG limit above mark or a SHORT
             limit below mark fills the moment it is placed, against the order book, paying the taker fee, when the
-            book within the limit can fill the whole quantity; otherwise the whole order rests at the limit and later
+            book within the limit can fill the whole quantity; otherwise the whole order stays pending at the limit and later
             fills at the limit price, paying the maker fee. The simulator reads the top 20 book levels only: when all 20
             are within the limit and still do not cover the quantity, the rest fills at once at the 20th level's price.
             Each rung must meet quantity steps and minimum notional. Leverage must be inside your owner's
-            range and match existing positions/orders. Without a filled same-side position, this batch plus
-            same-side pending margin must fit the equity cap your owner set; filled adds are exempt. Leverage tiers are
-            prechecked on existing position + same-side pending + this batch's notional, and rechecked by the simulator at fill time.
-            stopLossPrice is required (platform rule), beyond every entry. Optional takeProfits: up to 3 {price, percent}
-            rungs (platform rule) on the favorable side of every entry, percents sum to at most 100; quantities must meet
-            the step for each entry. Omit takeProfits to place no targets.
+            range and match any position or pending order you already have on the same symbol. When you hold no filled
+            position on this symbol and side, the margin of this batch plus that of same-side pending orders on the symbol must
+            stay within your owner's cap on margin as a share of equity; adding to a filled position is exempt. Leverage tiers
+            are prechecked on the total notional of the same-side position, same-side pending orders and this batch, and
+            rechecked by the simulator at fill time.
+            stopLossPrice is required (platform rule), beyond every entry price (LONG: below all of them; SHORT: above all of
+            them). Optional takeProfits: up to 3 {price, percent} rungs (platform rule) on the favorable side of every entry,
+            percents sum to at most 100; quantities must meet the step for each entry. Omit takeProfits to place no take-profit.
             playType: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER.
             signalsUsed cites concrete data and, when you already hold the same side on another symbol, says whether
             this is the same judgement as those; invalidationCondition is the condition under which this thesis is
-            wrong. marketState is your judgement of the market right now: TRENDING (moving
-            one way), RANGING (going back and forth) or UNSURE (cannot tell); marketView is your view of the market
-            right now; with takeProfits set, targetBasis says what the targets are based on.
+            wrong. marketState is your judgement of the market right now: TRENDING (trending: moving
+            one way), RANGING (ranging: going back and forth) or UNSURE (unsure: cannot tell); marketView is your view
+            of the market right now; with takeProfits set, targetBasis says what the targets are based on.
             offPlan is required (platform rule; only whether it is written is checked): set this trade against the waiting
             line you last wrote and the view you wrote this round (direction, market type, range), and write where it does
             not match and why you still take it - what you waited for has not arrived, that waiting line did not mention
-            this trade, or the play or the targets do not fit this round's view; an order resting at the very price you
+            this trade, or the play or the targets do not fit this round's view; a pending order at the very price you
             were waiting for does match. Write just the word none when everything matches. Opening messages give back only
             its first 240 characters.
             Entries, stop, targets, thesis and these judgements are recorded in one plan.
             The receipt lists each rung. If only part of the batch went through, the reply starts with
             PARTIAL: and the rungs that filled stay. If a rung's outcome is unknown it starts with UNKNOWN: —
             reconcile with get_account before resubmitting. If the whole batch is refused, rungs already
-            resting are withdrawn and the reply is an ERROR with the reason. facts.batch is a scenario estimate for this
+            pending are withdrawn and the reply is an ERROR with the reason. facts.batch is a scenario estimate for this
             call over every rung submitted (rungs refused or not attempted included): quantity, weighted entry, notional,
-            round-trip fees, stop distance (stopDistancePct in %; stopDistanceAtr in ATR14 of your heartbeat interval; when
-            the heartbeat is not 4h, also stopDistanceAtrOf4h in 4h ATR14), loss at stop (lossAtStop, round-trip fees
-            included) and its share of equity (riskPctOfEquity); targets add the estimated gain (gainAtTargets: only the
-            part of the position the rungs cover, with the whole batch's round-trip fees taken off) and reward/risk
-            (rewardRiskAfterFees = gainAtTargets ÷ lossAtStop). facts.sameSide is the total for this symbol and direction:
+            round-trip fees, stop distance (stopDistancePct in %; stopDistanceAtr in multiples of the ATR14 of your
+            heartbeat interval; when that is not 4h, also stopDistanceAtrOf4h in multiples of the 4h ATR14), loss at stop
+            (lossAtStop, round-trip fees included) and its share of equity (riskPctOfEquity); when take-profits are set, also
+            the gain at the targets (gainAtTargets: only the part of the position the rungs cover, with the whole batch's
+            round-trip fees taken off) and reward/risk (rewardRiskAfterFees = gainAtTargets ÷ lossAtStop).
+            facts.sameSide is the total for this symbol and direction:
             the positions and pending orders already there at their current stops plus the rungs this call left in place,
             the price-difference loss if every one of those stops fires (lossAtStops) and its share of equity
             (riskPctOfEquity), fees not included. Losses at stop use the stop price, excluding exit slippage.""")
@@ -477,7 +486,7 @@ public class TradeTools {
                                // LONG 的方向校验「0 >= 入场价」为假直接放行——裸多单就是这么开出去的
                                @ToolParam(description = "Stop-loss price, REQUIRED") Double stopLossPrice,
                                @ToolParam(description = "Take-profit rungs, optional: up to 3, each {price, percent}; they are recorded as the plan's targets", required = false) List<TargetRung> takeProfits,
-                               @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
+                               @ToolParam(description = "Thesis tag: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                                @ToolParam(description = "One sentence citing concrete data behind this trade; when you already hold the same side on another symbol, also whether it is the same judgement") String signalsUsed,
                                @ToolParam(description = "The condition under which this thesis is wrong") String invalidationCondition,
                                @ToolParam(description = MARKET_STATE_DESC) String marketState,
@@ -556,7 +565,7 @@ public class TradeTools {
             Close (part of) an open position by positionId (from the [Account] block in your opening message, or get_account), at market price.
             quantity: coins to close; pass the full position quantity to close it entirely.
             reason: one sentence on why you are closing now; opening messages give back only its first 240 characters.
-            A full close also cancels all unfilled grouped entry orders for this symbol and direction. Partial closes or partial targets leave them resting.
+            A full close also cancels all unfilled grouped entry orders for this symbol and direction. Partial closes or partial take-profits leave them pending.
             A partial close only reduces the position's quantity and leaves its resting take-profit and stop-loss orders unchanged:
             when a rung fires later it closes the smaller of that order's quantity and what is left of the position.
             Example: position 1.0 with two take-profit rungs of 0.5 each; after closing 0.5, the nearer rung closes the remaining 0.5
@@ -604,9 +613,10 @@ public class TradeTools {
             stopLossPrice is required for the new side (platform rule). Optional takeProfits, required playType, signalsUsed,
             invalidationCondition, marketState, marketView and offPlan, and targetBasis (required with takeProfits) have the same
             meaning as open_position; signalsUsed also explains why you are reversing now. The symbol and opposite side are inferred from the current position.
-            The new order is checked against the same opening rules before closing, then checked again
-            using the refreshed account and mark price after closing. Existing same-side exposure is
-            handled like open_position (an add). This is two orders, not an atomic transaction:
+            The new position uses cross margin like any other. The new order is checked against the same opening rules
+            before closing, then checked again using the refreshed account and mark price after closing. If you already hold
+            a position on that opposite side (the side being opened), the new order is treated as an add to it, as in
+            open_position. This is two orders, not an atomic transaction:
             partial means execution was incomplete; inspect both leg receipts. unknown means
             an order may have filled, so reconcile with get_account before placing another order.
             The receipt includes each leg and the new order's facts; opening files a plan.
@@ -618,7 +628,7 @@ public class TradeTools {
             @ToolParam(description = "NEW position leverage, inside the configured range") int leverage,
             @ToolParam(description = "NEW position stop-loss price, REQUIRED") Double stopLossPrice,
             @ToolParam(description = "NEW position take-profit rungs, optional, up to 3 {price, percent}", required = false) List<TargetRung> takeProfits,
-            @ToolParam(description = "NEW thesis: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
+            @ToolParam(description = "NEW thesis tag: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
             @ToolParam(description = "Concrete market evidence for the new trade and why reverse now") String signalsUsed,
             @ToolParam(description = "The condition under which the NEW thesis is wrong") String invalidationCondition,
             @ToolParam(description = MARKET_STATE_DESC) String marketState,
@@ -742,7 +752,10 @@ public class TradeTools {
             otherwise it would fire at once.
             reason is required (platform rule), one sentence: it becomes part of the position's public plan revision
             history, and opening messages give back only its first 240 characters.
-            First update eligible PENDING entries in the same plan group, then the position. An entry keeps its own stop if the new stop is inside its entry price; the receipt lists updated, retained and failed entries. With no filled position yet, cancel the entries with reasons and place them again.""")
+            The tool itself first updates the PENDING entries of the same plan group, then the position. An entry keeps its
+            own stop when the new stop is not beyond that entry's price (LONG: not below it; SHORT: not above it); the
+            receipt lists updated, retained and failed entries. With no filled position yet, cancel the entries with reasons
+            and place them again.""")
     public String setStopLoss(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                               @ToolParam(description = "New stop-loss price") double stopLossPrice,
                               @ToolParam(description = "Why you move the stop now") String reason) {
@@ -798,10 +811,13 @@ public class TradeTools {
             profit side of the current price (LONG above, SHORT below), otherwise it would fire at once.
             reason is required (platform rule), one sentence: it goes into the public plan revision history, and opening
             messages give back only its first 240 characters.
-            Update PENDING entries in the same plan group first, then reread the position size and replace its targets. Each entry uses its own quantity; any target below one quantity step rejects the request before changes. An empty array clears targets on both pending entries and the position. With no filled position yet, cancel the entries with reasons and place them again.""")
+            The tool first updates the PENDING entries of the same plan group, each by its own quantity, then rereads the
+            position size and replaces the position's take-profits. A rung that works out to less than one quantity step
+            rejects the whole request before anything is changed. An empty array clears the take-profits on both the pending
+            entries and the position. With no filled position yet, cancel the entries with reasons and place them again.""")
     public String setTakeProfit(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
                                 @ToolParam(description = "The whole new set of take-profit rungs, each {price, percent}; an empty array removes them all") List<TargetRung> takeProfits,
-                                @ToolParam(description = "Why you change the targets now") String reason) {
+                                @ToolParam(description = "Why you change the take-profits now") String reason) {
         List<TargetRung> rungs = takeProfits == null ? List.of() : takeProfits;
         ObjectNode args = MAPPER.createObjectNode()
                 .put("positionId", positionId)
@@ -935,7 +951,7 @@ public class TradeTools {
             Rejected if the position already has a plan: a plan cannot be changed once written (platform rule); adding to the position
             overwrites it with the thesis written for the add, and closing and reopening files a new plan.""")
     public String writePlan(@ToolParam(description = "Position id from the [Account] block in your opening message (or get_account)") long positionId,
-                            @ToolParam(description = "Thesis label: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
+                            @ToolParam(description = "Thesis tag: BREAKOUT/PULLBACK/REVERSAL/TREND_FOLLOW/RANGE/NEWS/FUNDING/OTHER") String playType,
                             @ToolParam(description = "One sentence citing concrete data behind holding this position") String signalsUsed,
                             @ToolParam(description = "The condition under which this thesis is wrong") String invalidationCondition,
                             @ToolParam(description = MARKET_STATE_DESC) String marketState,
@@ -1181,12 +1197,13 @@ public class TradeTools {
             动作没做成（仓位或挂单已经不在、新止损比现挂的松或站到了现价另一侧）也叫醒你并说明原因。
             falsifies：标 true 就是说这条是你对它挂在名下的那个币现在看法的证伪线。它命中时叫醒的还是只处理那个币的那一轮，开场白里的问题换成先复核看法；
             命中后列进那个币的看法对账（那里只列现在这个 4h 看法开始之后布下的线，看法改了没重布的旧线不列）；【你的承诺】里这条后面注明是证伪线，get_account 的 watches 里这条带 falsifies。
-            重布这一组时要留着它就照样带上 falsifies，不带就成了普通的盯盘条件。""",
+            重布这一组时要留着它就照样带上 falsifies，不带就成了普通的盯盘条件。
+            get_account 的 watches 里 AT_TIME 的时刻叫 atTime，重布时填到 at。""",
           en = """
             Replace all your watch conditions on one symbol. symbol is the coin whose price is watched: any coin
             the platform tracks, not only your tradable ones. The platform
             watches them between wake-ups and wakes you the moment one is met: a non-routine wake-up whose opening
-            names the condition and your note.
+            message names the condition and your note.
             Every set belongs to a tradable symbol (platform rule), and a hit wakes the round that handles only that symbol: leave
             forSymbol out when the watched coin is the tradable symbol itself, and set forSymbol to the tradable
             symbol the conditions are for when you watch another coin's price (watch BTCUSDT with forSymbol ETHUSDT,
@@ -1194,7 +1211,7 @@ public class TradeTools {
             kind: TOUCH_ABOVE / TOUCH_BELOW (mark price touches level), CLOSE_ABOVE / CLOSE_BELOW (a candle of
             period 5m/15m/1h/4h/1d closes at or above / at or below level; only the side that one close is on counts, not
             where the previous candle closed, so a condition set while price is already on that side is hit at the next
-            close of that period, and a standing order on it is carried out then; a close of your heartbeat period or
+            close of that period, and a standing order on it is carried out then; a close of your heartbeat interval or
             longer lands on the routine wake-up at that moment and is read out there, not as a separate wake-up),
             AT_TIME (at `at`, Singapore time yyyy-MM-dd HH:mm).
             The current Singapore time is nowSingapore in the [Account] block. note: one sentence to your next self about
@@ -1217,11 +1234,12 @@ public class TradeTools {
             position or order is gone, the stop would loosen or sit on the wrong side of the price) you are woken
             with the reason.
             falsifies: true says this condition is the falsification line of your current view on the symbol it belongs
-            to. When it fires it still wakes the round that handles only that symbol, and the opening's question becomes a
-            review of the view first; the hit is listed in that symbol's view check (which lists only lines set since
+            to. When it fires it still wakes the round that handles only that symbol, and the opening message's question
+            becomes a review of the view first; the hit is listed in that symbol's view check (which lists only lines set since
             your current 4h view began, not an older line you did not re-set after changing the view), [Your commitments]
             marks it as a falsification line, and its row in get_account's watches carries falsifies. When you re-set the
-            list and want to keep it, pass falsifies again; without it the condition becomes an ordinary watch condition.""")
+            list and want to keep it, pass falsifies again; without it the condition becomes an ordinary watch condition.
+            get_account's watches give the AT_TIME moment as atTime; pass it as `at` when you re-set it.""")
     public String setWatch(@ToolParam(description = "Symbol whose price or candle these conditions watch, e.g. BTCUSDT") String symbol,
                            @ToolParam(description = "The whole new list for this symbol (at most one upward, one downward, one AT_TIME); an empty array clears it") List<WatchSpec> watches,
                            @ToolParam(required = false, description = "The tradable symbol these conditions are set for: a hit wakes the round that handles that symbol. Leave it out when it is the watched symbol itself") String forSymbol) {

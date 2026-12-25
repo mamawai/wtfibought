@@ -16,10 +16,10 @@ public interface MovesWords {
             开仓回执里的 ATR 按心跳周期算，心跳不是 4h 的另给止损距离是几倍 4h ATR14）""",
           en = """
             [Recent price action] (computed by code from closed 5m candles; numbers only; every stretch ends at the close of the \
-            5m candle named in the position row. Path efficiency = the stretch's net change ÷ the sum of each candle's absolute \
+            5m candle named in the location row. Path efficiency = the stretch's net change ÷ the sum of each candle's absolute \
             change: 1 means it went one way all along, and the closer to 0 the more it went back and forth; a candle is 1h for all \
             of 6h / 24h / 72h (built from 5m candles, aligned to the hour, with a partial hour at either end counted as it is). \
-            Position is where the last closed 5m candle's close sits in the stretch's high-low range: 0% is the stretch's lowest \
+            Location is where the last closed 5m candle's close sits in the stretch's high-low range: 0% is the stretch's lowest \
             price and 100% its highest, both given in brackets. The 1h ATR14 and 4h ATR14 are the same numbers as the 1h and 4h \
             atr14 of the indicators tool, and the last 1h / 3h change is in multiples of the 1h ATR14; the ATR in an open receipt \
             is on your heartbeat interval, and when the heartbeat is not 4h the receipt also gives the stop distance in 4h ATR14)""")
@@ -56,9 +56,9 @@ public interface MovesWords {
             {{p24}} / {{p72}}；1h ATR14 {{atr}}（这个收盘价的 {{atrPct}}），4h ATR14 {{atr4h}}（这个收盘价的 {{atr4hPct}}）；\
             最近 1h / 3h 涨跌 {{m1}} / {{m3}} 倍 1h ATR（{{c1}} / {{c3}}）""",
           en = """
-            \s position: the last closed 5m candle's close {{price}} (closed {{time}} Singapore time) sits at {{p12}} / {{p24}} / \
+            \s location: the last closed 5m candle's close {{price}} (closed {{time}} Singapore time) sits at {{p12}} / {{p24}} / \
             {{p72}} of its 12h / 24h / 72h high-low range; 1h ATR14 {{atr}} ({{atrPct}} of that close), 4h ATR14 {{atr4h}} \
-            ({{atr4hPct}} of that close); last 1h / 3h change {{m1}} / {{m3}} 1h ATR ({{c1}} / {{c3}})""")
+            ({{atr4hPct}} of that close); last 1h / 3h change = {{m1}} / {{m3}} times the 1h ATR14 ({{c1}} / {{c3}})""")
     String position(String price, String time, String p12, String p24, String p72, String atr, String atrPct, String atr4h,
             String atr4hPct, String m1, String m3, String c1, String c3);
 

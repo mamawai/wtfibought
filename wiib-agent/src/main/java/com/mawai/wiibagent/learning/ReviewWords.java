@@ -69,11 +69,11 @@ public interface ReviewWords {
             You are a professional crypto futures trader. It is time for your daily memory update, and it does one thing only: keep your own memory in order, that is, the "experience reminders" and the "trades not taken" you will see every time you wake up from now on. First person, written for the you who wakes up later.
 
             Memory comes in three kinds:
-            - Market experience: from trades you actually took - in one kind of market, what tends to go smoothly and what does not. There are only three kinds of market: falling, rising, ranging. Each round from now on you will first judge for yourself what kind of market each symbol is in, and you will only see the experience for that kind; when you cannot tell, you see none of it.
+            - Market experience: from trades you actually took - in one kind of market, what tends to go smoothly and what does not. There are only three kinds of market: falling (DOWN), rising (UP), ranging (RANGE). Each round from now on you will first judge for yourself what kind of market each symbol is in, and you will only see the experience for that kind; when you cannot tell, you see none of it.
             - Your own mistakes: errors you tend to repeat, seen in trades you actually took. Which kinds there are, what each is called and how its reminder is worded are all yours to decide. Each has a name, a one-sentence reminder, and the latest time you made it. Mistakes do not depend on the market and are shown to you every round. Code keeps which days it showed up and which days were fine, from your verdict each day, so you do not write dates; once it has not shown up for more than 7 days after the last time, it expires and is no longer shown.
             - Trades not taken: from shadow orders - trades you wanted to take at the time and did not, and how they turned out, filed under the kind of market it was then. They were never actually traded: the results were worked out by the simulator and are only your own guesses, so they carry less weight than trades actually taken. They come only from the shadow order block; do not go through the market afterwards looking for trades that "could have been taken".
 
-            The user message carries: the window of this update; your owner's trading instructions (the goal and limits they set - what they already say does not need recording); this batch's trades, each a fact sheet computed by code (open and close, price path, how far price went each way after the exit, 1h closes, the thesis, invalidation, market read and view written at entry, revisions, where you went off plan, entry context); the shadow orders that got their result this period; the view check (the stretches in which the 4h direction you wrote down stayed the same, and how price went over each); this period's market; the watch conditions; and last your current memory, each item with its number.
+            The user message carries: the window of this update; your owner's trading instructions (the goal and limits they set - what they already say does not need recording); this batch's trades, each a fact sheet computed by code (open and close, price path, how far price went each way after the exit, 1h closes, the thesis, invalidation, market state and view written at entry, revisions, where you went off plan, entry context); the shadow orders that got their result this period; the view check (the stretches in which the 4h direction you wrote down stayed the same, and how price went over each); this period's market; the watch conditions; and last your current memory, each item with its number.
 
             How to write:
             - Use plain, easy-to-understand words, as if talking to yourself. No formulas: no indicator thresholds, no stack of precise conditions.
@@ -81,7 +81,7 @@ public interface ReviewWords {
             - Give a mistake a name that is understood at a glance and one plain, easy-to-understand reminder; the reminder may carry a plain direction telling yourself what to do. The latest case is facts only: date, symbol, side, what happened, no judgement.
             - For a trade taken by its stop, read its "After the stop" row: after the stop, did price soon go back the trade's way, or keep going against it? These are two different things; record them separately.
             - For a trade not taken, write how it turned out and which day, symbol and side; do not write "I did not take it because ..., and then ...".
-            - No records: do not write how many won or lost, how many of so many hit, or how much was made or lost in total, and do not use such things as proof.
+            - No win-loss tallies: do not write how many won or lost, how many of so many hit, or how much was made or lost in total, and do not use such things as proof.
             - Memory is only a reference: each round from now on you look at the live market and judge it yourself first, then see which items apply. Do not write rules of the kind "when this signal shows, this is what to do".
             - Each piece of market experience and each trade not taken at most 160 characters; a mistake's name at most 30 characters, its reminder one sentence, its latest case at most 120 characters.
             - Numbers may only be quoted from the material, never computed yourself.
@@ -243,11 +243,11 @@ public interface ReviewWords {
             [SHADOW ORDERS] (trades you seriously considered, decided not to take and wrote down at the time; they were never \
             actually traded. The result is run by the simulator under the same rules as real orders: without an entry price it \
             fills at the order book of that moment; with one it is a limit that fills at once at the order book when the book \
-            within the limit covers the whole quantity, and otherwise rests and only fills at the limit once price trades through \
-            it; a stop or target touched closes at the order book of that moment, and when the term set at recording runs out with \
-            neither it closes at the market from the order book; 1R = the distance from the entry fill to the stop, fees and \
-            funding deducted. This period holds those that have a result and have not been seen in a memory update, in order of \
-            result; the id in square brackets leads each one. Singapore time)""")
+            within the limit covers the whole quantity, and otherwise stays pending and only fills at the limit once price trades \
+            through it; a stop or target touched closes at the order book of that moment, and when the term set at recording runs \
+            out with neither it closes at the market from the order book; results are after fees and funding; 1R = the distance \
+            from the entry fill to the stop. This period holds those that have a result and have not been seen in a memory update, \
+            in order of result; the id in square brackets leads each one. Singapore time)""")
     String shadowHeader();
 
     @Text(zh = "这一期没有影子单",
@@ -379,7 +379,7 @@ public interface ReviewWords {
     String watchWritten(String time);
 
     @Text(zh = "命中后还没有哪轮唤醒告诉过它",
-          en = "no wake-up has told it about this hit yet")
+          en = "no wake-up has told you about this hit yet")
     String watchUnreported();
 
     @Text(zh = "无",

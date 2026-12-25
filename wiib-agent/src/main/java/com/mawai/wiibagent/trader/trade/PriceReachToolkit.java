@@ -42,23 +42,24 @@ public class PriceReachToolkit {
     @Text(zh = """
             用平台本地存的已收盘 5m K线，数最近 lookbackDays 天（默认 7，可传 1~30）里从任意一根 5m 收盘起，
             之后 hours 小时（默认 4，可传 1~72）内价格向上、向下走出某个距离的比例。
-            距离二选一：distancePct 直接给百分比（0.05~50），或 atrMultiple 给 1h ATR14 的倍数（0.1~20；两个都不传按 1 倍）。
+            距离二选一：distancePct 直接给百分比（0.05~50），或 atrMultiple 给 1h ATR14 的倍数（0.1~20；两个都不传按 1 倍）；天数、小时数和距离超出范围的都按边界取。
             ATR 倍数按最近一根已收盘 5m 的收盘价折成百分比，每个起点按它自己的收盘价算这么远；两个都传会被拒。
             回包：from / to 是用到的 K线起止（新加坡时间），distancePct 是实际用的距离，传 ATR 倍数时另有 atrMultiple、atr1h、lastClose；
             starts 是起点个数（后面那段 K线一根不缺的才算），upPct / downPct 是这些起点里 hours 小时内最高价到过起点收盘 ×（1 + 距离）、
-            最低价到过起点收盘 ×（1 − 距离）的比例（%）。本地没存这个币的 K线时 available=false。""",
+            最低价到过起点收盘 ×（1 − 距离）的比例（%）。本地没存这个币的 K线，或者按 ATR 倍数算时取不到 1h ATR，available=false。""",
           en = """
             Uses the closed 5m candles stored locally by the platform. Over the last lookbackDays days (default 7, 1-30), starting
             from any 5m close, counts the share of starts where price went up, and went down, by a given distance within the
             next `hours` hours (default 4, 1-72).
             Give the distance one of two ways: distancePct as a percent (0.05-50), or atrMultiple as a multiple of the 1h ATR14
-            (0.1-20; 1x when neither is passed). An ATR multiple is turned into a percent with the latest closed 5m close, and
-            each start measures that percent from its own close; passing both is rejected.
+            (0.1-20; 1x when neither is passed); lookbackDays, hours and the distance are clamped to their ranges. An ATR
+            multiple is turned into a percent with the latest closed 5m close, and each start measures that percent from its
+            own close; passing both is rejected.
             Returns: from / to = the span of candles used (Singapore time); distancePct = the distance actually used, plus
             atrMultiple, atr1h and lastClose when an ATR multiple was passed; starts = the number of starts (only those with no
             candle missing after them count); upPct / downPct = the share (%) of starts whose high within `hours` reached
             start close × (1 + distance), and whose low reached start close × (1 - distance). available=false when no 5m
-            candles are stored for the symbol.""")
+            candles are stored for the symbol, or when an ATR multiple is used and the 1h ATR is not available.""")
     public String priceReach(@ToolParam(description = "Symbol, e.g. BTCUSDT") String symbol,
                              @ToolParam(required = false, description = "Distance as a percent of each starting close (0.05-50). Pass this or atrMultiple, not both")
                              Double distancePct,

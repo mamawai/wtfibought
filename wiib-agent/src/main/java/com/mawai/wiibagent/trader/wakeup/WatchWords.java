@@ -70,7 +70,9 @@ public interface WatchWords {
     String presetClose(String symbol, String side, String positionId, String percent);
 
     @Text(zh = "；预案：命中后平台撤掉 {{symbol}} {{side}} 挂单（orderId {{orderId}}），不叫醒你",
-          en = "; standing order: when it fires the platform cancels the {{symbol}} {{side}} order (orderId {{orderId}}), without waking you")
+          en = """
+            ; standing order: when it fires the platform cancels the {{symbol}} {{side}} pending order (orderId {{orderId}}), \
+            without waking you""")
     String presetCancelOrder(String symbol, String side, String orderId);
 
     @Text(zh = "{{note}}｜预案已由平台执行：{{result}}",
@@ -78,6 +80,6 @@ public interface WatchWords {
     String presetDone(String note, String result);
 
     @Text(zh = "{{note}}｜预案没做成：{{result}}",
-          en = "{{note}} | standing order not carried out: {{result}}")
+          en = "{{note}} | standing order did not complete: {{result}}")
     String presetFailed(String note, String result);
 }

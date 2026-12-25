@@ -17,7 +17,7 @@ public interface PresetWords {
     String closed(String symbol, String side, String qty, String price);
 
     @Text(zh = "{{symbol}} {{side}} 挂单 {{orderId}} 已撤",
-          en = "{{symbol}} {{side}} order {{orderId}} cancelled")
+          en = "{{symbol}} {{side}} pending order {{orderId}} cancelled")
     String cancelled(String symbol, String side, long orderId);
 
     @Text(zh = "动作指的那个仓位已经不在",
@@ -25,7 +25,7 @@ public interface PresetWords {
     String positionGone();
 
     @Text(zh = "新止损 {{stop}} 在现价 {{mark}} 的另一侧，挂上去会立刻触发，没有移",
-          en = "the new stop {{stop}} is on the far side of the current price {{mark}} and would fire at once; not moved")
+          en = "the new stop {{stop}} is on the wrong side of the mark price {{mark}} and would fire at once; not moved")
     String stopWrongSide(String stop, String mark);
 
     @Text(zh = "新止损 {{stop}} 比现挂的 {{current}} 松，没有移（平台规则）",
@@ -35,10 +35,10 @@ public interface PresetWords {
     @Text(zh = "指令发给交易所后没问到结果（{{cause}}），可能已经执行、也可能没有；先核对账户里的仓位和挂单，再决定要不要补做",
           en = """
             the instruction was sent to the exchange and no result came back ({{cause}}); it may or may not have been carried out. \
-            Check the account's positions and resting orders before deciding whether to redo it""")
+            Check the account's positions and pending orders before deciding whether to redo it""")
     String unknown(String cause);
 
     @Text(zh = "预案命中：{{detail}}。布它时的备注：{{note}}。平台执行：{{result}}",
-          en = "Standing order fired: {{detail}}. Note written when it was set: {{note}}. Carried out by the platform: {{result}}")
+          en = "Standing order fired: {{detail}}. Note written when it was set: {{note}}. Platform execution: {{result}}")
     String timeline(String detail, String note, String result);
 }

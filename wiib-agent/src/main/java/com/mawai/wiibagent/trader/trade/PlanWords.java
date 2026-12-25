@@ -14,7 +14,7 @@ public interface PlanWords {
     String cancelledGroupClosed();
 
     @Text(zh = "主动撤单，没记下理由",
-          en = "cancelled on request, no reason recorded")
+          en = "cancelled voluntarily, no reason recorded")
     String cancelledUser();
 
     @Text(zh = "同一次下单里有别的档没下成，平台撤回",
@@ -26,19 +26,19 @@ public interface PlanWords {
     String cancelledBankrupt();
 
     @Text(zh = "触发时保证金不足，平台撤单",
-          en = "cancelled at trigger time; insufficient margin")
+          en = "platform cancelled at trigger time: insufficient margin")
     String cancelledMargin();
 
     @Text(zh = "触发时杠杆不符或超过档位限制，平台撤单",
-          en = "cancelled at trigger time; leverage or bracket limit")
+          en = "platform cancelled at trigger time: leverage mismatch or over the notional bracket limit")
     String cancelledLeverage();
 
     @Text(zh = "触发时保护单价位过多，平台撤单",
-          en = "cancelled at trigger time; too many protection prices")
+          en = "platform cancelled at trigger time: too many protection prices")
     String cancelledProtectionLimit();
 
     @Text(zh = "触发时保证金模式冲突，平台撤单",
-          en = "cancelled at trigger time; margin mode conflict")
+          en = "platform cancelled at trigger time: margin mode conflict")
     String cancelledMarginMode();
 
     @Text(zh = "全仓爆仓，平台撤单",
@@ -56,7 +56,7 @@ public interface PlanWords {
 
     /** 改止损止盈时同组还挂着的档改得怎样，跟在修订的变化后面（PendingProtection.summary）；没有挂单不出现 */
     @Text(zh = "；同组挂单改了 {{updated}} 档，保留原样 {{retained}} 档，没改成 {{failed}} 档",
-          en = "; pending entries in the group: {{updated}} updated, {{retained}} kept as they were, {{failed}} not changed")
+          en = "; pending orders in the group: {{updated}} updated, {{retained}} kept as they were, {{failed}} not changed")
     String reviseSyncedEntries(long updated, long retained, long failed);
 
     @Text(zh = "；仓位没确认改成",
@@ -98,7 +98,7 @@ public interface PlanWords {
     String reviseMoveStop();
 
     @Text(zh = "移动止盈",
-          en = "target moved")
+          en = "take-profit moved")
     String reviseMoveTarget();
 
     /** 平仓/减仓留痕（TradeTools.closePosition）：change 是平掉的数量，reason 是模型给的理由 */

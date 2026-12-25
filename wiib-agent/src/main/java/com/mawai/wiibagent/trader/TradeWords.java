@@ -17,11 +17,11 @@ public interface TradeWords {
     String closedStopLoss();
 
     @Text(zh = "止盈带走",
-          en = "taken by target")
+          en = "taken by take-profit")
     String closedTakeProfit();
 
     @Text(zh = "主动平仓",
-          en = "closed by hand")
+          en = "closed by you")
     String closedManual();
 
     // 开仓时写的行情判断（marketState）的叫法，战绩块、事实表、整理记忆共用；老计划没写的叫"没写"

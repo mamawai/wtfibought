@@ -100,7 +100,7 @@ public interface ChangeLogWords {
     // ==================== 做完之后 ====================
 
     @Text(zh = "；共 {{qty}}，均价 {{average}}",
-          en = "; now {{qty}}, average entry {{average}}")
+          en = "; {{qty}} in total after it, average entry {{average}}")
     String total(String qty, String average);
 
     @Text(zh = "；还剩 {{qty}}",

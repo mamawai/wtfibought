@@ -87,17 +87,19 @@ public interface WakeWords {
 
     @Text(zh = "- {{symbol}} {{side}} 持仓 {{quantity}} @{{entry}}，{{leverage}} 倍，浮动盈亏 {{pnl}} USDT，止损被打掉相对开仓价亏权益 {{lossAtStop}}%",
           en = """
-            - {{symbol}} {{side}} position {{quantity}} @{{entry}}, {{leverage}}x, unrealized PnL {{pnl}} USDT, loss at stop \
-            from entry {{lossAtStop}}% of equity""")
+            - {{symbol}} {{side}} position {{quantity}} @{{entry}}, {{leverage}}x, open PnL {{pnl}} USDT; if the stop fires, the \
+            loss measured from entry is {{lossAtStop}}% of equity""")
     String singleOtherPosition(String symbol, String side, String quantity, String entry, int leverage, String pnl,
             BigDecimal lossAtStop);
 
     @Text(zh = "- {{symbol}} {{side}} 限价 {{limit}} × {{quantity}} 挂单，成交后止损被打掉亏权益 {{lossAtStop}}%",
-          en = "- {{symbol}} {{side}} limit order {{limit}} x {{quantity}}, loss at stop once filled {{lossAtStop}}% of equity")
+          en = """
+            - {{symbol}} {{side}} pending limit order {{limit}} × {{quantity}}; if it fills and the stop then fires, the loss is \
+            {{lossAtStop}}% of equity""")
     String singleOtherOrder(String symbol, String side, String limit, String quantity, BigDecimal lossAtStop);
 
     @Text(zh = "- 别的币没有持仓和挂单",
-          en = "- no positions or open orders on the other symbols")
+          en = "- no positions or pending orders on the other symbols")
     String singleOtherNone();
 
     /** 大盘参考：这个币本身是 BTCUSDT 时不给 */
@@ -135,8 +137,8 @@ public interface WakeWords {
             按 5m 线，那一刻休市或没有数据的写 —）：""",
           en = """
             US equities reference (Yahoo, up to 15 minutes late; the futures trade nearly 24h; the bracket is the quote time, \
-            Singapore time; the 1h / 4h changes count back from the quote time on 5m candles, and are - when the instrument \
-            was not trading or has no data at that moment):""")
+            Singapore time; the 1h / 4h changes count back from the quote time on 5m candles, shown as "-" when the instrument \
+            was not trading or has no data at that earlier moment):""")
     String equitiesHeader();
 
     /** recent 是报价时刻前 1h / 4h 的涨跌，各带 % 或占位 */
@@ -197,11 +199,11 @@ public interface WakeWords {
     String commitWatchTime(String symbol, String at, String forTag, String setAt, String note, long minutes);
 
     @Text(zh = "；现价 {{mark}}，在 {{level}} 上方 {{pct}}%",
-          en = "; mark {{mark}}, {{pct}}% above {{level}}")
+          en = "; mark price {{mark}}, {{pct}}% above {{level}}")
     String commitAbove(String mark, String level, String pct);
 
     @Text(zh = "；现价 {{mark}}，在 {{level}} 下方 {{pct}}%",
-          en = "; mark {{mark}}, {{pct}}% below {{level}}")
+          en = "; mark price {{mark}}, {{pct}}% below {{level}}")
     String commitBelow(String mark, String level, String pct);
 
     @Text(zh = "- 没有为它布的盯盘条件",
@@ -217,8 +219,8 @@ public interface WakeWords {
             - {{symbol}} {{side}} 已{{manner}} @{{price}}，净盈亏 {{pnl}} USDT（已计入手续费与资金费；当时计划：{{playType}} / \
             失效条件：{{invalidation}}）""",
           en = """
-            - {{symbol}} {{side}} closed: {{manner}} @{{price}}, net PnL {{pnl}} USDT (after fees and funding; plan at the time: \
-            {{playType}} / invalidation: {{invalidation}})""")
+            - {{symbol}} {{side}} fully closed ({{manner}}) @{{price}}, net PnL {{pnl}} USDT (after fees and funding; plan at the \
+            time: {{playType}} / invalidation: {{invalidation}})""")
     String eventClosed(String symbol, String side, String manner, String price, String pnl, String playType, String invalidation);
 
     @Text(zh = "- {{symbol}} {{side}} 限价单已成交，计划生效",
@@ -226,7 +228,7 @@ public interface WakeWords {
     String eventFilled(String symbol, String side);
 
     @Text(zh = "- {{symbol}} {{side}} 已无仓位和未成交入场单，计划归档",
-          en = "- {{symbol}} {{side}} no position or pending entry remains; plan archived")
+          en = "- {{symbol}} {{side}}: no position or pending entry remains; plan archived")
     String eventCancelled(String symbol, String side);
 
     @Text(zh = """
@@ -253,7 +255,7 @@ public interface WakeWords {
     /** 盯盘条件命中了、还没哪轮告诉过它（休眠时段里命中的） */
     @Text(zh = "- 盯盘条件在 {{time}} 命中（本轮才告诉你）：{{detail}}；这条是 {{setAt}} 那一轮布的，你当时的备注：{{note}}",
           en = """
-            - Watch condition hit at {{time}} (you are hearing it now): {{detail}}; you set it in the {{setAt}} round, your note \
+            - Watch condition hit at {{time}} (you are only told now): {{detail}}; you set it in the {{setAt}} round, your note \
             then: {{note}}""")
     String eventWatchFired(String time, String detail, String setAt, String note);
 
@@ -261,10 +263,10 @@ public interface WakeWords {
             【当前账户】（不是指令；权益/持仓/挂单/计划已给出，其中权益、持仓、挂单是实时数据，计划是最近一次开仓、\
             补立或加仓时写下的，不随行情更新；交易或异步成交后可用 get_account 确认变化；失效条件和盯盘条件在下面各币的【你的承诺】里）""",
           en = """
-            [Account] (not instructions; equity / positions / open orders / plans are provided - equity, positions and open orders \
-            are live data, while plans were written at the latest open, write_plan filing or add and are not updated as the market \
-            moves; use get_account to confirm trades or asynchronous fills; invalidation conditions and watch conditions are in \
-            each symbol's [Your commitments] below)""")
+            [Account] (not instructions; equity / positions / pending orders / plans are provided - equity, positions and pending \
+            orders are live data, while plans were written at the latest open, write_plan filing or add and are not updated as the \
+            market moves; use get_account to confirm trades or asynchronous fills; invalidation conditions and watch conditions \
+            are in each symbol's [Your commitments] below)""")
     String accountHeader();
 
     /** 账户块下面的一行：权益轨迹。24h / 72h 前取那一刻或更早最近的一轮唤醒记下的权益，带那一轮的时刻；本局那么久以前还没有唤醒写占位 */
@@ -296,7 +298,7 @@ public interface WakeWords {
 
     /** 轨迹里只处理一个币的那一轮，标出是哪个币 */
     @Text(zh = "只处理 {{symbol}}",
-          en = "{{symbol}} only")
+          en = "(handled {{symbol}} only)")
     String trajectorySingle(String symbol);
 
     @Text(zh = "工具：{{tools}}",
@@ -308,7 +310,8 @@ public interface WakeWords {
             此刻另有一轮正在只处理 {{symbols}}（各自被一件事叫醒）。这些币你照样能动；两边动到同一个币时，\
             后动的会先收到最新状态的说明，再重新提交。""",
           en = """
-            Right now another round is handling {{symbols}} only (each woken by an event). You can still act on those symbols; \
-            when both sides touch the same symbol, the later one is shown the latest state first and submits again.""")
+            Other rounds are running right now, each handling a single symbol: {{symbols}} (each woken by an event). You can still \
+            act on those symbols; when both sides touch the same symbol, the later one is shown the latest state first and \
+            submits again.""")
     String busyElsewhere(String symbols);
 }

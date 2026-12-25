@@ -85,7 +85,7 @@ public interface PlayStatsWords {
     @Text(zh = "按进场位置（开仓前 12 根 5m 里逆着这一单方向的极值，到首批成交价的距离是首开时 1h ATR 的几倍）：{{rows}}{{unknown}}",
           en = """
             By entry location (from the extreme against the trade's direction over the 12 5m candles before entry to the initial \
-            batch's fill price, in multiples of the 1h ATR at the first open): {{rows}}{{unknown}}""")
+            batch's fill price, in multiples of the 1h ATR when the position was first opened): {{rows}}{{unknown}}""")
     String entryAtrLine(String rows, String unknown);
 
     @Text(zh = "；另 {{n}} 笔算不出",
@@ -109,7 +109,7 @@ public interface PlayStatsWords {
             止盈到达（止盈档按首批下单时设的，加仓时改的不算）：设了止盈 {{n}} 笔，持仓期间到过第一档 {{hit}} 笔；没到的 \
             {{missed}} 笔里，途中到过 +0.5R 的 {{half}} 笔""",
           en = """
-            Take-profit reached (rungs as set by the initial entry; rungs changed by a later add do not count): {{n}} trades set \
+            Take-profit reached (rungs as set by the first batch; rungs changed by a later add do not count): {{n}} trades set \
             one, {{hit}} reached the first rung while held; of the {{missed}} that did not, {{half}} had reached +0.5R along the \
             way""")
     String targetLine(int n, long hit, long missed, long half);
@@ -119,7 +119,7 @@ public interface PlayStatsWords {
             亏损离场之后（平仓满 24 小时、首批设了止盈的亏损单 {{n}} 笔）：出场后 4 小时内价格到过第一档止盈 {{in4h}} 笔，24 \
             小时内到过 {{in24h}} 笔{{unknown}}""",
           en = """
-            After losing exits ({{n}} losing trades closed at least 24h ago whose initial entry set a take-profit): price reached \
+            After losing exits ({{n}} losing trades closed at least 24h ago whose first batch set a take-profit): price reached \
             the first take-profit rung within 4h of the exit in {{in4h}}, within 24h in {{in24h}}{{unknown}}""")
     String lossExitLine(int n, long in4h, long in24h, String unknown);
 

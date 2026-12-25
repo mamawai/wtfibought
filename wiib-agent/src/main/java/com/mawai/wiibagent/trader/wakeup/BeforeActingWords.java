@@ -28,7 +28,9 @@ public interface BeforeActingWords {
 
     /** pct 出了区间就是负的，或者超过 100 */
     @Text(zh = "- 你这一轮写的震荡区间 {{low}}-{{high}}，现价在 {{pct}}% 的位置（下沿 0%，上沿 100%）",
-          en = "- the range you wrote this round: {{low}}-{{high}}, with the mark price at {{pct}}% of it (lower edge 0%, upper edge 100%)")
+          en = """
+            - the range you wrote this round: {{low}}-{{high}}; the mark price sits at the {{pct}}% point of it (lower edge 0%, \
+            upper edge 100%)""")
     String range(String low, String high, String pct);
 
     @Text(zh = "- 你这一轮写的是震荡，没读到区间的上下沿",
@@ -37,7 +39,7 @@ public interface BeforeActingWords {
 
     /** what 是下面仓位、入场单两种，then、now 是 {@link #wrote} 的写法，added 没加过仓是空的 */
     @Text(zh = "- {{what}}是 {{time}} 下的单，那时你写的是 {{then}}{{added}}；这一轮写的是 {{now}}",
-          en = "- the {{what}} was ordered at {{time}}, when you wrote {{then}}{{added}}; this round you wrote {{now}}")
+          en = "- {{what}}: ordered at {{time}}, when you wrote {{then}}{{added}}; this round you wrote {{now}}")
     String ordered(String what, String time, String then, String added, String now);
 
     @Text(zh = "{{side}} 仓位",
@@ -45,7 +47,7 @@ public interface BeforeActingWords {
     String position(String side);
 
     @Text(zh = "还挂着的 {{side}} 入场单",
-          en = "{{side}} entry order still resting")
+          en = "{{side}} entry order still pending")
     String resting(String side);
 
     @Text(zh = "；最近一次加仓是 {{time}} 下的单，那时写的是 {{then}}",

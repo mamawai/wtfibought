@@ -58,7 +58,7 @@ public class ShadowTool {
             Record a shadow order: a trade you seriously considered but decided not to take for real. It uses no
             margin and does not touch the account. The simulator runs it under the same rules as a real order:
             without entryPrice it fills now at the order book; with one it is a limit: when the book within the limit can
-            fill the whole quantity it fills now at the order book, otherwise it rests and fills at the limit only once
+            fill the whole quantity it fills now at the order book, otherwise it stays pending and fills at the limit only once
             price trades through it (the simulator reads the top 20 book levels only: when all 20 are within the limit and
             still do not cover the quantity, the rest fills at once at the 20th level's price).
             A stop or target touched closes it at the order book of that moment, the stop first when both are

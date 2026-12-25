@@ -430,6 +430,6 @@ public final class TradeGuard {
 
     private static String describe(List<PosSnap> snaps) {
         return snaps.stream().map(p -> p.symbol() + " " + p.side())
-                .collect(java.util.stream.Collectors.joining("、"));
+                .collect(java.util.stream.Collectors.joining(GUARD.occupiedSep()));
     }
 }

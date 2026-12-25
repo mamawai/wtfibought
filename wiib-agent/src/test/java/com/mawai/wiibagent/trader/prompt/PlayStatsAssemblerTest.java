@@ -449,7 +449,7 @@ class PlayStatsAssemblerTest {
         assertThat(assembler.assemble(trader())).contains("亏损离场之后（平仓满 24 小时、首批设了止盈的亏损单 3 笔）："
                 + "出场后 4 小时内价格到过第一档止盈 1 笔，24 小时内到过 2 笔；另 1 笔出场后 K 线不齐、算不出\n");
         assertThat(english()).contains("After losing exits (3 losing trades closed at least "
-                + "24h ago whose initial entry set a take-profit): price reached the first take-profit rung within 4h of the "
+                + "24h ago whose first batch set a take-profit): price reached the first take-profit rung within 4h of the "
                 + "exit in 1, within 24h in 2; cannot be worked out for 1 more whose candles after the exit are incomplete\n");
     }
 

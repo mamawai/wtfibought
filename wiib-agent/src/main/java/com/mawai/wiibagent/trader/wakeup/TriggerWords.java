@@ -30,11 +30,11 @@ public interface TriggerWords {
     String eventLiquidation(String symbol, String side, String qty, String price);
 
     @Text(zh = "全仓爆仓，{{qty}} 个仓位已全部强平",
-          en = "Cross-margin wipeout: all {{qty}} positions liquidated")
+          en = "Cross-margin liquidation: all {{qty}} positions liquidated")
     String eventCrossLiquidation(String qty);
 
     @Text(zh = "{{symbol}} {{side}} 限价开仓单已成交，{{qty}} @{{price}}，仓位见【当前账户】",
-          en = "{{symbol}} {{side}} limit open order filled, {{qty}} @{{price}}; the position is in [Account]")
+          en = "{{symbol}} {{side}} limit entry order filled, {{qty}} @{{price}}; the position is in [Account]")
     String eventLimitFilled(String symbol, String side, String qty, String price);
 
     @Text(zh = "{{type}}：{{symbol}} {{side}} {{qty}} @{{price}}",
@@ -47,11 +47,11 @@ public interface TriggerWords {
     String interjectHead();
 
     @Text(zh = "继续时一并回答：你当时备注要做的事，现在做不做。",
-          en = "As you continue, answer this too: do you do what your note said, or not.")
+          en = "As you continue, answer this too: do you now do what your note said you would, or not?")
     String interjectWatch();
 
     @Text(zh = "继续时把它当作背景一起考虑：这个币的仓位和挂单要不要因此调整。",
-          en = "As you continue, take it as background: should this symbol's position and open orders be adjusted because of it.")
+          en = "As you continue, take it as background: should this symbol's position and pending orders be adjusted because of it?")
     String interjectAlert();
 
     @Text(zh = "账户已经变了，继续时以最新账户为准，并评估这笔成交和你挂单时的设想是否一致。",
@@ -62,15 +62,15 @@ public interface TriggerWords {
 
     @Text(zh = "账户已经变了，继续时以最新账户为准：先复核那笔的论点和失效条件到没到，再回答这个币接下来怎么办。",
           en = """
-            The account has changed; continue from the latest account: first review whether that trade's thesis and invalidation \
-            condition were met, then answer what comes next for this symbol.""")
+            The account has changed; continue from the latest account: first review that trade's thesis and whether its \
+            invalidation condition has been met, then answer what comes next for this symbol.""")
     String interjectStopped();
 
     /** then 同 {@link #questionFalsified} */
     @Text(zh = "继续时先复核这个币的看法：这一下算不算把布它时的看法证伪了{{then}}；再决定看法、仓位和挂单动不动。",
           en = """
             As you continue, first review your view on this symbol: has this hit falsified the view you held when you set \
-            it{{then}}; then decide whether the view, the position or the open orders change.""")
+            it{{then}}; then decide whether the view, the position or the pending orders change.""")
     String interjectFalsified(String then);
 
     @Text(zh = "账户已经变了，继续时以最新账户为准。",
@@ -79,12 +79,12 @@ public interface TriggerWords {
 
     @Text(zh = "继续时一并回答：你现在持有和挂着的方向，和现在的行情是对得上，还是已经对不上了。",
           en = """
-            As you continue, answer this too: do the directions you currently hold and have orders resting in still fit the market \
+            As you continue, answer this too: do the directions you currently hold and have pending orders in still fit the market \
             now, or no longer fit it?""")
     String interjectEquityDrop();
 
     @Text(zh = "{{symbol}} 现在的持仓、挂单和为它布的盯盘条件：{{state}}",
-          en = "{{symbol}} now - positions, open orders and the watch conditions set for it: {{state}}")
+          en = "{{symbol}} now - positions, pending orders and the watch conditions set for it: {{state}}")
     String interjectState(String symbol, String state);
 
     /** 整盘轮进行中例行到点了：不另起一轮 */
@@ -98,16 +98,16 @@ public interface TriggerWords {
             上面是你自己布的盯盘条件命中：你当时备注要做的事，现在做不做？命中之后价格是留在这一侧，还是回去了？要不要先用工具求证、\
             求证到哪一步由你定。""",
           en = """
-            Above is a watch condition you set yourself, now hit: do you do what your note said, or not? Has price stayed on this \
-            side since the hit, or gone back? Whether to check with your tools first, and how far, is your call.""")
+            Above is a watch condition you set yourself, now hit: do you now do what your note said you would, or not? Has price \
+            stayed on this side since the hit, or gone back? Whether to check with your tools first, and how far, is your call.""")
     String questionWatch();
 
     @Text(zh = """
             上面是这个币的波动警报：它的仓位和挂单怎么处理？这波波动和持仓的计划对得上还是对不上，要不要先用工具求证、\
             求证到哪一步由你定。""",
           en = """
-            Above is a volatility alert on this symbol: what do you do with its position and open orders? Whether the move fits \
-            the position's plan or not, and whether to check with your tools first and how far, is your call.""")
+            Above is a volatility alert on this symbol: what do you do with its position and pending orders? Does the move fit the \
+            position's plan or not? Whether to check with your tools first, and how far, is your call.""")
     String questionAlert();
 
     @Text(zh = """
@@ -127,8 +127,8 @@ public interface TriggerWords {
           en = """
             After the event above this symbol's {{side}} position is gone. First review it: what was the thesis when you opened \
             it, and has the invalidation condition you wrote been met (the outcome line carries the thesis and invalidation \
-            condition at the time); then decide what comes next for this symbol: stand aside, cancel the remaining orders, \
-            re-enter on the same side, or open the opposite side.""")
+            condition at the time); then decide what comes next for this symbol: stand aside, cancel the remaining pending \
+            orders, re-enter on the same side, or open the opposite side.""")
     String questionStopped(String side);
 
     /** 止损有几档、只打掉了一档：那个仓位还在账户里 */
@@ -141,7 +141,7 @@ public interface TriggerWords {
             several rungs, a rung that is touched closes only its own quantity; what is left and the stops still resting are in \
             [Account]). First review it: what is the trade's thesis, and has the invalidation condition you wrote been met (the \
             plan is in [Account], the invalidation condition in [Your commitments]); then decide what to do with what is left of \
-            the position and with the open orders.""")
+            the position and with the pending orders.""")
     String questionStopPartial(String qty, String side, String left);
 
     /** 标了证伪线的盯盘条件命中：问的是复核看法；then 是布它之前定下的看法（下面两句之一） */
@@ -151,7 +151,7 @@ public interface TriggerWords {
           en = """
             What hit above is the condition you flagged as the falsification line of your view on this symbol. First review the \
             view: what was your view when you set it{{then}}, and has this hit falsified it; then decide whether the view changes \
-            and what to do with the position and open orders.""")
+            and what to do with the position and pending orders.""")
     String questionFalsified(String then);
 
     @Text(zh = "（平台记下的：布它之前你最近定下的 4h 看法是「{{dir}}」，{{time}} 定下）",
@@ -221,7 +221,7 @@ public interface TriggerWords {
     /** 被它叫醒的整盘轮，第一段的问题前面多问这一句 */
     @Text(zh = "先回答：你现在持有和挂着的方向，和现在的行情是对得上，还是已经对不上了。",
           en = """
-            Answer this first: do the directions you currently hold and have orders resting in still fit the market now, or no \
+            Answer this first: do the directions you currently hold and have pending orders in still fit the market now, or no \
             longer fit it?""")
     String equityDropQuestion();
 

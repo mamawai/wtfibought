@@ -25,7 +25,7 @@ public interface AgyWords {
             和 web_search 一样，搜索本身不占模型调用预算。""",
           en = """
             - Web search here is the built-in search_web, present only when web search is enabled; wherever the text above or a \
-            stage message says web_search, it means this one. It returns what it found directly and, like web_search, the search \
+            part's message says web_search, it means this one. It returns what it found directly and, like web_search, the search \
             itself does not count against the model-call budget.""")
     String searchNote();
 

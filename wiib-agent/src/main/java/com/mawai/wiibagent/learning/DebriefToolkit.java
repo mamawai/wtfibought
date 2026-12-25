@@ -82,15 +82,15 @@ public class DebriefToolkit {
                 Every reply carries the round's wake-up time, kind and status; a round that handled only one symbol carries onlySymbol; a round with a recorded duration carries when it actually ran, ranFrom and ranTo.
                 With nothing else: for each model call of the round, how many characters it wrote (textChars), the tools it called, their arguments and results (results carry the first 300 characters only). The whole conclusion block is in the last call that wrote text.
                 With call (the call number from the overview): what that call wrote (other symbols' conclusion segments included) and its tool results in full (as stored, at most 2000 characters each).
-                With opening=true: the whole opening message the round woke up to (account, positions, plans, commitments, previous conclusion, economic calendar), and the message that started each later stage.
+                With opening=true: the whole opening message the round woke up to (account, positions, plans, commitments, previous conclusion, economic calendar), and the message that started each later part.
                 Point-in-time readings such as market snapshots, order book or fund flows are visible only if that round called the tool itself.
-                Rounds with no stored trace (old records, preset executions) only have the text and the actions.""")
+                Rounds with no stored trace - old records, standing-order executions (kind PRESET) - only have the text and the actions.""")
         public String roundDetail(
                 @ToolParam(description = "Decision id of the round: the number after \"decision #\" in the material")
                 long decisionId,
                 @ToolParam(required = false, description = "Model-call number inside that round (the `call` field of the overview); give it to get that call's text and its tool results in full instead of the overview")
                 Integer call,
-                @ToolParam(required = false, description = "true to get the round's whole opening message, and the opening of each later stage, instead of the overview")
+                @ToolParam(required = false, description = "true to get the round's whole opening message, and the message that started each later part, instead of the overview")
                 Boolean opening) {
             return toolkit.roundDetail(trader, decisionId, call, opening);
         }
@@ -108,26 +108,27 @@ public class DebriefToolkit {
                 本局已了结的单子。不给 positionId：清单，新的在前，最多 50 笔，每笔有仓位编号、币、方向、
                 开仓时（首批下单时）写的单子类型（playType）和行情判断（marketState），加过仓的另带最近一次加仓时写的这两项
                 （lastAddPlayType、lastAddMarketState）、开平时刻（新加坡时间）、
-                了结方式（closeManner：stopLoss/takeProfit/manual/liquidated）、净盈亏，以及持仓期间的路径：
+                了结方式（closeManner：stopLoss/takeProfit/manual/liquidated，判不出的是 UNKNOWN）、净盈亏，以及持仓期间的路径：
                 maxFavorableR 最大浮盈几 R、maxAdverseR 最大逆向几 R（R＝最终均价到首批下单时所带止损的距离，加仓时换的不算），
                 targets 首批下单时设了几档止盈（加仓时改的不算），targetsHit 按最大浮盈价到过其中几档。
-                不适用的那一项不出现：没配上计划的单子这几项都没有，另外没写行情判断的老单子、一直没到过入场价有利一侧的、
-                首批没设止盈的，各自对应那一项没有。
+                不适用或算不出的那一项不出现：没配上计划的单子，单子类型、行情判断和路径这几项都没有；没写行情判断的老单子没有 marketState；
+                一直没到过入场价有利一侧的没有 maxFavorableR；首批没设止盈的 targets 是 0，没有 targetsHit。
                 给 positionId：那一笔的事实表（factSheet：交易行、入场安排、价格路径、出场之后（止损带走的叫止损之后）、1h 收盘、计划、破例（破过的才有）和入场上下文，各占一行；
                 行情看法全文在计划那一行，没加过仓的是开仓时写的，加过仓的是最近一次加仓时写的）。""",
               en = """
                 The closed trades of this game. Without positionId: the list, newest first, at most 50, each with position id, symbol,
-                side, the setup type (playType) and market state (marketState) written at entry (with the first batch), for a trade
+                side, the thesis tag (playType) and market state (marketState) written at entry (with the first batch), for a trade
                 that was added to also the two as written at the latest add (lastAddPlayType, lastAddMarketState), open and close times
-                (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated), net P&L, and the path while it was
-                held: maxFavorableR = the largest open profit in R, maxAdverseR = the largest move against the position in R
-                (R = distance from the final average entry to the stop the initial entry was placed with; a stop changed by a later add
-                does not count),
-                targets = how many take-profit rungs the initial entry set (rungs changed by a later add do not count),
+                (Singapore time), close manner (closeManner: stopLoss/takeProfit/manual/liquidated, UNKNOWN when it cannot be told),
+                net P&L, and the path while it was held: maxFavorableR = the largest open profit in R, maxAdverseR = the largest
+                move against the position in R (R = distance from the final average entry to the stop the first batch was
+                placed with; a stop changed by a later add does not count),
+                targets = how many take-profit rungs the first batch set (rungs changed by a later add do not count),
                 targetsHit = how many of them the best price reached.
-                An item that does not apply is absent: all of these for a trade with no plan paired, and otherwise each one for an
-                older trade that wrote no market state, a trade never on the favourable side of entry, an initial entry with no
-                take-profit.
+                A field that does not apply or cannot be worked out is absent. A trade with no plan paired has no thesis tag, market
+                state or path fields; an older trade that never wrote a market state has no marketState; a trade never on the
+                favourable side of its entry has no maxFavorableR; when the first batch set no take-profit, targets is 0 and there
+                is no targetsHit.
                 With positionId: that trade's fact sheet (factSheet: trade, entry arrangement, price path, after the exit (after the stop, for a trade taken by its stop), 1h closes, plan, off plan (only
                 when you went off plan) and entry context, one row each; the full market view is in the plan row, written at entry
                 for a trade never added to and at the latest add for one that was).""")
