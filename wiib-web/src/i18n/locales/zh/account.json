@@ -45,7 +45,6 @@
       "arena": "AI竞技场",
       "strategies": "策略",
       "backtest": "回测",
-      "alpha": "因子挖掘",
       "ranking": "排行榜",
       "comments": "留言板",
       "intro": "项目介绍",
@@ -117,7 +116,6 @@
     "futuresTag": "合约"
   },
   "admin": {
-    "alphaLink": "因子挖掘",
     "title": "任务管理",
     "actionFailed": "操作失败",
     "fn": {

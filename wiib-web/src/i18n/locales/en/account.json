@@ -45,7 +45,6 @@
       "arena": "AI Arena",
       "strategies": "Strategies",
       "backtest": "Backtest",
-      "alpha": "Factor mining",
       "ranking": "Leaderboard",
       "comments": "Comments",
       "intro": "Project Intro",
@@ -121,7 +120,6 @@
     "futuresTag": "Futures"
   },
   "admin": {
-    "alphaLink": "Factor mining",
     "title": "Task management",
     "actionFailed": "Action failed",
     "fn": {

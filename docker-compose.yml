@@ -16,10 +16,6 @@
 #   3. docker build -t wiib-feed:local wiib-feed && docker build -t wiib-sim:local wiib-sim && docker build -t wiib-agent:local wiib-agent
 #   4. docker compose up -d wiib-gateway wiib-feed-a wiib-sim-a wiib-agent-a
 #
-# Python 服务 wiib-alpha 单独一个文件：
-#   wiib-alpha → alpha-compose.yml  docker compose -f alpha-compose.yml up -d --build
-# 两个文件共用外部网络 wiib-network，容器名就是网络里的主机名，跨文件照样 wiib-sim:8080 寻址（落到网关）。
-#
 # 配置只改 .env，本文件不含任何环境私有值，直接入库。
 # env_file 把 .env 全量注入容器，application.yml 占位符自行解析，
 # 无需再做 SPRING_* 环境变量映射；端口已固定在各模块 yml 里。

@@ -268,8 +268,6 @@ export function Admin() {
         <div className="pg-h">
           <h1>{t('admin.title')}</h1>
           <div className="r">
-            {/* 因子挖掘只有管理员用，入口就放这儿；页面是 wiib-alpha 自己托管的，整页跳过去 */}
-            <a href="/alpha/" className="linkb">{t('admin.alphaLink')}</a>
             <button type="button" className={cn('btn', fx.cls('reload'))} disabled={off('reload')}
                     onClick={() => void fx.run('reload', reload, fail(t('common:loadFailed')))}>
               <RefreshCw className="ic" /><span>{t('common:refresh')}</span>

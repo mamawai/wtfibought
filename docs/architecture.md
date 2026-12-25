@@ -154,5 +154,4 @@ AI 交易员的止损被打，或者被强平，sim 会往 Redis 发一条消息
 | `wiib-common` | 库，大家共用：Redis 通道、数据库实体、Binance 客户端 |
 | `wiib-web` | 网页，React |
 | `wiib-intro` | 介绍站，纯静态页面 |
-| `wiib-alpha` | 因子挖掘，Python，只给管理员用。单独部署，占 `/alpha` 和 `/api/alpha` 两个路径，不起它不影响别的 |
 | `sql/` | 建库脚本 |

@@ -11,7 +11,7 @@ import { ResetAccountDialog } from '../components/ResetAccountDialog';
 import { Avatar } from '../components/Avatar';
 import { useNotificationPanel } from '../hooks/useNotificationPanel';
 import {
-  Bell, BookOpen, ChevronRight, ExternalLink, FlaskConical, History, Layers, LogOut, Megaphone, MessageCircle, Pickaxe,
+  Bell, BookOpen, ChevronRight, ExternalLink, FlaskConical, History, Layers, LogOut, Megaphone, MessageCircle,
   RotateCcw, Swords, Trophy, Wallet,
 } from 'lucide-react';
 import { useReleaseStore } from '../stores/releaseStore';
@@ -102,8 +102,6 @@ export function Me() {
           <Link className="row" to="/arena">{rowBody(<Swords className="ic" />, t('me.nav.arena'))}</Link>
           <Link className="row" to="/strategies">{rowBody(<Layers className="ic" />, t('me.nav.strategies'))}</Link>
           <Link className="row" to="/backtest">{rowBody(<FlaskConical className="ic" />, t('me.nav.backtest'))}</Link>
-          {/* 因子挖掘是同域下 wiib-alpha 托管的页面，不是本应用的路由，整页跳过去 */}
-          <a className="row" href="/alpha/">{rowBody(<Pickaxe className="ic" />, t('me.nav.alpha'))}</a>
           <Link className="row" to="/ranking">{rowBody(<Trophy className="ic" />, t('me.nav.ranking'))}</Link>
           <Link className="row" to="/comments">{rowBody(<MessageCircle className="ic" />, t('me.nav.comments'))}</Link>
           <a className="row" href={INTRO_URL} target="_blank" rel="noopener noreferrer">

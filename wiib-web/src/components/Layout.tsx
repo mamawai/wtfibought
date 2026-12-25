@@ -21,16 +21,13 @@ import {
   BarChart3, User, ChevronDown, List, DollarSign,
   Settings2, Globe, Ellipsis,
   ExternalLink, LogOut,
-  ChartCandlestick, Swords, Trophy, Route, History, MessageSquare, BookOpen, Pickaxe,
+  ChartCandlestick, Swords, Trophy, Route, History, MessageSquare, BookOpen,
 } from 'lucide-react';
 
 interface Props { children: React.ReactNode }
 
 /** 介绍站是单独部署的静态站，不是本应用的路由，只能走外链 */
 const INTRO_URL = 'https://intro.wtfibought.com';
-
-/** 因子挖掘是同域下 wiib-alpha 托管的页面，不是本应用的路由，整页跳过去 */
-const ALPHA_URL = '/alpha/';
 
 /** 桌面 logo 展开态是整词，往下滚收拢成 WIIB.：留 W(hat) I(f) I B(ought)，其余字母挂 fd 淡掉 */
 const WORDMARK = 'WHATIFIBOUGHT';
@@ -46,14 +43,13 @@ const NAV_DOT_W = 12;
 const matchPaths = (pathname: string, paths: string[]) =>
   paths.some(p => pathname === p || pathname.startsWith(p + '/'));
 
-/** 顶栏导航的一项。to 是站内路由；href 是不归本应用管的整页跳转（blank = 开新标签，文字后面带个小箭头）；menu 有值就是下拉 */
+/** 顶栏导航的一项。to 是站内路由；href 是站外链接，开新标签，文字后面带个小箭头；menu 有值就是下拉 */
 interface NavEntry {
   key: string;
   labelKey: string;
   icon: React.ReactNode;
   to?: string;
   href?: string;
-  blank?: boolean;
   menu?: { to: string; icon: React.ReactNode; labelKey: string }[];
   active: (pathname: string) => boolean;
 }
@@ -79,9 +75,8 @@ const NAV: NavEntry[] = [
   { key: 'ranking', labelKey: 'nav.ranking', icon: <Trophy className="ic" />, to: '/ranking', active: under('/ranking') },
   { key: 'strategies', labelKey: 'nav.strategies', icon: <Route className="ic" />, to: '/strategies', active: under('/strategies') },
   { key: 'backtest', labelKey: 'nav.backtest', icon: <History className="ic" />, to: '/backtest', active: under('/backtest') },
-  { key: 'alpha', labelKey: 'nav.alpha', icon: <Pickaxe className="ic" />, href: ALPHA_URL, active: never },
   { key: 'comments', labelKey: 'nav.comments', icon: <MessageSquare className="ic" />, to: '/comments', active: under('/comments') },
-  { key: 'intro', labelKey: 'nav.intro', icon: <BookOpen className="ic" />, href: INTRO_URL, blank: true, active: never },
+  { key: 'intro', labelKey: 'nav.intro', icon: <BookOpen className="ic" />, href: INTRO_URL, active: never },
 ];
 
 /**
@@ -335,12 +330,12 @@ export function Layout({ children }: Props) {
                     </NavMenu>
                   );
                   // data-label 是收拢后悬停时底下那枚小标签；外链尾巴上的小箭头告诉用户这一下会跳出站
-                  const inner = <NavInner icon={n.icon} label={label} tail={n.blank && <ExternalLink className="ic" />} />;
+                  const inner = <NavInner icon={n.icon} label={label} tail={n.href && <ExternalLink className="ic" />} />;
                   return n.to
                     ? <Link key={n.key} to={n.to} data-nav="" data-label={label} aria-current={on ? 'page' : undefined}
                             className={cn(on && 'on', off && 'off')}>{inner}</Link>
                     : <a key={n.key} href={n.href} data-nav="" data-label={label} className={cn(off && 'off')}
-                         {...(n.blank && { target: '_blank', rel: 'noopener noreferrer' })}>{inner}</a>;
+                         target="_blank" rel="noopener noreferrer">{inner}</a>;
                 })}
                 {/* 一行放不下时，排在后面的项收进这里；面板里只列文字，当前页前面带橙点 */}
                 <NavMenu more label={t('nav.more')} icon={<Ellipsis className="ic" />} on={rest.some(n => n.active(pathname))} off={rest.length === 0}>
@@ -348,8 +343,8 @@ export function Layout({ children }: Props) {
                     ? n.menu.map(m => <Link key={m.to} to={m.to} role="menuitem">{t(m.labelKey)}</Link>)
                     : [n.to
                       ? <Link key={n.key} to={n.to} role="menuitem" className={cn(n.active(pathname) && 'on')}>{t(n.labelKey)}</Link>
-                      : <a key={n.key} href={n.href} role="menuitem" {...(n.blank && { target: '_blank', rel: 'noopener noreferrer' })}>
-                          {t(n.labelKey)}{n.blank && <ExternalLink className="ic" />}
+                      : <a key={n.key} href={n.href} role="menuitem" target="_blank" rel="noopener noreferrer">
+                          {t(n.labelKey)}<ExternalLink className="ic" />
                         </a>])}
                 </NavMenu>
               </nav>
