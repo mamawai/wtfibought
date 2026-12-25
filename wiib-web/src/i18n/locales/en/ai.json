@@ -320,6 +320,9 @@
     "delete": "Delete",
     "deleteSure": "Confirm delete",
     "deleteTip": "Delete this one; it can't be undone",
+    "clear": "Clear all",
+    "clearSure": "Confirm clear",
+    "clearTip": "Delete every reminder of this round; it can't be undone",
     "regime": { "DOWN": "Falling market", "UP": "Rising market", "RANGE": "Ranging market" },
     "market": {
       "title": "Market lessons",

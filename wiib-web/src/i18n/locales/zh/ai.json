@@ -314,6 +314,9 @@
     "delete": "删除",
     "deleteSure": "确定删除",
     "deleteTip": "删掉这一条，撤不回",
+    "clear": "清空",
+    "clearSure": "确定清空",
+    "clearTip": "删掉这一局的全部经验提醒，撤不回",
     "regime": { "DOWN": "下跌行情", "UP": "上涨行情", "RANGE": "震荡行情" },
     "market": {
       "title": "行情经验",

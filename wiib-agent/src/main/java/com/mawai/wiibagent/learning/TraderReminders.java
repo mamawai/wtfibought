@@ -456,6 +456,16 @@ public class TraderReminders {
                 .set(AiTraderReminder::getUpdatedAt, LocalDateTime.now())) > 0;
     }
 
+    /** 委托人一键清空：本局没删的全删，在用的和过期的都算 */
+    public void clear(long traderId, int roundNo) {
+        mapper.update(null, new LambdaUpdateWrapper<AiTraderReminder>()
+                .eq(AiTraderReminder::getTraderId, traderId)
+                .eq(AiTraderReminder::getRoundNo, roundNo)
+                .ne(AiTraderReminder::getStatus, STATUS_DELETED)
+                .set(AiTraderReminder::getStatus, STATUS_DELETED)
+                .set(AiTraderReminder::getUpdatedAt, LocalDateTime.now()));
+    }
+
     /** 保留窗口外的过期轮次整局清除 */
     public void purgeRounds(long traderId, int roundNoInclusive) {
         mapper.delete(new LambdaQueryWrapper<AiTraderReminder>()

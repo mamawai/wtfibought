@@ -17,6 +17,7 @@ import static com.mawai.wiibagent.i18n.Langs.speaks;
 import static com.mawai.wiibagent.trader.prompt.TraderPromptWords.TRADER_PROMPT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 直接出文案的三个接口：用当前用户选的那门 AI 产出语言 */
@@ -58,5 +59,19 @@ class TraderControllerTest {
         controller.deleteReminder(USER, 7L, 9L);
 
         assertThat(lang).hasValue(AgentLang.EN);
+    }
+
+    /** 清的是这个 trader 现在这一局的，清完全文也要重写 */
+    @Test
+    void 清空经验提醒清本局的并重写全文() {
+        AiTrader t = new AiTrader();
+        t.setId(7L);
+        t.setRoundNo(3);
+        when(traderService.owned(USER, 7L)).thenReturn(t);
+
+        controller.clearReminders(USER, 7L);
+
+        verify(reminders).clear(7L, 3);
+        verify(reminders).writeMemory(t);
     }
 }

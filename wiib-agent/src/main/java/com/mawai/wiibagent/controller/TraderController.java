@@ -336,6 +336,18 @@ public class TraderController {
         return Result.ok(null);
     }
 
+    @DeleteMapping("/{id}/reminders")
+    @Operation(summary = "委托人清空本局的经验提醒（之后哪里都不再出现），清完重写全文")
+    public Result<Void> clearReminders(@CurrentUserId long userId, @PathVariable long id) {
+        AiTrader t = traderService.owned(userId, id);
+        if (t == null) {
+            return Result.fail(messages.get("trader.notFound"));
+        }
+        reminders.clear(t.getId(), t.getRoundNo());
+        userLangResolver.runAs(userId, () -> reminders.writeMemory(t));
+        return Result.ok(null);
+    }
+
     // ========== 尺子（委托人看） ==========
 
     @GetMapping("/{id}/ruler")

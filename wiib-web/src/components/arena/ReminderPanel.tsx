@@ -20,7 +20,7 @@ const REGIMES: { key: TraderRegime; icon: typeof TrendingDown }[] = [
 const md = (d: string) => d.slice(5, 10);
 
 /**
- * 账本页的「经验提醒」页签：委托人看自己 trader 的三类经验提醒（含过期的毛病），每条都能删。
+ * 账本页的「经验提醒」页签：委托人看自己 trader 的三类经验提醒（含过期的毛病），每条都能删，也能一次清空。
  *
  * @param traderId 看的是哪个 trader 的
  */
@@ -31,6 +31,7 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
   const [failed, setFailed] = useState(false);
   // 正在删的那一条
   const [busy, setBusy] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   const load = useCallback(() => traderApi.reminders(traderId)
     .then(v => { setData(v); setFailed(false); })
@@ -46,6 +47,15 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
       .finally(() => setBusy(null));
   };
 
+  // 清空完重拉，拉回来之前按钮那儿一直转圈
+  const clear = () => {
+    setClearing(true);
+    traderApi.clearReminders(traderId)
+      .then(load)
+      .catch((e: Error) => toast(e.message || t('toast.actionFailed'), 'error'))
+      .finally(() => setClearing(false));
+  };
+
   if (failed) {
     return (
       <div className="empty">
@@ -58,7 +68,19 @@ export function ReminderPanel({ traderId }: { traderId: number }) {
   if (noReminders(data)) {
     return <div className="empty"><b>{t('reminders.empty')}</b><span>{t('reminders.emptySub')}</span></div>;
   }
-  return <ReminderList data={data} busy={busy} onDelete={remove} />;
+  return (
+    <>
+      <div className="flex justify-end mb-2">
+        {clearing ? <Loader2 className="ic animate-spin mute" /> : (
+          <SureButton className="btn sm" idleClassName="plain" sureLabel={t('reminders.clearSure')} title={t('reminders.clearTip')}
+                      onConfirm={clear}>
+            {t('reminders.clear')}
+          </SureButton>
+        )}
+      </div>
+      <ReminderList data={data} busy={busy} onDelete={remove} />
+    </>
+  );
 }
 
 /**

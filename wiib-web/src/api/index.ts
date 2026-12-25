@@ -678,6 +678,8 @@ export const traderApi = {
   reminders: (id: number) => api.get<unknown, TraderReminders>(`/ai/trader/${id}/reminders`),
   /** 删一条经验提醒（仅委托人），三类都走这个；rid 是那一条的 id */
   deleteReminder: (id: number, rid: number) => api.delete<unknown, void>(`/ai/trader/${id}/reminder/${rid}`),
+  /** 清空这一局的全部经验提醒（仅委托人），过期的毛病也清 */
+  clearReminders: (id: number) => api.delete<unknown, void>(`/ai/trader/${id}/reminders`),
   /** 尺子（仅委托人）：代码按本局已平的单子量的方向、行情分档、止损、盯盘、亏损后再开 */
   ruler: (id: number) => api.get<unknown, TraderRuler>(`/ai/trader/${id}/ruler`),
   /** 影子单（仅委托人）：本局全部，新的在前 */
