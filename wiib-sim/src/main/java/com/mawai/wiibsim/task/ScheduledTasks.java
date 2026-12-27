@@ -48,7 +48,7 @@ public class ScheduledTasks {
     /** 会改账的后台活交给它，关停时等它清零 */
     private final Executor executor;
 
-    /** 交易员集合：每分钟按库里的仓位和登记重算，变了才写 Redis，feed 按它订行情 */
+    /** 交易员集合：每分钟按库里的仓位和纸面单重算，变了才写 Redis，feed 按它订行情 */
     @Scheduled(fixedRate = 60 * 1000)
     public void refreshTraderSymbols() {
         executor.execute(() -> {

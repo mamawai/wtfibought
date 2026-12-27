@@ -1,7 +1,6 @@
 package com.mawai.wiibsim.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.mawai.wiibcommon.dto.FuturesAdjustLeverageRequest;
 import com.mawai.wiibcommon.dto.FuturesBracket;
 import com.mawai.wiibcommon.dto.FuturesCloseRequest;
 import com.mawai.wiibcommon.dto.FuturesOpenRequest;
@@ -21,13 +20,11 @@ import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.service.AccountResetService;
 import com.mawai.wiibsim.service.AssetValuationService;
 import com.mawai.wiibsim.service.CrossMarginService;
-import com.mawai.wiibsim.service.FuturesMarginService;
 import com.mawai.wiibsim.service.FuturesQueryService;
 import com.mawai.wiibsim.service.FuturesRiskService;
 import com.mawai.wiibsim.service.FuturesTradingService;
 import com.mawai.wiibsim.service.InternalOrderIdempotency;
 import com.mawai.wiibsim.service.PositionHistoryService;
-import com.mawai.wiibsim.service.TraderSymbolService;
 import com.mawai.wiibsim.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -62,10 +59,8 @@ public class InternalFuturesTradeController {
     private final AccountResetService accountResetService;
     private final InternalOrderIdempotency idempotency;
     private final CrossMarginService crossMarginService;
-    private final TraderSymbolService traderSymbolService;
     private final FuturesLeverageBracketRegistry bracketRegistry;
     private final AssetValuationService assetValuationService;
-    private final FuturesMarginService marginService;
     private final FuturesQueryService queryService;
     private final UserLedgerMapper ledgerMapper;
     private final PositionHistoryService positionHistoryService;
@@ -176,20 +171,6 @@ public class InternalFuturesTradeController {
                                                              @RequestParam(defaultValue = "1") int pageNum,
                                                              @RequestParam(defaultValue = "20") int pageSize) {
         return Result.ok(positionHistoryService.page(userId, null, pageNum, pageSize));
-    }
-
-    /** 交易员登记今天要下单的币：feed 按交易员集合订行情，登记 2 小时后过期 */
-    @PostMapping("/watch")
-    public Result<Void> watch(@RequestBody List<String> symbols) {
-        traderSymbolService.watch(symbols);
-        return Result.ok();
-    }
-
-    /** 调杠杆：币种级，作用于这个币的全部仓位，全仓双向可调 */
-    @PostMapping("/{userId}/leverage")
-    public Result<Void> adjustLeverage(@PathVariable Long userId, @RequestBody FuturesAdjustLeverageRequest request) {
-        marginService.adjustLeverage(userId, request);
-        return Result.ok();
     }
 
     /** 这些币的档位：表里的照表，表外的 USDT 永续给默认档，不认识的不出 */

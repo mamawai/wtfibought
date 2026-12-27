@@ -6,13 +6,11 @@ import com.mawai.wiibsim.mapper.UserLedgerMapper;
 import com.mawai.wiibsim.service.AccountResetService;
 import com.mawai.wiibsim.service.AssetValuationService;
 import com.mawai.wiibsim.service.CrossMarginService;
-import com.mawai.wiibsim.service.FuturesMarginService;
 import com.mawai.wiibsim.service.FuturesQueryService;
 import com.mawai.wiibsim.service.FuturesRiskService;
 import com.mawai.wiibsim.service.FuturesTradingService;
 import com.mawai.wiibsim.service.InternalOrderIdempotency;
 import com.mawai.wiibsim.service.PositionHistoryService;
-import com.mawai.wiibsim.service.TraderSymbolService;
 import com.mawai.wiibsim.service.UserService;
 import org.junit.jupiter.api.Test;
 
@@ -33,9 +31,8 @@ class InternalFuturesLedgerTest {
     private final InternalFuturesTradeController controller = new InternalFuturesTradeController(
             mock(FuturesTradingService.class), mock(FuturesRiskService.class), mock(UserService.class),
             mock(AccountResetService.class), mock(InternalOrderIdempotency.class), mock(CrossMarginService.class),
-            mock(TraderSymbolService.class), new FuturesLeverageBracketRegistry(), mock(AssetValuationService.class),
-            mock(FuturesMarginService.class), mock(FuturesQueryService.class), ledgerMapper,
-            mock(PositionHistoryService.class));
+            new FuturesLeverageBracketRegistry(), mock(AssetValuationService.class), mock(FuturesQueryService.class),
+            ledgerMapper, mock(PositionHistoryService.class));
 
     @Test
     void 查这个子账户的全部类型_游标原样传() {
