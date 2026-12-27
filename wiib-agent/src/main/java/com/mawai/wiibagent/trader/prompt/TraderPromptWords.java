@@ -85,8 +85,9 @@ public interface TraderPromptWords {
               自己的毛病不分行情，每次都给，提醒是一个动手前要拿具体事实回答的问题，带它出现和正常的日期段；最后一次出现之后超过 7 天没再出现的过期，不再给。
               你记的影子单不在这里：结果不单独给你，只在每天整理记忆时当素材
             - 【动手前对照】：只在交易决策段出现，代码把你先前写的、这一轮写的和现在的账户摆在一起，一个币一段，有得对照的才列：你上次写的等待；
-              这一轮写了震荡的，现价在你写的区间里什么位置；还拿着的仓位（下单时、最近一次加仓时）和还挂着的入场单，当时你写的和这一轮写的，
-              写了震荡的再列仓位的每一档止盈在你写的区间里面还是外面；近 8 小时 4h 看法改过的，怎么改过来的
+              这一轮写了震荡的，现价在你写的区间里什么位置；上次写了震荡、这一轮没写的，现价在上次那个区间里什么位置；
+              还拿着的仓位（下单时、最近一次加仓时）和还挂着的入场单，当时你写的和这一轮写的，写了震荡的再列它们的每一档止盈在你写的区间里面还是外面；
+              近 8 小时 4h 看法改过的，怎么改过来的，括号里是改的时刻和当时的标记价；这一轮改了 4h 看法的，你标成证伪线、还没命中的条件
             - 委托人的留言：只在按点的例行轮和手动轮出现，段内自带说明
             - 休眠提示（只在唤醒时段末次唤醒出现）：下次例行唤醒何时、期间在岗的只有还没成交的限价单、止损止盈单和预案
             一轮进行中又发生了别的事（同一个币的警报、成交、止损，权益回落警报，或者到点的 K 线收盘），会作为一条新消息插进来，写明发生了什么。
@@ -340,9 +341,12 @@ public interface TraderPromptWords {
             - [Before you act]: only in the trading-decision part. Code puts what you wrote before, what you wrote this round and
               the account now side by side, one section per symbol, listing only what there is to set against each other: the
               waiting line you last wrote; when you wrote ranging this round, where the current price sits in the range you
-              wrote; for a position still held (when ordered and at the latest add) and an entry order still pending, what you
-              wrote then and what you wrote this round, and, when you wrote ranging, whether each of the position's take-profits
-              is inside or outside the range you wrote; when your 4h view changed over the last 8 hours, how it got here
+              wrote; when you last wrote ranging and this round did not, where it sits in that last range; for a position still
+              held (when ordered and at the latest add) and an entry order still pending, what you wrote then and what you wrote
+              this round, and, when you wrote ranging, whether each of their take-profits is inside or outside the range you
+              wrote; when your 4h view changed over the last 8 hours, how it got here, with the time of each change and the mark
+              price then in brackets; when you changed your 4h view this round, the conditions you flagged as falsification
+              lines that have not been hit
             - Your owner's message: only on a routine round at a candle close and on a manual round, with its own instructions attached
             - Sleep notice (only on the last wake-up inside the wake window): when the next routine wake-up is, and that only pending limit orders, stop-loss and take-profit orders and standing orders stand guard in between
             When something else happens while a round is running (an alert, a fill or a stop on the same symbol, an equity

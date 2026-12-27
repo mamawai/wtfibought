@@ -192,7 +192,7 @@ class WakeFlows {
             }
             sb.append(experience());
             String contrast = BeforeActing.text(b.scope().symbols(), b.said(), decided.views(), marks,
-                    MAPPER.readTree(account), now);
+                    MAPPER.readTree(account), now, decisionText);
             if (!contrast.isEmpty()) {
                 sb.append(contrast).append(FLOW.contrastQuestion()).append('\n');
             }

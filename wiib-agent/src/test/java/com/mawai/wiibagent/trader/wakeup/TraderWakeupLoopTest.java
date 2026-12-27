@@ -1602,7 +1602,7 @@ class TraderWakeupLoopTest {
     private String opening(AiTrader t, String symbol, List<WakeTrigger> triggers, long wakeTime) {
         return zh(() -> flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, symbol), wakeTime, triggers, List.of(),
                 new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "",
-                new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of())), false).opening());
+                new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of(), List.of())), false).opening());
     }
 
     /** 持仓事件开场白：首行报事件本身（币/方向/量/价），提醒未收盘，但不说"止损单仍在保护你"——仓位可能已经没了 */
@@ -2280,7 +2280,7 @@ class TraderWakeupLoopTest {
 
     /**
      * 整盘轮都分两段：第一段是承诺、整盘事实和问题（末尾写看法块），答完才追加交易决策段（刷新的账户和行情、交易和布防、收尾），
-     * 第一段的往返都在交易决策段的输入里；动手前对照拿得到开头的仓位、计划和写过的看法；
+     * 第一段的往返都在交易决策段的输入里；动手前对照拿得到开头的仓位、计划、写过的看法和在盯的证伪线；
      * 结论取交易决策段写的；现场多一道 stage 帧，轨迹记下它从第几次调用起
      */
     @Test
@@ -2298,6 +2298,7 @@ class TraderWakeupLoopTest {
         bearish.setDir4h("DOWN");
         bearish.setDecidedAt(0L);
         when(views.settled(any(), anyLong())).thenReturn(List.of(bearish));
+        stubArmed("TOUCH_ABOVE", "102000").setFalsifies(true);
         ChatModel model = mock(ChatModel.class);
         when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
         AssistantMessage check = AssistantMessage.builder().content("")
@@ -2328,7 +2329,8 @@ class TraderWakeupLoopTest {
         assertThat(third.getLast()).isInstanceOf(UserMessage.class);
         assertThat(third.getLast().getText()).startsWith("交易决策段。").contains("\"positionId\":349").contains("set_watch")
                 .contains("那时你写的是 4h 看跌、行情 震荡、论点 PULLBACK；这一轮写的是 4h 看涨、行情 单边")
-                .contains("- 近 8 小时的 4h 看法：看跌→看涨（这一轮）");
+                .contains("- 近 8 小时的 4h 看法：看跌→看涨（这一轮）")
+                .contains("还没命中的条件：BTCUSDT 触及 102000 以上（" + SGT.shortFormat(1785168000000L) + " 那一轮布的）");
         assertThat(third).anyMatch(m -> ("失效条件没触发，持仓维持。" + VIEWS).equals(m.getText()));
 
         // 决策正文两段都要：第一段的看法、交易决策段的结论
@@ -2349,18 +2351,16 @@ class TraderWakeupLoopTest {
         assertThat(owner.last("stage").path("instruction").asString(null)).startsWith("交易决策段。");
     }
 
-    /** 库里在盯的条件进这个币的承诺，带离现价多远 */
-    @Test
-    void commitmentsListWatchDistance() {
-        stubHealthyAccount();
+    /** 库里在盯一条 BTC 的条件，返回它 */
+    private AiTraderWatch stubArmed(String kind, String level) {
         AiTraderWatch w = new AiTraderWatch();
         w.setId(31L);
         w.setTraderId(7L);
         w.setRoundNo(1);
         w.setSymbol("BTCUSDT");
         w.setForSymbol("BTCUSDT");
-        w.setKind("TOUCH_BELOW");
-        w.setLevel(new BigDecimal("95000"));
+        w.setKind(kind);
+        w.setLevel(new BigDecimal(level));
         w.setNote("回到前低看止跌");
         w.setStatus(AiTraderWatch.STATUS_ARMED);
         w.setCreatedWakeTime(1785168000000L);
@@ -2370,6 +2370,14 @@ class TraderWakeupLoopTest {
             query.getSqlSegment();
             return query.getParamNameValuePairs().containsValue(AiTraderWatch.STATUS_ARMED) ? List.of(w) : List.of();
         });
+        return w;
+    }
+
+    /** 库里在盯的条件进这个币的承诺，带离现价多远 */
+    @Test
+    void commitmentsListWatchDistance() {
+        stubHealthyAccount();
+        stubArmed("TOUCH_BELOW", "95000");
         ChatModel model = modelCheckingThenSummary();
         modelIs(model);
 

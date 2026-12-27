@@ -165,7 +165,7 @@ class WakeBriefing {
         quiet.forEach(w -> watchHits.put(w.getId(), wakeTime));
         return new Prepared(new WakeFlows.Brief(trader, scope, wakeTime, triggers, recent, pack, calendar, ownerNote,
                 quotes, overview, wakeObservation.busyElsewhere(scope, busyElsewhere),
-                new BeforeActing.Said(segments, views, positions, ledger.live())), events, watchHits, armedAll);
+                new BeforeActing.Said(segments, views, positions, ledger.live(), armed)), events, watchHits, armedAll);
     }
 
     /** 这一轮管的币各自的看法对账（{@link TraderViews#facts}）；算不出给空，不挡唤醒 */

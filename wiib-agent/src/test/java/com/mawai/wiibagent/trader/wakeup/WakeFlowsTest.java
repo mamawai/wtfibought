@@ -69,7 +69,7 @@ class WakeFlowsTest {
                 : List.of(new AlertTrigger(symbol, new BigDecimal("5.2"), new BigDecimal("100000"), AlertTrigger.UP, BOUNDARY));
         return flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, symbol), BOUNDARY, triggers, List.of(),
                 new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "",
-                new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of())), webSearch);
+                new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of(), List.of())), webSearch);
     }
 
     /** 模型答完一段：先知会，再要下一段 */

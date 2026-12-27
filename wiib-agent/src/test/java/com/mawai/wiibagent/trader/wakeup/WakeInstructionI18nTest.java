@@ -97,7 +97,8 @@ class WakeInstructionI18nTest {
     }
 
     /** 本局什么都还没说过、没拿过 */
-    private static final BeforeActing.Said SAID_NOTHING = new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of());
+    private static final BeforeActing.Said SAID_NOTHING =
+            new BeforeActing.Said(Map.of(), List.of(), List.of(), List.of(), List.of());
 
     private WakeFlows.Brief brief(AiTrader t, String symbol, List<WakeTrigger> triggers, String observation,
                                   String calendar, String ownerNote) {
@@ -258,7 +259,7 @@ class WakeInstructionI18nTest {
         AiTrader t = trader();
         return flows.choose(new WakeFlows.Brief(t, WakeScope.of(t, "BTCUSDT"), BOUNDARY, List.of(event(TradeEvent.STOP_LOSS)),
                 List.of(), new WakeObservation.Pack("", Map.of()), null, "", Map.of(), "", "",
-                new BeforeActing.Said(Map.of(), List.of(), List.of(left), List.of())), false).opening();
+                new BeforeActing.Said(Map.of(), List.of(), List.of(left), List.of(), List.of())), false).opening();
     }
 
     private static EventTrigger event(String type) {
@@ -892,7 +893,8 @@ class WakeInstructionI18nTest {
         falsifier.setFalsifies(true);
         falsifier.setCreatedWakeTime(BOUNDARY - 3_600_000L);
         Map<WakeTrigger, String> asked = Map.of(
-                new WatchTrigger(watch, new BigDecimal("101010"), BOUNDARY), "你当时备注要做的事，现在做不做？命中之后价格是留在这一侧，还是回去了？",
+                new WatchTrigger(watch, new BigDecimal("101010"), BOUNDARY),
+                "命中之后价格是留在这一侧，还是回去了？你当时备注里写的条件，哪些到了、哪些没到？",
                 new WatchTrigger(falsifier, new BigDecimal("94990"), BOUNDARY),
                 "（BTCUSDT 看法的证伪线）。这条是 07-28 00:00 那一轮布的，你当时的备注",
                 alert(), "它的仓位和挂单怎么处理",
@@ -909,7 +911,7 @@ class WakeInstructionI18nTest {
         WakeFlows.Flow offline = flows.choose(brief(trader(), "BTCUSDT",
                 List.of(new WatchTrigger(falsifier, new BigDecimal("94990"), BOUNDARY)), "", null, ""), false);
         assertThat(offline.opening()).contains("先复核看法：布它时你的看法是什么（平台记下的：布它之前本局还没定下过 4h 看法），")
-                .doesNotContain("你当时备注要做的事，现在做不做");
+                .doesNotContain("你当时备注里写的条件");
         assertThat(decision(offline)).doesNotContain(searchLine);
         // 布它之前定下过 4h 看法：问题里带上那条看法和它定下的时刻
         AiTraderView then = new AiTraderView();

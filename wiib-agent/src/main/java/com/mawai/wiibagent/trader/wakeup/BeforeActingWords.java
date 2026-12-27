@@ -37,6 +37,15 @@ public interface BeforeActingWords {
           en = "- you wrote ranging this round, and no range edges could be read")
     String rangeUnread();
 
+    /** 上次写的是震荡、这一轮不是了：low、high 是上次写的，pct 同 {@link #range} */
+    @Text(zh = """
+            - 你上次写的是震荡 {{low}}-{{high}}（{{time}} 那一轮），现价在它 {{pct}}% 的位置（下沿 0%，上沿 100%）；\
+            这一轮写的是{{regime}}""",
+          en = """
+            - you last wrote ranging {{low}}-{{high}} (the {{time}} round), and the mark price sits at the {{pct}}% point of it \
+            (lower edge 0%, upper edge 100%); this round you wrote {{regime}}""")
+    String rangeBefore(String low, String high, String time, String pct, String regime);
+
     /** what 是下面仓位、入场单两种，then、now 是 {@link #wrote} 的写法，added 没加过仓是空的 */
     @Text(zh = "- {{what}}是 {{time}} 下的单，那时你写的是 {{then}}{{added}}；这一轮写的是 {{now}}",
           en = "- {{what}}: ordered at {{time}}, when you wrote {{then}}{{added}}; this round you wrote {{now}}")
@@ -68,9 +77,10 @@ public interface BeforeActingWords {
           en = " \"{{text}}\"")
     String thesis(String text);
 
-    @Text(zh = "- {{side}} 仓位的各档止盈和你写的区间：{{targets}}",
-          en = "- the {{side}} position's take-profits against the range you wrote: {{targets}}")
-    String targets(String side, String targets);
+    /** what 同 {@link #ordered}：仓位，或还挂着的入场单 */
+    @Text(zh = "- {{what}}的各档止盈和你写的区间：{{targets}}",
+          en = "- {{what}}, its take-profits against the range you wrote: {{targets}}")
+    String targets(String what, String targets);
 
     @Text(zh = "{{price}} 在里面",
           en = "{{price}} inside")
@@ -85,11 +95,28 @@ public interface BeforeActingWords {
           en = "- your 4h view over the last 8h: {{steps}}")
     String flips(String steps);
 
+    /** 那一刻没记标记价的：收尾时又改了 4h 方向的，和没走到交易决策段的轮 */
     @Text(zh = "{{dir}}（{{time}}）",
           en = "{{dir}} ({{time}})")
     String flipAt(String dir, String time);
 
+    /** mark 是那一刻的标记价 */
+    @Text(zh = "{{dir}}（{{time}}，{{mark}}）",
+          en = "{{dir}} ({{time}}, {{mark}})")
+    String flipAtMark(String dir, String time, String mark);
+
     @Text(zh = "{{dir}}（这一轮）",
           en = "{{dir}} (this round)")
     String flipNow(String dir);
+
+    /** 这一轮改了 4h 看法才有；lines 是 {@link #falsifier} 的写法 */
+    @Text(zh = "- 这一轮改了 4h 看法；你标成证伪线、到现在还没命中的条件：{{lines}}",
+          en = """
+            - you changed your 4h view this round; the conditions you flagged as falsification lines that have not been hit: \
+            {{lines}}""")
+    String notFalsified(String lines);
+
+    @Text(zh = "{{symbol}} {{condition}}（{{setAt}} 那一轮布的）",
+          en = "{{symbol}} {{condition}} (set in the {{setAt}} round)")
+    String falsifier(String symbol, String condition, String setAt);
 }

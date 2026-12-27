@@ -87,7 +87,7 @@ public class TradeTools {
     /** 开仓、反手、补计划三个工具共用的两项参数说明 */
     private static final String MARKET_STATE_DESC = "Your judgement of the market right now: TRENDING (moving one way), RANGING (going back and forth) or UNSURE (cannot tell)";
     private static final String MARKET_VIEW_DESC = "Your view of the market right now, in your own words";
-    private static final String OFF_PLAN_DESC = "Where this trade does not match the waiting line you last wrote or the view you wrote this round (what you waited for has not arrived, the waiting line did not mention this trade, or the play or the targets do not fit the view) and why you still take it; just the word none when everything matches";
+    private static final String OFF_PLAN_DESC = "Where this trade does not match the waiting line you last wrote, the view you wrote this round or what you wrote earlier this round (what you waited for has not arrived, the waiting line did not mention this trade, you wrote you would not take it, or the play or the targets do not fit the view) and why you still take it; just the word none when everything matches";
 
     private final SimTradeClient simTradeClient;
     private final long simUserId;
@@ -418,8 +418,9 @@ public class TradeTools {
             signalsUsed 引用具体数据，别的币上已经拿着同方向仓位的，写明和那几笔是不是同一个判断；invalidationCondition 写这个论点错了的条件。
             marketState 是你对现在行情的判断：TRENDING 单边、RANGING 震荡、UNSURE 说不准；marketView 是你对现在行情的看法；
             设了 takeProfits 的，targetBasis 写这些目标价的依据。
-            offPlan 必填（平台规则，只查写没写）：拿这笔对你上次写的等待和这一轮写的看法（方向、行情、区间），写哪里对不上、为什么还做——
-            等的还没到，上次的等待里没提过这一笔，或者打法、目标和这一轮的看法对不上；单子就挂在等的那个价上的，算对得上。
+            offPlan 必填（平台规则，只查写没写）：拿这笔对你上次写的等待、这一轮写的看法（方向、行情、区间）和这一轮前面写过的话，
+            写哪里对不上、为什么还做——等的还没到，上次的等待里没提过这一笔，这一轮前面写了不做，或者打法、目标和这一轮的看法对不上；
+            单子就挂在等的那个价上的，算对得上。
             都对得上就只写一个「无」字。开场白里只给回前 100 字。
             各档、止损、目标、论点和这几项判断统一写入计划。回执逐档报结果：只成了一部分的以 PARTIAL: 开头，已成交的档留着；
             有档结果未知的以 UNKNOWN: 开头，先 get_account 核对，不要直接重下；整批被拒时，已挂上的档会撤回，返回 ERROR 和原因。
@@ -448,8 +449,9 @@ public class TradeTools {
             The thesis fields (playType, signalsUsed, invalidationCondition, marketState, marketView, targetBasis) are
             described on the parameters.
             offPlan is required (platform rule; only whether it is written is checked): set this trade against the waiting
-            line you last wrote and the view you wrote this round (direction, market type, range); a pending order at the
-            very price you were waiting for does match. Opening messages give back only its first 240 characters.
+            line you last wrote, the view you wrote this round (direction, market type, range) and what you wrote earlier
+            this round; a pending order at the very price you were waiting for does match. Opening messages give back only
+            its first 240 characters.
             The receipt lists each rung. If only part of the batch went through, the reply starts with
             PARTIAL: and the rungs that filled stay. If a rung's outcome is unknown it starts with UNKNOWN: -
             check with get_account first and do not simply place it again. If the whole batch is refused, rungs already

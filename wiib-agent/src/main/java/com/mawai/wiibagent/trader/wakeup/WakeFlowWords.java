@@ -93,20 +93,19 @@ public interface WakeFlowWords {
     /** 【动手前对照】后面跟的问题，整盘轮、单币轮共用；对照整块没有就不问 */
     @Text(zh = """
             先对着【动手前对照】一个币一个币过：上次写的等待到了没有；还拿着的仓位、还挂着的入场单，当时写的理由现在还在不在。\
-            照不照先前写的做，由你现在的判断定；委托人指令里定死了怎么做的，照指令做。不照先前写的做叫破例，写明是哪一条、为什么：\
-            开仓、加仓、反手的写进 offPlan；平仓、撤单、挪止损止盈的写进那个动作的 reason；等的到了不动手、理由不在了继续拿着或挂着、\
-            止盈放在你写的区间外面的，写进那个币的判断行（放在外面不等于该改，写一句为什么放在那里就行）。\
+            照不照先前写的做，由你现在的判断定；委托人指令里定死了怎么做的，照指令做。不照先前写的做叫破例，这一轮前面写过的也算；\
+            写明是哪一条、为什么：开仓、加仓、反手的写进 offPlan；平仓、撤单、挪止损止盈的写进那个动作的 reason；\
+            理由不在了继续拿着或挂着、止盈放在你写的区间外面的，写进那个币的判断行。\
             写进判断行的也算那个币有变化；【上一轮结论】的判断行里已经写过、这次没变的不算。""",
           en = """
             First go through [Before you act] symbol by symbol: has what you were waiting for arrived; for a position you still \
             hold or an entry order still pending, are the reasons you wrote then still there. Whether to go by what you wrote \
             before is for your judgement now; where your owner's instructions fix what to do, follow the instructions. Not going \
-            by what you wrote is going off plan, and you say which line and why: for opening, adding or reversing, in offPlan; for \
-            closing, cancelling or moving stops and take-profits, in that action's reason; for not acting although what you waited for \
-            has arrived, keeping a position or an order whose reasons are gone, or take-profits outside the range you wrote, in \
-            that symbol's Judgement line (being outside does not mean they need changing; one sentence on why they are there is \
-            enough). What goes into the Judgement line counts as a change for that symbol, unless the Judgement line in [Last \
-            round's conclusion] already says it and nothing is different.""")
+            by what you wrote, earlier in this round included, is going off plan, and you say which line and why: for opening, \
+            adding or reversing, in offPlan; for closing, cancelling or moving stops and take-profits, in that action's reason; \
+            for keeping a position or an order whose reasons are gone, or take-profits outside the range you wrote, in that \
+            symbol's Judgement line. What goes into the Judgement line counts as a change for that symbol, unless the Judgement \
+            line in [Last round's conclusion] already says it and nothing is different.""")
     String contrastQuestion();
 
     @Text(zh = """

@@ -46,8 +46,10 @@ public interface TriggerWords {
           en = "While this round was running, something else happened: ")
     String interjectHead();
 
-    @Text(zh = "继续时一并回答：你当时备注要做的事，现在做不做。",
-          en = "As you continue, answer this too: do you now do what your note said you would, or not?")
+    @Text(zh = "继续时一并回答：命中之后价格是留在这一侧，还是回去了；你当时备注里写的条件，哪些到了、哪些没到。",
+          en = """
+            As you continue, answer this too: has price stayed on this side since the hit, or gone back; and of the conditions in \
+            your note, which have arrived and which have not?""")
     String interjectWatch();
 
     @Text(zh = "继续时把它当作背景一起考虑：这个币的仓位和挂单要不要因此调整。",
@@ -94,12 +96,14 @@ public interface TriggerWords {
             round: continue over the whole board, look at every tradable symbol, and conclude in the fixed format.""")
     String interjectRoutine(String interval, String time);
 
+    /** 只问事实；做不做在交易决策段问 */
     @Text(zh = """
-            上面是你自己布的盯盘条件命中：你当时备注要做的事，现在做不做？命中之后价格是留在这一侧，还是回去了？要不要先用工具求证、\
-            求证到哪一步由你定。""",
+            上面是你自己布的盯盘条件命中：命中之后价格是留在这一侧，还是回去了？你当时备注里写的条件，哪些到了、哪些没到？\
+            要不要先用工具求证、求证到哪一步由你定。""",
           en = """
-            Above is a watch condition you set yourself, now hit: do you now do what your note said you would, or not? Has price \
-            stayed on this side since the hit, or gone back? Whether to check with your tools first, and how far, is your call.""")
+            Above is a watch condition you set yourself, now hit: has price stayed on this side since the hit, or gone back? Of \
+            the conditions in your note, which have arrived and which have not? Whether to check with your tools first, and how \
+            far, is your call.""")
     String questionWatch();
 
     @Text(zh = """
