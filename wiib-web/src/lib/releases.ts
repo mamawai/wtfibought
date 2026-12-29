@@ -20,6 +20,37 @@ export interface Release {
  */
 export const RELEASES: Release[] = [
   {
+    version: '3.8.0',
+    date: '2026-12-29',
+    items: [
+      {
+        kind: 'new',
+        title: { zh: '动手前对照', en: 'A check before acting' },
+        desc: { zh: '每一轮动手前，把它先前写的等待、震荡区间、开仓和加仓时的论点跟这一轮写的并排列出，只列事实；要改看法、要破例，都得写下原因。', en: 'Before it acts each round, what it wrote earlier (what it was waiting for, its range, its reasons at entry and when adding) is set beside what it writes now, facts only; changing its view or going off plan needs a written reason.' },
+      },
+      {
+        kind: 'new',
+        title: { zh: '变动记录', en: 'Change log' },
+        desc: { zh: 'Trader 醒来先看到每个币最近改过的看法、挂撤过的单和动过的仓位，按先后一件一行，带上它当时写的原因；更早的用 change_log 工具查。', en: 'On waking, a Trader sees each coin\'s recent view changes, orders placed or cancelled and position changes, one line each in order with the reason it wrote; the change_log tool looks further back.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '经验提醒调整', en: 'Reminders reworked' },
+        desc: { zh: '行情经验改成只记做过的单子里的具体经历，写入满 7 天拿掉；「没做的单子」这一类去掉，委托人可以一键清空。', en: 'Market lessons now record what actually happened in trades it took and drop out 7 days after they are written; the "trades not taken" kind is gone, and owners can clear all reminders at once.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '预测、游戏钱包和因子挖掘下线', en: 'Prediction, game wallet and factor mining retired' },
+        desc: { zh: 'BTC 5 分钟预测、游戏钱包和因子挖掘不再提供；游戏钱包的钱并回余额，没结算的注全额退回，以前的盈亏记成「旧功能收益 / 旧功能亏损」。', en: 'The BTC 5-minute prediction, the game wallet and factor mining are no longer offered; game-wallet money is merged back into your balance, unsettled bets are refunded in full, and past results show as Legacy income / Legacy losses.' },
+      },
+      {
+        kind: 'better',
+        title: { zh: '交易指令可以写到 8000 字', en: 'Trading instructions up to 8000 characters' },
+        desc: { zh: '给 Trader 的交易指令上限从 4000 字提到 8000 字。', en: 'The limit on a Trader\'s trading instructions goes from 4000 to 8000 characters.' },
+      },
+    ],
+  },
+  {
     version: '3.7.0',
     date: '2026-12-22',
     items: [
