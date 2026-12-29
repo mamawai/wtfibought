@@ -38,14 +38,14 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * 交易员的币走内部下单的整条链：feed 写的价就是成交价，默认档放行 4 倍全仓；
+ * 市价下单的整条链：没盘口时 feed 写的最新价就是成交价；
  * 标记价超过 30 秒没更新开仓被拒，平仓照样按停住的价成交。
- * 例：PEPE 最新价 0.00001 开多 200 万个（名义 20，4 倍占保证金 5）→ 价格 0.0000125 平掉，盈亏 5.00、平仓手续费 0.01。
+ * 例：BTC 最新价 100 开多 1 个（名义 100，4 倍占保证金 25）→ 价格 120 平掉，盈亏 20.00、平仓手续费 0.06。
  */
-class TraderSymbolTradeFlowTest {
+class FuturesStalePriceTradeFlowTest {
 
     private static final Long UID = 7L;
-    private static final String SYM = "PEPEUSDT";
+    private static final String SYM = "BTCUSDT";
 
     /** 假 Redis：feed 写什么，下单就读到什么 */
     private final Map<String, String> redis = new HashMap<>();
@@ -81,17 +81,17 @@ class TraderSymbolTradeFlowTest {
 
     @Test
     void feed的价开仓成交_标记价停了超过30秒开仓被拒_平仓照旧() {
-        feedWrites("0.00001000", System.currentTimeMillis());
+        feedWrites("100", System.currentTimeMillis());
         trading.doOpenPosition(UID, open());
 
         ArgumentCaptor<FuturesPosition> opened = ArgumentCaptor.forClass(FuturesPosition.class);
         verify(positionMapper).insert(opened.capture());
         FuturesPosition pos = opened.getValue();
-        assertThat(pos.getEntryPrice()).isEqualByComparingTo("0.00001");
-        assertThat(pos.getMargin()).isEqualByComparingTo("5");
+        assertThat(pos.getEntryPrice()).isEqualByComparingTo("100");
+        assertThat(pos.getMargin()).isEqualByComparingTo("25");
 
         // 标记价停在 31 秒前：开仓拒，不碰库
-        feedWrites("0.00001250", System.currentTimeMillis() - 31_000);
+        feedWrites("120", System.currentTimeMillis() - 31_000);
         assertThatThrownBy(() -> trading.doOpenPosition(UID, open()))
                 .isInstanceOf(BizException.class)
                 .extracting("code").isEqualTo(ErrorCode.CRYPTO_PRICE_UNAVAILABLE.getCode());
@@ -109,9 +109,9 @@ class TraderSymbolTradeFlowTest {
         trading.doClosePosition(UID, close);
 
         verify(positionMapper).casClosePosition(eq(1L), eq("CLOSED"),
-                argThat(p -> p.compareTo(new BigDecimal("0.0000125")) == 0),
-                argThat(pnl -> pnl.compareTo(new BigDecimal("5.00")) == 0));
-        verify(crossMargin).settle(eq(UID), argThat(d -> d.compareTo(new BigDecimal("4.99")) == 0),
+                argThat(p -> p.compareTo(new BigDecimal("120")) == 0),
+                argThat(pnl -> pnl.compareTo(new BigDecimal("20.00")) == 0));
+        verify(crossMargin).settle(eq(UID), argThat(d -> d.compareTo(new BigDecimal("19.94")) == 0),
                 eq(LedgerBizType.FUTURES_CLOSE_SETTLE), eq("POSITION"), eq(1L));
         ArgumentCaptor<FuturesOrder> orders = ArgumentCaptor.forClass(FuturesOrder.class);
         verify(orderMapper, times(2)).insert(orders.capture());
@@ -137,7 +137,7 @@ class TraderSymbolTradeFlowTest {
         open.setSide("LONG");
         open.setMarginMode(FuturesPosition.CROSS);
         open.setLeverage(4);
-        open.setQuantity(new BigDecimal("2000000"));
+        open.setQuantity(new BigDecimal("1"));
         open.setOrderType("MARKET");
         return open;
     }

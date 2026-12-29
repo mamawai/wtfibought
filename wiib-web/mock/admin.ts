@@ -32,13 +32,12 @@ export const inviteCodes = () => [
   { id: 11, code: 'W2FJ-8YTS', maxUses: 3, usedCount: 1, enabled: false, createdAt: new Date(Date.now() - 20 * DAY).toISOString() },
 ];
 
-/** feed 的行情流：名字照抄 wiib-feed 里各条流的 name()。一条在重连、一条闲置，别的都连着 */
+/** feed 的行情流：名字照抄 wiib-feed 里各条流的 name()。一条在重连，别的都连着 */
 export const feedStreams = () => ({
   version: Date.now(),
-  streams: ['Spot', 'SpotAggTrade', 'SpotDepth', 'Futures', 'FuturesMiniTick', 'AggTrade', 'Depth', 'DepthDiff', 'ForceOrder', 'TraderFutures', 'TraderMiniTick']
+  streams: ['Spot', 'SpotAggTrade', 'SpotDepth', 'Futures', 'FuturesMiniTick', 'AggTrade', 'Depth', 'DepthDiff', 'ForceOrder']
     .map(name => (
       name === 'DepthDiff' ? { name, status: 'RECONNECTING', lastMessageAt: Date.now() - 42_000, reconnectAttempt: 3 }
-      : name === 'TraderMiniTick' ? { name, status: 'IDLE', lastMessageAt: 0, reconnectAttempt: 0 }
       : { name, status: 'CONNECTED', lastMessageAt: Date.now() - 800, reconnectAttempt: 0 }
     )),
 });

@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.cache.CacheService;
+import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.entity.FuturesFundingHolding;
 import com.mawai.wiibcommon.entity.FuturesFundingPeriod;
 import com.mawai.wiibcommon.entity.FuturesPaperOrder;
@@ -22,7 +23,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,7 +47,7 @@ class FundingSettlerTest {
     private final FuturesPaperOrderMapper paperMapper = mock(FuturesPaperOrderMapper.class);
     private final FuturesSettlementService settlement = mock(FuturesSettlementService.class);
     private final CacheService cache = mock(CacheService.class);
-    private final TraderSymbolService traderSymbols = mock(TraderSymbolService.class);
+    private final BinanceProperties props = new BinanceProperties();
     private final Alarms alarms = mock(Alarms.class);
     private final BinanceRestClient rest = mock(BinanceRestClient.class);
     private final List<FuturesFundingHolding> inserted = new ArrayList<>();
@@ -56,14 +56,14 @@ class FundingSettlerTest {
     @BeforeEach
     void setUp() {
         when(alarms.isOpen()).thenReturn(true);
-        when(traderSymbols.allFuturesSymbols()).thenReturn(Set.of(SYMBOL));
+        props.setSymbols(List.of(SYMBOL));
         when(cache.getFundingRate(SYMBOL)).thenReturn(new CacheService.FundingRate(new BigDecimal("0.0001"), T, T - H));
         doAnswer(inv -> {
             inserted.add(inv.getArgument(0));
             return 1;
         }).when(holdingMapper).insert(any(FuturesFundingHolding.class));
         settler = new FundingSettler(periodMapper, holdingMapper, positionMapper, paperMapper, settlement, cache,
-                traderSymbols, alarms, new TradeWatermark(), rest, new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                props, alarms, new TradeWatermark(), rest, new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
     private static FuturesFundingPeriod period(long id, long time, String status) {

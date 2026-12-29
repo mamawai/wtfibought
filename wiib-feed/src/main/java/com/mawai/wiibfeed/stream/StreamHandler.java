@@ -44,10 +44,4 @@ public interface StreamHandler {
 
     /** 装配完、建连之前调，告诉 handler 这次是怎么上任的。默认空——记空窗的价格流重写：交接上任时第一次连上不发空窗 */
     default void opening(Start how) {}
-
-    /**
-     * 订阅集合运行中会变的流（交易员的币）：集合为空也建好连接对象，连的时候地址为空就闲置，
-     * 之后集合变了由 handler 自己 reconnectNow。默认 false：没订阅符号就不建连。
-     */
-    default boolean dynamicSymbols() { return false; }
 }

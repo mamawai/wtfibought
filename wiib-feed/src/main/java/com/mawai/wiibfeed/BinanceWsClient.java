@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * handler 提供"URL 怎么拼、消息怎么解析"，WsConnection 管"连接/重连/看门狗"，二者组合。
  * <p>
  * 进活的口：开口是装配并建连（待命的实例不连币安），关口是断掉全部连接。
- * {@link #ready()}：每条连接要么连上之后收到过业务帧、或者连上已经 5 秒（冷门流可以一直没帧），要么是闲置（按集合订的流集合为空）
+ * {@link #ready()}：每条连接都连上之后收到过业务帧，或者连上已经 5 秒（冷门流可以一直没帧）
  */
 @Slf4j
 @Component
@@ -59,9 +59,9 @@ public class BinanceWsClient implements Intake {
 
         // 每个 handler 组装成一条连接，再回填连接（读连接状态/记空窗用）
         for (StreamHandler h : handlers) {
-            // buildUrl 为空 = 该流无订阅符号（如没配纯合约标的时的 CommodityKline5m），跳过不建连；按集合订的流照样建，先闲置
+            // buildUrl 为空 = 该流无订阅符号（如没配纯合约标的时的 CommodityKline5m），跳过不建连
             String url = h.buildUrl();
-            if ((url == null || url.isBlank()) && !h.dynamicSymbols()) {
+            if (url == null || url.isBlank()) {
                 log.info("跳过 {}：无订阅符号", h.name());
                 continue;
             }
@@ -93,12 +93,9 @@ public class BinanceWsClient implements Intake {
         return connections.stream().allMatch(c -> ready(c, now));
     }
 
-    /** 一条连接好了没：闲置的算；连上的要收到过业务帧，或者已经连上 5 秒 */
+    /** 一条连接好了没：连上的要收到过业务帧，或者已经连上 5 秒 */
     static boolean ready(WsConnection c, long now) {
-        return switch (c.status()) {
-            case IDLE -> true;
-            case CONNECTED -> c.lastMessageAt() > c.connectedAt() || now - c.connectedAt() >= QUIET_READY_MS;
-            default -> false;
-        };
+        return c.status() == WsConnection.Status.CONNECTED
+                && (c.lastMessageAt() > c.connectedAt() || now - c.connectedAt() >= QUIET_READY_MS);
     }
 }

@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.cache.CacheService;
+import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.entity.FuturesPosition;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
@@ -40,7 +41,7 @@ class FuturesStopHitsTest {
     private final FuturesPositionMapper positionMapper = mock(FuturesPositionMapper.class);
     private final CrossLiquidationService crossLiquidation = mock(CrossLiquidationService.class);
     private final FuturesLiquidationService service = new FuturesLiquidationService(riskService, cacheService,
-            mock(TraderSymbolService.class), positionMapper, mock(FuturesPositionIndexService.class), crossLiquidation,
+            new BinanceProperties(), positionMapper, mock(FuturesPositionIndexService.class), crossLiquidation,
             new FuturesPrices(cacheService), Thread::startVirtualThread);
 
     @BeforeEach

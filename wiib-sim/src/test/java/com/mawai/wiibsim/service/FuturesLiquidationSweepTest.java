@@ -1,14 +1,13 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.cache.CacheService;
+import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -21,22 +20,21 @@ import static org.mockito.Mockito.when;
 
 /**
  * 逐仓强平兜底巡检。验的是 sweepAll 自己的行为，判定本身走的是与 markprice tick 同一个
- * checkOnPriceUpdate，那部分不在这里重复验。巡的是 feed 配置的币加交易员的币。
+ * checkOnPriceUpdate，那部分不在这里重复验。巡的是 feed 配置的币。
  */
 class FuturesLiquidationSweepTest {
 
     private final CacheService cacheService = mock(CacheService.class);
-    private final TraderSymbolService traderSymbols = mock(TraderSymbolService.class);
+    private final BinanceProperties props = new BinanceProperties();
 
     private FuturesLiquidationService service() {
-        return new FuturesLiquidationService(mock(FuturesRiskService.class), cacheService, traderSymbols,
+        return new FuturesLiquidationService(mock(FuturesRiskService.class), cacheService, props,
                 mock(FuturesPositionMapper.class), mock(FuturesPositionIndexService.class),
                 mock(CrossLiquidationService.class), new FuturesPrices(cacheService), Thread::startVirtualThread);
     }
 
     private void symbols(String... symbols) {
-        Set<String> set = new LinkedHashSet<>(List.of(symbols));
-        when(traderSymbols.allFuturesSymbols()).thenReturn(set);
+        props.setSymbols(List.of(symbols));
     }
 
     /**

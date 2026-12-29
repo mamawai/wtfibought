@@ -44,10 +44,6 @@ public class WsConnection {
     private volatile long lastMessageAt;
     /** 这条连接连上的时刻；在 connected 置 true 之前写，看到已连上就一定看到新值 */
     private volatile long connectedAt;
-    /** 地址为空（按集合订的流集合空了）：不连，闲着 */
-    private volatile boolean idle;
-    /** 这次连接用的地址，按集合订的流拿它判要不要换地址 */
-    private volatile String url = "";
     private ScheduledFuture<?> idleWatchdog;
     private volatile ScheduledFuture<?> reconnectFuture;
     /**
@@ -78,8 +74,8 @@ public class WsConnection {
 
     private static final int[] BACKOFF_SECONDS = {1, 2, 5, 10, 30};
 
-    /** 对外只读连接状态。CONNECTING=正在建连；RECONNECTING=断开后等退避；DISCONNECTED=无活动连接（异常态）；IDLE=按集合订的流没有要订的币，闲着（正常态） */
-    public enum Status { CONNECTED, CONNECTING, RECONNECTING, DISCONNECTED, IDLE }
+    /** 对外只读连接状态。CONNECTING=正在建连；RECONNECTING=断开后等退避；DISCONNECTED=无活动连接（异常态） */
+    public enum Status { CONNECTED, CONNECTING, RECONNECTING, DISCONNECTED }
 
     public WsConnection(String name, Supplier<String> urlBuilder, Consumer<String> messageHandler,
                         Consumer<WebSocket> onConnected, Runnable onDisconnected,
@@ -94,7 +90,7 @@ public class WsConnection {
         this.scheduler = scheduler;
         this.shutdown = shutdown;
         this.maxIdleMs = maxIdleSeconds * 1000L;
-        // 跟着对象活一辈子：闲置后再连、断线重连用的都是同一个对象，线程停了就再没人处理帧
+        // 跟着对象活一辈子：断线重连用的还是同一个对象，线程停了就再没人处理帧
         Thread.ofVirtual().name("ws-consumer-" + name).start(this::drain);
     }
 
@@ -158,15 +154,12 @@ public class WsConnection {
 
     public int reconnectAttempt() { return reconnectAttempt.get(); }
 
-    /** 这条连接（在连或已连）实际用的地址；闲置是空串 */
-    public String url() { return url; }
-
     /** 由三个原子标志推导状态：已连 > 正在连 > 等退避 > 断开。 */
     public Status status() {
         if (connected.get()) return Status.CONNECTED;
         if (connecting.get()) return Status.CONNECTING;
         if (reconnecting.get()) return Status.RECONNECTING;
-        return idle ? Status.IDLE : Status.DISCONNECTED;
+        return Status.DISCONNECTED;
     }
 
     // 状态转换点调用；回调异常不能反噬连接逻辑，吞掉只记日志
@@ -184,16 +177,6 @@ public class WsConnection {
         if (!connecting.compareAndSet(false, true)) return;
 
         String target = urlBuilder.get();
-        // 按集合订的流集合空了：不连，等集合有了 handler 再 reconnectNow
-        idle = target == null || target.isBlank();
-        url = idle ? "" : target;
-        if (idle) {
-            connecting.set(false);
-            reconnecting.set(false);
-            log.info("{} 无订阅符号，闲置", name);
-            fireStatus(); // IDLE
-            return;
-        }
         log.info("连接{} WS: {}", name, target);
         fireStatus(); // CONNECTING
 
@@ -247,7 +230,7 @@ public class WsConnection {
         reconnectFuture = scheduler.schedule(this::connect, delay, TimeUnit.SECONDS);
     }
 
-    /** 立即重连：取消待定退避、abort 当前连接、归零退避计数并立即重连。前端"重试"按钮、按集合订的流换地址都走这条。 */
+    /** 立即重连：取消待定退避、abort 当前连接、归零退避计数并立即重连。前端"重试"按钮走这条。 */
     public void reconnectNow() {
         if (shutdown.get()) return;
         log.info("立即重连{} WS", name);

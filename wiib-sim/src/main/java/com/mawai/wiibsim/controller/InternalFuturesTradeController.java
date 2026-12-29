@@ -173,7 +173,7 @@ public class InternalFuturesTradeController {
         return Result.ok(positionHistoryService.page(userId, null, pageNum, pageSize));
     }
 
-    /** 这些币的档位：表里的照表，表外的 USDT 永续给默认档，不认识的不出 */
+    /** 这些币的档位：表里的照表，不认识的不出 */
     @GetMapping("/brackets")
     public Result<Map<String, List<FuturesBracket>>> brackets(@RequestParam List<String> symbols) {
         Map<String, List<FuturesBracket>> out = new LinkedHashMap<>();

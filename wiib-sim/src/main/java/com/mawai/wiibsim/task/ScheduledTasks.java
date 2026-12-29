@@ -8,7 +8,6 @@ import com.mawai.wiibsim.service.FundingSettler;
 import com.mawai.wiibsim.service.FuturesLiquidationService;
 import com.mawai.wiibsim.service.FuturesPositionIndexService;
 import com.mawai.wiibsim.service.FuturesSettlementService;
-import com.mawai.wiibsim.service.TraderSymbolService;
 import com.mawai.wiibsim.service.RankingService;
 import com.mawai.wiibsim.service.BankruptcyService;
 import com.mawai.wiibsim.service.MarginAccountService;
@@ -39,7 +38,6 @@ public class ScheduledTasks {
     private final BankruptcyService bankruptcyService;
     private final CrossLiquidationService crossLiquidationService;
     private final FuturesLiquidationService futuresLiquidationService;
-    private final TraderSymbolService traderSymbolService;
     private final FundingSettler fundingSettler;
     private final Alarms alarms;
     private final TradeStreamConsumer tradeStreamConsumer;
@@ -47,18 +45,6 @@ public class ScheduledTasks {
     private final TradeFilterRegistry tradeFilterRegistry;
     /** 会改账的后台活交给它，关停时等它清零 */
     private final Executor executor;
-
-    /** 交易员集合：每分钟按库里的仓位和纸面单重算，变了才写 Redis，feed 按它订行情 */
-    @Scheduled(fixedRate = 60 * 1000)
-    public void refreshTraderSymbols() {
-        executor.execute(() -> {
-            try {
-                traderSymbolService.refresh();
-            } catch (Exception e) {
-                log.error("交易员集合刷新失败", e);
-            }
-        });
-    }
 
     /** 交易过滤器：每天 UTC 00:30 按官方 exchangeInfo 刷一次 */
     @Scheduled(cron = "0 30 0 * * *", zone = "UTC")
@@ -72,7 +58,7 @@ public class ScheduledTasks {
         });
     }
 
-    /** 全仓健康兜底轮询：价格tick是主触发，这里兜住行情静默/进程重启的空窗（交易员的币不发价格频道、没有 tick，全靠这里） */
+    /** 全仓健康兜底轮询：价格tick是主触发，这里兜住行情静默/进程重启的空窗 */
     @Scheduled(fixedRate = 30 * 1000)
     public void sweepCrossAccounts() {
         executor.execute(crossLiquidationService::sweepAll);

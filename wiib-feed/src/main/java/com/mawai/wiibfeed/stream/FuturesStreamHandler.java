@@ -97,7 +97,7 @@ public class FuturesStreamHandler implements StreamHandler {
 
     /**
      * 组合流一帧：{"stream":"btcusdt@markPrice@1s","data":{...,"s":"BTCUSDT","p":"...","r":"...","T":...}} /
-     * {"stream":"btcusdt@miniTicker","data":{...,"s":"BTCUSDT","c":"...","q":"..."}}。缺字段回 null。交易员那两条连接也用它。
+     * {"stream":"btcusdt@miniTicker","data":{...,"s":"BTCUSDT","c":"...","q":"..."}}。缺字段回 null。
      */
     static Tick parse(String raw) {
         int streamIdx = raw.indexOf("\"stream\":\"");

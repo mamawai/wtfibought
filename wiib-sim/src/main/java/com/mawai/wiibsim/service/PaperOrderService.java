@@ -64,7 +64,6 @@ public class PaperOrderService implements Alarms.Source {
     private final TradingConfig tradingConfig;
     private final BinanceRestClient restClient;
     private final TradeWatermark watermark;
-    private final TraderSymbolService traderSymbolService;
     private final StringRedisTemplate redisTemplate;
     private final TransactionTemplate tx;
 
@@ -121,7 +120,6 @@ public class PaperOrderService implements Alarms.Source {
             mapper.insert(o);
             arm(o);
         });
-        refreshSymbols();
         return view(o);
     }
 
@@ -459,14 +457,5 @@ public class PaperOrderService implements Alarms.Source {
                 o.getLimitPrice(), o.getStopPrice(), o.getTargetPrice(), o.getStatus(), o.getOutcome(),
                 o.getCreatedAtMs(), o.getExpireAtMs(), o.getEntryPrice(), o.getEntryFee(), o.getFilledAtMs(),
                 o.getExitPrice(), o.getExitFee(), o.getClosedAtMs(), o.getFundingTotal(), settled);
-    }
-
-    /** 让巡检马上带上这个币；出错只记一笔，每分钟的定时会再算 */
-    private void refreshSymbols() {
-        try {
-            traderSymbolService.refresh();
-        } catch (Exception e) {
-            log.warn("[Paper] 刷新盯着的币失败，等每分钟的定时 msg={}", e.toString());
-        }
     }
 }

@@ -28,7 +28,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
- * 用户开仓只认 feed 订阅的合约币；别的 USDT 永续只给内部接口（交易员）开。
+ * 用户开仓只认 feed 订阅的合约币。
  */
 class FuturesOpenSymbolGuardTest {
 

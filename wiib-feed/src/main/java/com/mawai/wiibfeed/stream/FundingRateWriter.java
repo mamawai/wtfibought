@@ -10,8 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 资金费率写 Redis：markPrice 推送每秒一帧带当期费率 r 和下次结算时刻 T。每币记上次写的 T 和时刻，
- * T 变了马上写，没变每 5 秒写一次。feed 配置里的币和交易员的币两边的 markPrice 处理都走这里；
- * sim 按 T 到点收资金费、前端查费率都读它写的。
+ * T 变了马上写，没变每 5 秒写一次。sim 按 T 到点收资金费、前端查费率都读它写的。
  */
 @Component
 @RequiredArgsConstructor

@@ -7,13 +7,12 @@ import type { FeedStreamHealth, FeedStreamHealthSnapshot } from '../types';
 import { useToast } from './ui/use-toast';
 import { cn } from '../lib/utils';
 
-// 状态 → 小标签的颜色和词表 key：绿=已连；黄=建连/重连中；红=断开；灰=闲置（按集合订的流没有要订的币）
+// 状态 → 小标签的颜色和词表 key：绿=已连；黄=建连/重连中；红=断开
 const STATUS_META: Record<FeedStreamHealth['status'], { tone: string; labelKey: string }> = {
   CONNECTED:    { tone: 'g', labelKey: 'feed.status.connected' },
   CONNECTING:   { tone: 'w', labelKey: 'feed.status.connecting' },
   RECONNECTING: { tone: 'w', labelKey: 'feed.status.reconnecting' },
   DISCONNECTED: { tone: 'r', labelKey: 'feed.status.disconnected' },
-  IDLE:         { tone: '',  labelKey: 'feed.status.idle' },
 };
 
 // 距上次数据多久：纯本地算，不请求服务端
@@ -108,9 +107,9 @@ export function FeedStreams() {
               <div key={s.name}>
                 <b>{s.name}</b>
                 <span className={cn('tag', meta.tone)}><i className={cn(s.status === 'CONNECTED' && 'live')} />{t(meta.labelKey)}</span>
-                {/* 断了多久只对没连着的显示：连着的流数据在流但事件不刷 lastMessageAt，显示会假性增长；闲置的没断 */}
+                {/* 断了多久只对没连着的显示：连着的流数据在流但事件不刷 lastMessageAt，显示会假性增长 */}
                 <span className="age">
-                  {s.status !== 'CONNECTED' && s.status !== 'IDLE' && t('feed.downFor', { age: fmtAge(s.lastMessageAt, now) })}
+                  {s.status !== 'CONNECTED' && t('feed.downFor', { age: fmtAge(s.lastMessageAt, now) })}
                   {s.reconnectAttempt > 0 && <em>{t('feed.reconnects', { n: s.reconnectAttempt })}</em>}
                 </span>
                 <button type="button" className="xb" onClick={() => void handleRetry(s.name)} disabled={retrying === s.name}

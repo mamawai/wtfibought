@@ -2,6 +2,7 @@ package com.mawai.wiibsim.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mawai.wiibcommon.cache.CacheService;
+import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.entity.FuturesFundingHolding;
 import com.mawai.wiibcommon.entity.FuturesFundingPeriod;
 import com.mawai.wiibcommon.entity.FuturesPaperOrder;
@@ -62,7 +63,7 @@ public class FundingSettler implements Alarms.Source {
     private final FuturesPaperOrderMapper paperMapper;
     private final FuturesSettlementService settlementService;
     private final CacheService cacheService;
-    private final TraderSymbolService traderSymbolService;
+    private final BinanceProperties props;
     private final Alarms alarms;
     private final TradeWatermark watermark;
     private final BinanceRestClient restClient;
@@ -82,7 +83,7 @@ public class FundingSettler implements Alarms.Source {
     public void reconcile() {
         if (!alarms.isOpen()) return;
         long now = nowMs.getAsLong();
-        for (String symbol : traderSymbolService.allFuturesSymbols()) {
+        for (String symbol : props.getAllFuturesSymbols()) {
             try {
                 CacheService.FundingRate f = cacheService.getFundingRate(symbol);
                 if (f == null || f.nextTime() <= 0) continue;

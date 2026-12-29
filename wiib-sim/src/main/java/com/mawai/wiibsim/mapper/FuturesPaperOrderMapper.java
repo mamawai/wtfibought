@@ -9,7 +9,6 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 /** 纸面单。改状态一律带条件：同一时刻几条路径进来，只有一条改得成 */
 @Mapper
@@ -44,8 +43,4 @@ public interface FuturesPaperOrderMapper extends BaseMapper<FuturesPaperOrder> {
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     @Select("UPDATE futures_paper_order SET attempts = attempts + 1 WHERE id = #{id} RETURNING attempts")
     Integer incAttempts(@Param("id") Long id);
-
-    /** 还在跑的纸面单都在哪些币上 */
-    @Select("SELECT DISTINCT symbol FROM futures_paper_order WHERE status IN ('PENDING', 'OPEN')")
-    List<String> liveSymbols();
 }

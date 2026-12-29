@@ -26,7 +26,6 @@ import org.springframework.data.redis.core.ValueOperations;
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -55,12 +54,11 @@ class TradeStreamConsumerTest {
     private final FuturesSettlementService settlement = mock(FuturesSettlementService.class);
     private final FuturesLiquidationService liquidation = mock(FuturesLiquidationService.class);
     private final CryptoOrderService crypto = mock(CryptoOrderService.class);
-    private final TraderSymbolService traderSymbols = mock(TraderSymbolService.class);
     private final PaperOrderService paper = mock(PaperOrderService.class);
     private final TradeWatermark watermark = new TradeWatermark();
     private final TrackedExecutor executor = new TrackedExecutor("background");
     private final TradeStreamConsumer consumer = new TradeStreamConsumer(redis, props, rest, cache,
-            settlement, liquidation, crypto, traderSymbols, paper, watermark, executor);
+            settlement, liquidation, crypto, paper, watermark, executor);
 
     @BeforeEach
     void setUp() {
@@ -227,26 +225,21 @@ class TradeStreamConsumerTest {
         verify(liquidation, timeout(2000)).stopHits(eq("BTCUSDT"), anyList());
     }
 
-    /** 巡的合约币包括交易员的币（PEPEUSDT 没有成交 Stream，只靠巡检） */
     @Test
     void 兜底巡检拿缓存的最新价当一笔成交_没价的币跳过() {
-        when(traderSymbols.allFuturesSymbols()).thenReturn(new LinkedHashSet<>(List.of("BTCUSDT", "PEPEUSDT")));
         when(props.getAllSpotSymbols()).thenReturn(List.of("ETHUSDT"));
         when(cache.getFuturesPrice("BTCUSDT")).thenReturn(new BigDecimal("100"));
-        when(cache.getFuturesPrice("PEPEUSDT")).thenReturn(new BigDecimal("0.00001"));
 
         consumer.sweep();
 
         verify(settlement).limitHits(eq("BTCUSDT"), argThat(t -> prices(t, "100")));
         verify(liquidation).stopHits(eq("BTCUSDT"), argThat(t -> prices(t, "100")));
-        verify(liquidation).stopHits(eq("PEPEUSDT"), argThat(t -> prices(t, "0.00001")));
         verify(crypto, never()).limitHits(anyString(), anyList());
     }
 
     /** 判限价单出错不能连累同一批的止损止盈 */
     @Test
     void 判限价单出错_止损止盈照判() {
-        when(traderSymbols.allFuturesSymbols()).thenReturn(new LinkedHashSet<>(List.of("BTCUSDT")));
         when(cache.getFuturesPrice("BTCUSDT")).thenReturn(new BigDecimal("100"));
         when(settlement.limitHits(anyString(), anyList())).thenThrow(new RuntimeException("数据库抖了一下"));
 

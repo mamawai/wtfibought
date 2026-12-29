@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.cache.CacheService;
+import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.entity.FuturesPosition;
 import com.mawai.wiibcommon.entity.FuturesStopLoss;
 import com.mawai.wiibcommon.entity.FuturesTakeProfit;
@@ -34,7 +35,7 @@ public class FuturesLiquidationService {
 
     private final FuturesRiskService futuresRiskService;
     private final CacheService cacheService;
-    private final TraderSymbolService traderSymbolService;
+    private final BinanceProperties props;
     private final FuturesPositionMapper positionMapper;
     private final FuturesPositionIndexService positionIndexService;
     private final CrossLiquidationService crossLiquidationService;
@@ -230,13 +231,13 @@ public class FuturesLiquidationService {
 
     /**
      * 逐仓强平的兜底巡检，全 symbol 拿缓存的标记价过一遍，补的是标记价 Pub/Sub 会静默丢消息的那段空窗：sim 订阅连接断开重连期间穿越的价格没人补，
-     * 且全程不报错；MatchPriceConsumer 的启动补漏只在进程启动那一次跑。交易员的币不发标记价频道，逐仓强平全靠这里。
+     * 且全程不报错；MatchPriceConsumer 的启动补漏只在进程启动那一次跑。
      * 全仓侧有 sweepCrossAccounts 每 30 秒兜着；限价单、止损止盈的巡检在 TradeStreamConsumer#sweep。
      * <p>
      * 直接复用 {@link #checkOnPriceUpdate}：强平索引摘取即删，处理过的仓位早不在 ZSet 里，再扫一遍也扫不到，天然幂等。
      */
     public void sweepAll() {
-        for (String symbol : traderSymbolService.allFuturesSymbols()) {
+        for (String symbol : props.getAllFuturesSymbols()) {
             try {
                 // 标记价，缺了用合约最新价
                 checkOnPriceUpdate(symbol, prices.mark(symbol));

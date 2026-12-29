@@ -75,7 +75,6 @@ public class TradeStreamConsumer implements Intake {
     private final FuturesSettlementService settlementService;
     private final FuturesLiquidationService liquidationService;
     private final CryptoOrderService cryptoOrderService;
-    private final TraderSymbolService traderSymbolService;
     /** 纸面单和真单同一个入口触发 */
     private final PaperOrderService paperOrderService;
     /** 每个币处理到哪一刻了：纸面单到期先等它追上 */
@@ -293,11 +292,11 @@ public class TradeStreamConsumer implements Intake {
 
     /**
      * 兜底巡检：每个币拿缓存里的最新成交价当作这一刻的一笔，再判一遍限价单、止损、止盈。
-     * 补的是读 Stream 这条路自己出岔子（读线程卡住、挂掉）的时候；交易员的币没有成交 Stream，全靠这里
+     * 补的是读 Stream 这条路自己出岔子（读线程卡住、挂掉）的时候
      */
     public void sweep() {
         long now = System.currentTimeMillis();
-        for (String symbol : traderSymbolService.allFuturesSymbols()) {
+        for (String symbol : props.getAllFuturesSymbols()) {
             sweepSymbol(true, symbol, cacheService.getFuturesPrice(symbol), now);
         }
         for (String symbol : props.getAllSpotSymbols()) {

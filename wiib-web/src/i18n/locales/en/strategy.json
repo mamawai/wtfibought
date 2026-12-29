@@ -466,8 +466,7 @@
       "connected": "Connected",
       "connecting": "Connecting",
       "reconnecting": "Reconnecting",
-      "disconnected": "Disconnected",
-      "idle": "Idle"
+      "disconnected": "Disconnected"
     },
     "toast": {
       "loadFailed": "Failed to fetch feed stream status",

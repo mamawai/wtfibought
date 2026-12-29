@@ -1,6 +1,7 @@
 package com.mawai.wiibsim.service;
 
 import com.mawai.wiibcommon.cache.CacheService;
+import com.mawai.wiibcommon.config.BinanceProperties;
 import com.mawai.wiibcommon.entity.FuturesPosition;
 import com.mawai.wiibcommon.market.KlineBar;
 import com.mawai.wiibsim.mapper.FuturesPositionMapper;
@@ -44,7 +45,7 @@ class FuturesLiquidationRecoverGapTest {
     private final FuturesRiskService riskService = mock(FuturesRiskService.class);
     private final FuturesPositionMapper positionMapper = mock(FuturesPositionMapper.class);
     private final FuturesLiquidationService service = new FuturesLiquidationService(riskService, cacheService,
-            mock(TraderSymbolService.class), positionMapper, mock(FuturesPositionIndexService.class),
+            new BinanceProperties(), positionMapper, mock(FuturesPositionIndexService.class),
             mock(CrossLiquidationService.class), new FuturesPrices(cacheService), Thread::startVirtualThread);
 
     private static KlineBar bar(long openTime, long closeTime, String high, String low) {

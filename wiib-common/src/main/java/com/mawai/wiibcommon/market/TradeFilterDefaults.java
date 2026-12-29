@@ -93,7 +93,7 @@ public final class TradeFilterDefaults {
             Map.entry("CRCLUSDT",    new BigDecimal("0.015")),
             Map.entry("GOOGLUSDT",   new BigDecimal("0.015")));
 
-    /** 表外的币按 1.5% */
+    /** 快照里没有的币按 1.5% */
     public static final BigDecimal DEFAULT_LIQUIDATION_FEE = new BigDecimal("0.015");
 
     /** 未配置 symbol 返回 null，调用方按"不校验"处理 */

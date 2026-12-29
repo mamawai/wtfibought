@@ -48,7 +48,7 @@ public class FuturesController {
     private final BinanceProperties binanceProperties;
     private final CacheService cacheService;
 
-    /** 开仓：用户只能开 feed 订阅的币，别的 USDT 永续只给内部接口（交易员） */
+    /** 开仓：只能开 feed 订阅的币 */
     @PostMapping("/open")
     public Result<FuturesOrderResponse> open(@CurrentUserId Long userId, @RequestBody FuturesOpenRequest request) {
         if (!binanceProperties.getAllFuturesSymbols().contains(request.getSymbol())) {

@@ -75,7 +75,7 @@ class PaperOrderServiceTest {
             return 1;
         }).when(mapper).insert(any(FuturesPaperOrder.class));
         service = new PaperOrderService(mapper, periodMapper, index, alarms, fillPricer,
-                prices, filters, new TradingConfig(), rest, new TradeWatermark(), mock(TraderSymbolService.class),
+                prices, filters, new TradingConfig(), rest, new TradeWatermark(),
                 redis, new TransactionTemplate(mock(PlatformTransactionManager.class)));
         service.nowMs = () -> NOW;
     }

@@ -24,7 +24,7 @@ public class TradeWatermark {
     private final Map<String, Long> processed = new ConcurrentHashMap<>();
     /** 一次读之前的时刻，那次读这个币没读到东西、它也不在处理中：那一刻之前到的都处理完了 */
     private final Map<String, Long> drained = new ConcurrentHashMap<>();
-    /** 有成交 Stream 的币；没有的（交易员的币）只靠巡检，不用等 */
+    /** 有成交 Stream 的币；没有的不用等 */
     private final Set<String> streamed = ConcurrentHashMap.newKeySet();
 
     void streams(Collection<String> symbols) {

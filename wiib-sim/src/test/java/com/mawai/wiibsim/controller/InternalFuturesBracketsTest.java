@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 /**
- * 交易员按档位算统一杠杆的上限：表里的币照表，表外的 USDT 永续给默认档，不认识的不出。
+ * 交易员下单前按档位预检杠杆：表里的币照表，不认识的不出。
  */
 class InternalFuturesBracketsTest {
 
@@ -32,12 +32,10 @@ class InternalFuturesBracketsTest {
             mock(UserLedgerMapper.class), mock(PositionHistoryService.class));
 
     @Test
-    void 表里的照表_表外的给默认档_不认识的不出() {
+    void 表里的照表_不认识的不出() {
         Map<String, List<FuturesBracket>> out =
-                controller.brackets(List.of("BTCUSDT", "PEPEUSDT", "BTCUSDC")).getData();
-        assertThat(out).containsOnlyKeys("BTCUSDT", "PEPEUSDT");
+                controller.brackets(List.of("BTCUSDT", "PEPEUSDT")).getData();
+        assertThat(out).containsOnlyKeys("BTCUSDT");
         assertThat(out.get("BTCUSDT").getFirst().maxLeverage()).isEqualTo(150);
-        assertThat(out.get("PEPEUSDT")).hasSize(1);
-        assertThat(out.get("PEPEUSDT").getFirst().maxLeverage()).isEqualTo(10);
     }
 }

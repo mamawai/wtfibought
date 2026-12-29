@@ -20,7 +20,7 @@ import java.util.Map;
  * 已配置：BTCUSDT、ETHUSDT、DOGEUSDT、SOLUSDT、XRPUSDT、BNBUSDT、ZECUSDT、HYPEUSDT、XAUUSDT、CLUSDT，
  * 及 TradFi 股票/ETF 永续：SNDKUSDT、SOXLUSDT、SKHYNIXUSDT、MUUSDT、KORUUSDT、SPCXUSDT、
  * NVDAUSDT、ANTUSDT、MSTRUSDT、CRCLUSDT、QQQUSDT、GOOGLUSDT。
- * 表里没有的 USDT 永续统一用一档默认；其余 symbol 开仓抛 FUTURES_SYMBOL_NOT_CONFIGURED。
+ * 新增 symbol 必须先在此处补完档位数据，否则开仓抛 FUTURES_SYMBOL_NOT_CONFIGURED。
  */
 @Component
 public class FuturesLeverageBracketRegistry {
@@ -298,11 +298,6 @@ public class FuturesLeverageBracketRegistry {
             Map.entry("GOOGLUSDT",   GOOGL_BRACKETS)
     );
 
-    // 表外 USDT 永续的默认档：一档到底，最高 10x、MMR 2.5%、速算数 0
-    private static final List<FuturesBracket> DEFAULT_BRACKETS = List.of(
-            new FuturesBracket(1,  bd("0"),            bd("1000000000"),   10, bd("0.0250"),  bd("0"))
-    );
-
     /**
      * 按仓位名义价值定档位。
      * 已知 symbol：返回命中档；notional 超出最高档时保守返回最高档（避免空指针，模拟盘
@@ -321,20 +316,13 @@ public class FuturesLeverageBracketRegistry {
         return list.getLast();
     }
 
-    /** symbol 的完整档位：档位表里的照表，表外的 USDT 永续给默认档，都不是返回 null。 */
+    /** 已配置 symbol 的完整档位；未配置 symbol 返回 null。 */
     public List<FuturesBracket> getBrackets(String symbol) {
         if (symbol == null) return null;
-        List<FuturesBracket> list = BRACKETS.get(symbol);
-        if (list != null) return list;
-        return isUsdtPerpetual(symbol) ? DEFAULT_BRACKETS : null;
+        return BRACKETS.get(symbol);
     }
 
-    /** USDT 永续：USDT 结尾、不带下划线（带下划线的是交割合约） */
-    public static boolean isUsdtPerpetual(String symbol) {
-        return symbol != null && symbol.endsWith("USDT") && symbol.indexOf('_') < 0;
-    }
-
-    /** 档位表里的 symbol（不含走默认档的），供前端预估强平价/MMR 时直接复用，避免前后端两份硬编码。 */
+    /** 全部 symbol 的档位表，供前端预估强平价/MMR 时直接复用，避免前后端两份硬编码。 */
     public Map<String, List<FuturesBracket>> getAllBrackets() {
         return BRACKETS;
     }
