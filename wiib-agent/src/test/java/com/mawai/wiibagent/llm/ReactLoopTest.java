@@ -21,6 +21,7 @@ import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.annotation.Tool;
 import reactor.core.publisher.Flux;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.mawai.wiibagent.i18n.Langs.en;
@@ -357,6 +359,32 @@ class ReactLoopTest {
         assertThat(first.getText()).isEqualTo("我查一下");
         assertThat(first.getReasoning()).extracting(ReasoningPart::text).containsExactly("先看看");
         assertThat(first.getParts()).filteredOn(ToolCallPart.class::isInstance).containsExactly(signed);
+    }
+
+    /** 流式的帧合完就放掉：最后一帧上屏时，第一帧已经没人拿着，能被回收 */
+    @Test
+    void streamedFramesAreReleasedOnceMerged() {
+        ChatModel model = mock(ChatModel.class);
+        when(model.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.range(1, 3).map(i -> frame(TextPart.of(String.valueOf(i)))));
+        List<WeakReference<ChatResponse>> shown = new ArrayList<>();
+        AtomicBoolean firstReleased = new AtomicBoolean();
+
+        ReactLoop.Result result = ReactLoop.builder().client(client(model, new EchoTools())).streaming(true)
+                .limiter(new ModelCallLimiter(5, "未执行", "预算已用完")).build()
+                .run(List.of(new UserMessage("说点什么")), null, null, new ReactLoop.Listener() {
+                    @Override
+                    public void chunk(ChatResponse frame) {
+                        shown.add(new WeakReference<>(frame));
+                        if (shown.size() == 3) {
+                            System.gc();
+                            firstReleased.set(shown.getFirst().get() == null);
+                        }
+                    }
+                });
+
+        assertThat(result.messages().getLast().getText()).isEqualTo("123");
+        assertThat(firstReleased).isTrue();
     }
 
     private static ChatResponse frame(MessagePart part) {

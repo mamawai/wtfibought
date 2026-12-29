@@ -9,7 +9,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.MessageAggregator;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
-import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -356,13 +356,18 @@ public final class ReactLoop {
     }
 
     /**
-     * 在调用线程上逐帧消费，收齐了交给框架合成一条。不用 forEachAsync：那样每帧叠一层栈帧，长回答会 StackOverflowError。
+     * 在调用线程上逐帧消费，来一帧就交给框架合一帧。不用 forEachAsync：那样每帧叠一层栈帧，长回答会 StackOverflowError。
+     * 合完的帧就放掉，不攒着：openai 协议的每一帧都带着到这一刻为止的全部推理，攒起来内存按推理长度的平方涨。
      * 每帧先看 cancel：信号掐上游那一刻队列里可能还排着几帧，点了停止就不再上屏也不进历史，合成的只有已经出的那些。
      * try-with-resources：中途抛出或提前退出时取消订阅，上游连接不留着。
      */
     private AssistantMessage streamAndAggregate(List<Message> messages, CompletableFuture<Void> cancel,
                                                 Listener listener) {
-        List<ChatResponse> frames = new ArrayList<>();
+        // 上过屏的帧喂进 shown，收尾时合成好的那条落在 whole
+        Sinks.Many<ChatResponse> shown = Sinks.many().unicast().onBackpressureError();
+        AtomicReference<ChatResponse> whole = new AtomicReference<>();
+        new MessageAggregator().aggregate(shown.asFlux(), whole::set).subscribe();
+        boolean empty = true;
         try (Stream<ChatResponse> stream = client.streamingExecute(messages, cancel).toStream()) {
             Iterator<ChatResponse> iterator = stream.iterator();
             while (!cancelled(cancel) && iterator.hasNext()) {
@@ -371,15 +376,15 @@ public final class ReactLoop {
                     continue;
                 }
                 listener.chunk(frame);
-                frames.add(frame);
+                shown.tryEmitNext(frame).orThrow();
+                empty = false;
             }
         }
         // 刚开口就被停、一帧都没来的，合成出来是空消息，循环在检查点①正常退出
-        if (frames.isEmpty() && !cancelled(cancel)) {
+        if (empty && !cancelled(cancel)) {
             throw new IllegalStateException("模型流没有返回任何帧");
         }
-        AtomicReference<ChatResponse> whole = new AtomicReference<>();
-        new MessageAggregator().aggregate(Flux.fromIterable(frames), whole::set).blockLast();
+        shown.tryEmitComplete().orThrow();
         return whole.get().getResult().getOutput();
     }
 }
