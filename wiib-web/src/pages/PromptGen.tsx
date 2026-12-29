@@ -19,7 +19,7 @@ import type { LlmEndpointView, PromptGenEvent, PromptGenItem, PromptGenQuestion,
 import './PromptGen.css';
 
 /** 指令正文上限，与后端 TraderService.MAX_CUSTOM_PROMPT 同数 */
-const MAX_CHARS = 4000;
+const MAX_CHARS = 8000;
 /** 上一轮在后台跑时多久看一眼，与工作台同值 */
 const POLL_MS = 3000;
 /** 输入框自动长高的上限 */

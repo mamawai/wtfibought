@@ -2,6 +2,7 @@ package com.mawai.wiibagent.promptgen;
 
 import com.mawai.wiibagent.i18n.PromptI18nAssertions;
 import com.mawai.wiibagent.mapper.AiTraderMapper;
+import com.mawai.wiibagent.trader.TraderService;
 import com.mawai.wiibagent.trader.prompt.TraderPromptAssembler;
 import com.mawai.wiibagent.trader.trade.TraderRiskConfig;
 import com.mawai.wiibcommon.entity.AiTrader;
@@ -77,7 +78,7 @@ class PromptGenFactsTest {
     void writerPromptCarriesComputedNumbers() {
         String writer = zh(() -> facts.prompts(null, false, AgentLang.EN)).writer();
 
-        assertThat(writer).contains(PromptGenFacts.NOTES_MARK).contains("英文").contains("4000")
+        assertThat(writer).contains(PromptGenFacts.NOTES_MARK).contains("英文").contains(String.valueOf(TraderService.MAX_CUSTOM_PROMPT))
                 .contains("止损距离 0.25%").contains("占比缩到 8.33%").contains("0.6%").contains("超过上限 20%");
     }
 }

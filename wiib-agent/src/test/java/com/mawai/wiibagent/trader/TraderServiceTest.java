@@ -158,6 +158,19 @@ class TraderServiceTest {
         assertThat(three).doesNotContain("最多").contains("模型端点");
     }
 
+    /** 交易指令上限 8000 字：多一个字被拦，正好 8000 过这道校验（后面才卡在端点上） */
+    @Test
+    void rejectsPromptOverTheLimit() {
+        when(binanceProperties.getAllCryptoSymbols()).thenReturn(List.of("BTCUSDT"));
+        when(endpointService.defaultOf(1L)).thenReturn(null);
+
+        String over = service.create(1L, req("字".repeat(8001), null, null, null, null, null, null)).error();
+        String full = service.create(1L, req("字".repeat(8000), null, null, null, null, null, null)).error();
+
+        assertThat(over).isEqualTo("交易指令不超过 8000 字符");
+        assertThat(full).contains("模型端点");
+    }
+
     /** 警报灵敏度系数只能 ≥1.0：系数<1 等于把每币基准阈值（平台下限）调低 */
     @Test
     void alertMultBelowOneRejected() {

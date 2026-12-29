@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
+import static com.mawai.wiibagent.trader.TraderService.MAX_CUSTOM_PROMPT;
 import static com.mawai.wiibcommon.util.JsonUtils.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -125,13 +126,13 @@ class PromptGenToolkitTest {
 
     @Test
     void overlongDraftIsRewrittenOnceThenTruncated() {
-        String tooLong = "x".repeat(4001);
+        String tooLong = "x".repeat(MAX_CUSTOM_PROMPT + 1);
         when(model.stream(any(Prompt.class))).thenReturn(Flux.just(frame(tooLong)), Flux.just(frame(tooLong)));
 
         JsonNode result = MAPPER.readTree(toolkit(requiredAnswered()).writeDraft("要点", false));
 
         verify(model, times(2)).stream(any(Prompt.class));
-        assertThat(result.path("body").asString()).hasSize(4000);
+        assertThat(result.path("body").asString()).hasSize(MAX_CUSTOM_PROMPT);
         assertThat(result.path("notes").asString()).contains("截断");
         assertThat(events).filteredOn(e -> e.contains("writing")).hasSize(2);
     }

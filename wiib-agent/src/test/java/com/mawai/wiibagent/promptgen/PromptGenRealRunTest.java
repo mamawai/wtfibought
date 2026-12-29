@@ -86,7 +86,7 @@ class PromptGenRealRunTest {
         log.info("[RealRun] v{} 正文（{}字）：\n{}\nnotes：\n{}", version.no(), version.body().length(),
                 version.body(), version.notes());
         assertThat(version.body()).isNotBlank().doesNotContain(PromptGenFacts.NOTES_MARK);
-        assertThat(version.body().length()).isLessThanOrEqualTo(4000);
+        assertThat(version.body().length()).isLessThanOrEqualTo(TraderService.MAX_CUSTOM_PROMPT);
         assertThat(version.notes()).isNotBlank();
     }
 

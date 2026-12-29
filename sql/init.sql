@@ -762,7 +762,7 @@ COMMENT ON TABLE ai_trader IS 'AI Trader：用户BYOK自主交易代理（每用
 COMMENT ON COLUMN ai_trader.status IS 'PAUSED/RUNNING/LIQUIDATED';
 COMMENT ON COLUMN ai_trader.symbols IS '交易币种白名单子集，逗号分隔（须在agent的binance.symbols+crypto-futures-symbols范围内）';
 COMMENT ON COLUMN ai_trader.interval_code IS '心跳周期 1h/4h：每根该级别K线收盘例行唤醒一次定期复查；两次心跳之间由盯盘条件命中、持仓事件（止损/强平/限价成交，止盈不叫）、波动警报叫醒。5m、15m已下线（存量迁1h）';
-COMMENT ON COLUMN ai_trader.custom_prompt IS '委托人的交易指令：目标/边界/偏好，没写到的模型自己定（平台模板只讲事实），≤4000字符，原样注入系统提示词不翻译，整理记忆时拿它当目标与边界；新建时前端预填平台默认指令（prompts trader.label.defaultInstructions），空=模型自定';
+COMMENT ON COLUMN ai_trader.custom_prompt IS '委托人的交易指令：目标/边界/偏好，没写到的模型自己定（平台模板只讲事实），≤8000字符，原样注入系统提示词不翻译，整理记忆时拿它当目标与边界；新建时前端预填平台默认指令（prompts trader.label.defaultInstructions），空=模型自定';
 COMMENT ON COLUMN ai_trader.review_enabled IS '记忆开关：开着每天08:00整理一次记忆(REVIEW决策行)，也就是经验提醒，唤醒时按trader写下的看法给它看；关掉就不再整理，也不给trader看';
 COMMENT ON COLUMN ai_trader.learned_restriction_hold IS '不再使用，下一次发布删除';
 COMMENT ON COLUMN ai_trader.alert_enabled IS '波动哨兵警报开关：5分钟振幅超过 币基准阈值×灵敏度系数 且持有该币仓位/挂单时临时唤醒；一段行情（振幅穿上基准线到回落）只叫一次';

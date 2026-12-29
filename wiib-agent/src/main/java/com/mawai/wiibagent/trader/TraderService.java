@@ -75,7 +75,7 @@ public class TraderService {
     /** 币种上限：单轮 16 次模型调用按币摊，一个币扎实求证约 3 次，3 币走得完（前端 traderConfig.MAX_SYMBOLS 同一个数） */
     public static final int MAX_SYMBOLS = 3;
     /** 委托人交易指令字数上限，按 String.length() 算（前端指令框同一个数） */
-    public static final int MAX_CUSTOM_PROMPT = 4000;
+    public static final int MAX_CUSTOM_PROMPT = 8000;
     /** 权益回落警报的比例%能设的范围（前端滑杆在这之内） */
     static final BigDecimal EQUITY_DROP_PCT_MIN = BigDecimal.ONE;
     static final BigDecimal EQUITY_DROP_PCT_MAX = new BigDecimal("90");
@@ -727,7 +727,7 @@ public class TraderService {
             return messages.get("trader.config.symbolNotAllowed", Map.of("whitelist", whitelist));
         }
         if (req.customPrompt() != null && req.customPrompt().length() > MAX_CUSTOM_PROMPT) {
-            return messages.get("trader.config.promptTooLong");
+            return messages.get("trader.config.promptTooLong", Map.of("max", MAX_CUSTOM_PROMPT));
         }
         return null;
     }

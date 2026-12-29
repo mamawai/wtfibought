@@ -49,7 +49,7 @@ const SENS_T = [1, 2, 3, 4];
 const DROP_T = [5, 10, 15, 20, 30, 50];
 const DROP_DEFAULT = 15;
 /** 交易指令最多这么多字，跟后端 TraderService.MAX_CUSTOM_PROMPT 同一个数 */
-const PROMPT_MAX = 4000;
+const PROMPT_MAX = 8000;
 /** 名字最多这么多字 */
 const NAME_MAX = 32;
 /** 时段默认 21:00–08:30（只盯夜盘） */
